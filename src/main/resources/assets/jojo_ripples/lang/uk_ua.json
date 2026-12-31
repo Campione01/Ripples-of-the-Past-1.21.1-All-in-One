@@ -828,6 +828,7 @@
   "jojo_ripples.stand_display.stand_in_view.outline": "Контур",
   "jojo_ripples.stand_display.stand_in_view.arms_only": "Лише руки",
   "jojo_ripples.stand_display.fade_in_view": "Згасати, коли заважає: %s",
+  "jojo_ripples.stand_display.fade_at_camera": "Згасати біля камери: %s",
   "jojo_ripples.stand_display.attack_target_lock": "Тримати ціль серії: %s",
   "jojo_ripples.stand_display.aura_enabled": "Аура Станду: %s",
   "jojo_ripples.stand_display.aura_mode": "Режим аури: %s",

@@ -23,28 +23,32 @@ final class StandViewFadeSmokeTest {
 
 	private static void onlyOnThePlayersWish() {
 		ClientModSettings.Settings settings = new ClientModSettings.Settings();
-		check(!StandViewFade.wanted(settings), "by default a Stand does not fade");
+		check(!StandViewFade.wantedInTheWay(settings), "by default a Stand does not fade in the way");
+		check(StandViewFade.wantedAtTheCamera(settings), "by default it does right at the camera");
 		settings.standFadeInView = true;
 		for (StandInView view : StandInView.values()) {
 			settings.standInView = view;
-			check(StandViewFade.wanted(settings) == (view == StandInView.TRANSLUCENT), "the fade with " + view);
+			check(StandViewFade.wantedInTheWay(settings) == (view == StandInView.TRANSLUCENT), "the fade in the way with " + view);
+			check(StandViewFade.wantedAtTheCamera(settings), "the fade at the camera with " + view);
 		}
+		settings.standFadeAtCamera = false;
+		check(!StandViewFade.wantedAtTheCamera(settings), "the old switch does not bring the other with it");
 	}
 
 	private static void easesInAndOut() {
 		StandViewFade fade = new StandViewFade();
-		fade.advance(100.0F, false, false);
+		fade.advance(100.0F, false, false, StandViewFade.FAR_AWAY);
 		check(fade.bodyShare() == 1.0F && fade.armsShare() == 1.0F, "a Stand that is in nobody's way keeps its opacity");
 		float age = passes(fade, 100.0F, true);
 		check(Math.abs(age - 100.0F - StandViewFade.EASING_TICKS) <= 2 * TICKS_PER_FRAME, "in after " + (age - 100.0F) + " ticks");
 		check(fade.bodyShare() == StandViewFade.BODY_SHARE && fade.armsShare() == 1.0F && fade.armsThroughBody() == 1.0F,
 				"in the way: the body at a quarter, the arms as usual");
 		float again = fade.bodyShare();
-		fade.advance(age, false, false);
+		fade.advance(age, false, false, StandViewFade.FAR_AWAY);
 		check(fade.bodyShare() == again, "a second drawing in one frame moves nothing");
 		// a Stand whose time stands still: the partial tick begins again and its age does not
 		age -= 0.9F;
-		fade.advance(age, false, false);
+		fade.advance(age, false, false, StandViewFade.FAR_AWAY);
 		check(fade.bodyShare() == again, "a Stand whose time stands still does not flicker");
 		float out = passes(fade, age, false);
 		check(Math.abs(out - age - StandViewFade.EASING_TICKS) <= 2 * TICKS_PER_FRAME && fade.bodyShare() == 1.0F, "and out again");
@@ -57,7 +61,7 @@ final class StandViewFadeSmokeTest {
 		for (int frame = 0; frame < 100 && fade.bodyShare() != end; frame++) {
 			float before = fade.bodyShare();
 			ageTicks += TICKS_PER_FRAME;
-			fade.advance(ageTicks, inTheWay, false);
+			fade.advance(ageTicks, inTheWay, false, StandViewFade.FAR_AWAY);
 			float step = Math.abs(fade.bodyShare() - before);
 			check(step <= greatestStep, "a frame jumped by " + step);
 		}
@@ -66,17 +70,19 @@ final class StandViewFadeSmokeTest {
 
 	private static void beginsAnewAfterAReset() {
 		StandViewFade fade = new StandViewFade();
-		fade.advance(3.0F, true, false);
+		fade.advance(3.0F, true, false, StandViewFade.FAR_AWAY);
 		check(fade.bodyShare() == StandViewFade.BODY_SHARE, "a Stand first seen in the way is already faded");
 		fade.reset();
-		fade.advance(3.5F, false, false);
+		fade.advance(3.5F, false, false, StandViewFade.FAR_AWAY);
 		check(fade.bodyShare() == 1.0F, "the first look after another view does not show the old state");
 	}
 
 	private static void armsThatFillTheViewGoDownToo() {
 		StandViewFade fade = new StandViewFade();
-		fade.advance(0.0F, true, true);
+		fade.advance(0.0F, true, true, StandViewFade.FAR_AWAY);
 		check(fade.armsShare() == fade.bodyShare() && fade.armsThroughBody() == 0.0F, "then the Stand fades as one");
+		fade.advance(0.0F, true, true, 0.7D);
+		check(fade.armsShare() == fade.bodyShare() && fade.bodyShare() < StandViewFade.BODY_SHARE, "at the camera too");
 	}
 
 	private static void fadesAtTheCamera() {

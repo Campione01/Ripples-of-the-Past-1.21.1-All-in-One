@@ -48,7 +48,7 @@ public class StandClassicObstructionLayer<
 			T entity, float partialTick, S renderState, M model) {
 		model.setVisibleParts(renderState, renderState.classicOutlineParts);
 		if (renderState.classicOutlineParts.length > 0) {
-			VertexConsumer outlineConsumer = bufferSource.getBuffer(entityRenderer.classicOutlineRenderType(entity));
+			VertexConsumer outlineConsumer = bufferSource.getBuffer(entityRenderer.classicOutlineRenderType(entity, renderState));
 			model.renderClassicLayerToBuffer(poseStack, outlineConsumer, packedLight,
 					entityRenderer.getPackedOverlay(entity, partialTick), -1);
 		}

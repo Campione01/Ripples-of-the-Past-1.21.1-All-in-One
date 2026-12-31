@@ -226,6 +226,7 @@ public final class ClientConfigEditor {
 				enumeration("standInView", DISPLAY, DISPLAY_LABEL + "stand_in_view", StandInView.class,
 						s -> s.standInView, (s, v) -> s.standInView = v),
 				bool("standFadeInView", DISPLAY, DISPLAY_LABEL + "fade_in_view", s -> s.standFadeInView, (s, v) -> s.standFadeInView = v),
+				bool("standFadeAtCamera", DISPLAY, DISPLAY_LABEL + "fade_at_camera", s -> s.standFadeAtCamera, (s, v) -> s.standFadeAtCamera = v),
 				enumeration("barrageAfterimageStyle", DISPLAY, CLIENT_LABEL + "barrageAfterimageStyle", BarrageAfterimageStyle.class,
 						s -> s.barrageAfterimageStyle, (s, v) -> s.barrageAfterimageStyle = v),
 

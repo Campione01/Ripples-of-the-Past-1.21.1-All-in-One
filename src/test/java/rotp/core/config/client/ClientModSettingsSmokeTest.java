@@ -27,6 +27,7 @@ public final class ClientModSettingsSmokeTest {
 			loadDefaultsAStandInViewOfTheWrongKindWithoutTouchingValidFields();
 			loadInvalidStandDisplayFieldsPreserveUnrelatedSettings();
 			editStandDisplayFieldsPersistExactValues();
+			theFadeAtTheCameraIsOnUnlessTheFileSaysOtherwise();
 			compactHotbarDefaultsAndPersistsWithoutChangingDisplaySettings();
 			invalidCompactHotbarValueKeepsOtherSettings();
 			attackTargetLockDefaultsAndPersistsWithoutChangingMarker();
@@ -217,6 +218,21 @@ public final class ClientModSettingsSmokeTest {
 			ClientModSettings.getInstance().save();
 			assertSavedSettingsJson(settingsFile, 25.0F, 25.0F, StandInView.ARMS_ONLY, false, true, "invalid stand display fields preserve unrelated settings");
 		});
+	}
+
+	private static void theFadeAtTheCameraIsOnUnlessTheFileSaysOtherwise() throws Exception {
+		for (String file : new String[] {"", "{\"standFadeInView\":true}", "{\"standFadeInView\":true,\"standFadeAtCamera\":\"bad\"}",
+				"{\"standFadeInView\":true,\"standFadeAtCamera\":false}"}) {
+			boolean expected = !file.contains("false");
+			withSettingsFile(file, settingsFile -> {
+				ClientModSettings.init(settingsFile.toFile());
+				assertBooleanEquals(expected, ClientModSettings.getSettingsReadOnly().standFadeAtCamera, "fade at the camera of " + file);
+				assertBooleanEquals(!file.isEmpty(), ClientModSettings.getSettingsReadOnly().standFadeInView, "fade in view of " + file);
+				ClientModSettings.getInstance().save();
+				GSON.parseTopLevelObject(Files.readString(settingsFile), "fade at the camera of " + file)
+						.assertPrimitiveBooleanEquals("standFadeAtCamera", expected, "fade at the camera of " + file);
+			});
+		}
 	}
 
 	private static void editStandDisplayFieldsPersistExactValues() throws Exception {

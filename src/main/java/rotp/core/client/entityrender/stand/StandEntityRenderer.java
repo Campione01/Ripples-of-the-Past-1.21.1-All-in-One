@@ -134,15 +134,19 @@ public class StandEntityRenderer<
 		renderState.doScalingFromStandSkin = true;
 
 		StandVisualContext context = renderState.visualContext;
-		if (context != null && context.classicObstruction()) {
-			applyClassicObstruction(entity, renderState, partialTick, context.classicOutline());
-		}
-		else if (StandViewFade.wanted(ClientModSettings.getSettingsReadOnly())) {
-			applyViewFade(entity, renderState, partialTick);
-		}
+		applyUsersView(entity, renderState, partialTick);
 		if (context != null && entity.getUser() == Minecraft.getInstance().player && ControllerSoul.isCameraEntityPlayerSoul()) {
 			fadeAtSoulsEyes(entity, renderState, partialTick);
 		}
+	}
+
+	/** What its user's settings leave of the Stand in the user's own first-person view. */
+	void applyUsersView(T entity, S renderState, float partialTick) {
+		StandVisualContext context = renderState.visualContext;
+		if (context != null && context.classicObstruction()) {
+			applyClassicObstruction(entity, renderState, partialTick, context.classicOutline());
+		}
+		applyViewFade(entity, renderState, partialTick);
 	}
 
 	/** Whatever the player has set: a Stand on its way back to its dying user can pass through the soul that leaves them. */
@@ -150,31 +154,54 @@ public class StandEntityRenderer<
 		if (EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass()) {
 			return;
 		}
-		float near = nearShare(entity, partialTick);
+		float near = StandViewFade.nearShare(cameraDistanceBlocks(entity, partialTick));
 		if (near < 1.0F) {
 			renderState.fadeInView(near, near, 0.0F);
 		}
 	}
 
-	private float nearShare(T entity, float partialTick) {
-		return StandViewFade.nearShare(StandViewFade.distanceBlocks(entityRenderDispatcher.camera.getPosition(),
-				entity.getPosition(partialTick), entity.getBbHeight()));
+	private double cameraDistanceBlocks(T entity, float partialTick) {
+		return StandViewFade.distanceBlocks(entityRenderDispatcher.camera.getPosition(),
+				entity.getPosition(partialTick), entity.getBbHeight());
 	}
 
+	/** Whether this Stand's body fades right at its user's camera, where the player wants that. Client, render thread. */
+	protected boolean fadesAtTheCamera(T entity) {
+		return !StandViewFade.restsAtItsUser(entity.offsetFromUser.idleOffset);
+	}
+
+	/** After {@link #applyClassicObstruction}: a body it leaves out has nothing to fade. */
 	private void applyViewFade(T entity, S renderState, float partialTick) {
-		if (EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass()) {
+		ClientModSettings.Settings settings = ClientModSettings.getSettingsReadOnly();
+		boolean atTheCamera = StandViewFade.wantedAtTheCamera(settings) && fadesAtTheCamera(entity);
+		boolean inTheWay = StandViewFade.wantedInTheWay(settings);
+		if (!atTheCamera && !inTheWay || ClientRenderCompatibility.isIrisShadowPass()) {
 			return;
 		}
 		StandViewFade fade = entity.clientStuff.viewFade;
+		if (EntityMaskPostEffect.isCapturePass()) {
+			leaveFadedPartsOutOfTheMask(renderState, fade);
+			return;
+		}
 		boolean visible = isVisibleToLocalPlayer(entity);
 		if (!visible || entity.isArmsOnlyMode() || !ClassicStandObstruction.seenThroughItsUsersEyes(entity)) {
 			fade.reset();
 			return;
 		}
-		boolean standsInTheWay = ClassicStandObstruction.resolve(entity, partialTick, visible, false) != ClassicStandObstruction.Result.NONE;
-		fade.advance(entity.tickCount + partialTick, standsInTheWay, renderState.action.armsObstructView);
-		float near = nearShare(entity, partialTick);
-		renderState.fadeInView(fade.bodyShare() * near, fade.armsShare() * near, fade.armsThroughBody());
+		boolean standsInTheWay = inTheWay
+				&& ClassicStandObstruction.resolve(entity, partialTick, visible, false) != ClassicStandObstruction.Result.NONE;
+		// a user of another size has the Stand at other distances by the same scale
+		double nearBlocks = atTheCamera ? cameraDistanceBlocks(entity, partialTick)
+				/ entity.offsetFromUser.horizontalScale(entity.getUser()) : StandViewFade.FAR_AWAY;
+		fade.advance(entity.tickCount + partialTick, standsInTheWay, renderState.action.armsObstructView, nearBlocks);
+		renderState.fade(fade.bodyShare(), fade.armsShare(), fade.armsThroughBody());
+	}
+
+	/** The mask holds whole parts only: one that the view has nothing left of is not in it. By the Stand's own drawing of this frame. */
+	private void leaveFadedPartsOutOfTheMask(S renderState, StandViewFade fade) {
+		if (fade.bodyShare() <= 0.0F) {
+			renderState.fade(0.0F, fade.armsShare() > 0.0F ? 1.0F : 0.0F, 1.0F);
+		}
 	}
 
 	private void applyClassicObstruction(T entity, S renderState, float partialTick, boolean outlineEnabled) {
@@ -518,13 +545,17 @@ public class StandEntityRenderer<
 
 	private void render(T entity, S renderState, float entityYaw, float partialTicks, PoseStack poseStack,
 			MultiBufferSource bufferSource, int light, boolean displayFire) {
-		if (renderState.viewShare <= 0.0F) {
+		boolean bodyLeft = renderState.viewShare > 0.0F;
+		if (!bodyLeft && renderState.armsShare <= 0.0F) {
 			return;
 		}
 		Object surfaceGroup = new Object();
-		HumanoidPart[] arms = renderState.armsOverBody > 1.0F && !rendersAfterimage() && hasArms(renderState)
+		HumanoidPart[] arms = renderState.armsShare > renderState.viewShare && !rendersAfterimage() && hasArms(renderState)
 				? HumanoidPart.reduce(renderState.visibleParts, HumanoidPart.ARMS_ONLY) : HumanoidPart.NONE;
 		if (arms.length == 0) {
+			if (!bodyLeft) {
+				return;
+			}
 			render(entity, renderState, surfaceGroup, 0, entityYaw, partialTicks, poseStack, bufferSource, light, displayFire);
 			return;
 		}
@@ -536,12 +567,14 @@ public class StandEntityRenderer<
 		float bodyShare = renderState.viewShare;
 		renderState.veilParts = HumanoidPart.reduce(parts, HumanoidPart.NON_ARMS);
 		renderState.drawsArmsAlone = true;
+		renderState.bodyFollows = bodyLeft;
 		renderState.visibleParts = arms;
-		renderState.visualContext = bodyContext.withShare(renderState.armsOverBody);
-		renderState.alpha = StandViewFade.times(bodyAlpha, renderState.armsOverBody);
-		renderState.viewShare = StandViewFade.times(bodyShare, renderState.armsOverBody);
+		renderState.fadeAsTheArms();
 		try {
 			render(entity, renderState, surfaceGroup, 0, entityYaw, partialTicks, poseStack, bufferSource, light, false);
+			if (!bodyLeft) {
+				return;
+			}
 			renderState.drawsArmsAlone = false;
 			renderState.visibleParts = renderState.veilParts;
 			renderState.visualContext = bodyContext;
@@ -712,8 +745,9 @@ public class StandEntityRenderer<
 				: -1;
 	}
 
-	RenderType classicOutlineRenderType(T entity) {
-		return ModRenderTypes.standOutline(this.getTextureLocation(entity));
+	RenderType classicOutlineRenderType(T entity, S renderState) {
+		ResourceLocation texture = this.getTextureLocation(entity);
+		return ModRenderTypes.standOutline(ModRenderTypes.standOutline(texture), texture, renderState.bodyOutlineShare());
 	}
 
 	void renderClassicOutlineLayers(PoseStack poseStack, MultiBufferSource bufferSource, int packedLight,

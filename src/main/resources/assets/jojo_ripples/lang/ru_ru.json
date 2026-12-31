@@ -828,6 +828,7 @@
   "jojo_ripples.stand_display.stand_in_view.outline": "Контур",
   "jojo_ripples.stand_display.stand_in_view.arms_only": "Только руки",
   "jojo_ripples.stand_display.fade_in_view": "Затухание, если на пути: %s",
+  "jojo_ripples.stand_display.fade_at_camera": "Затухание вблизи камеры: %s",
   "jojo_ripples.stand_display.attack_target_lock": "Держать цель серии: %s",
   "jojo_ripples.stand_display.aura_enabled": "Аура Стенда: %s",
   "jojo_ripples.stand_display.aura_mode": "Режим ауры: %s",

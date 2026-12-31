@@ -63,6 +63,8 @@ public class ClientModSettings {
 		public float standTransparency = DEFAULT_STAND_TRANSPARENCY;
 		public float standOthersTransparency = DEFAULT_STAND_TRANSPARENCY;
 		public StandInView standInView = StandInView.DEFAULT;
+		/** With every {@link #standInView}: the body of the Stand fades right at its user's camera (StandViewFade). */
+		public boolean standFadeAtCamera = true;
 		/** Only with {@link StandInView#TRANSLUCENT}: the Stand fades while it stands in the view (StandViewFade). */
 		public boolean standFadeInView = false;
 		/** {@link #standInView} as add-ons built before it read it (sanitize); never saved, and what is written here is lost. */
@@ -376,6 +378,7 @@ public class ClientModSettings {
 		if (inView != null && !(inView.isJsonPrimitive() && inView.getAsJsonPrimitive().isString())) {
 			settings.remove("standInView");
 		}
+		normalizeBooleanField(settings, "standFadeAtCamera");
 		normalizeBooleanField(settings, "standFadeInView");
 		normalizeBooleanField(settings, "compactStandHotbar");
 		if (settings.has("broadcasted") && settings.get("broadcasted").isJsonObject()) {

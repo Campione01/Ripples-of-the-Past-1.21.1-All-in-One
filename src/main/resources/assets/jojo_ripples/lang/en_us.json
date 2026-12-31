@@ -2543,6 +2543,7 @@
   "jojo_ripples.stand_display.stand_in_view.outline": "Outline",
   "jojo_ripples.stand_display.stand_in_view.arms_only": "Arms Only",
   "jojo_ripples.stand_display.fade_in_view": "Fade When in the Way: %s",
+  "jojo_ripples.stand_display.fade_at_camera": "Fade Close to the Camera: %s",
   "jojo_ripples.stand_display.own_transparency": "Own stand transparency: %s%%",
   "jojo_ripples.stand_display.other_transparency": "Other stands transparency: %s%%",
   "jojo_ripples.stand_display.aura_settings": "Stand Aura FX settings",

@@ -2543,6 +2543,7 @@
   "jojo_ripples.stand_display.stand_in_view.outline": "윤곽선",
   "jojo_ripples.stand_display.stand_in_view.arms_only": "팔만 표시",
   "jojo_ripples.stand_display.fade_in_view": "시야를 가릴 때 흐리게: %s",
+  "jojo_ripples.stand_display.fade_at_camera": "카메라에 가까울 때 사라지게: %s",
   "jojo_ripples.stand_display.own_transparency": "내 스탠드 투명도: %s%%",
   "jojo_ripples.stand_display.other_transparency": "다른 스탠드 투명도: %s%%",
   "jojo_ripples.stand_display.aura_settings": "스탠드 오라 효과 설정",

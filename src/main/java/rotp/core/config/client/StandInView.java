@@ -1,6 +1,6 @@
 package rotp.core.config.client;
 
-/** How the player's own Stand is drawn in first person while it stands in his view (ClassicStandObstruction). */
+/** How the player's own Stand is drawn in first person while it stands in his view (ClassicStandObstruction). With each of them its body fades right at the camera (standFadeAtCamera). */
 public enum StandInView {
 	/** The whole Stand at its usual opacity; with standFadeInView on it fades instead of hiding what one fights. */
 	TRANSLUCENT,

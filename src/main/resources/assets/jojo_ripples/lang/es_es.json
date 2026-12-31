@@ -828,6 +828,7 @@
   "jojo_ripples.stand_display.stand_in_view.outline": "Contorno",
   "jojo_ripples.stand_display.stand_in_view.arms_only": "Solo brazos",
   "jojo_ripples.stand_display.fade_in_view": "Atenuar si estorba: %s",
+  "jojo_ripples.stand_display.fade_at_camera": "Desvanecer junto a la cámara: %s",
   "jojo_ripples.stand_display.attack_target_lock": "Mantener objetivo de ráfaga: %s",
   "jojo_ripples.stand_display.aura_enabled": "Aura del Stand: %s",
   "jojo_ripples.stand_display.aura_mode": "Modo de aura: %s",

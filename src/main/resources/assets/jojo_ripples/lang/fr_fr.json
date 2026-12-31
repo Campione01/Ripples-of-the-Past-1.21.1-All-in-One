@@ -2543,6 +2543,7 @@
   "jojo_ripples.stand_display.stand_in_view.outline": "Contour",
   "jojo_ripples.stand_display.stand_in_view.arms_only": "Bras seuls",
   "jojo_ripples.stand_display.fade_in_view": "Estomper si gênant : %s",
+  "jojo_ripples.stand_display.fade_at_camera": "Estomper près de la caméra : %s",
   "jojo_ripples.stand_display.own_transparency": "Transparence de son Stand : %s%%",
   "jojo_ripples.stand_display.other_transparency": "Transparence autres Stands : %s%%",
   "jojo_ripples.stand_display.aura_settings": "Paramètres d'aura de Stand",

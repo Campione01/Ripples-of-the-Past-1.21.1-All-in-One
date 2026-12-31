@@ -2551,6 +2551,7 @@
   "jojo_ripples.stand_display.stand_in_view.outline": "轮廓线",
   "jojo_ripples.stand_display.stand_in_view.arms_only": "仅手臂",
   "jojo_ripples.stand_display.fade_in_view": "挡住视线时淡化：%s",
+  "jojo_ripples.stand_display.fade_at_camera": "贴近镜头时淡出：%s",
   "jojo_ripples.stand_display.own_transparency": "自身替身透明度：%s%%",
   "jojo_ripples.stand_display.other_transparency": "其他替身透明度：%s%%",
   "jojo_ripples.stand_display.aura_settings": "替身气场特效设置",
