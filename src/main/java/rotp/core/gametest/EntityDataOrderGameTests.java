@@ -25,6 +25,7 @@ import rotp.core.entityattachment.custom_effect.EntityCustomEffectsMap;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonHypnosisState;
 import rotp.core.impl.powers.hamon.ProjectileHamonChargeState;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.impl.stands.goldexperience.GELifeshotState;
 import rotp.core.impl.stands.goldexperience.GEStuckObjectsState;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
@@ -67,6 +68,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * StandEntity.tick replayed the queued input against the state its user's power tick had left;
  * onLivingTick ran LivingUtilCap.tick (dying body, stuck knives, hypnosis), vanilla then ticked the Stand virus effect;
  * onWorldTick END ran EntityUtilCap.tick (the knockback impact), then the projectile and the entity Hamon charge.
+ * What 1.16 did not have, a body burnt open by its own Hamon, comes last: it takes the breath that the actions and powers
+ * drew in the same tick.
  * Sync and clone visit the powers first, as ForgeBusEventSubscriber did (non-Stand, Stand, then the utility data).
  */
 @GameTestHolder(JojoMod.MOD_ID)
@@ -100,7 +103,8 @@ public final class EntityDataOrderGameTests {
 			SERVER_PLAYER_ONLY,
 			new Data(KnockbackCollisionImpact.class, ModDataAttachmentTypes.KB_IMPACT),
 			PROJECTILE_ONLY,
-			new Data(EntityHamonChargeState.class, ModDataAttachmentTypes.HAMON_CHARGE));
+			new Data(EntityHamonChargeState.class, ModDataAttachmentTypes.HAMON_CHARGE),
+			new Data(SunburstState.class, ModDataAttachmentTypes.SUNBURST));
 
 	private static final List<Data> SYNC_ORDER = syncOrder();
 
@@ -225,7 +229,7 @@ public final class EntityDataOrderGameTests {
 			attachReversed(player, playerData);
 			List<Class<?>> tracking = types(playerData).stream().filter(SynchronizableEntityData.class::isAssignableFrom).toList();
 			List<Class<?>> toPlayer = types(playerData).stream().filter(SynchronizablePlayerData.class::isAssignableFrom).toList();
-			helper.assertTrue(tracking.size() == 14 && toPlayer.size() == 9 && tracking.get(0) == PlayerPower.class
+			helper.assertTrue(tracking.size() == 15 && toPlayer.size() == 10 && tracking.get(0) == PlayerPower.class
 					&& tracking.get(1) == StandPower.class && tracking.get(2) == PlayerClientBroadcastedSettings.class,
 					"The synced data is not the expected set: " + names(tracking) + " / " + names(toPlayer));
 			helper.assertTrue(visited(player, "entityDataSync").equals(tracking), "Data syncs to a tracking player as "
