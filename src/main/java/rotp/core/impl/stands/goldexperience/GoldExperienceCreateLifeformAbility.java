@@ -798,10 +798,15 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         return target;
     }
 
-    // The same client target for Gold Experience's Bone Meal, Heal Other and Life Shot, aimed by the user
+    // The same client target for Gold Experience's Bone Meal, Heal Other, Life Shot and Extract Gene
     static ActionTarget getClientLookTarget(Level level, LivingEntity user) {
         StandPower standPower = StandPower.get(user);
-        return standPower != null ? getSyncedLookTarget(level, user, standPower, user) : ActionTarget.EMPTY;
+        if (standPower == null) {
+            return ActionTarget.EMPTY;
+        }
+        ActionTarget target = getSyncedLookTarget(level, user, standPower, getControlledEntity(user, standPower));
+        // a steered Stand can look at its user, who is no target of their own (1.16 Action.checkTarget)
+        return target.getMainEntity() == user ? ActionTarget.EMPTY : target;
     }
 
     private static ActionTarget getAimTarget(LivingEntity aiming) {
@@ -920,8 +925,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
     private static LivingEntity getControlledEntity(LivingEntity user, StandPower standPower) {
-        StandEntity standEntity = standPower.getSummonedStandEntity();
-        return standEntity != null && standEntity.isManuallyControlled() ? standEntity : user;
+        return ActionTargetRange.standLooker(standPower.getSummonedStandEntity(), user);
     }
 
     private static void placeTransformationEntity(GETransformationEntity transformation, Entity createdEntity,

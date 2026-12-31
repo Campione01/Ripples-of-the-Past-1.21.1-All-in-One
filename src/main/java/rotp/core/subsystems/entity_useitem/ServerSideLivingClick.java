@@ -34,6 +34,7 @@ import net.minecraft.world.item.LeadItem;
 
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_playerwrapper.ServerPlayerLivingWrapper;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.AttributeUtil;
 import rotp.core.compat.v1_21_4.missingmethods._ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
@@ -121,8 +122,8 @@ public class ServerSideLivingClick {
 		return aiming != hands && isWithinReach(aiming, target, userReachBlocks) ? InteractionResult.PASS : InteractionResult.FAIL;
 	}
 
-	private static boolean isWithinReach(ServerPlayer user, HitResult target, double reachBlocks) {
-		return target.getLocation().closerThan(user.getEyePosition(), reachBlocks);
+	private static boolean isWithinReach(LivingEntity aiming, HitResult target, double reachBlocks) {
+		return target.getLocation().closerThan(aiming.getEyePosition(), reachBlocks);
 	}
 
 	@ApiStatus.Internal
@@ -241,9 +242,10 @@ public class ServerSideLivingClick {
 					yield InteractionResult.FAIL;
 				}
 	
-				if (entity instanceof StandEntity && actualPlayer != null && item.getItem() instanceof BlockItem) {
-					// Match the player's crosshair pick, including reach modifiers, at the clicked face.
-					if (!isWithinReach(actualPlayer, blockHitResult, actualPlayer.blockInteractionRange())) {
+				if (entity instanceof StandEntity stand && actualPlayer != null && item.getItem() instanceof BlockItem) {
+					// Match the crosshair pick, with the player's reach modifiers, at the clicked face.
+					LivingEntity looker = ActionTargetRange.standLooker(stand, actualPlayer);
+					if (!isWithinReach(looker, blockHitResult, actualPlayer.blockInteractionRange())) {
 						yield InteractionResult.FAIL;
 					}
 				}

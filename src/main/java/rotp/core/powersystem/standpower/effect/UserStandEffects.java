@@ -11,6 +11,7 @@ import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectsClass;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectsMap;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -106,9 +107,11 @@ public class UserStandEffects extends EntityCustomEffectsMap<StandEffectInstance
 		return (Optional<T>) getTargetLookedAt(getEffectsInRange(power, type, range, user), user);
 	}
 
+	/** By the look of the user, or of their Stand while they steer it ({@link ActionTargetRange#standLooker(LivingEntity)}). */
 	public static Optional<StandEffectInstance> getTargetLookedAt(Stream<? extends StandEffectInstance> targets, LivingEntity user) {
-		Vec3 lookAngle = user.getLookAngle();
-		Vec3 eyePos = user.getEyePosition(1.0F);
+		LivingEntity looker = ActionTargetRange.standLooker(user);
+		Vec3 lookAngle = looker.getLookAngle();
+		Vec3 eyePos = looker.getEyePosition(1.0F);
 		return targets.max(Comparator.comparingDouble(
 				e -> lookAngle.dot(e.getTarget().getBoundingBox().getCenter().subtract(eyePos).normalize())))
 				.map(Function.identity());

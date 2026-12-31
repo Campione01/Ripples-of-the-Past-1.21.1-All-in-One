@@ -1,5 +1,7 @@
 package rotp.core.subsystems.target;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.world.FinishedChunks;
 import rotp.core.powersystem.standpower.StandPower;
@@ -45,6 +47,24 @@ public final class ActionTargetRange {
 		StandPower power = user != null ? StandPower.get(user) : null;
 		StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
 		return stand != null ? stand : user;
+	}
+
+	/**
+	 * Whose eyes and look a Stand's move goes by: the Stand's own while its user steers it from afar, whose body then
+	 * stands level and still, and its user's otherwise. Every read of a look for a Stand's move asks here. Both sides.
+	 * @param user the Stand's user
+	 * @return null only for a null user
+	 */
+	public static LivingEntity standLooker(LivingEntity user) {
+		return standPerformer(user) instanceof StandEntity stand ? standLooker(stand, user) : user;
+	}
+
+	/**
+	 * {@link #standLooker(LivingEntity)} for a move that knows its Stand, one of another Stand slot too.
+	 * @param stand null for none out: its user then
+	 */
+	public static LivingEntity standLooker(@Nullable StandEntity stand, LivingEntity user) {
+		return stand != null && stand.isManuallyControlled() ? stand : user;
 	}
 
 	/**

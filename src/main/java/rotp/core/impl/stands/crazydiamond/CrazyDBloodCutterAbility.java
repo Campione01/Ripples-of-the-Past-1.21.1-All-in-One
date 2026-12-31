@@ -18,6 +18,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import net.minecraft.util.Mth;
@@ -87,7 +88,7 @@ public class CrazyDBloodCutterAbility extends StandEntityAbility {
 				float inaccuracy = performer instanceof StandEntity stand
 						? stand.getProjectileInaccuracy(SHOT_INACCURACY)
 						: SHOT_INACCURACY;
-				cutter.shootFromRotation(user, SHOT_VELOCITY, inaccuracy);
+				cutter.shootFromRotation(ActionTargetRange.standLooker(user), SHOT_VELOCITY, inaccuracy);
 				addProjectileWithStandStats(cutter);
 				// 1.16 StandEntityTask paid after the shot and ignored the result: a short bar just drops to 0
 				StandAbilityStamina.consume(ability, StandPower.get(user), STAMINA_COST, false);
