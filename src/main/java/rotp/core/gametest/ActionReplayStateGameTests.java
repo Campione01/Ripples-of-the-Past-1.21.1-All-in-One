@@ -22,6 +22,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.phys.Vec3;
@@ -41,7 +42,22 @@ public final class ActionReplayStateGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aBarrageInProgressGoesOnWhereItWasOnAnotherStand(GameTestHelper helper) {
+		replayABarrage(helper, new ArrayList<>());
+	}
+
+	// a batch of its own: with a nearer player in the level the game would leave the zombies alone anyway
+	@GameTest(template = "empty", batch = "a_far_cells_player_takes_no_creature", timeoutTicks = 40)
+	public static void aPlayerOfAFarCellTakesTheStandUsersOfThisOneNotAway(GameTestHelper helper) {
+		Vec3 far = Vec3.atCenterOf(helper.absolutePos(new BlockPos(2, 2 + 200, 1)));
+		ServerPlayer player = GameTestPlayers.addServerPlayer(helper, "far-cells-player", far, packet -> {});
+		player.setNoGravity(true);
 		List<Runnable> close = new ArrayList<>();
+		close.add(player::discard);
+		replayABarrage(helper, close);
+	}
+
+	/** @param close run at the end, also after a failure */
+	private static void replayABarrage(GameTestHelper helper, List<Runnable> close) {
 		try {
 			StandPower from = standUser(helper, 1, close);
 			StandPower to = standUser(helper, 3, close);

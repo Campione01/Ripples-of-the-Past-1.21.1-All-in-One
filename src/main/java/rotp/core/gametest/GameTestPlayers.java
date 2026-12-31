@@ -77,7 +77,8 @@ public final class GameTestPlayers {
 	/**
 	 * Takes a player a fixture had added back out of the level, with the Stand it summoned, when the fixture's setup
 	 * fails: a server player left in the level makes Mob.checkDespawn discard every non-persistent monster more than
-	 * 128 blocks from it on its first tick, in every later test.
+	 * 128 blocks from it on its first tick, in every later test (of an add-on's own kinds; {@link GameTestCreatures} keeps
+	 * the others).
 	 */
 	public static void discardAfterFailedSetup(Player user) {
 		StandPower power = StandPower.get(user);
