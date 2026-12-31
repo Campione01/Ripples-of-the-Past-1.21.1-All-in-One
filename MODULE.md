@@ -206,6 +206,7 @@ Pitfalls:
 
 ## Resolve, arrow, disc and clothes ("mechanics", "item")
 - `ResolveCounter`; `StandArrowItem` with `StandVirusActualEffect`; `StandDiscItem`.
+- `ArrowStandCount`: the number in an Arrow's tooltip. The client asks for it while the tooltip shows, the server counts what the draw would draw from; until the first answer the line is left out.
 - `ClothesItem`, `EntityClothesInventory`: what is worn. `ClothesSet`, `StoryCharacter`, `StoryPart`: data packs, "data/<namespace>/ripples_clothes". `ClothesArmorPriority`: clothes or armor. `ClothesLookPolicies` ("api/client/render"): whose clothes a disguise wears, and which lie under a suit and are not drawn. `SewingMachineBlock`, `MannequinEntity`.
 - `SimpleTagKey`, `SimpleTagLoader`: the mod's own tags, "data/<namespace>/ripples_tags", among them what an arrow can give.
 

@@ -762,6 +762,91 @@ public final class CreatureTurningGameTests {
 		});
 	}
 
+	// ---- one creature in two notes of its place, as what it was and as what it has become
+
+	@GameTest(template = "empty", timeoutTicks = 2 * AreaHistoryGameTests.WAIT_TICKS, batch = BATCH + "two_notes_again")
+	public static void whoTurnedAgainAndDiedComesBackWithTheNoteOfTheFirstTurn(GameTestHelper helper) {
+		notedTwice(helper, notes -> notes.test.goBackTo(notes.beforeTheTurn, () -> {
+			helper.assertTrue(notes.test.scene.level.getEntity(notes.skeletonId) instanceof Skeleton, "Setup: the turn is not taken back");
+			Stray again = ((Skeleton) notes.test.scene.level.getEntity(notes.skeletonId)).convertTo(EntityType.STRAY, true);
+			notes.whenDead(again, () -> notes.write(notes.ofTheStray, () -> notes.requireOnly(notes.stray.getUUID())));
+		}));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 2 * AreaHistoryGameTests.WAIT_TICKS, batch = BATCH + "two_notes_both")
+	public static void whoCameBackWithOneNoteDoesNotComeAgainWithTheOther(GameTestHelper helper) {
+		notedTwice(helper, notes -> notes.whenDead(notes.stray, () -> notes.write(notes.ofTheSkeleton, () -> {
+			helper.assertTrue(notes.test.scene.level.getEntity(notes.skeletonId) instanceof Skeleton, "Setup: the skeleton is not back");
+			notes.write(notes.ofTheStray, () -> notes.requireOnly(notes.skeletonId));
+		})));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 2 * AreaHistoryGameTests.WAIT_TICKS, batch = BATCH + "two_notes_alive")
+	public static void whoseDeathWasTakenBackDoesNotComeWithANoteAsWell(GameTestHelper helper) {
+		notedTwice(helper, notes -> {
+			long alive = notes.test.scene.level.getGameTime() - 1;
+			notes.whenDead(notes.stray, () -> notes.test.goBackTo(alive, () -> {
+				helper.assertTrue(notes.test.scene.level.getEntity(notes.stray.getUUID()) instanceof Stray, "Setup: the stray is not back");
+				notes.write(notes.ofTheSkeleton, () -> notes.requireOnly(notes.stray.getUUID()));
+			}));
+		});
+	}
+
+	private record TwoNotes(CreatureTurningGameTests test, UUID skeletonId, UUID ofTheSkeleton, long beforeTheTurn, Stray stray,
+			UUID ofTheStray) {
+		// a body lies for 20 ticks before the game takes it away
+		private static final int DEATH_TICKS = 25;
+
+		void whenDead(Stray stray, Runnable then) {
+			stray.kill();
+			test.helper.runAfterDelay(DEATH_TICKS, () -> {
+				test.helper.assertTrue(stray.getRemovalReason() == Entity.RemovalReason.KILLED, "Setup: the stray is " + stray);
+				then.run();
+			});
+		}
+
+		void write(UUID note, Runnable then) {
+			AreaHistoryGameTests.atSafePoint(test.scene, () -> {
+				AreaWritten written = AreaHistory.planNote(test.scene.server, note, AreaRules.NONE).write(AreaHistoryGameTests.label());
+				test.helper.assertTrue(written.written() || written.refusal() == AreaRefusal.NOTHING_TO_CHANGE,
+						"Setup: the noted place is not written: " + written);
+			}, then);
+		}
+
+		/** The creature is there once, as the one with this id, and the scene is over. */
+		void requireOnly(UUID body) {
+			List<Skeleton> skeletons = test.scene.level.getEntitiesOfClass(Skeleton.class, test.around());
+			List<Stray> strays = test.scene.level.getEntitiesOfClass(Stray.class, test.around());
+			List<Entity> there = new ArrayList<>(skeletons);
+			there.addAll(strays);
+			there.forEach(Entity::discard);
+			test.helper.assertTrue(there.size() == 1 && there.getFirst().getUUID().equals(body), "The creature is there as " + there);
+			test.helper.succeed();
+		}
+	}
+
+	private static void notedTwice(GameTestHelper helper, Consumer<TwoNotes> then) {
+		CreatureTurningGameTests test = new CreatureTurningGameTests(helper);
+		WorldHistoryScene scene = test.scene;
+		scene.afterTest(() -> {
+			AreaHistoryGameTests.ours(AreaHistory.writes(scene.server)).forEach(id -> AreaHistory.forgetWrite(scene.server, id));
+			AreaHistoryGameTests.ours(AreaHistory.notes(scene.server)).forEach(id -> AreaHistory.forgetNote(scene.server, id));
+		});
+		ServerPlayer watcher = scene.player(2.5, 2.0, 2.5);
+		Skeleton skeleton = test.mob(EntityType.SKELETON, 1);
+		skeleton.setNoGravity(true);
+		// a note keeps nobody whom the game takes away by itself
+		skeleton.setPersistenceRequired();
+		AreaMomentGameTests.whenRemembered(scene, watcher, () -> {
+			UUID ofTheSkeleton = AreaHistoryGameTests.note(scene, AreaMomentGameTests.shapeOf(scene));
+			long before = scene.level.getGameTime();
+			Stray stray = skeleton.convertTo(EntityType.STRAY, true);
+			stray.setNoGravity(true);
+			helper.runAfterDelay(AreaMomentGameTests.LONGEST_BEAT_TICKS + 1, () -> then.accept(new TwoNotes(test, skeleton.getUUID(),
+					ofTheSkeleton, before, stray, AreaHistoryGameTests.note(scene, AreaMomentGameTests.shapeOf(scene)))));
+		});
+	}
+
 	private AreaPlan planTo(long gameTime) {
 		return AreaHistory.planMoment(scene.level, AreaMomentGameTests.shapeOf(scene), (int) (scene.level.getGameTime() - gameTime),
 				AreaRules.NONE);

@@ -129,10 +129,12 @@ public final class GuardInView {
 	 * the user looks up they leave the skill bar's ground as well.
 	 *
 	 * @param haveStruck their windup is over; before it nothing has to be seen of them yet
+	 * @param skillBar what lies behind each of the bar's rows, empty without one
 	 */
-	public static List<Move> ofBlow(ArmsModePlace place, List<Arm> arms, boolean haveStruck) {
+	public static List<Move> ofBlow(ArmsModePlace place, List<Arm> arms, boolean haveStruck, List<Part> skillBar) {
 		GuardInView view = new GuardInView(place, arms);
 		view.mayCoverCrosshair = true;
+		view.skillBar = skillBar;
 		boolean shows = false;
 		for (int i = 0; i < arms.size(); i++) shows |= view.reaches(i, IN_THE_PICTURE);
 		boolean moved = haveStruck && !shows && view.towardsTheirSpots();
@@ -141,11 +143,13 @@ public final class GuardInView {
 	}
 
 	private boolean mayCoverCrosshair;
+	private List<Part> skillBar = List.of();
 
 	/**
 	 * Each arm before the skill bar moves down and to the left in the view, as large as it is, until the bar's ground is free
-	 * (R778 #959); less to the left, or to the right, where it would not be seen any more. The whole of it from
-	 * {@link #WHOLLY_OFF_THE_BAR_DEGREES} up; level and below, blows stay as they are.
+	 * (R778 #959); less to the left, or to the right, where it would not be seen any more, and not at all where a bar fills so
+	 * much of a small screen that no way is left. The whole of it from {@link #WHOLLY_OFF_THE_BAR_DEGREES} up; level and below,
+	 * blows stay as they are.
 	 */
 	private boolean offTheSkillBar() {
 		float share = Mth.clamp(-place.lookXRot() / WHOLLY_OFF_THE_BAR_DEGREES, 0, 1);
@@ -186,7 +190,28 @@ public final class GuardInView {
 			else clear = middle;
 		}
 		place.leftAndUpInView(left * clear, -clear, shifts[arm]).add(fitted);
-		return !isBeforeTheSkillBar(arm) && reaches(arm, SEEN, SIDE);
+		return !isBeforeTheSkillBar(arm) && reaches(arm, SEEN, SIDE) && largestFaceInThePicture(arm) >= SLIVER;
+	}
+
+	/** As a share of the {@link #PICTURE}. */
+	private float largestFaceInThePicture(int arm) {
+		float largest = 0;
+		Vector3f[] box = newBox();
+		for (Vector3f[] at : arms.get(arm).boxes) {
+			see(at, arm, box);
+			if (outside(box, PICTURE)) continue;
+			for (int[] face : FACES) {
+				List<Vector3f> left = cut(box, face, PICTURE);
+				float twice = 0;
+				for (int i = 0; i < left.size(); i++) {
+					Vector3f from = left.get(i);
+					Vector3f to = left.get((i + 1) % left.size());
+					twice += (from.x * to.y - to.x * from.y) / (from.z * to.z);
+				}
+				largest = Math.max(largest, Math.abs(twice) / 2);
+			}
+		}
+		return largest / Mth.square(2 * SIDE);
 	}
 
 	private List<Move> moves() {
@@ -263,21 +288,26 @@ public final class GuardInView {
 	private static final float NO_TOP = 1000;
 
 	/** A part of the view, its edges over distance; to the left is positive, as in {@link ArmsModePlace#inView}. */
-	private record Part(float bottom, float top, float right, float left) {}
-
-	private static final Part IN_THE_PICTURE = new Part(INSIDE, -LOWER_EDGE, -SIDE, SIDE);
-	/** Where the skill bar stands unless its user has moved it: its mouse rows, and its own row with six skills. */
-	private static final Part MOUSE_ROWS = groundOfHud(83, 68, 155);
-	private static final Part SKILL_ROW = groundOfHud(178, 168, 198);
-
-	/** From the screen's left edge so far to the right, in GUI pixels of a screen of 1920 by 1200 at GUI scale 3. */
-	private static Part groundOfHud(int right, int top, int bottom) {
-		float half = 200;
-		return new Part(LOWER_EDGE * (bottom / half - 1), LOWER_EDGE * (top / half - 1), -LOWER_EDGE * (320 - right) / half, WIDE);
+	public record Part(float bottom, float top, float right, float left) {
+		/** What lies behind a box of the HUD, all in GUI pixels, x from the screen's left edge and y from its upper one. */
+		public static Part behind(int left, int top, int right, int bottom, int screenWidth, int screenHeight) {
+			float half = screenHeight / 2F;
+			float middle = screenWidth / 2F;
+			return new Part(LOWER_EDGE * (bottom / half - 1), LOWER_EDGE * (top / half - 1),
+					-LOWER_EDGE * (middle - right) / half, -LOWER_EDGE * (middle - left) / half);
+		}
 	}
 
+	private static final Part IN_THE_PICTURE = new Part(INSIDE, -LOWER_EDGE, -SIDE, SIDE);
+	private static final Part PICTURE = new Part(LOWER_EDGE, -LOWER_EDGE, -SIDE, SIDE);
+	/** A smaller share of the picture is no more than a sliver of an arm. */
+	private static final float SLIVER = 0.01F;
+
 	private boolean isBeforeTheSkillBar(int arm) {
-		return reaches(arm, MOUSE_ROWS) || reaches(arm, SKILL_ROW);
+		for (Part row : skillBar) {
+			if (reaches(arm, row)) return true;
+		}
+		return false;
 	}
 
 	/**
@@ -290,13 +320,18 @@ public final class GuardInView {
 			see(at, arm, box);
 			if (outside(box, part)) continue;
 			for (int[] face : FACES) {
-				List<Vector3f> left = new ArrayList<>(8);
-				for (int corner : face) left.add(box[corner]);
-				for (int edge = 0; edge < EDGES && !left.isEmpty(); edge++) left = cut(left, edge, part);
-				if (!left.isEmpty()) return true;
+				if (!cut(box, face, part).isEmpty()) return true;
 			}
 		}
 		return false;
+	}
+
+	/** What of that face lies in the part of the view, round its corners; empty for nothing. */
+	private static List<Vector3f> cut(Vector3f[] box, int[] face, Part part) {
+		List<Vector3f> left = new ArrayList<>(8);
+		for (int corner : face) left.add(box[corner]);
+		for (int edge = 0; edge < EDGES && !left.isEmpty(); edge++) left = cut(left, edge, part);
+		return left;
 	}
 
 	/** Corners of a box's faces, round each. */

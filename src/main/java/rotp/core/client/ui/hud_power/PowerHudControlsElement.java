@@ -188,6 +188,8 @@ public class PowerHudControlsElement extends HudElement {
 		// warnings stay tied to an open HUD
 		if (shown.hudOpen()) this.updateWarnings(mc.player);
 		this.placeWarnings(font, guiGraphics.guiWidth());
+		rowsOnScreen = SkillBarHiding.isHidden() ? List.of() : rowBounds(font.lineHeight).stream()
+				.map(row -> placement().toScreen(new HudBox(row.left(), row.top(), row.width(), row.height()))).toList();
 		// XXX (controls HUD) update size
 		// under a selection wheel or hidden by the player only the drawing stops: the keys' state above and the bar's room in
 		// the layout stay
@@ -298,6 +300,12 @@ public class PowerHudControlsElement extends HudElement {
 				UiLook.classic());
 	}
 	@Nullable private HudBox drawnBox;
+	private List<HudBox> rowsOnScreen = List.of();
+
+	/** Where the bar's rows stood on the screen in the last frame that had it, one box each; empty before the first and while the player hides it. */
+	public List<HudBox> rowsOnScreen() {
+		return rowsOnScreen;
+	}
 
 	/** What the bar covered when it last drew: its rows and the warnings, at its default place. */
 	@Override

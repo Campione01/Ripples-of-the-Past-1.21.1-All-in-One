@@ -18,7 +18,6 @@ import rotp.core.api.stand.StandVirusMobGivers;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
-import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModEntityTypes;
@@ -28,7 +27,6 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.network.s2c.ItemBreakVisualsPacket;
-import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandAwakening.AwakeningStage;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -540,17 +538,9 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     // The full list filled the screen once many add-on Stands were installed (owner, 2026-12-02): show only how
     // many Stands the arrow can give this player.
     public static void addStandNamesToTooltip(List<Component> tooltipComponents, TooltipContext context) {
-        Player player = ClientProxy.getClientPlayer();
-        if (player != null) {
-            // client side: the server's synced ban list; Stands outside the player's assign_stand list are left out
-            List<ResourceLocation> assigned = PlayerStandAssignmentConfig.getAssignedStands(player);
-            long count = StandUtil.standsForPlayerArrow(true)
-                    .map(StandInstance::new)
-                    .filter(stand -> assigned == null || assigned.contains(stand.getStandId()))
-                    .count();
-            tooltipComponents.add(Component.translatable("jojo.arrow.stand_pool_count", count)
-                    .withStyle(ChatFormatting.GRAY));
-        }
+        if (ClientProxy.getClientPlayer() == null) return;
+        ClientProxy.lookAtArrowStandCount().ifPresent(count -> tooltipComponents.add(
+                Component.translatable("jojo.arrow.stand_pool_count", count).withStyle(ChatFormatting.GRAY)));
     }
 
     // 1.16: the least_taken / not_taken line, shown only on multiplayer

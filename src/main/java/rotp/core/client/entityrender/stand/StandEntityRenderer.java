@@ -24,6 +24,7 @@ import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.shader.StandSurfaceDraw;
+import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
@@ -40,6 +41,7 @@ import rotp.core.client.entityrender.stand.StandEntityRenderState.ObstructionRen
 import rotp.core.compat.v1_21_4.renderstate.ArmedEntityRenderState;
 import rotp.core.compat.v1_21_4.renderstate.LivingEntityRenderState;
 import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
+import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -142,6 +144,7 @@ public class StandEntityRenderer<
 		renderState.armsGlide = renderState.armsPlace != null ? entity.clientStuff.armsGlide : null;
 		renderState.armsBlow = renderState.armsPlace != null && entity.clientStuff.armsModePose.isBlow();
 		renderState.armsHaveStruck = renderState.armsPlace != null && entity.clientStuff.armsModePose.hasStruck();
+		renderState.skillBar = renderState.armsBlow && renderState.armsPlace.ownView() ? skillBar() : List.of();
 		renderState.leftArmNeedsLook = renderState.armsPlace != null && entity.clientStuff.armsModePose.needsLook(HumanoidArm.LEFT);
 		renderState.rightArmNeedsLook = renderState.armsPlace != null && entity.clientStuff.armsModePose.needsLook(HumanoidArm.RIGHT);
 		renderState.armsRestFromBarrage = renderState.armsPlace != null && entity.clientStuff.armsModePose.isBarrage()
@@ -169,6 +172,17 @@ public class StandEntityRenderer<
 		return new ArmsModePlace(scale[0] * own, scale[1] * own, entity.offsetFromUser.armsOnlyIdleOffset,
 				(float) eyeHeight / entity.getScale(), user.getViewXRot(partialTick), entity.clientStuff.armsModePose.isGuard(),
 				ClassicStandObstruction.seenThroughItsUsersEyes(entity), guardStaysLow(), entity.clientStuff.armsModePose.isGuardWithoutLook());
+	}
+
+	/** By the HUD's last frame, so with the place and the size its user has given the bar. */
+	private static List<GuardInView.Part> skillBar() {
+		PowerHud.AbilityHud hud = PowerHud.abilityHUDInstance;
+		if (hud == null) {
+			return List.of();
+		}
+		Window window = Minecraft.getInstance().getWindow();
+		return hud.controls.rowsOnScreen().stream().map(row -> GuardInView.Part.behind(row.x(), row.y(), row.right(), row.bottom(),
+				window.getGuiScaledWidth(), window.getGuiScaledHeight())).toList();
 	}
 
 	/** What its user's settings leave of the Stand in the user's own first-person view. */

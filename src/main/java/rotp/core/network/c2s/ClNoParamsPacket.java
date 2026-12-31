@@ -14,6 +14,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.impl.powers.hamon.entity.LeavesGliderEntity;
 import rotp.core.mechanics.clothes.container.PlayerClothesMenu;
+import rotp.core.mechanics.standarrow.ArrowStandCount;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -168,9 +169,15 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 				}
 				return;
 			}
+			if (payload.packetType == PacketType.ASK_ARROW_STAND_COUNT) {
+				if (player instanceof ServerPlayer serverPlayer) {
+					ArrowStandCount.answer(serverPlayer);
+				}
+				return;
+			}
 			if (EntityTimeRates.isPersonallyFrozen(player)) return;
 			switch (payload.packetType) {
-				case ARMS_MODE_ENDED -> {}
+				case ARMS_MODE_ENDED, ASK_ARROW_STAND_COUNT -> {}
 				case SUMMON_STAND, STAND_CANCEL_ACTION -> {
 					// Both commands can recall an idle Stand.
 					if (TimeStopRestrictions.blocksStandInput(player)) return;
@@ -215,7 +222,9 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		OPEN_CLOTHES,
 		STAND_CANCEL_ACTION,
 		/** The arms' mode, which the client alone keeps, is over ({@link StandPower#onArmsModeEnded}). */
-		ARMS_MODE_ENDED
+		ARMS_MODE_ENDED,
+		/** The player looks at an Arrow's tooltip ({@link ArrowStandCount}). */
+		ASK_ARROW_STAND_COUNT
 	}
 
 	@Override
