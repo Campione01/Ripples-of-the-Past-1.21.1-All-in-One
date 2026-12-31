@@ -1,5 +1,7 @@
 #version 150
 
+#moj_import <jojo_ripples:outline_stretch.glsl>
+
 // The steps of OutlineField: which pixel of the mask is nearest to this texel's middle.
 // uJump 0, the first step: of the pixels the texel covers. It covers several, and a rod one pixel wide must not fall
 // between two texels.
@@ -14,10 +16,22 @@ uniform vec2 uFieldSize;
 // The drawn part of the field in texels, from the first to one past the last: what lies outside is of another body.
 uniform vec4 uPart;
 uniform float uJump;
+// Where the effect reaches farther, y up; 0 for one that reaches as far on every side.
+uniform vec2 uTrail;
 
 out vec4 fragColor;
 
 const float MASK_THRESHOLD = 0.05;
+
+// The square of the distance the pixels are compared by.
+float measured(vec2 toPixel) {
+    float squared = dot(toPixel, toPixel);
+    if (uTrail != vec2(0.0)) {
+        float stretch = stretchToward(-toPixel, uTrail);
+        squared /= stretch * stretch;
+    }
+    return squared;
+}
 
 void main() {
     vec2 pixels = uMaskSize / uFieldSize;
@@ -39,8 +53,7 @@ void main() {
                 if (found.x < 0.5) {
                     continue;
                 }
-                vec2 away = found - 0.5 - middle;
-                float squared = dot(away, away);
+                float squared = measured(found - 0.5 - middle);
                 if (squared < best) {
                     best = squared;
                     place = found;
@@ -61,8 +74,7 @@ void main() {
                 if (max(mask.a, max(mask.r, max(mask.g, mask.b))) < MASK_THRESHOLD) {
                     continue;
                 }
-                vec2 away = vec2(x, y) + 0.5 - middle;
-                float squared = dot(away, away);
+                float squared = measured(vec2(x, y) + 0.5 - middle);
                 if (squared < best) {
                     best = squared;
                     place = vec2(x, y) + 1.0;

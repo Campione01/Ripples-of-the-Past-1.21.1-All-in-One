@@ -253,11 +253,24 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(fragment, "constintRAYS=" + StandAuraMaskCompositor.RAYS + ";constfloatRAY_STEP=0.16/48.0;");
         check(StandAuraMaskCompositor.RAY_STEP == 0.16F / 48.0F, "the reads along rays are reckoned with another step");
         require(fragment, "if(distanceToMask>WIDEST){discard;}");
-        require(fragment, "floatshellPosition=min(auraWidth+edgeWarp,WIDEST-antiAlias);"
-                + "if(uTrail!=vec2(0.0)){shellPosition=min((auraWidth+edgeWarp)*stretch,WIDEST-antiAlias);}");
+        require(fragment, "floatshellPosition=min(auraWidth+edgeWarp,widest-antiAlias);");
         // no farther than the trail is long, which StandAuraMotion.longest leaves room for
-        require(fragment, "floatstretch=1.0;if(uTrail!=vec2(0.0)){vec2outward=vUv*uMaskSize-(vec2(nearest)+0.5);"
-                + "floatalong=dot(outward/max(length(outward),0.5),uTrail);stretch+=along>0.0?along:along*TRAIL_FRONT;");
+        require(fragment, "floatwidest=WIDEST;if(uTrail!=vec2(0.0)){");
+        require(fragment, "widest/=1.0+length(uTrail);");
+        // the nearest pixel, the rays and the distance drawn by go by one stretch, or the band is cut between two limbs
+        String stretch = compact(read(root, "src/main/resources/assets/jojo_ripples/shaders/include/outline_stretch.glsl"));
+        require(stretch, "floatalong=dot(outward,trail)/max(length(outward),0.5);return1.0+(along>0.0?along:along*TRAIL_FRONT);");
+        String outline = compact(read(root, "src/main/resources/assets/jojo_ripples/shaders/core/mask_outline.fsh"));
+        for (String shader : new String[] {fragment, outline}) {
+            require(shader, "#moj_import<jojo_ripples:outline_stretch.glsl>");
+        }
+        require(outline, "if(uTrail!=vec2(0.0)){floatstretch=stretchToward(-toPixel,uTrail);squared/=stretch*stretch;}");
+        require(outline, "floatsquared=measured(found-0.5-middle);");
+        require(outline, "floatsquared=measured(vec2(x,y)+0.5-middle);");
+        require(fragment, "if(uTrail!=vec2(0.0)){distanceToMask/=stretchToward(vUv*uMaskSize-(nearestPlace-0.5),uTrail);}");
+        require(fragment, "stretch=stretchToward(-vec2(cos(angle),sin(angle)),uTrail);");
+        require(fragment, "while(before<min(uRaysReach,best*stretch)){");
+        require(fragment, "found/=stretch;if(found<best){");
         require(fragment, "floatspikePulse=(mix(0.012,0.020,chaos)*tongue1+mix(0.010,0.018,chaos)*tongue2"
                 + "+mix(0.008,0.016,chaos)*tongue3)*uAuraThickness;");
         require(fragment, "floatauraWidth=mix(uBaseAuraWidth,uBaseAuraWidth*0.80,chaos)"
@@ -791,7 +804,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         while (set.find()) {
             require(json, "\"name\": \"" + set.group(1) + "\"");
         }
-        requireOrder(fragment, "float shellPosition = min(auraWidth + edgeWarp, WIDEST - antiAlias);", "if (uLook.x > 0.0) {",
+        requireOrder(fragment, "float shellPosition = min(auraWidth + edgeWarp, widest - antiAlias);", "if (uLook.x > 0.0) {",
                 "float outerMask = 1.0 - smoothstep(");
         requireOrder(fragment, "float innerRimAlpha = rim * uRimAlpha;", "if (uLook != vec3(0.0)) {",
                 "vec3 auraInnerColor = mix(");
@@ -1128,7 +1141,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         // The band gets its outline from EntityMaskCompositeContext.findOutline; without it the shells are drawn.
         require(fragment, "uniform sampler2D uNearestTex;");
         require(compact(compositor), "||!mist&&!EntityMaskCompositeContext.canFindOutline()");
-        require(compact(compositor), "if(!mist&&raysReach<=0.0F){context.findOutline();}context.draw(");
+        require(compact(compositor), "if(!mist&&raysReach<=0.0F){context.findOutline(trail[0],trail[1]);}context.draw(");
         require(fragment, "uniform sampler2D uSceneDepthTex;");
         require(fragment,
                 "vec2 relativeScale = max(");

@@ -391,7 +391,7 @@ public final class StandAuraMotionSmokeTest {
         NotedShader shader = allocate(NotedShader.class);
         shader.values = new TreeMap<>();
         StandAuraShaders.applyCompositeUniforms(shader, context, drawing, 0x8C6BE0, 0.75F,
-                StandAuraMaskCompositor.bandReach(drawing, 1.3F, BLOCK_SCALE));
+                StandAuraMaskCompositor.bandReach(drawing, 1.3F, BLOCK_SCALE), StandAuraMaskCompositor.trail(context, drawing));
         return shader.values;
     }
 
