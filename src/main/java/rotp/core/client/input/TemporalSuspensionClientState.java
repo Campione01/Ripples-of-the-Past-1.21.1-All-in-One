@@ -106,7 +106,7 @@ public final class TemporalSuspensionClientState {
 		}
 		for (List<AbilityControlsEntry> byInputMethod : entries.values()) {
 			for (AbilityControlsEntry entry : byInputMethod) {
-				Power<?> power = ClientPowerCache.getPower(entry.powerClass());
+				Power<?> power = ClientPowerCache.getPower(entry.moveId());
 				Ability base = power != null ? power.getAbility(entry.abilityName()) : null;
 				if (!(base instanceof TemporalSuspensionInput temporal)) {
 					continue;

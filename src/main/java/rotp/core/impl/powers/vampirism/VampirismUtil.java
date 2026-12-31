@@ -118,14 +118,18 @@ public final class VampirismUtil {
 		}
 
 		VampirismData vampirism = power.getCurTypeData(ModPlayerPowers.VAMPIRISM).orElse(null);
-		PillarmanData pillarman = power.getCurTypeData(ModPlayerPowers.PILLAR_MAN).orElse(null);
-		BloodEconomy blood = null;
+		PillarmanData pillarman = power.getCurTypeData(ModPlayerPowers.PILLAR_MAN)
+				.filter(data -> data.getEvolutionStage() > 1).orElse(null);
+		BloodEconomy blood = vampirism != null ? VampirismState.get(entity).blood() : null;
+		// who is both heals on the vampire's blood, and once that is out on the Pillar Man's energy
+		if (blood != null && blood.current() <= 0.0F && pillarman != null) {
+			blood = null;
+		}
 		float available;
-		if (vampirism != null) {
-			blood = VampirismState.get(entity).blood();
+		if (blood != null) {
 			available = blood.current();
 		}
-		else if (pillarman != null && pillarman.getEvolutionStage() > 1) {
+		else if (pillarman != null) {
 			available = pillarman.getEnergy();
 		}
 		else {

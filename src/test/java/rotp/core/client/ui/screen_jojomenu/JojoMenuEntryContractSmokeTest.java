@@ -67,13 +67,18 @@ public final class JojoMenuEntryContractSmokeTest {
 		String category = read(menuPackage.resolve("TabCategory.java"));
 		String controlScreen =
 				read(menuPackage.resolve("ControlSchemeScreen.java"));
-		check(tab.contains("JojoMenuTabs.getPowerForMenu(powerClass)"),
+		check(between(menuTabs, "static List<Power<?>> powersForMenu(", "static boolean hasPowerForMenu(")
+						.contains("getPowerForMenu(powerClass)")
+				&& between(menuTabs, "static boolean hasPowerForMenu(", "private static void logControlsFallback(")
+						.contains("powersForMenu(powerClass)"),
+				"the menu's questions about held powers must use the resilient menu lookup");
+		check(tab.contains("JojoMenuTabs.hasPowerForMenu(powerClass, powerType)"),
 				"tab activation must use the resilient menu lookup");
 		check(category.contains(
-				"JojoMenuTabs.getPowerForMenu(powerClass)"),
+				"JojoMenuTabs.hasPowerForMenu(powerClass, powerType)"),
 				"category activation must use the resilient menu lookup");
 		check(controlScreen.contains(
-				"JojoMenuTabs.getPowerForMenu(powerClass)"),
+				"JojoMenuTabs.powersForMenu(powerClass)"),
 				"controls screen must tolerate a stale cache");
 
 		String standInfoScreen = read(root.resolve(

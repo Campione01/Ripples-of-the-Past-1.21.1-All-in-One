@@ -203,15 +203,16 @@ final class ConfigChecklistScreen extends PaperDialog {
 			marked.setScrollAmount(scroll);
 		}
 		else if (ticks != null) {
-			ticks.setItems(shown.stream().map(ConfigChecklistScreen::row).toList());
+			ticks.setItems(shown.stream().map(this::row).toList());
 			ticks.setScrollAmount(scroll);
 		}
 	}
 
-	private static PaperChecklist.Item row(Item item) {
-		Component detail = item.offered() ? Component.literal(item.id()) : Component.translatable(TEXT + "checklist.gone");
+	private PaperChecklist.Item row(Item item) {
+		String id = checklist.shownId(item);
+		Component detail = item.offered() ? Component.literal(id) : Component.translatable(TEXT + "checklist.gone");
 		return new PaperChecklist.Item(item.id(), Component.literal(shownName(item)), detail, !item.offered(),
-				PaperChecklist.iconOf(item.icon(), item.id()), null);
+				PaperChecklist.iconOf(item.icon(), id), null);
 	}
 
 	private void save() {

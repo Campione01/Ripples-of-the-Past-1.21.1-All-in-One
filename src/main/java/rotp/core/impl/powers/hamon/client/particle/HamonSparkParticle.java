@@ -1,7 +1,5 @@
 package rotp.core.impl.powers.hamon.client.particle;
 
-import rotp.core.init.ModParticles;
-
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.CritParticle;
 import net.minecraft.client.particle.Particle;
@@ -30,16 +28,22 @@ public class HamonSparkParticle extends CritParticle {
 	}
 
 
+	/**
+	 * A Hamon spark for a user of another size. A spark of an add-on's (HamonForm#spark) grows with it when its provider
+	 * asks {@link #scaleOf}. Client.
+	 */
 	// TrackingEmitter keeps the options for every tick. Keep the registered type for provider lookup,
 	// and carry the attacker's scale on the client only, independently of spark count and sound.
 	public static ParticleOptions scaled(ParticleOptions particle, float scale) {
-		if (scale != 1.0F && particle instanceof SimpleParticleType type
-				&& (type == ModParticles.HAMON_SPARK.get() || type == ModParticles.HAMON_SPARK_BLUE.get()
-						|| type == ModParticles.HAMON_SPARK_RED.get() || type == ModParticles.HAMON_SPARK_YELLOW.get()
-						|| type == ModParticles.HAMON_SPARK_SILVER.get())) {
+		if (scale != 1.0F && particle instanceof SimpleParticleType type && !(type instanceof ScaledSparkOptions)) {
 			return new ScaledSparkOptions(type, scale);
 		}
 		return particle;
+	}
+
+	/** The size {@link #scaled} gave these options; 1 for any others. */
+	public static float scaleOf(ParticleOptions particle) {
+		return particle instanceof ScaledSparkOptions scaled ? scaled.scale : 1.0F;
 	}
 
 	private static final class ScaledSparkOptions extends SimpleParticleType {

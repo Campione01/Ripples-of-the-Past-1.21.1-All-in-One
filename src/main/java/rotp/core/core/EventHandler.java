@@ -35,6 +35,7 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -71,7 +72,6 @@ import rotp.core.impl.powers.hamon.abilities.HamonSendoWaveKickAbility;
 import rotp.core.impl.powers.hamon.abilities.HamonSnakeMufflerAbility;
 import rotp.core.impl.powers.vampirism.abilities.VampirismFreezeAbility;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
-import rotp.core.impl.powers.zombie.ZombieData;
 import rotp.core.impl.stands.boyiiman.BoyIIManStandPartTakenEffect;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
 import rotp.core.impl.stands.crazydiamond.CrazyDAngeloRockPunchEffect;
@@ -198,8 +198,7 @@ public class EventHandler {
 		PlayerPower playerPower = PlayerPower.get(entity);
 		float standLeapStrength = standPower != null && standPower.hasPower()
 				&& standPower.isLeapUnlocked() ? standPower.leapStrength() : 0.0F;
-		float playerLeapStrength = playerPower != null && playerPower.hasPower()
-				&& playerPower.isLeapUnlocked() ? playerPower.leapStrength() : 0.0F;
+		float playerLeapStrength = playerPower != null ? playerPower.strongestLeapStrength() : 0.0F;
 		float leapStrength = Math.max(standLeapStrength, playerLeapStrength);
 		if (leapStrength > 0.0F) {
 			event.setDistance(reduceLeapFallDistance(
@@ -731,7 +730,7 @@ public class EventHandler {
 		LivingEntity entity = event.getEntity();
 		MobEffectInstance instance = event.getEffectInstance();
 		if (instance != null && !entity.level().isClientSide()
-				&& (VampirismData.isKeptPassiveEffect(entity, instance) || ZombieData.isKeptPassiveEffect(entity, instance))) {
+				&& PassiveEffects.isKept(entity, instance)) {
 			event.setCanceled(true);
 		}
 	}

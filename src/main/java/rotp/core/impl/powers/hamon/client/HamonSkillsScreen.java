@@ -208,7 +208,8 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 
 		Player player = Minecraft.getInstance().player;
 		HamonData data = player != null ? PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).orElse(null) : null;
-		PlayerPower playerPower = player != null ? PlayerPower.get(player) : null;
+		PlayerPower held = player != null ? PlayerPower.get(player) : null;
+		PlayerPower playerPower = held != null ? held.heldPower(ModPlayerPowers.HAMON.get()) : null;
 		int x = getWindowX(this);
 		int y = getWindowY(this);
 

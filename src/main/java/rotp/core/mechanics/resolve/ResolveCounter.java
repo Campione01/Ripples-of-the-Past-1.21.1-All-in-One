@@ -461,7 +461,7 @@ public class ResolveCounter {
 
 	protected float boostFromGettingAttacked(LivingEntity user) {
 		PlayerPower playerPower = PlayerPower.get(user);
-		if (playerPower != null && playerPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
+		if (playerPower != null && playerPower.holds(ModPlayerPowers.VAMPIRISM)) {
 			// 1.16: a vampire always had half of the missing health boost
 			return BOOST_MISSING_HP_MAX / 2;
 		}
