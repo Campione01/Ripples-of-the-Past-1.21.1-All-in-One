@@ -1063,6 +1063,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		shares.clear();
 		BlockJournal.changed();
+		entities.restored().forEach(back -> session.ledger.idsOf(back.getUUID()).forEach(id -> runtime.goesOnAs(id, back)));
 		session.settleLedger(entities.settled, entities.created);
 		if (session.ofSquare()) {
 			safely("keeping the record of the discs", () -> kept.moveTheRecord(this::dataBefore, this::dataAfter));

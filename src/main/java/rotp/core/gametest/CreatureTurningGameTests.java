@@ -11,6 +11,7 @@ import rotp.core.api.history.AreaHistory;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.history.AreaWritten;
 import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
@@ -649,6 +650,72 @@ public final class CreatureTurningGameTests {
 				stray.discard();
 				helper.succeed();
 			}));
+		});
+	}
+
+	// ---- turned back by one, and by another who marked the turned one
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "back_twice")
+	public static void whomTheWorldTurnedBackIsNotThereBesideTheTurnedOneOfASquare(GameTestHelper helper) {
+		CreatureTurningGameTests test = new CreatureTurningGameTests(helper);
+		WorldHistoryScene scene = test.scene;
+		Skeleton skeleton = test.mob(EntityType.SKELETON, 1);
+		test.give(skeleton, ModStands.THE_WORLD.get());
+		WholeWorldSession world = scene.open("turning_back_first");
+		Mob[] stray = new Mob[1];
+		WholeWorldSession[] square = new WholeWorldSession[1];
+		helper.runAfterDelay(2, () -> stray[0] = skeleton.convertTo(EntityType.STRAY, true));
+		helper.runAfterDelay(3, () -> square[0] = test.markThatStands());
+		helper.runAfterDelay(5, () -> scene.rewind(world, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(7, () -> {
+			scene.rewound();
+			test.goesBackToTheTurnedOne(square[0], skeleton.getUUID(), stray[0].getUUID());
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 2 * AreaHistoryGameTests.WAIT_TICKS, batch = BATCH + "area_back_twice")
+	public static void whomAPlaceTurnedBackIsNotThereBesideTheTurnedOneOfASquare(GameTestHelper helper) {
+		CreatureTurningGameTests test = new CreatureTurningGameTests(helper);
+		WorldHistoryScene scene = test.scene;
+		scene.afterTest(() -> AreaHistoryGameTests.ours(AreaHistory.writes(scene.server))
+				.forEach(id -> AreaHistory.forgetWrite(scene.server, id)));
+		ServerPlayer watcher = scene.player(2.5, 2.0, 2.5);
+		Skeleton skeleton = test.mob(EntityType.SKELETON, 1);
+		test.give(skeleton, ModStands.THE_WORLD.get());
+		AreaMomentGameTests.whenRemembered(scene, watcher, () -> {
+			Mob stray = skeleton.convertTo(EntityType.STRAY, true);
+			WholeWorldSession square = test.markThatStands();
+			helper.runAfterDelay(2, () -> AreaHistoryGameTests.atSafePoint(scene, () -> {
+				AreaWritten written = AreaHistory.planMoment(scene.level, AreaMomentGameTests.shapeOf(scene),
+						AreaHistory.rememberedTicks(scene.level, AreaMomentGameTests.shapeOf(scene)), AreaRules.NONE)
+						.write(AreaHistoryGameTests.label());
+				helper.assertTrue(written.written(), "Fixture: the place goes back: " + written);
+			}, () -> test.goesBackToTheTurnedOne(square, skeleton.getUUID(), stray.getUUID())));
+		});
+	}
+
+	/** As Requiem's automatic mark, which others' rewinds leave standing. */
+	private WholeWorldSession markThatStands() {
+		return scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_turning_stands"), null,
+				new WholeWorldRequest.Square(scene.level.dimension(), new ChunkPos(scene.at(2, 2, 2)), 1)).surviveRewinds());
+	}
+
+	/** The skeleton is back and leaves the square, whose mark knows it as a stray only. */
+	private void goesBackToTheTurnedOne(WholeWorldSession square, UUID skeletonId, UUID strayId) {
+		helper.assertTrue(scene.level.getEntity(skeletonId) instanceof Skeleton && scene.level.getEntity(strayId) == null,
+				"Fixture: the turn is taken back");
+		Skeleton skeleton = (Skeleton) scene.level.getEntity(skeletonId);
+		skeleton.setNoGravity(true);
+		skeleton.moveTo(WorldHistorySquareGameTests.in(scene, WorldHistorySquareGameTests.farChunk(scene), 8, 8).getBottomCenter());
+		helper.runAfterDelay(2, () -> scene.rewind(square, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(4, () -> {
+			scene.rewound();
+			Entity outThere = scene.level.getEntity(skeletonId);
+			if (outThere != null) outThere.discard();
+			helper.assertTrue(outThere == null && scene.level.getEntity(strayId) instanceof Stray,
+					"the stray of the mark is back: " + scene.level.getEntity(strayId) + ", and no skeleton is out there: " + outThere);
+			requireOnly((LivingEntity) scene.level.getEntity(strayId), ModStands.THE_WORLD.get(), "the stray");
+			helper.succeed();
 		});
 	}
 

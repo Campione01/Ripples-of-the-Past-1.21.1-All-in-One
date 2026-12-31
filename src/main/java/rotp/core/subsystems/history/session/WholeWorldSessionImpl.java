@@ -715,14 +715,13 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	}
 
 	/** A creature goes on as another one: that one is followed as the old one was, and goes back wherever it is by then. */
-	public void turned(Entity from, Entity into) {
-		UUID former = from.getUUID();
+	public void turned(UUID former, Entity into) {
 		UUID uuid = into.getUUID();
-		if (!recording() || from instanceof Player || !EntityImages.concerns(into) || former.equals(uuid)
-				|| !ledger.marked.containsKey(former) && !ledger.created.contains(former)) {
+		UUID atMark = ledger.turned.getOrDefault(former, former);
+		if (!recording() || !EntityImages.concerns(into) || former.equals(uuid)
+				|| !ledger.marked.containsKey(atMark) && !ledger.created.contains(former)) {
 			return;
 		}
-		UUID atMark = ledger.turned.getOrDefault(former, former);
 		if (ledger.marked.containsKey(atMark) && !atMark.equals(uuid) && ledger.turned.put(uuid, atMark) == null) {
 			grow(EntityLedger.BYTES_PER_CREATED);
 		}

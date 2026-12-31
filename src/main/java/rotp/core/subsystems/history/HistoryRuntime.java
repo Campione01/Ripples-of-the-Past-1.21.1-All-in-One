@@ -786,8 +786,18 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	}
 
 	public void turned(Entity from, Entity into) {
-		sampleAll(session -> session.turned(from, into));
+		goesOnAs(from.getUUID(), into);
 		items.turned(from, into);
+	}
+
+	/**
+	 * Tells the whole-world sessions that a creature has another id from here on. Whoever takes a turn back and makes the
+	 * old body again calls it, once that stands: a mark set after the turn knows the creature by the new one only.
+	 *
+	 * @param former the id it had last, whether or not that body is still there
+	 */
+	public void goesOnAs(UUID former, Entity into) {
+		sampleAll(session -> session.turned(former, into));
 	}
 
 	public void chunkEntered(Entity entity) {
