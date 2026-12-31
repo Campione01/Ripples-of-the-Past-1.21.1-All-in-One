@@ -42,6 +42,9 @@ public class StandOffsetFromUser {
 	
 	private Vec3 prevAbsoluteOffset;
 	private int changedTimestamp;
+	/** Where the Stand last stood beside a {@link HeldInPlace} that stayed there, and in which of its ticks. */
+	@Nullable private Vec3 lastBesideHeld;
+	private int besideHeldTimestamp;
 	private boolean lerps = true;
 	/** How far before its user a Stand's arms alone stand (1.16 StandEntity.offsetDefaultArmsOnly). */
 	public static final double ARMS_FORWARD_BLOCKS = 0.15;
@@ -258,10 +261,13 @@ public class StandOffsetFromUser {
 		LivingEntity held = LivingComponentGrab.getEntityGrabbedBy(standEntity);
 		Vec3 besideHeld = held instanceof HeldInPlace inPlace ? inPlace.holderPlace() : null;
 		if (besideHeld != null) {
+			lastBesideHeld = besideHeld;
+			besideHeldTimestamp = standEntity.tickCount;
 			return relativeToAbsolute(besideHeld, Rotations.HEAD, userEntity);
 		}
 		if (grabIdleOffset != null && held != null) {
-			return relativeToAbsolute(grabIdleOffset, Rotations.HEAD, userEntity, standEntity.getUserBroadcastedSettings(), canInvertSide);
+			Vec3 inHand = relativeToAbsolute(grabIdleOffset, Rotations.HEAD, userEntity, standEntity.getUserBroadcastedSettings(), canInvertSide);
+			return held instanceof HeldInPlace ? bringRound(userEntity, inHand) : inHand;
 		}
 		if (lerp && prevAbsoluteOffset == null) {
 			prevAbsoluteOffset = getAbsoluteOffset(userEntity, false);
@@ -279,6 +285,21 @@ public class StandOffsetFromUser {
 		return absoluteOffset;
 	}
 	
+	/**
+	 * What clung to its place and has just come off: the Stand brings it in its hand from there to where a Stand keeps
+	 * whom it holds, on both sides over {@link #LERP_TIME} ticks, in a bow round the user and not through them.
+	 */
+	private Vec3 bringRound(LivingEntity userEntity, Vec3 inHand) {
+		float done = (float) (standEntity.tickCount - besideHeldTimestamp) / LERP_TIME;
+		if (lastBesideHeld == null || done >= 1) {
+			return inHand;
+		}
+		Vec3 from = relativeToAbsolute(lastBesideHeld, Rotations.HEAD, userEntity);
+		float yRot = Mth.rotLerp(done, MathUtil.yRotDegFromVec(from), MathUtil.yRotDegFromVec(inHand));
+		return Vec3.directionFromRotation(0, yRot).scale(Mth.lerp(done, from.horizontalDistance(), inHand.horizontalDistance()))
+				.add(0, Mth.lerp(done, from.y, inHand.y), 0);
+	}
+
 	public static Vec3 relativeToAbsolute(Vec3 relativeVec, Rotations rotations, LivingEntity origin) {
 		return relativeToAbsolute(relativeVec, rotations, origin, Optional.empty());
 	}
