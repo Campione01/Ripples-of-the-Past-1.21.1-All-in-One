@@ -62,6 +62,8 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	boolean armsBlow;
 	/** {@link rotp.core.client.entityanim.ArmsModePose#hasStruck}. */
 	boolean armsHaveStruck;
+	/** What of its user's view lies behind the skill bar's rows; empty for all but a blow the user sees. */
+	List<GuardInView.Part> skillBar = List.of();
 	/** {@link rotp.core.client.entityanim.ArmsModePose#needsLook}. */
 	boolean leftArmNeedsLook;
 	boolean rightArmNeedsLook;

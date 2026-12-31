@@ -340,8 +340,8 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		if (leftAfterimageArm != null) arms.add(leftAfterimageArm);
 		if (rightAfterimageArm != null) arms.add(rightAfterimageArm);
 		List<GuardInView.Arm> drawn = GuardInView.turnedWithTheLook(place, arms);
-		List<GuardInView.Move> moves = renderState.armsBlow ? GuardInView.ofBlow(place, drawn, renderState.armsHaveStruck)
-				: GuardInView.of(place, drawn);
+		List<GuardInView.Move> moves = renderState.armsBlow ? GuardInView.ofBlow(place, drawn, renderState.armsHaveStruck,
+				renderState.skillBar) : GuardInView.of(place, drawn);
 		if (place.guard() && renderState.armsGlide != null) {
 			moves = renderState.armsGlide.follow(renderState.ageInTicks, moves, arms.size());
 		}
