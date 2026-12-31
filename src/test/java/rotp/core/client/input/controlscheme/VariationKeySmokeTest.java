@@ -305,10 +305,10 @@ public final class VariationKeySmokeTest {
 		setting.setKey(key(L_CTRL));
 		check(!input.keyMatches(rmb, KeyModifier.CONTROL), "the variation key on RMB must not grab");
 
-		ClientInputBind standMode = new ClientInputBind(new StandaloneMapping("test.stand_mode", KeyModifier.CONTROL, key(KEY_R)));
+		ClientInputBind itemSwap = new ClientInputBind(new StandaloneMapping("test.item_swap", KeyModifier.CONTROL, key(KEY_R)));
 		for (int code : new int[] { L_CTRL, L_SHIFT, L_ALT, KEY_V }) {
 			setting.setKey(key(code));
-			check(standMode.getKeyModifier() == KeyModifier.CONTROL, "a key mapping with Ctrl (stand mode, item swap) must stay Ctrl under key " + code);
+			check(itemSwap.getKeyModifier() == KeyModifier.CONTROL, "a key mapping with Ctrl (the item swap) must stay Ctrl under key " + code);
 		}
 		setting.setKey(key(L_CTRL));
 
@@ -442,8 +442,8 @@ public final class VariationKeySmokeTest {
 				"release defaults to Q");
 		check(keybinds.contains(squash("MovesetBuilder.SWAP_ITEMS_KEY_MAPPING_NAME, KeyConflictContext.IN_GAME, KeyModifier.CONTROL, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F")),
 				"item swap defaults to Ctrl+F");
-		check(keybinds.contains(squash(".key.stand_mode\", KeyConflictContext.IN_GAME, KeyModifier.CONTROL, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R")),
-				"stand mode defaults to Ctrl+R");
+		check(!keybinds.contains(".key.stand_mode\"") && keybinds.contains(squash("if (inputHandler.takeSummonPressWithVariation()) {")),
+				"the arms' mode is the summon key with the variation key, whatever they are bound to, and has no key of its own");
 
 		String moveset = squash(read(root.resolve(java + "powersystem/MovesetBuilder.java")));
 		check(moveset.contains(squash("\"items_swap_w_user\", InputMethod.CLICK, new InputUseVanillaMapping(SWAP_ITEMS_KEY_MAPPING_NAME)")),

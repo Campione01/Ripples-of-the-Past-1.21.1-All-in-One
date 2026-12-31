@@ -27,7 +27,7 @@ public final class ConfigHoverLayoutSmokeTest {
 	private static final Pattern KINDS = Pattern.compile("\\.hover$|\\.tip$|\\.(skill|ability|action)\\..+\\.stats$"
 			+ "|\\.hud_layout\\.element\\..+\\.hint$|^effect\\..+\\.description$|(^|\\.)key\\..+\\.desc$");
 	private static final Set<String> OFFICIAL_KEY_DESCRIPTIONS = Set.of("ability_hotbar", "disable_hotbars", "jojo_menu",
-			"non_stand_mode", "stand_mode", "toggle_stand", "use_special_ability");
+			"non_stand_mode", "toggle_stand", "use_special_ability");
 	private static final Set<String> WINDOWS = Set.of("jojo_ripples.stand_skills.stats_hint",
 			"jojo_ripples.stand_skills.train.creative_only", "jojo_ripples.stand_toggles.pin_hint",
 			"jojo_ripples.config.screen.search.mod_hint", "jojo_ripples.hud_layout.search.mod_hint", "jojo_ripples.hud_layout.all.hint",

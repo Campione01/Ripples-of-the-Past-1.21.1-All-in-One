@@ -27,6 +27,8 @@ public enum SkillSprite {
 	/** The ink round the white arrow of a ready Temporary Cancel, in its icon's pixels: two to a GUI unit, drawn over the icon. */
 	RETURN_OUTLINE("return_outline", 32, 32),
 	ARROW_LEFT("arrow_left", 5, 7), ARROW_RIGHT("arrow_right", 5, 7),
+	/** The grey of the mouse beside a row, for {@link ArmsModeMouse}. */
+	LEFT_CLICK_ARMS("left_click_arms", 16, 16), RIGHT_CLICK_ARMS("right_click_arms", 16, 16),
 	/** The lower edge's line of an opener: its share that is over, its last pixel, the share still to run. */
 	COOLDOWN_READY("cooldown_ready", 16, 2), COOLDOWN_HEAD("cooldown_head", 1, 2), COOLDOWN_REST("cooldown_rest", 16, 2),
 	/** The line of something that goes away, over the lower edge of the chosen slot's gold frame too: the time left, the last of it, the time gone. */

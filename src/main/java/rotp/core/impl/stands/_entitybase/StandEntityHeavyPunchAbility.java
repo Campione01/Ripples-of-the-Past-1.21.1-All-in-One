@@ -94,6 +94,7 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 	@Nullable private Holder<SoundEvent> heavyPunchPerformSound;
 	private boolean detachedPunchKnockback;
 	private boolean recoveryPhaseEntryTiming;
+	private boolean armsChosen;
 
 	public StandEntityHeavyPunchAbility(AbilityType<?> abilityType, AbilityId abilityId) {
 		super(abilityType, abilityId, StandEntityHeavyPunch::new);
@@ -135,6 +136,31 @@ public class StandEntityHeavyPunchAbility extends StandEntityAbility {
 	public StandEntityHeavyPunchAbility recoveryPhaseEntryTiming() {
 		recoveryPhaseEntryTiming = true;
 		return this;
+	}
+
+	@Override
+	public StandEntityAbility standAutoSummonMode(AutoSummonMode mode) {
+		armsChosen |= mode != null;
+		return super.standAutoSummonMode(mode);
+	}
+
+	@Override
+	public StandEntityAbility standArmsForm(AutoSummonMode arms) {
+		armsChosen = true;
+		return super.standArmsForm(arms);
+	}
+
+	/**
+	 * Both arms: elsewhere a heavy punch brings the whole Stand out, as in 1.16, which a click of the arms' mode must not.
+	 * None for a kick, and what a Stand says itself of its own ({@link #standAutoSummonMode}, {@link #standArmsForm}).
+	 */
+	@Nullable
+	@Override
+	public AutoSummonMode armsForm(StandPower standPower, LivingEntity user) {
+		AutoSummonMode own = super.armsForm(standPower, user);
+		boolean throughArms = !armsChosen && getAutoSummonMode(standPower, user) == AutoSummonMode.FULL
+				&& !isPartRequired(StandPart.LEGS);
+		return own == null && throughArms ? AutoSummonMode.ARMS : own;
 	}
 
 	@Override

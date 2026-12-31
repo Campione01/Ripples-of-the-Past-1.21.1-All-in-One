@@ -192,6 +192,10 @@ public class AbilityInput {
 									baseAbilityForBuffering, extraInputForBuffer,
 									keyId, inputGeneration);
 						}
+						if (transaction.inputState.isPressByArms()) {
+							HeldInput kept = actionInputBuffer.keepByArms();
+							heldInputObj = heldInputObj != null ? kept : null;
+						}
 						buffered = true;
 					}
 					action = heldInputObj;

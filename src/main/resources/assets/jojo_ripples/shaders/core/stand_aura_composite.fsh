@@ -1,5 +1,7 @@
 #version 150
 
+#moj_import <jojo_ripples:outline_stretch.glsl>
+
 // Adapted from KINnao087/StandAuraFx revision 6f36008 (GPL-3.0).
 
 uniform sampler2D uMaskTex;
@@ -70,9 +72,8 @@ const float OUTLINE_LEAD_PIXELS = 0.25;
 const float HIDDEN_FROM_BLOCKS = 0.25;
 const float MASK_THRESHOLD = 0.05;
 const float VALID_DEPTH_MAX = 0.99999;
-// How far the patterns lean over for the trail's length, and the share of it the band gives up on the side in front.
+// How far the patterns lean over for the trail's length.
 const float TRAIL_LEAN = 4.0;
-const float TRAIL_FRONT = 0.6;
 
 float hashValue(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -146,7 +147,8 @@ vec2 effectCoordinates(vec2 p) {
     return (p - relativeOffset) / relativeScale;
 }
 
-// From beside the body to its outline, NONE where no ray meets it within reach; nearest is the pixel of the body it met.
+// From beside the body to its outline, by the trail's stretch, NONE where no ray meets it within reach; nearest is the pixel of
+// the body it met.
 const float NONE = 1000.0;
 float alongRays(out ivec2 nearest) {
     float best = NONE;
@@ -154,15 +156,20 @@ float alongRays(out ivec2 nearest) {
     for (int ray = 0; ray < RAYS; ray++) {
         float angle = 2.0 * PI * float(ray) / float(RAYS);
         vec2 direction = 0.5 * vec2(cos(angle) / max(uAspect, 0.0001), sin(angle));
+        float stretch = 1.0;
+        if (uTrail != vec2(0.0)) {
+            stretch = stretchToward(-vec2(cos(angle), sin(angle)), uTrail);
+        }
         float before = 0.0;
         float maskBefore = 0.0;
         // Never past what another ray has found: a later hit would be farther.
-        while (before < min(uRaysReach, best)) {
+        while (before < min(uRaysReach, best * stretch)) {
             float away = before + RAY_STEP;
             vec2 at = vUv + direction * away;
             float mask = sampleMask(at);
             if (mask >= MASK_THRESHOLD) {
                 float found = mix(before, away, clamp((MASK_THRESHOLD - maskBefore) / max(mask - maskBefore, 0.0001), 0.0, 1.0));
+                found /= stretch;
                 if (found < best) {
                     best = found;
                     nearest = ivec2(at * uMaskSize);
@@ -225,6 +232,9 @@ void main() {
                 (pixelsAway - OUTLINE_LEAD_PIXELS) * 2.0 / uMaskSize.y - OUTLINE_LEAD,
                 0.0
             );
+            if (uTrail != vec2(0.0)) {
+                distanceToMask /= stretchToward(vUv * uMaskSize - (nearestPlace - 0.5), uTrail);
+            }
         }
     }
     if (distanceToMask > WIDEST) {
@@ -232,11 +242,10 @@ void main() {
     }
     float nearestEntityDepth = texelFetch(uEntityDepthTex, min(nearest, ivec2(uMaskSize) - 1), 0).r;
     float antiAlias = max(uAntiAlias, 0.0001);
-    float stretch = 1.0;
+    float widest = WIDEST;
     if (uTrail != vec2(0.0)) {
-        vec2 outward = vUv * uMaskSize - (vec2(nearest) + 0.5);
-        float along = dot(outward / max(length(outward), 0.5), uTrail);
-        stretch += along > 0.0 ? along : along * TRAIL_FRONT;
+        // From here on the distance is the stretched one, and the band's widths are as at rest.
+        widest /= 1.0 + length(uTrail);
         // The farther out, the more of the patterns comes from ahead: their tongues lean back.
         p -= uTrail * TRAIL_LEAN * distanceToMask;
     }
@@ -341,10 +350,7 @@ void main() {
             uEdgeWarpStrength * 0.8,
             chaos
         ) * (tongue - 0.5);
-    float shellPosition = min(auraWidth + edgeWarp, WIDEST - antiAlias);
-    if (uTrail != vec2(0.0)) {
-        shellPosition = min((auraWidth + edgeWarp) * stretch, WIDEST - antiAlias);
-    }
+    float shellPosition = min(auraWidth + edgeWarp, widest - antiAlias);
     float layerTone = 1.0;
     if (uLook.x > 0.0) {
         vec2 blocks = (p - uAnchor) / uBlockScale;

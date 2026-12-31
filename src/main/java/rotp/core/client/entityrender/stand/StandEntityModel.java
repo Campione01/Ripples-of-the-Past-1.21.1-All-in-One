@@ -25,6 +25,7 @@ import rotp.core.client.entityrender.ModelPartWithName;
 import rotp.core.client.entityrender.ModelWithExtraFeatures;
 import rotp.core.client.entityrender.stand.StandEntityRenderState.ObstructionRenderMode;
 import rotp.core.core.JojoMod;
+import rotp.core.powersystem.standpower.entity.ArmsModeMotion;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.compat.v1_21_4.Reminder;
@@ -309,9 +310,23 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 				StandHeadChestLimit.applyToParts(head, body_rot, headChestLimit);
 			}
 		}
+		if (renderState.armsExtent < 1.0F) {
+			float scale = ArmsModeMotion.scale(renderState.armsExtent);
+			scaleAtShoulder(left_arm, scale);
+			scaleAtShoulder(right_arm, scale);
+		}
 		swayHair(renderState.ageInTicks);
 		poseAddedItemPoints(renderState);
 		applySilverChariotVisualState(renderState);
+	}
+
+	// over what the clip scaled; the pose reset above puts it back
+	private static void scaleAtShoulder(@Nullable ModelPart arm, float scale) {
+		if (arm != null) {
+			arm.xScale *= scale;
+			arm.yScale *= scale;
+			arm.zScale *= scale;
+		}
 	}
 
 	// 1.16 SP hair sway, added after the clip pose (resetPose above keeps it from building up)
