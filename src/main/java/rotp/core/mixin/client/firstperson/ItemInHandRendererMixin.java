@@ -13,6 +13,7 @@ import rotp.core.client.ClientGlobals;
 import rotp.core.client.firstperson.FirstPersonRender;
 import rotp.core.client.firstperson.FirstPersonItemRendererAccess;
 import rotp.core.client.polaroid.PolaroidHelper;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.init.ModItems;
 import rotp.core.impl.powers.hamon.HamonZoomPunchState;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -110,13 +111,14 @@ public class ItemInHandRendererMixin
 				&& player == minecraft.getCameraEntity()
 				&& FirstPersonRender.HandVisibility.drawsBareMainArmForGloves(stack, player.getOffhandItem())) {
 			FirstPersonRender.renderGlovedMainArm(player, poseStack, buffer, combinedLight,
-					partialTicks, equippedProgress, swingProgress);
+					ClientUtil.ownPartialTick(player, partialTicks), equippedProgress, swingProgress);
 			ci.cancel();
 			return;
 		}
 		if (stack.is(ModItems.PHOTO.get())) {
 			HumanoidArm handSide = hand == InteractionHand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
-			PolaroidHelper.renderPhotoInHand(player, poseStack, buffer, combinedLight, equippedProgress, handSide, swingProgress, stack, partialTicks);
+			PolaroidHelper.renderPhotoInHand(player, poseStack, buffer, combinedLight, equippedProgress, handSide, swingProgress, stack,
+					ClientUtil.ownPartialTick(player, partialTicks));
 			ci.cancel();
 		}
 	}

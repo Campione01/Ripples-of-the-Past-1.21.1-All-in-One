@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 import com.google.common.collect.ImmutableList;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -33,8 +34,9 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 /**
- * Where a body is taken to be by what is drawn on it outside the level's own pass: the same place frame after frame while a
- * stop of time holds it, and one smooth way through a slowed tick, as the level draws the body itself.
+ * Where a body is taken to be by what is drawn on it outside the level's own pass, and by the view out of its eyes: the same
+ * place frame after frame while a stop of time holds it, and one smooth way through a slowed tick, as the level draws the body
+ * itself.
  */
 public final class HeldBodyPartialTickSmokeTest {
 	private static final float[] FRAMES = {0.25F, 0.5F, 0.75F, 0.95F};
@@ -83,7 +85,7 @@ public final class HeldBodyPartialTickSmokeTest {
 	}
 
 	private static void aFreeBodyFollowsTheFrame() throws Exception {
-		Entity body = body(ArmorStand.class);
+		Entity body = body(FixtureBody.class);
 		step(body);
 		for (float frame : FRAMES) {
 			timer.deltaTickResidual = frame;
@@ -117,7 +119,7 @@ public final class HeldBodyPartialTickSmokeTest {
 
 	/** A quarter of the usual rate: one step, a block long, in four of the client's ticks. */
 	private static void aSlowedBodyGoesOneWay() throws Exception {
-		Entity body = body(ArmorStand.class);
+		Entity body = body(FixtureBody.class);
 		level.body = body;
 		timer.deltaTickResidual = 0.0F;
 		ClientEntityTimeFlow.onRate(TrTimeFlowEntityPacket.paced(body.getId(), 0.25F));
@@ -150,7 +152,7 @@ public final class HeldBodyPartialTickSmokeTest {
 	}
 
 	private static void theGamesOwnFreezeStillCounts() throws Exception {
-		Entity body = body(ArmorStand.class);
+		Entity body = body(FixtureBody.class);
 		step(body);
 		level.ticks.setFrozen(true);
 		// it takes the freeze over with its next tick
@@ -171,7 +173,7 @@ public final class HeldBodyPartialTickSmokeTest {
 
 	/** The rest of the last tick, not the ticks the frame took; and in a pause what it was when the pause began. */
 	private static void aPauseKeepsTheFrame() throws Exception {
-		Entity body = body(ArmorStand.class);
+		Entity body = body(FixtureBody.class);
 		step(body);
 		timer.deltaTickResidual = 0.0F;
 		timer.advanceTime(80L, true);
@@ -197,8 +199,17 @@ public final class HeldBodyPartialTickSmokeTest {
 				// the end of a string that is not held itself
 				() -> body.getPosition(ClientUtil.partialTickOfOther(body, timer.getGameTimeDeltaPartialTick(true))).x,
 				() -> WorldOnScreen.drawnBox(body).getCenter().x,
-				() -> MarkerRenderer.entityMarkerPos(body, timer.getGameTimeDeltaPartialTick(true)).x);
+				() -> MarkerRenderer.entityMarkerPos(body, timer.getGameTimeDeltaPartialTick(true)).x,
+				() -> viewFrom(body));
 		return asked.stream().mapToDouble(Supplier::get).toArray();
+	}
+
+	/** Where the view of one who looks out of this body stands: the game's camera, given the tick the game gives it, by our hook's. */
+	private static double viewFrom(Entity body) {
+		float frame = level.tickRateManager().isEntityFrozen(body) ? 1.0F : timer.getGameTimeDeltaPartialTick(true);
+		Camera camera = new Camera();
+		camera.setup(level, body, false, false, ClientUtil.ownPartialTick(body, frame));
+		return camera.getPosition().x;
 	}
 
 	/** One tick of the body: a block along x. */
@@ -280,6 +291,22 @@ public final class HeldBodyPartialTickSmokeTest {
 		@Override
 		public LivingEntity getUser() {
 			return null;
+		}
+
+		@Override
+		public boolean isSleeping() {
+			return false;
+		}
+	}
+
+	private static final class FixtureBody extends ArmorStand {
+		private FixtureBody() {
+			super(null, 0, 0, 0);
+		}
+
+		@Override
+		public boolean isSleeping() {
+			return false;
 		}
 	}
 }

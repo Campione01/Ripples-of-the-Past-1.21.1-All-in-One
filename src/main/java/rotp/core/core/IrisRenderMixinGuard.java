@@ -23,12 +23,16 @@ final class IrisRenderMixinGuard {
 	private static final List<HookTarget> LIT_ORDER = List.of(
 			HookTarget.method(IRIS + "pipeline/IrisRenderingPipeline", "beginLevelRendering", "()V", false),
 			HookTarget.method(IRIS + "pipeline/IrisRenderingPipeline", "beginHand", "()V", false));
+	private static final List<HookTarget> EYE = List.of(
+			HookTarget.call(IRIS + "uniforms/IrisExclusiveUniforms", "getEyePosition", "()Lorg/joml/Vector3d;", true,
+					Opcodes.INVOKEVIRTUAL, "net/minecraft/world/entity/Entity", "getEyePosition", "(F)Lnet/minecraft/world/phys/Vec3;"));
 
 	private final BooleanSupplier irisPresent;
 	private final HookTarget.ClassBytes classes;
 	private Boolean skyAvailable;
 	private Boolean compositeAvailable;
 	private Boolean litOrderAvailable;
+	private Boolean eyeAvailable;
 
 	IrisRenderMixinGuard(BooleanSupplier irisPresent, HookTarget.ClassBytes classes) {
 		this.irisPresent = irisPresent;
@@ -40,6 +44,7 @@ final class IrisRenderMixinGuard {
 			case "client.render.IrisCelestialSkyPresentationMixin", "client.render.IrisWorldTimeSkyPresentationMixin" -> checkSky();
 			case "client.render.CosmosIrisCompositeMixin" -> checkComposite();
 			case "client.render.IrisLitStandOrderMixin" -> checkLitOrder();
+			case "client.render.IrisEyePositionMixin" -> checkEye();
 			default -> true;
 		};
 	}
@@ -60,5 +65,11 @@ final class IrisRenderMixinGuard {
 		if (!irisPresent.getAsBoolean()) return false;
 		if (litOrderAvailable == null) litOrderAvailable = HookTarget.check("stand-shader-lit-order", LIT_ORDER, classes);
 		return litOrderAvailable;
+	}
+
+	private synchronized boolean checkEye() {
+		if (!irisPresent.getAsBoolean()) return false;
+		if (eyeAvailable == null) eyeAvailable = HookTarget.check("iris-eye-position", EYE, classes);
+		return eyeAvailable;
 	}
 }

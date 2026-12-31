@@ -41,7 +41,7 @@ public abstract class GameRendererStandCameraInWallMixin {
 			return;
 		}
 		BlockPos pos = cameraEntity == null ? null : StandCameraInWall.cameraOverlayBlock(cameraEntity, minecraft.level,
-				camera.getPosition(), cameraEntity.getEyePosition(partialTick));
+				camera.getPosition(), cameraEntity.getEyePosition(camera.getPartialTickTime()));
 		if (pos != null) {
 			ScreenEffectRendererInvoker.jojo_ripples$renderTex(minecraft.getBlockRenderer().getBlockModelShaper()
 					.getTexture(minecraft.level.getBlockState(pos), minecraft.level, pos), new PoseStack());

@@ -48,7 +48,7 @@ public abstract class PlayerRendererMixin extends LivingEntityRenderer<AbstractC
 			AbstractClientPlayer player, ModelPart rendererArm, ModelPart rendererArmwear, CallbackInfo ci) {
 		HumanoidArm side = rendererArm == ((HumanoidModel<?>) model).leftArm ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
 		// The body's last frame in third person may have left the model marked as animated.
-		FirstPersonModelLayer.setupRipplesFirstPersonAnim(getModel(), player, ClientUtil.partialTick());
-		FirstPersonRender.renderLayers(this, player, poseStack, buffer, combinedLight, side, ClientUtil.partialTick());
+		FirstPersonModelLayer.setupRipplesFirstPersonAnim(getModel(), player, ClientUtil.partialTick(player));
+		FirstPersonRender.renderLayers(this, player, poseStack, buffer, combinedLight, side, ClientUtil.partialTick(player));
 	}
 }
