@@ -136,6 +136,14 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 		return course == Course.LOCKED;
 	}
 
+	/**
+	 * Whether the entity's body is burnt open by breathing: from its first breath until it is whole again, or for good. No aura
+	 * of ordinary Hamon lies over it then. Both sides.
+	 */
+	public static boolean isBurntOpen(LivingEntity entity) {
+		return existing(entity).filter(state -> state.course != Course.WHOLE).isPresent();
+	}
+
 	/** Whether the entity's body has burst, alive in name until {@link #LOCKED_TICKS} or dead of it. Both sides. */
 	public static boolean hasBurst(LivingEntity entity) {
 		return existing(entity).filter(state -> state.isLocked() || state.course == Course.GONE).isPresent();

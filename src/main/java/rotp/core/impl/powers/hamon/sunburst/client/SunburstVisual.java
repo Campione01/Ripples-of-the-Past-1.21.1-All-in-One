@@ -14,11 +14,13 @@ import org.joml.Vector3f;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.client.entityrender.ModelUtil;
 import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.impl.powers.hamon.sunburst.SunburstState.Course;
 import rotp.core.impl.powers.hamon.sunburst.client.CrackPainter.Blow;
 import rotp.core.impl.powers.hamon.sunburst.client.CrackPainter.Look;
+import rotp.core.impl.powers.hamon.sunburst.client.LightBrush.Ends;
 import rotp.core.impl.powers.hamon.sunburst.client.SunburstPieces.Flight;
 import rotp.core.impl.powers.hamon.sunburst.client.SunburstPlan.Part;
 import rotp.core.impl.powers.hamon.sunburst.client.SunburstPlan.Site;
@@ -65,6 +67,8 @@ public final class SunburstVisual {
 	private static final float USUAL_BREATH_TICKS = 40.0F;
 	/** From here on a few pieces fall off before the body bursts. */
 	private static final float FIRST_PIECES_FROM = 0.95F;
+	/** Half as wide at its end a beam's edges are looked after by themselves where it meets a block. */
+	private static final float BROAD_BEAM_BLOCKS = 0.15F;
 	private static final double FAR_BLOCKS = 48.0;
 	private static final double COARSE_BLOCKS = 24.0;
 	/** No flash is that old. */
@@ -84,7 +88,7 @@ public final class SunburstVisual {
 	private final Matrix4f[] hands = new Matrix4f[2];
 	private final List<Ember> embers = new ArrayList<>();
 	private final List<Chip> chips = new ArrayList<>();
-	private float[] beamEnds = new float[SunburstLights.BEAM_IDS];
+	private Ends[] beamEnds = freeBeams();
 	@Nullable
 	private CrackSheets sheets;
 	@Nullable
@@ -337,7 +341,7 @@ public final class SunburstVisual {
 
 	private Look look() {
 		Blow blow = burstTicks >= 0 ? Blow.NONE : Blow.at(isFlashing() ? state.flashTicks() / 20.0F : NO_FLASH_SECONDS, state.flashStrength(),
-				state.flashLimb(), isLeftHanded());
+				flashLimb(), isLeftHanded());
 		float dimness = 1.0F - entity.level().getMaxLocalRawBrightness(BlockPos.containing(entity.getEyePosition())) / 15.0F;
 		return new Look(openness(1.0F), time, blow, dimness);
 	}
@@ -470,22 +474,41 @@ public final class SunburstVisual {
 		}
 	}
 
-	/** Where each beam ends on a block; looked for once a tick. */
+	private static Ends[] freeBeams() {
+		Ends[] ends = new Ends[SunburstLights.BEAM_IDS];
+		Arrays.fill(ends, Ends.FREE);
+		return ends;
+	}
+
+	/** Where each beam ends on a block; looked for once a tick. A broad one ends at each of its edges by itself. */
 	private void tickBeamEnds() {
 		if (!isOpen() || isBroken(0.0F) || isOwnView() && !isOwnBodyInView()) {
 			return;
 		}
-		float[] ends = new float[SunburstLights.BEAM_IDS];
-		Arrays.fill(ends, 1.0F);
+		Ends[] ends = freeBeams();
+		Vector3f eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().subtract(entity.position()).toVector3f();
 		new SunburstLights(plan(), limbs(Vec3.ZERO), null).beams(openness(1.0F), beam -> {
-			Vec3 from = entity.position().add(beam.from().x(), beam.from().y(), beam.from().z());
-			Vec3 to = from.add(beam.direction().x() * beam.length(), beam.direction().y() * beam.length(), beam.direction().z() * beam.length());
-			BlockHitResult hit = entity.level().clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
-			if (hit.getType() != HitResult.Type.MISS) {
-				ends[beam.id()] = (float) (hit.getLocation().distanceTo(from) / beam.length());
+			Vector3f middle = new Vector3f(beam.direction()).mul(beam.length());
+			float until = freeUntil(beam.from(), middle);
+			Vector3f fromEye = new Vector3f(beam.from()).sub(eye);
+			float width = LightBrush.drawnWidth(beam.endWidth(), fromEye, beam.direction());
+			if (!near || width < BROAD_BEAM_BLOCKS) {
+				ends[beam.id()] = new Ends(until, until, until);
+				return;
 			}
+			Vector3f aside = LightBrush.aside(fromEye, beam.direction());
+			ends[beam.id()] = new Ends(freeUntil(beam.from(), new Vector3f(middle).fma(-width, aside)), until,
+					freeUntil(beam.from(), new Vector3f(middle).fma(width, aside)));
 		});
 		beamEnds = ends;
+	}
+
+	/** How much of that way is free of blocks, 1 for all of it; {@code from}: from the entity's place. */
+	private float freeUntil(Vector3f from, Vector3f way) {
+		Vec3 start = entity.position().add(from.x, from.y, from.z);
+		BlockHitResult hit = entity.level().clip(new ClipContext(start, start.add(way.x, way.y, way.z), ClipContext.Block.VISUAL,
+				ClipContext.Fluid.NONE, entity));
+		return hit.getType() == HitResult.Type.MISS ? 1.0F : (float) hit.getLocation().distanceTo(start) / way.length();
 	}
 
 	// ------------------------------------------------------------------------------------------------ the body as it was drawn
@@ -641,14 +664,24 @@ public final class SunburstVisual {
 		hands[side == HumanoidArm.RIGHT ? 0 : 1] = new Matrix4f(fromView).mul(poseStack.last().pose()).mul(limb.last().pose());
 	}
 
+	/** Where that hand is in the view; one that holds something is not drawn, but light comes out behind that, and it breaks too. */
+	private Matrix4f hand(HumanoidArm side) {
+		Matrix4f drawn = hands[side == HumanoidArm.RIGHT ? 0 : 1];
+		return drawn != null ? drawn : Limbs.restingHand(side);
+	}
+
+	/** Where a move's flash breaks out: in the user's own view, where only his hands are seen, out of both. */
+	private Limb flashLimb() {
+		return isOwnView() && !isOwnBodyInView() ? Limb.BOTH_ARMS : state.flashLimb();
+	}
+
 	/** What the user sees of the light out of him and of his hands' pieces. {@code view}: from the view's space to the drawn one. */
 	void drawHands(MultiBufferSource buffers, LightBrush brush, Matrix4f view, float partialTick, int light) {
-		Matrix4f nowhere = new Matrix4f().translation(0.0F, -40.0F, 0.0F);
-		Limbs arms = Limbs.ofArms(hands[0] != null ? hands[0] : nowhere, hands[1] != null ? hands[1] : nowhere).then(view);
+		Limbs arms = Limbs.ofArms(hand(HumanoidArm.RIGHT), hand(HumanoidArm.LEFT)).then(view);
 		float seconds = burstSeconds(partialTick);
 		if (isFlashing() && burstTicks < 0) {
 			new SunburstLights(plan(), arms, brush).needles((state.flashTicks() + partialTick) / 20.0F, state.flashStrength(),
-					state.flashLimb(), isLeftHanded(), 0.40F);
+					flashLimb(), isLeftHanded(), 0.40F);
 		}
 		if (!isBroken(partialTick)) {
 			if (isOpen()) {
@@ -658,7 +691,7 @@ public final class SunburstVisual {
 		}
 		ResourceLocation picture = sheets != null && seconds - BREAK_SECONDS < SunburstPieces.LIFE ? sheets.pieces() : null;
 		if (picture != null) {
-			SunburstPieces.draw(plan().pieces, part -> part == Part.RIGHT_ARM && hands[0] != null || part == Part.LEFT_ARM && hands[1] != null,
+			SunburstPieces.draw(plan().pieces, part -> part == Part.RIGHT_ARM || part == Part.LEFT_ARM,
 					new Flight(arms, view.transformPosition(new Vector3f(0.0F, -0.55F, -0.55F)), Float.NEGATIVE_INFINITY,
 							view.transformDirection(new Vector3f(0.0F, 0.10F, -0.42F)), view.transformPosition(new Vector3f()), true),
 					seconds - BREAK_SECONDS, light, true, buffers.getBuffer(RenderType.entityCutoutNoCull(picture)), brush);

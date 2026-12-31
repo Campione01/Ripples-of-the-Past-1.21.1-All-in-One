@@ -39,6 +39,7 @@ import rotp.core.impl.powers.hamon.abilities.HamonCutterAbility;
 import rotp.core.impl.powers.hamon.abilities.HamonLifeMagnetismAbility;
 import rotp.core.impl.powers.hamon.client.EnergyRippleLayer;
 import rotp.core.impl.powers.hamon.client.EnergyRippleLayer.HamonEnergyRippleHandler;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.impl.powers.hamon.sunburst.client.SunburstClientEvents;
 import com.google.common.collect.EvictingQueue;
 import com.google.common.collect.Maps;
@@ -237,8 +238,7 @@ public class FirstPersonHamonAura {
 			ParticleRenderType renderType = particlesByRenderType.getKey();
 			if (renderType == ParticleRenderType.NO_RENDER
 					|| renderType == HamonAuraParticleRenderType.HAMON_AURA
-					&& (!ClientModSettings.getSettingsReadOnly()
-							.firstPersonHamonAura
+					&& (!isAuraShown()
 							|| !auraRendersAtItem(itemStack, handSide))) {
 				continue;
 			}
@@ -249,6 +249,12 @@ public class FirstPersonHamonAura {
 			}
 		}
 		return false;
+	}
+
+	// an undead body burnt open by its own Hamon has light of another kind on its hands
+	private static boolean isAuraShown() {
+		LocalPlayer player = Minecraft.getInstance().player;
+		return ClientModSettings.getSettingsReadOnly().firstPersonHamonAura && (player == null || !SunburstState.isBurntOpen(player));
 	}
 
 	public void add(FirstPersonPseudoParticle particle) {
@@ -392,8 +398,7 @@ public class FirstPersonHamonAura {
 		for (Map.Entry<ParticleRenderType, Map<HumanoidArm, Queue<FirstPersonPseudoParticle>>> particlesByRenderType : particles.entrySet()) {
 			ParticleRenderType renderType = particlesByRenderType.getKey();
 			if (renderType == ParticleRenderType.NO_RENDER
-					|| renderType == HamonAuraParticleRenderType.HAMON_AURA
-					&& !ClientModSettings.getSettingsReadOnly().firstPersonHamonAura) {
+					|| renderType == HamonAuraParticleRenderType.HAMON_AURA && !isAuraShown()) {
 				continue;
 			}
 

@@ -7,6 +7,7 @@ import rotp.core.client.entityanim.pose.AnimFramePose;
 import rotp.core.client.entityanim.pose.AnimatedEntity;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.impl.powers.hamon.client.particle.HamonAuraParticle;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.Camera;
@@ -40,6 +41,9 @@ public class HamonAura3rdPersonParticle extends HamonAuraParticle {
 		if (!ClientModSettings.getSettingsReadOnly().thirdPersonHamonAura) return;
 
 		if (user != null) {
+			if (SunburstState.isBurntOpen(user)) {
+				return;
+			}
 			Minecraft mc = Minecraft.getInstance();
 			if (mc.cameraEntity == user && mc.options.getCameraType() == CameraType.FIRST_PERSON) {
 				return;
@@ -93,6 +97,11 @@ public class HamonAura3rdPersonParticle extends HamonAuraParticle {
 	public void tick() {
 		super.tick();
 		if (user != null) {
+			// what is left of the aura from before the first breath does not come back once the body is whole
+			if (SunburstState.isBurntOpen(user)) {
+				remove();
+				return;
+			}
 			Vec3 offset = user.position().subtract(userPositionPrev);
 			move(offset.x, offset.y, offset.z);
 			this.userPositionPrev = user.position();
