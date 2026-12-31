@@ -98,6 +98,7 @@
   "jojo_ripples.key.ability_hotbar": "Changer de capacité spéciale",
   "jojo_ripples.key.ability_hotbar.desc": "Une touche par défaut pour changer la capacité spéciale choisie.\n\nEn maintenant cette touche, appuyez sur 1-9, utilisez la molette ou choisissez dans la roue des capacités (désactivable via le bouton à gauche ou dans les réglages client ROTP).",
   "jojo_ripples.key.hotbar_slot_10": "Sélectionner l'emplacement 10",
+  "jojo_ripples.key.hide_skill_bar": "Masquer la barre de compétences",
   "jojo_ripples.key.non_stand_mode": "Mode ATH : Pouvoir non-Stand",
   "jojo_ripples.key.non_stand_mode.desc": "Bascule l'ATH de contrôle pour votre pouvoir hors Stand (comme l'Onde ou le vampirisme).",
   "jojo_ripples.key.hamon_breath": "Respiration de l'Onde",

@@ -98,6 +98,7 @@
   "jojo_ripples.key.ability_hotbar": "Spezialfähigkeit wechseln",
   "jojo_ripples.key.ability_hotbar.desc": "Standardtaste zum Wechseln der gewählten Spezialfähigkeit.\n\nHalte diese Taste und drücke 1-9, nutze das Mausrad oder wähle im Fähigkeitenrad (dieses lässt sich links per Schaltfläche oder in den ROTP-Client-Einstellungen deaktivieren).",
   "jojo_ripples.key.hotbar_slot_10": "Fähigkeitsplatz 10 wählen",
+  "jojo_ripples.key.hide_skill_bar": "Fähigkeitenleiste ausblenden",
   "jojo_ripples.key.non_stand_mode": "HUD-Modus: Nicht-Stand-Kraft",
   "jojo_ripples.key.non_stand_mode.desc": "Schaltet das Steuerungs-HUD für Nicht-Stand-Kräfte (wie Hamon oder Vampirismus) um.",
   "jojo_ripples.key.hamon_breath": "Hamon-Atem",

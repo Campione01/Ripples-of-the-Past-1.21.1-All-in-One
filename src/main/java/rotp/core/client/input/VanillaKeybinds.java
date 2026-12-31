@@ -140,6 +140,7 @@ public class VanillaKeybinds {
 	}
 
 	public KeyMapping summonStand;
+	public KeyMapping hideSkillBar;
 	public KeyMapping playerPowerHUD;
 	public KeyMapping hamonBreath;
 	public KeyMapping grabChargedHeavy;
@@ -163,6 +164,8 @@ public class VanillaKeybinds {
 		event.register(binds.summonStand = new Jokerge(
 				JojoMod.MOD_ID + ".key.toggle_stand", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, MAIN_CATEGORY)
 				.inInitOrder().withDescTooltip());
+		// owner, 12-31: no default key either
+		event.register(binds.hideSkillBar = unboundKey(JojoMod.MOD_ID + ".key.hide_skill_bar"));
 		event.register(binds.playerPowerHUD = new Jokerge(
 				JojoMod.MOD_ID + ".key.non_stand_mode", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, MAIN_CATEGORY)
 				.inInitOrder().withDescTooltip());
@@ -246,7 +249,12 @@ public class VanillaKeybinds {
 		else if (summonPressed) {
 			onSummonKey(inputHandler, false);
 		}
-		
+
+		// after the keys that change the bar, which would show it again
+		while (hideSkillBar.consumeClick()) {
+			SkillBarHiding.toggle();
+		}
+
 		if (ClientModSettings.getSettingsReadOnly().toggleDisableHotbars && disableHUDControls.consumeClick()
 				&& !disableHUDControls.getKey().equals(variationKey.getKey())) {
 			InputHandler.inputsDisabled = !InputHandler.inputsDisabled;

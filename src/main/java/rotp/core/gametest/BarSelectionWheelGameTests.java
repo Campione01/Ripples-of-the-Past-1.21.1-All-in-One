@@ -235,6 +235,7 @@ public final class BarSelectionWheelGameTests {
 				"Hiding the bar changes which bar is open or what the keys do");
 		helper.assertTrue(calls(CHOICES, "choose", call -> is(call, HIDING, "show")), "A choice on the wheel leaves the bar hidden");
 		helper.assertTrue(calls(KEYBINDS, "onSummonKey", call -> is(call, HIDING, "show")), "The arms' mode leaves the bar hidden");
+		helper.assertTrue(calls(KEYBINDS, "handleTick", call -> is(call, HIDING, "toggle")), "The key of its own does not hide the bar");
 		helper.succeed();
 	}
 

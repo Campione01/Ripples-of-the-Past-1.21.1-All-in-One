@@ -248,6 +248,7 @@
   "jojo_ripples.key.ability_hotbar": "特殊能力を切り替える",
   "jojo_ripples.key.ability_hotbar.desc": "選択中の特殊能力を切り替える標準キー。\n\n押している間に 1〜9 を押すか、マウスホイールを回すか、能力ホイールから選ぶ（左側のボタンか ROTP クライアント設定で無効化できる）。",
   "jojo_ripples.key.hotbar_slot_10": "能力スロット10を選択",
+  "jojo_ripples.key.hide_skill_bar": "スキルバーを隠す",
   "jojo_ripples.key.non_stand_mode": "モード：スタンド非使用",
   "jojo_ripples.key.non_stand_mode.desc": "波紋や吸血鬼など、スタンド以外の能力の操作HUDを切り替える。",
   "jojo_ripples.key.hamon_breath": "波紋の呼吸",

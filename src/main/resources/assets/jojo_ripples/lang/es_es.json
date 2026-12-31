@@ -248,6 +248,7 @@
   "jojo_ripples.key.ability_hotbar": "Cambiar habilidad especial",
   "jojo_ripples.key.ability_hotbar.desc": "Tecla predeterminada para cambiar la habilidad especial seleccionada.\n\nMientras la mantienes pulsada, pulsa 1-9, usa la rueda del ratón o elige en la rueda de habilidades (se puede desactivar con el botón de la izquierda o en los ajustes de cliente de ROTP).",
   "jojo_ripples.key.hotbar_slot_10": "Elegir ranura de habilidad 10",
+  "jojo_ripples.key.hide_skill_bar": "Ocultar barra de habilidades",
   "jojo_ripples.key.non_stand_mode": "Modo HUD: Poder sin Stand",
   "jojo_ripples.key.non_stand_mode.desc": "Alterna el HUD de controles de tu poder distinto a un Stand (como Hamon o vampirismo).",
   "jojo_ripples.key.hamon_breath": "Respiración Hamon",
