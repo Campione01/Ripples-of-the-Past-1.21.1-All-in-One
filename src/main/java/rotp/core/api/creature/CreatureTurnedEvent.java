@@ -25,7 +25,7 @@ public final class CreatureTurnedEvent extends Event {
 		this.into = Objects.requireNonNull(into, "into");
 	}
 
-	/** The body it had. Never null. */
+	/** The body it had. It is about to go, and has no Stand any more if the new one could take it. Never null. */
 	public LivingEntity getFrom() {
 		return from;
 	}

@@ -42,7 +42,7 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 	private Entity target;
 	private LivingEntity targetLiving;
 	private UUID targetUUID;
-	/** The ids the target had before it turned into another creature, the last one last. */
+	/** The ids under which the target was another creature, before it turned or after that. */
 	private final List<UUID> formerTargets = new ArrayList<>();
 	private int targetNetworkId = -1;
 	
@@ -268,19 +268,17 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 	public void onTargetTurned(LivingEntity into) {
 		UUID former = targetUUID;
 		setTargetEntity(into);
-		if (target == into && former != null) {
-			formerTargets.remove(into.getUUID());
+		if (target == into && former != null && !formerTargets.contains(former)) {
 			formerTargets.add(former);
 		}
 	}
 
-	/** Its target under an id it had before it turned, if that one is in the level again: the turn was taken back. */
+	/** Its target under another id that it has had, if that one is in the level: the turn was taken back. Changes nothing. */
 	@Nullable
 	protected final Entity findFormerTarget(ServerLevel level) {
-		for (UUID former : formerTargets.reversed()) {
+		for (UUID former : formerTargets) {
 			Entity entity = level.getEntity(former);
 			if (entity != null && entity.isAlive()) {
-				formerTargets.subList(formerTargets.indexOf(former), formerTargets.size()).clear();
 				return entity;
 			}
 		}
@@ -297,7 +295,12 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 			}
 			this.target = target;
 			if (target != null) {
+				UUID previous = targetUUID;
 				this.targetUUID = target.getUUID();
+				if (formerTargets.remove(targetUUID) && previous != null) {
+					// the rewind that took the turn back can be taken back too
+					formerTargets.add(previous);
+				}
 			}
 			if (target instanceof LivingEntity newTargetLiving) {
 				StandEffectsTarget targetEffects = StandEffectsTarget.getList(newTargetLiving);

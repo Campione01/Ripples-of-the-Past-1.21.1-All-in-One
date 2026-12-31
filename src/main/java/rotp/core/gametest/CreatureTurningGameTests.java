@@ -12,6 +12,7 @@ import rotp.core.api.history.AreaRules;
 import rotp.core.api.history.AreaWritten;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldSession;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 import rotp.core.impl.stands.boyiiman.BoyIIManStandPartTakenEffect;
@@ -31,6 +32,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
+import rotp.core.subsystems.history.world.LoadedChunks;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -79,9 +81,16 @@ public final class CreatureTurningGameTests {
 	/** By then the new Stand's data has ticked once, and is as it stays. */
 	private static final int GROWN_TICKS = 2;
 	private static final double AROUND_BLOCKS = 12.0;
+	private static final int SAVED_LANE = 54;
+	private static final String PROOF = "rotp_gametest_turning_proof";
 
 	private final WorldHistoryScene scene;
 	private final GameTestHelper helper;
+
+	static {
+		TimeImmunities.register(JojoMod.resLoc("gametest_creature_turning"), (entity, question, point, rewinder) ->
+				question == TimeImmunities.Question.EXEMPT_FROM_REWIND && entity.getTags().contains(PROOF));
+	}
 
 	private CreatureTurningGameTests(GameTestHelper helper) {
 		this.helper = helper;
@@ -384,6 +393,32 @@ public final class CreatureTurningGameTests {
 		});
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "lifeform_back")
+	public static void aLifeformWhoseTurnIsTakenBackIsOneStill(GameTestHelper helper) {
+		CreatureTurningGameTests test = new CreatureTurningGameTests(helper);
+		WorldHistoryScene scene = test.scene;
+		ServerPlayer maker = scene.player(2.5, 2.0, 3.5);
+		StandPower makers = PowerClass.STAND.attachGet(maker);
+		makers.setStand(ModStands.GOLD_EXPERIENCE.get());
+		Pig pig = test.mob(EntityType.PIG, 1);
+		GECreatedLifeformEffect record = ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(scene.level);
+		record.setSourceItem(new ItemStack(Items.APPLE));
+		makers.userStandEffects.addEffect(record.withTarget(pig));
+		WholeWorldSession mark = scene.open("turning_lifeform");
+		helper.runAfterDelay(2, () -> {
+			pig.thunderHit(scene.level, EntityType.LIGHTNING_BOLT.create(scene.level));
+			helper.assertTrue(record.getTarget() == test.only(ZombifiedPiglin.class), "Fixture: the piglin is the lifeform now");
+		});
+		helper.runAfterDelay(4, () -> scene.rewind(mark, RewindRequest.EVERYTHING.leaving(maker.getUUID())));
+		helper.runAfterDelay(8, () -> {
+			scene.rewound();
+			Entity back = scene.level.getEntity(pig.getUUID());
+			helper.assertTrue(back != null && record.getTarget() == back && !record.isStopped(),
+					"the pig is back and the lifeform again: " + back + ", " + record.getTarget() + ", ended " + record.isStopped());
+			helper.succeed();
+		});
+	}
+
 	private static BoyIIManStandPartTakenEffect takeArms(StandPower takers, LivingEntity loser) {
 		StandInstance stand = StandPower.get(loser).getStandInstance().orElseThrow();
 		StandInstance arms = stand.copy();
@@ -487,6 +522,71 @@ public final class CreatureTurningGameTests {
 			helper.assertTrue(back != null && gone, "the skeleton is back: " + back + ", and no stray is out there: " + gone);
 			test.requireOnly(back, stand, "the skeleton");
 			helper.succeed();
+		});
+	}
+
+	// A Stand can make its user proof against rewinds, and that one is with the new body now.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "proof")
+	public static void whoIsProofAgainstTheRewindOnceTurnedIsNotThereTwice(GameTestHelper helper) {
+		CreatureTurningGameTests test = new CreatureTurningGameTests(helper);
+		WorldHistoryScene scene = test.scene;
+		StandType stand = ModStands.THE_WORLD.get();
+		Skeleton skeleton = test.mob(EntityType.SKELETON, 1);
+		test.give(skeleton, stand);
+		WholeWorldSession mark = scene.open("turning_proof");
+		Mob[] stray = new Mob[1];
+		helper.runAfterDelay(2, () -> {
+			stray[0] = skeleton.convertTo(EntityType.STRAY, true);
+			stray[0].addTag(PROOF);
+		});
+		helper.runAfterDelay(4, () -> scene.rewind(mark, RewindRequest.EVERYTHING.respectingTimeImmunities()));
+		helper.runAfterDelay(6, () -> {
+			scene.rewound();
+			helper.assertTrue(stray[0].isAlive() && scene.level.getEntity(skeleton.getUUID()) == null,
+					"the stray stays, and no skeleton is there beside it: " + scene.level.getEntity(skeleton.getUUID()));
+			test.requireOnly(stray[0], stand, "the stray");
+			helper.succeed();
+		});
+	}
+
+	// The file has the old body in it, and is written again in the very tick of the turn.
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", timeoutTicks = 700, batch = BATCH + "saved")
+	public static void whoTurnsAsItsChunkIsSavedIsThereOnceAfterTheLoad(GameTestHelper helper) {
+		CreatureTurningGameTests test = new CreatureTurningGameTests(helper);
+		WorldHistoryScene scene = test.scene;
+		StandType stand = ModStands.THE_WORLD.get();
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, SAVED_LANE));
+		tickets.holdChunk(chunk);
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, chunk));
+		Skeleton skeleton = EntityType.SKELETON.create(scene.level);
+		skeleton.setPos(WorldHistorySquareGameTests.in(scene, chunk, 8, 8).getBottomCenter());
+		skeleton.setNoGravity(true);
+		skeleton.setNoAi(true);
+		// the game would take it away at once, so far from the players
+		skeleton.setPersistenceRequired();
+		helper.assertTrue(scene.level.addFreshEntity(skeleton), "Fixture: the skeleton is in its chunk");
+		test.give(skeleton, stand);
+		helper.runAfterDelay(GROWN_TICKS, () -> {
+			CompoundTag growth = test.growth(skeleton);
+			scene.level.save(null, true, false);
+			Stray stray = skeleton.convertTo(EntityType.STRAY, true);
+			scene.level.save(null, true, false);
+			tickets.release();
+			scene.when(() -> LoadedChunks.find(scene.level, chunk.toLong()) == null
+					&& stray.getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK, 300,
+					"the chunk and the stray in it unload", () -> {
+						tickets.holdChunk(chunk);
+						helper.runAfterDelay(1, () -> {
+							List<LivingEntity> there = scene.level.getEntitiesOfClass(LivingEntity.class,
+									new AABB(skeleton.blockPosition()).inflate(AROUND_BLOCKS));
+							helper.assertTrue(there.size() == 1 && there.getFirst() instanceof Stray back && back != stray
+									&& back.getUUID().equals(stray.getUUID()), "the stray alone is loaded: " + there);
+							test.requireSameGrowth(there.getFirst(), growth, "loaded");
+							helper.succeed();
+						});
+					});
 		});
 	}
 
