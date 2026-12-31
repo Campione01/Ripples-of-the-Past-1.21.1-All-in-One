@@ -205,7 +205,7 @@ public class PacketsRegister {
 	// tracking sync carries it with the ticks left of the aura after a technique, a Hamon charge its spark. Clientbound
 	// tr_sunburst (an undead body burnt open by its own Hamon). A Stand syncs when its finisher meter's hold begins anew, and
 	// clsignal tells that the arms' mode is over. clsignal also asks how many Stands an Arrow could give, and clientbound
-	// arrow_stand_count answers.
+	// arrow_stand_count answers. Clientbound motion_impulse: what somebody else's power adds to a player's own steps.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
 	public static final String NETWORK_PROTOCOL_VERSION = "42";
 
@@ -222,6 +222,8 @@ public class PacketsRegister {
 				SinnerQuotasPayload.TYPE, SinnerQuotasPayload.STREAM_CODEC, SinnerQuotasPayload::handle);
 		registrar.playToClient(rotp.core.network.s2c.SoulDescentPayload.TYPE,
 				rotp.core.network.s2c.SoulDescentPayload.STREAM_CODEC, rotp.core.network.s2c.SoulDescentPayload::handle);
+		registrar.playToClient(rotp.core.network.s2c.MotionImpulsePayload.TYPE,
+				rotp.core.network.s2c.MotionImpulsePayload.STREAM_CODEC, rotp.core.network.s2c.MotionImpulsePayload::handle);
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClAbilityInputPacket.Handler(JojoMod.resLoc("clkey")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClNoParamsPacket.Handler(JojoMod.resLoc("clsignal")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClGELifeformButtonPacket.Handler(JojoMod.resLoc("cl_ge_lifeform")));
