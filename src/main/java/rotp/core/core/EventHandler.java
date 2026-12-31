@@ -737,7 +737,7 @@ public class EventHandler {
 		LivingEntity entity = event.getEntity();
 		MobEffectInstance instance = event.getEffectInstance();
 		if (instance != null && !entity.level().isClientSide()
-				&& PassiveEffects.isKept(entity, instance)) {
+				&& PassiveEffects.keepOwn(entity, instance)) {
 			event.setCanceled(true);
 		}
 	}
