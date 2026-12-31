@@ -24,9 +24,10 @@ import net.minecraft.world.phys.Vec3;
  * @param lookXRot where the user looks, in degrees, down positive
  * @param guard the arms guard: they are not turned to the crosshair, which has to stay free
  * @param ownView the user sees them, in first person
+ * @param staysLow a guard of this Stand keeps under the crosshair's height in its user's own view (StandEntityRenderer#guardStaysLow)
  */
 public record ArmsModePlace(float widthScale, float heightScale, Vec3 offset, float eyeHeight, float lookXRot, boolean guard,
-		boolean ownView) {
+		boolean ownView, boolean staysLow) {
 	private static final float PIXELS = 16;
 	/** LivingEntityRenderer moves a model down by so much from its origin to its feet. */
 	private static final float MODEL_FEET = 1.501F;
