@@ -364,8 +364,9 @@ public final class HamonUtil {
 		@Nullable
 		public static ProjectileChargeProperties getChargeProperties(Entity projectile) {
 			if (projectile instanceof HamonChargeableProjectile own) {
-				return new ProjectileChargeProperties(ABSTRACT_ARROW.baseMultiplier * own.hamonChargeOfArrow(),
-						ABSTRACT_ARROW.chargeTicks, own.hamonChargeEnergy());
+				float share = own.hamonChargeOfArrow();
+				return share > 0.0F ? new ProjectileChargeProperties(ABSTRACT_ARROW.baseMultiplier * share,
+						ABSTRACT_ARROW.chargeTicks, own.hamonChargeEnergy()) : null;
 			}
 			if (projectile instanceof AbstractArrow) {
 				return ABSTRACT_ARROW;
