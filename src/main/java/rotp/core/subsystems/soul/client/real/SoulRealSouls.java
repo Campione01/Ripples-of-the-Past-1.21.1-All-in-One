@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import org.joml.Matrix4f;
 
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.subsystems.soul.SoulAscensionLook;
 import rotp.core.subsystems.soul.SoulAscensionLook.Mode;
 import rotp.core.subsystems.soul.SoulAscensionLook.Site;
@@ -140,9 +141,10 @@ final class SoulRealSouls {
 			float partialTick = timer.getGameTimeDeltaPartialTick(false);
 			float tick = view.tick(SoulDescentViews.clock(), partialTick);
 			Site site = SoulDescentFx.site(body);
-			double x = Mth.lerp(partialTick, body.xo, body.getX());
-			double y = Mth.lerp(partialTick, body.yo, body.getY());
-			double z = Mth.lerp(partialTick, body.zo, body.getZ());
+			float drawn = ClientUtil.partialTick(timer, body);
+			double x = Mth.lerp(drawn, body.xo, body.getX());
+			double y = Mth.lerp(drawn, body.yo, body.getY());
+			double z = Mth.lerp(drawn, body.zo, body.getZ());
 			float middle = body.getBbHeight() * 0.5F;
 			float soulY = (float) SoulDescentLook.soulHeight(tick, view.ticks(), site.cloudHeight());
 			SoulRealLook.Shot shot = SoulRealLook.descent(tick, view.ticks(), site.night());
@@ -160,7 +162,7 @@ final class SoulRealSouls {
 		if (entity == null) {
 			return minecraft.gameRenderer.getMainCamera().getPosition();
 		}
-		return entity.getEyePosition(timer.getGameTimeDeltaPartialTick(true));
+		return entity.getEyePosition(ClientUtil.partialTick(timer, entity));
 	}
 
 	/**

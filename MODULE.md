@@ -44,7 +44,8 @@ Packages below "src/main/java/rotp/core":
 - `StandingPlaces` checks the final body's dimensions and support on finished land. Callers choose the search bounds and what to do if no spot fits.
 - **A death is settled at `EventPriority.LOWEST` of `LivingDeathEvent`.** Whatever takes a death back listens at LOW or higher. `EventHandler.settleDeath`, which `JojoMod` registers before every other listener, comes first at LOWEST: it asks the Saint's Corpse, the last rescue of all, then ends the Stand's effects, drops its disc and lets the soul go. Every listener of ours that only cleans up, counts or drops something at a death listens at LOWEST too, so a death taken back never reaches it. Another mod's rescue at LOWEST comes before or after the Corpse by the order in which the mods are loaded.
 - `SaintCorpseHolders` lets a player or creature with any part lose one instead of dying, even without a Stand. `SaintCorpseRescue` restores the health and absorption from before the blow. The add-on says how often, and excludes users of The World Over Heaven. Protection against Stand theft, nullification, overwriting and return to zero requires a Stand and all ten parts.
-- `PerceptionBlockers`, `TimeEraseWitnesses`, `PowerEffectImmunity`: who is not seen, not erased, not affected.
+- `PerceptionBlockers`, `TimeEraseWitnesses`: who is not seen, not erased.
+- `PowerEffectImmunity`: `isImmune` for what strikes once, the answer is shown and paid for; `isProof` for a field or whatever else asks every tick, only a question. Inside an ability the core's guards ask by themselves (`GuardedWrites`, "subsystems/powerimmunity"), and only about a write that takes something: gravity, sight or thought given back, a fire put out, a gift, a hit that did nothing go through.
 - `OutsideForces`: players whom commands sent by others and kills by another mod's code do not reach. `OutsideCommands` notes each plain command where the game runs it (`ExecuteCommand`) and leaves such a player, and their Stand, out where it looks up its targets; its table says what counts as harm. The sender counts, not `/execute as`. `OutsideKills` is for the kill command's damage, health set to 0 and `die()` outside a blow, `ForeignCode` for whose code did it. All commands of ours pass: `/jojo_ripples stand remove` is the operator's way out.
 - `AddonSettingsPages`, `SettingEditors`: an add-on's own page and controls in the settings.
 
@@ -148,7 +149,7 @@ Pitfalls:
 
 ## History: rewinding the world or a place ("api/history", "subsystems/history")
 - `WorldHistory`: opens a session that can put the whole world back (`WholeWorldSession`), or one that keeps the blocks of a square of chunks (`RangedMarkSession`). `HistoryRuntime` runs them, `WholeWorldRewind` applies them.
-- `AreaHistory`: notes a place and writes it back later, or lets a place go back to a moment of its recent past. `AreaRuntime`, `AreaWrite`, `AreaRecords`, `AreaCompletion` behind it.
+- `AreaHistory`: notes a place and writes it back later, or lets a place go back to a moment of its recent past. `AreaRuntime`, `AreaWrite`, `AreaRecords`, `AreaCompletion` behind it. Whoever takes a creature's turn back says so (`HistoryRuntime.goesOnAs`): marks, notes and the memory of places know it by its latest id only.
 - `HistoryParticipant`, `HistoryPreservation`: an add-on's own state in a rewind, and what no rewind may touch.
 - `WorldCopies`, `SilentBlocks`, `ItemWatch`: records of single blocks and beings, block writes nobody reacts to, and who gave which item to whom; for add-ons with a history of their own.
 - `ItemWatcher.hopper` hears vanilla transfers, NeoForge item handlers and, with Lithium, successful single-item moves between containers that bypass both. A level with its own history can hear those moves through `ItemWatch.HopperLinks`.
@@ -189,8 +190,8 @@ Pitfalls:
 - `ServerPlayerLivingWrapper` and `RemoteClientPlayerLivingWrapper` borrow the body's attributes through `WrapperAttributeMap`. Each wrapper keeps its own player defaults for attributes the body lacks.
 - `SoulEntity`, `SoulDescents`: souls that rise and come down. `SoulRespawnHold`: a dead player waits for the end of their soul, or skips it unless `soulAscensionSkip` is off; the soul then rises on, `getOriginEntity()` is null and `getForm()` still has the look. `ItemTracker`: where a marked item is now.
 - `LivingComponentGrab` ("subsystems/entity_grab"): who holds whom, on both sides. `StandGrabFallbacks` ("api/stand"): what a Stand's grab reaches for with nothing before it. `HeldInPlace` ("api/entity"): a being that stays where it clings while it is held; the Stand then goes to it.
-- `TargetContacts`, `LimitBreakingHits`, `DefencePiercing`: hits on bodies of several parts, on bosses with a damage limit, and past a guard.
-- `SteeredMotion` ("api/entity"): a move that carries a body tick by tick; both sides set the motion, and a player is sent none. `WallContact`: whether a body stands against a wall, which `horizontalCollision` does not say of a player on the server.
+- `TargetContacts`, `LimitBreakingHits`, `DefencePiercing`: hits on bodies of several parts, on bosses with a damage limit, and past a guard. `LateDefences`: what Resolve, a stop of time and add-ons take from a blow after its armour, told before it lands; an add-on that lessens blows at `LivingDamageEvent.Pre` registers its share.
+- `SteeredMotion` ("api/entity"): a move that carries a body tick by tick; both sides set the motion, and a player is sent none. `set` for a power's own user, `setByPower` for whoever else it meets: the proof are left alone, unanswered and free. Only the server knows who is proof, so `OwnMotionProof` ("subsystems/powerimmunity") tells a player's own client. What the server alone decides goes to a player as `push`, a little added to their own steps each tick (`motion_impulse`; `ReceivedPushes` on their client takes one server tick's in each of its own, so a slow line piles up none), or as `replace`, an exact motion sent at once; `hurtMarked` sends one a tick late, cut by the server's ground and gravity. `WallContact`: whether a body stands against a wall, which `horizontalCollision` does not say of a player on the server. `PulledBodies` ("customobjects/entity_projectile"): whom a string or bind draws in, also past the hold it puts on them.
 
 Saved: "creature_orders", "creature_commander", "follower_settings", "creature_backpack", "creature_hiding" and "player_form" on the being, marked items in "jojo_ripples-server_data" (`ServerSavedData`).
 
@@ -205,6 +206,7 @@ Pitfalls:
 
 ## Resolve, arrow, disc and clothes ("mechanics", "item")
 - `ResolveCounter`; `StandArrowItem` with `StandVirusActualEffect`; `StandDiscItem`.
+- `ArrowStandCount`: the number in an Arrow's tooltip. The client asks for it while the tooltip shows, the server counts what the draw would draw from; until the first answer the line is left out.
 - `ClothesItem`, `EntityClothesInventory`: what is worn. `ClothesSet`, `StoryCharacter`, `StoryPart`: data packs, "data/<namespace>/ripples_clothes". `ClothesArmorPriority`: clothes or armor. `ClothesLookPolicies` ("api/client/render"): whose clothes a disguise wears, and which lie under a suit and are not drawn. `SewingMachineBlock`, `MannequinEntity`.
 - `SimpleTagKey`, `SimpleTagLoader`: the mod's own tags, "data/<namespace>/ripples_tags", among them what an arrow can give.
 

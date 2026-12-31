@@ -1,8 +1,7 @@
 package rotp.core.modcompat.jei;
 
 import java.util.List;
-
-import org.jetbrains.annotations.Nullable;
+import java.util.Objects;
 
 import rotp.core.core.JojoMod;
 import rotp.core.crafting.StandUserShapedRecipe;
@@ -51,10 +50,10 @@ public final class JeiJojoPlugin implements IModPlugin {
 	}
 
 	private static final class Kinds implements ISubtypeInterpreter<ItemStack> {
+		// a blank one has a kind too: JEI would remember it as removed by its item alone, and take every other of that item for hidden
 		@Override
-		@Nullable
 		public Object getSubtypeData(ItemStack stack, UidContext context) {
-			return ViewerItemKinds.kindOf(stack);
+			return Objects.requireNonNullElse(ViewerItemKinds.kindOf(stack), "");
 		}
 
 		/** Old JEI bookmarks and EMI's bridge, 1.1.24, compare stacks by this. */

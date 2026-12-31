@@ -341,6 +341,7 @@
 	"client.render.IrisWorldTimeSkyPresentationMixin",
 	"client.render.CosmosIrisCompositeMixin",
 	"client.render.IrisLitStandOrderMixin",
+	"client.render.IrisEyePositionMixin",
 	"client.time.AbstractSoundInstanceRegionalTimeDilationAccessor",
 	"client.time.DeltaTrackerTimerRegionalTimeDilationMixin",
 	"client.time.ParticleEngineRegionalTimeDilationMixin",
@@ -363,7 +364,7 @@
 	"client.timeflow.ClientPacketListenerFlightTransitMixin",
 	"client.timeflow.ClientChunkCacheFlightTransitMixin",
 	"client.timeflow.CameraFlightTransitMixin",
-	"client.timeflow.CameraSoulTimeFlowMixin",
+	"client.timeflow.CameraEntityTickMixin",
 	"client.timeflow.AbstractClientPlayerTimeFlowFovMixin",
 	"client.timeflow.ClientPacketListenerTimeFlowImpulseMixin",
 	

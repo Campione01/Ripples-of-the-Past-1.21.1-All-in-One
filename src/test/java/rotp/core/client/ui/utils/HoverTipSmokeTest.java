@@ -42,7 +42,7 @@ public final class HoverTipSmokeTest {
 		System.out.println("Hover tip smoke test passed");
 	}
 
-	// R775 screen helper text (agy core.tsv): an empty list, a missing power, how to click, and a hover that repeats its
+	// R775 screen helper text: an empty list, a missing power, how to click, and a hover that repeats its
 	// button say nothing; Breathing's limits wait in its hover box; a rule of the training bar, a Stand toggle or a Stand
 	// display setting stands nowhere
 	private static void verifyHelperText() {

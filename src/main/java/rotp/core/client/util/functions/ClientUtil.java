@@ -2,8 +2,11 @@ package rotp.core.client.util.functions;
 
 import rotp.core.client.ClientTickHandler;
 import rotp.core.client.ClientTimeStopHandler;
+import rotp.core.client.timeflow.ClientEntityTimeFlow;
 import rotp.core.client.ui.utils.BlitFloat;
 import com.mojang.blaze3d.vertex.PoseStack;
+
+import javax.annotation.Nullable;
 
 import org.joml.Matrix4f;
 import org.joml.Vector2f;
@@ -55,16 +58,36 @@ public class ClientUtil {
 		return deltaTracker.getGameTimeDeltaPartialTick(runsNormally);
 	}
 	
-	public static float partialTick(DeltaTracker deltaTracker, Entity entity) {
-		TickRateManager tickRateManager = Minecraft.getInstance().level.tickRateManager();
-		return deltaTracker.getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity));
+	/** {@link #partialTick(DeltaTracker, Entity)} in the frame under way. */
+	public static float partialTick(Entity entity) {
+		return partialTick(Minecraft.getInstance().getTimer(), entity);
 	}
 
-	/** The partial tick the entity is drawn with in the level, time stop included. */
-	public static float partialTick(Entity entity) {
-		Minecraft mc = Minecraft.getInstance();
+	/**
+	 * The partial tick the entity is drawn with in the level: it stands still in stopped time, and runs once through a slowed
+	 * tick. Whatever is drawn on or at an entity outside the level's own pass has to ask for it here: by the frame's own it
+	 * slides off a held body and jumps back with every tick. Client, render thread.
+	 */
+	public static float partialTick(DeltaTracker deltaTracker, Entity entity) {
 		boolean isEntityFrozen = entity.level().tickRateManager().isEntityFrozen(entity);
-		return ClientTimeStopHandler.getConstantEntityPartialTick(entity, mc.getTimer().getGameTimeDeltaPartialTick(!isEntityFrozen));
+		return ownPartialTick(entity, deltaTracker.getGameTimeDeltaPartialTick(!isEntityFrozen));
+	}
+
+	/**
+	 * {@link #partialTick(Entity)} for whoever is handed the frame's partial tick by the game, the camera above all: the view
+	 * out of a held or slowed being has to stand where that being is drawn. Never of a partial tick that is an entity's own
+	 * already, a slowed one's would run through its tick twice. Client, render thread.
+	 */
+	public static float ownPartialTick(Entity entity, float framePartialTick) {
+		return ClientEntityTimeFlow.partialTick(entity, ClientTimeStopHandler.getConstantEntityPartialTick(entity, framePartialTick));
+	}
+
+	/**
+	 * For what is drawn with one entity and ends at another, as a string at its owner: the partial tick of that other one, as
+	 * only one of the two may be held. {@code partialTick}, the drawn entity's own, where there is no other. Client, render thread.
+	 */
+	public static float partialTickOfOther(@Nullable Entity other, float partialTick) {
+		return other != null ? partialTick(other) : partialTick;
 	}
 	
 	public static float getTime(boolean worksInPauseToo) {

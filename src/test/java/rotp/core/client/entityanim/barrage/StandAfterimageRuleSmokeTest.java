@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.joml.Matrix3f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -36,6 +37,7 @@ import rotp.core.client.entityanim.pose.AnimFramePose;
 import rotp.core.client.entityrender.NamedModelParts;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
+import rotp.core.client.entityrender.stand.ArmsGlide;
 import rotp.core.client.entityrender.stand.ArmsModePlace;
 import rotp.core.client.entityrender.stand.GuardInView;
 import rotp.core.client.entityrender.stand.StandEntityModel;
@@ -663,7 +665,7 @@ public final class StandAfterimageRuleSmokeTest {
 		}
 	}
 
-	/** Agy, R778 #873: in first person every guard of the arms' mode is seen and leaves the crosshair free. */
+	/** R778 #873: in first person every guard of the arms' mode is seen and leaves the crosshair free. */
 	private static void verifyArmsModeGuard(Path addons) throws IOException {
 		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
 				.getAsJsonObject("animations");
@@ -695,22 +697,12 @@ public final class StandAfterimageRuleSmokeTest {
 			held.phaseCompletion = 1;
 			float seconds = guard.getAnimTime(held);
 			for (float pitch : new float[] { 0, -40, 20, 40, 60 }) {
-				List<AfterimageArm> arms = new ArrayList<>();
-				ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, true, true,
-						"rotp-grateful-dead".equals(row.module), false);
-				for (HumanoidArm side : HumanoidArm.values()) {
-					ModelPart part = armOf(root, side);
-					if (part == null) continue;
-					arms.add(AfterimageArm.of(root, part, null));
-				}
+				ArmsModePlace place = guardsPlace(row, guard, size, pitch);
+				List<AfterimageArm> arms = guardingArms(root, guard, seconds, place);
 				if (arms.isEmpty()) continue;
-				poseAsDrawn(root, arms.get(0), guard, AnimMolangVariables.set(pitch, 0, 0), seconds, place, false);
-				for (AfterimageArm other : arms.subList(1, arms.size())) {
-					other.setPlace(place);
-					other.moveToPlace();
-				}
-				boolean onCrosshair = GuardInView.onCrosshair(place, arms.stream().map(AfterimageArm::drawn).toList());
-				List<GuardInView.Move> moves = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
+				List<GuardInView.Arm> drawn = GuardInView.turnedWithTheLook(place, arms);
+				boolean onCrosshair = GuardInView.onCrosshair(place, drawn);
+				List<GuardInView.Move> moves = GuardInView.of(place, drawn);
 				for (int i = 0; i < moves.size(); i++) arms.get(i).bringIntoView(moves.get(i), 1);
 				List<GuardInView.Arm> seen = arms.stream().map(AfterimageArm::drawn).toList();
 				float highest = Float.NEGATIVE_INFINITY;
@@ -731,9 +723,129 @@ public final class StandAfterimageRuleSmokeTest {
 				// a hundredth for the points between those looked at
 				if (highest < GuardInView.SEEN - 0.01F) errors.add("out of the view, " + line);
 			}
+			verifyTheGuardGlides(row, root, guard, seconds, size, errors);
+			verifyTheGuardStaysInOnePlace(row, root, guard, seconds, size, errors);
 		}
 		check(errors.isEmpty(), "Guards: " + errors.size() + "\n" + String.join("\n", errors));
 		check(brought >= 3, "Setup: no guard had to be brought into the view");
+	}
+
+	private static ArmsModePlace guardsPlace(Row row, RotpAnimDefinition guard, float[] size, float pitch) {
+		boolean followsLook = guard.armFollowsLook(HumanoidArm.LEFT) || guard.armFollowsLook(HumanoidArm.RIGHT);
+		return new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, true, true, "rotp-grateful-dead".equals(row.module), !followsLook);
+	}
+
+	/** Both arms, or those the rig has, as the clip has them, at their place. */
+	private static List<AfterimageArm> guardingArms(ModelPart root, RotpAnimDefinition guard, float seconds, ArmsModePlace place) {
+		List<AfterimageArm> arms = new ArrayList<>();
+		for (HumanoidArm side : HumanoidArm.values()) {
+			ModelPart part = armOf(root, side);
+			if (part != null) arms.add(AfterimageArm.of(root, part, null));
+		}
+		if (arms.isEmpty()) return arms;
+		poseAsDrawn(root, arms.get(0), guard, AnimMolangVariables.set(place.lookXRot(), 0, 0), seconds, place, false);
+		for (AfterimageArm other : arms.subList(1, arms.size())) {
+			other.setPlace(place);
+			other.moveToPlace();
+		}
+		return arms;
+	}
+
+	/** Of the view's middle third, what may be an arm's from one degree of the look to the next and was not before, or no longer is. */
+	private static final float MOST_A_DEGREE = 0.03F;
+
+	/**
+	 * R778 #959: from steeply up to steeply down, degree by degree, no arm stands at once in the middle of the view where there
+	 * was none. A clip of the original's that turns its arms after the look in its own way may have one such change, never back.
+	 */
+	private static void verifyTheGuardStaysInOnePlace(Row row, ModelPart root, RotpAnimDefinition guard, float seconds, float[] size, List<String> errors) {
+		boolean[][] before = null;
+		StringBuilder steps = new StringBuilder();
+		int changes = 0;
+		boolean ownWay = false;
+		for (int pitch = -80; pitch <= 80; pitch++) {
+			ArmsModePlace place = guardsPlace(row, guard, size, pitch);
+			ownWay = !place.needsLook();
+			List<AfterimageArm> arms = guardingArms(root, guard, seconds, place);
+			if (arms.isEmpty()) return;
+			List<GuardInView.Arm> drawn = GuardInView.turnedWithTheLook(place, arms);
+			boolean onCrosshair = GuardInView.onCrosshair(place, drawn);
+			List<GuardInView.Move> moves = GuardInView.of(place, drawn);
+			for (int i = 0; i < moves.size(); i++) arms.get(i).bringIntoView(moves.get(i), 1);
+			boolean[][] now = Above.hit(place, arms.stream().map(AfterimageArm::drawn).toList(), GuardInView.SIDE * 16 / 9 / 3, -GuardInView.SIDE);
+			if (before != null) {
+				boolean[][] added = new boolean[now.length][now[0].length];
+				boolean[][] gone = new boolean[now.length][now[0].length];
+				for (int x = 0; x < now.length; x++) {
+					for (int y = 0; y < now[x].length; y++) {
+						added[x][y] = now[x][y] && !before[x][y];
+						gone[x][y] = !now[x][y] && before[x][y];
+					}
+				}
+				steps.append(' ').append(pitch).append(moves.isEmpty() ? "=" : onCrosshair ? "v" : "^").append(Math.round(Above.share(now) * 100))
+						.append('+').append(Math.round(Above.share(added) * 100)).append('-').append(Math.round(Above.share(gone) * 100));
+				if (Math.max(Above.share(added), Above.share(gone)) > MOST_A_DEGREE) changes++;
+			}
+			before = now;
+		}
+		System.out.println("MIDDLE " + row.skin + steps);
+		if (changes > (ownWay ? 1 : 0)) errors.add(row.skin + " changes its place " + changes + " times while the look goes down:" + steps);
+	}
+
+	/** While its user's look turns by 160 degrees a second, 80 frames a second, no arm jumps, and it rests where it is wanted. */
+	private static void verifyTheGuardGlides(Row row, ModelPart root, RotpAnimDefinition guard, float seconds, float[] size, List<String> errors) {
+		float ticksPerFrame = 0.25F;
+		for (int turning : new int[] { -2, 2 }) {
+			ArmsGlide glide = new ArmsGlide();
+			List<GuardInView.Move> wanted = List.of();
+			List<GuardInView.Move> shown = List.of();
+			float wantedStep = 0;
+			float shownStep = 0;
+			int frame = 0;
+			for (; frame <= 40; frame++) {
+				float pitch = frame * turning;
+				ArmsModePlace place = guardsPlace(row, guard, size, pitch);
+				List<AfterimageArm> arms = guardingArms(root, guard, seconds, place);
+				if (arms.isEmpty()) return;
+				List<GuardInView.Move> next = GuardInView.of(place, GuardInView.turnedWithTheLook(place, arms));
+				List<GuardInView.Move> now = glide.follow(frame * ticksPerFrame, next, arms.size());
+				check(now.equals(glide.follow(frame * ticksPerFrame, next, arms.size())), row.skin
+						+ ": a frame's second pass has its arms elsewhere");
+				if (frame == 0) {
+					check(now == next, row.skin + ": a guard glides to its first place");
+				}
+				else {
+					wantedStep = Math.max(wantedStep, step(wanted, next));
+					shownStep = Math.max(shownStep, step(shown, now));
+				}
+				wanted = next;
+				shown = now;
+			}
+			int count = Math.max(wanted.size(), shown.size());
+			float rests = (frame - 1) * ticksPerFrame + ArmsGlide.GLIDE_TICKS;
+			for (float ticks = (frame - 1) * ticksPerFrame + 1; ticks < rests; ticks++) {
+				glide.follow(ticks, wanted, count);
+			}
+			if (count > 0 && glide.follow(rests, wanted, count) != wanted) {
+				errors.add(row.skin + " does not rest where it is wanted");
+			}
+			String line = row.skin + " turning " + turning + ": " + wantedStep + " degrees in a frame, with the glide " + shownStep;
+			System.out.println("GLIDE " + line);
+			if (shownStep > MOST_DEGREES_A_FRAME) errors.add("jumps, " + line);
+		}
+	}
+
+	private static final float MOST_DEGREES_A_FRAME = 15;
+
+	/** The largest turn of an arm between two frames, in degrees. */
+	private static float step(List<GuardInView.Move> before, List<GuardInView.Move> after) {
+		float step = 0;
+		for (int i = 0; i < Math.max(before.size(), after.size()); i++) {
+			Quaternionf from = before.isEmpty() ? new Quaternionf() : before.get(i).turn();
+			Quaternionf to = after.isEmpty() ? new Quaternionf() : after.get(i).turn();
+			step = Math.max(step, (float) Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(from.dot(to))))));
+		}
+		return step;
 	}
 
 	/**
@@ -825,7 +937,7 @@ public final class StandAfterimageRuleSmokeTest {
 				StringBuilder shares = new StringBuilder();
 				int brought = 0;
 				float level = 0;
-				for (float pitch : new float[] { 0, -20, -40, -60, -80, 20, 40, 60, 80 }) {
+				for (float pitch : new float[] { 0, -20, -40, -50, -60, -80, 20, 40, 50, 60, 80 }) {
 					AfterimageArm arm = AfterimageArm.of(rig.root, armOf(rig.root, striking), null);
 					float[] share = new float[2];
 					for (int now = 0; now < 2; now++) {
@@ -838,7 +950,7 @@ public final class StandAfterimageRuleSmokeTest {
 								brought++;
 							}
 						}
-						share[now] =Above.share(Above.hit(place, List.of(arm.drawn()), GuardInView.SIDE, -GuardInView.SIDE));
+						share[now] = Above.share(Above.hit(place, List.of(arm.drawn()), GuardInView.SIDE, -GuardInView.SIDE));
 					}
 					shares.append(String.format(java.util.Locale.ROOT, " %.0f:%.1f/%.1f", pitch, share[0] * 100, share[1] * 100));
 					if (pitch == 0) level = share[1];

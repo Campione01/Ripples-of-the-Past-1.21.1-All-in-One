@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
@@ -284,7 +285,9 @@ public class HGBarrierEntity extends OwnerBoundProjectileEntity {
 	protected void onHitEntity(EntityHitResult entityRayTraceResult) {
 		if (getBlockPosAttachedTo() != null && !wasRipped()) {
 			Entity target = entityRayTraceResult.getEntity();
-			target.setDeltaMovement(Vec3.ZERO);
+			if (!level().isClientSide() || !SteeredMotion.isProof(target, getOwner())) {
+				target.setDeltaMovement(Vec3.ZERO);
+			}
 			if (!level().isClientSide()) {
 				super.onHitEntity(entityRayTraceResult);
 				ripAt(entityRayTraceResult.getLocation());

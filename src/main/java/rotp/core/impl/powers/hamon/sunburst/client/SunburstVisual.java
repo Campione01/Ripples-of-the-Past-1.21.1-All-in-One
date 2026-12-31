@@ -16,6 +16,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 
 import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.client.entityrender.ModelUtil;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.impl.powers.hamon.sunburst.SunburstState.Course;
 import rotp.core.impl.powers.hamon.sunburst.client.CrackPainter.Blow;
@@ -613,7 +614,7 @@ public final class SunburstVisual {
 		if (seenFrom == null || whole) {
 			seenFrom = eye;
 		}
-		Vec3 at = entity.getPosition(partialTick).subtract(eye);
+		Vec3 at = entity.getPosition(ClientUtil.partialTick(entity)).subtract(eye);
 		Limbs places = limbs(at);
 		RenderType type = RenderType.entityCutoutNoCull(picture);
 		float floor = entity.onGround() ? (float) at.y + 0.03F : Float.NEGATIVE_INFINITY;
@@ -638,7 +639,7 @@ public final class SunburstVisual {
 	/** Everything of the body that is light. */
 	void drawLight(LightBrush brush, Vec3 eye, float partialTick) {
 		if (!isOwnView() || isOwnBodyInView()) {
-			Limbs places = limbs(entity.getPosition(partialTick).subtract(eye));
+			Limbs places = limbs(entity.getPosition(ClientUtil.partialTick(entity)).subtract(eye));
 			SunburstLights lights = new SunburstLights(plan(), places, brush);
 			float seconds = burstSeconds(partialTick);
 			if (!isBroken(partialTick) && isOpen()) {

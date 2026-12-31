@@ -10,6 +10,8 @@ import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.MathUtil;
+import javax.annotation.Nullable;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -69,7 +71,7 @@ public abstract class HGStringAbstractRenderer<T extends OwnerBoundProjectileEnt
 		if (!entity.isInvisible() || !entity.isInvisibleTo(Minecraft.getInstance().player)) {
 			int ownerLight = getOwnerPackedLight(entity, partialTick, packedLight);
 			float alpha = getAlpha(entity, partialTick);
-			Vec3 extentVec = entity.getPosition(partialTick).subtract(entity.getOriginPoint(partialTick));
+			Vec3 extentVec = entity.getPosition(partialTick).subtract(drawnOrigin(entity, partialTick));
 			VisualPipelineDiagnostics.logOnce("hg_string_render_" + entity.getType().builtInRegistryHolder().key().location(),
 					"HG string renderer reached: entityId={}, type={}, length={}, alpha={}, texture={}, glowTexture={}, pos={}.",
 					entity.getId(), entity.getType().builtInRegistryHolder().key().location(), extentVec.length(), alpha,
@@ -83,6 +85,16 @@ public abstract class HGStringAbstractRenderer<T extends OwnerBoundProjectileEnt
 			}
 			super.render(entity, yRotation, partialTick, poseStack, buffer, packedLight);
 		}
+	}
+
+	private Vec3 drawnOrigin(T entity, float partialTick) {
+		return entity.getOriginPoint(ClientUtil.partialTickOfOther(originHolder(entity), partialTick));
+	}
+
+	/** The one at whom the string begins. */
+	@Nullable
+	protected LivingEntity originHolder(T entity) {
+		return entity.getOwner();
 	}
 
 	private int getOwnerPackedLight(T entity, float partialTick, int fallbackLight) {
@@ -110,7 +122,7 @@ public abstract class HGStringAbstractRenderer<T extends OwnerBoundProjectileEnt
 	private void renderString(T entity, float partialTick, PoseStack poseStack, MultiBufferSource buffer,
 			ResourceLocation texture, int packedLight, float alpha, boolean outlineOnly) {
 		Vec3 entityPos = entity.getPosition(partialTick);
-		Vec3 originPos = entity.getOriginPoint(partialTick);
+		Vec3 originPos = drawnOrigin(entity, partialTick);
 		Vec3 extentVec = entityPos.subtract(originPos);
 		float length = (float) extentVec.length();
 		if (length <= 1.0E-5F) {

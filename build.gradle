@@ -1262,6 +1262,14 @@ tasks.register('standHudMountSmokeTest', JavaExec) {
     args 'mount'
 }
 
+tasks.register('heldBodyPartialTickSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that what is drawn on a held or slowed body outside the level\'s own pass stays on it.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.util.functions.HeldBodyPartialTickSmokeTest'
+}
+
 tasks.register('soulClientFlowSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the dying player\'s own view, keys and death screen while their soul ascends.'
@@ -1912,6 +1920,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standAtTheCameraSmokeTest')
     dependsOn tasks.named('borrowedAbilityNameSmokeTest')
     dependsOn tasks.named('soulClientFlowSmokeTest')
+    dependsOn tasks.named('heldBodyPartialTickSmokeTest')
     dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')
     dependsOn tasks.named('classicLookSmokeTest')

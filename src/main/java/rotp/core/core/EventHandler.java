@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.LifeformReflection;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.fate.FateLedger;
@@ -570,18 +571,7 @@ public class EventHandler {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void reduceDamageToFrozenTimeStopTargets(LivingDamageEvent.Pre event) {
-		LivingEntity target = event.getEntity();
-		if (target.level().isClientSide() || !(target.level() instanceof ServerLevel serverLevel)) {
-			return;
-		}
-		TimeStopState state = serverLevel.getData(ModDataAttachmentTypes.TIME_STOP.get());
-		if (state.shouldFreeze(target)) {
-			float multiplier = JojoModConfig.getCommonConfigInstance(false).timeStopDamageMultiplier.get().floatValue();
-			if (multiplier < 1 && DefencePiercing.piercesMitigation(event.getSource())) {
-				return;
-			}
-			event.setNewDamage(event.getNewDamage() * multiplier);
-		}
+		event.setNewDamage(LateDefences.pastStoppedTime(event.getEntity(), event.getSource(), event.getNewDamage()));
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOW)

@@ -8,6 +8,7 @@ import java.util.List;
 import rotp.core.api.network.AbilityNetworkDiagnosticsSmokeTest;
 import rotp.core.client.polaroid.PhotoCacheContractSmokeTest;
 import rotp.core.item.polaroid.PhotoUploadContractSmokeTest;
+import rotp.core.mechanics.standarrow.client.ClientArrowStandCountSmokeTest;
 import rotp.core.network.c2s.AbilityInputFailureLogLimiterSmokeTest;
 import rotp.core.network.c2s.ServerboundPayloadContractSmokeTest;
 import rotp.core.network.s2c.ClientboundPayloadContractSmokeTest;
@@ -44,6 +45,7 @@ public final class NetworkPayloadSafetySmokeTest {
 		ClientboundPayloadContractSmokeTest.run();
 		TrPowerDataPacketSmokeTest.run();
 		SkippedStandProgressionPacketSmokeTest.run();
+		ClientArrowStandCountSmokeTest.run();
 		MovementInputPayloadContractSmokeTest.run();
 		MobControlPayloadContractSmokeTest.run();
 		ExtendedContainerClickContractSmokeTest.run();

@@ -8,16 +8,18 @@ import javax.annotation.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import rotp.core.client.entityanim.barrage.AfterimageArm;
+
 import net.minecraft.util.Mth;
 
 /**
- * How a guard of the arms' mode is brought into its user's own view (agy, R778 #873: the arms are all there is to see of it,
+ * How a guard of the arms' mode is brought into its user's own view (R778 #873: the arms are all there is to see of it,
  * so every one of them shows clearly and leaves the crosshair free). Some Stands' arms are too short or too low to be seen
  * there: both turn about their shoulders towards a spot low in their half of the view, only as far as it takes until a
  * forearm is seen. Others cross before the eyes: both sink off the crosshair. A guard that is seen and leaves the crosshair
- * free stays as it is. The arms that rest from a barrage are looked at in the same way: the user's own hand is not back yet,
- * and with neither the view would be empty for some ticks. A Stand whose hands would hide the sky keeps its guard under the
- * crosshair's height altogether ({@link ArmsModePlace#staysLow}).
+ * free stays as it is, but for going up and down with the look ({@link #withTheLook}). The arms that rest from a barrage are
+ * looked at in the same way: the user's own hand is not back yet, and with neither the view would be empty for some ticks. A
+ * Stand whose hands would hide the sky keeps its guard under the crosshair's height altogether ({@link ArmsModePlace#staysLow}).
  */
 public final class GuardInView {
 	/** The lower edge of the view at vanilla's usual field of view of 70 degrees, as height over distance. */
@@ -87,7 +89,39 @@ public final class GuardInView {
 		return view.fit() ? view.moves() : List.of();
 	}
 
-	/** The same for arms that strike: only what is not seen of them is brought into the view, the crosshair is theirs. */
+	/**
+	 * Before {@link #of}: the arms of a guard whose clip leaves them as they are wherever the user looks go up and down with the
+	 * look, as vanilla's own hands do, so that a guard looks the same at every angle (R778 #959). Left where they were, they
+	 * came up through the crosshair as the look went down, and the fit had them jump from below it to above.
+	 *
+	 * @return one for each arm, in their order; empty for a guard whose clip follows the look, and for one that stays low
+	 */
+	public static List<Move> withTheLook(ArmsModePlace place, List<Arm> arms) {
+		if (!place.guard() || !place.needsLook() || place.staysLow()) {
+			return List.of();
+		}
+		ArmsModePlace level = place.lookingLevel();
+		List<Move> moves = new ArrayList<>(arms.size());
+		for (Arm arm : arms) {
+			// each point to where it is seen in a level view, so the whole arm about the eye
+			Vector3f joint = place.fromView(level.inView(arm.joint, new Vector3f()));
+			moves.add(new Move(new Quaternionf().rotationX(place.lookXRot() * Mth.DEG_TO_RAD), joint.sub(arm.joint)));
+		}
+		return moves;
+	}
+
+	/** Does {@link #withTheLook} to the arms at their place. @return them as they are drawn then */
+	public static List<Arm> turnedWithTheLook(ArmsModePlace place, List<AfterimageArm> arms) {
+		List<Arm> drawn = arms.stream().map(AfterimageArm::drawn).toList();
+		List<Move> moves = withTheLook(place, drawn);
+		if (moves.isEmpty()) {
+			return drawn;
+		}
+		for (int i = 0; i < moves.size(); i++) arms.get(i).bringIntoView(moves.get(i), 1);
+		return arms.stream().map(AfterimageArm::drawn).toList();
+	}
+
+	/** {@link #of} for arms that strike: only what is not seen of them is brought into the view, the crosshair is theirs. */
 	public static List<Move> ofBlow(ArmsModePlace place, List<Arm> arms) {
 		GuardInView view = new GuardInView(place, arms);
 		view.mayCoverCrosshair = true;

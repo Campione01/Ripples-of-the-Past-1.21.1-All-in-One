@@ -46,6 +46,7 @@ import rotp.core.subsystems.rollback.RollbackTransactionManager;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
+import rotp.core.subsystems.movement_input_sync.ReceivedPushes;
 import rotp.core.subsystems.playersteering.HeldPlayer;
 import rotp.core.subsystems.playersteering.HeldPlayerState;
 import rotp.core.subsystems.time.TimeFlowBudget;
@@ -306,8 +307,19 @@ public final class ModDataAttachmentTypes {
 			() -> AttachmentType.<HeldPlayerState>builder(() -> null)
 					.sync((holder, recipient) -> holder == recipient, HeldPlayerState.STREAM_CODEC).build());
 
+	/** On a player's own client: pushes that wait for the ticks they belong to (SteeredMotion.push). */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<ReceivedPushes>> RECEIVED_PUSHES = ATTACHMENT_TYPES.register("received_pushes",
+			() -> AttachmentType.builder(() -> new ReceivedPushes()).build());
+
+	/** Whether a player is proof against being moved by others' powers (OwnMotionProof); told to them alone, never saved. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Boolean>> OWN_MOTION_PROOF = ATTACHMENT_TYPES.register("own_motion_proof",
+			() -> AttachmentType.builder(() -> false)
+					.sync((holder, recipient) -> holder == recipient, ByteBufCodecs.BOOL).build());
+
 	// Level
-	
+
 	public static final Supplier<AttachmentType<ServerBlockDestroyTracker>> BLOCK_DESTROY = ATTACHMENT_TYPES.register("block_destroy",
 			() -> AttachmentType.builder(obj -> obj instanceof ServerLevel level ? new ServerBlockDestroyTracker(level) : null).build());
 

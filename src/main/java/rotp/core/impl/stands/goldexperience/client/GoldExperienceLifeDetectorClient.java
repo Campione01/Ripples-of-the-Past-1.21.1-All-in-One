@@ -183,8 +183,7 @@ public final class GoldExperienceLifeDetectorClient {
 		if (target == null) {
 			return;
 		}
-		float partialTick = ClientUtil.partialTick(event.getPartialTick(), target);
-		Vec3 pos = target.getPosition(partialTick).add(0, target.getBbHeight() * 0.5F, 0);
+		Vec3 pos = target.getPosition(ClientUtil.partialTick(event.getPartialTick(), target)).add(0, target.getBbHeight() * 0.5F, 0);
 		readoutTarget = target;
 		readoutTargetPos = ClientUtil.posOnScreen(pos, event.getCamera(), event.getModelViewMatrix(), event.getProjectionMatrix());
 	}

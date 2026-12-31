@@ -32,12 +32,15 @@ public final class PowerAbilityGuards {
     public static long guardSlowPath() { return guardSlowPath; }
     public static long unasked() { return unasked; }
 
-    public static boolean deny(Entity target, Kind kind, String sink) {
+    /** Whether an ability runs whose writes to this entity the guards look at. */
+    static boolean isGuarded(Entity target) {
         Scope scope = PowerAbilityScope.guarded();
-        if (scope == null || !PowerEffectImmunity.isProtected(target) || !scope.onCurrentThread()) {
-            return false;
-        }
-        return denyScoped(target, scope, kind, Intent.HARMFUL, sink, false);
+        return scope != null && PowerEffectImmunity.isProtected(target) && scope.onCurrentThread();
+    }
+
+    /** For a write that takes something whatever it says; the others are asked about through {@link GuardedWrites}. */
+    public static boolean deny(Entity target, Kind kind, String sink) {
+        return isGuarded(target) && denyScoped(target, PowerAbilityScope.guarded(), kind, Intent.HARMFUL, sink, false);
     }
 
     public static boolean denyKnockback(LivingEntity target, String sink) {

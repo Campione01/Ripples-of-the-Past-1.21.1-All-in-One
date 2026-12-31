@@ -63,6 +63,11 @@ public final class ArmsModePose {
 		return move == Move.GUARD;
 	}
 
+	/** Whether it was a guard whose clip leaves both arms as they are wherever its user looks. */
+	public boolean isGuardWithoutLook() {
+		return isGuard() && clip != null && !clip.armFollowsLook(HumanoidArm.LEFT) && !clip.armFollowsLook(HumanoidArm.RIGHT);
+	}
+
 	/** Whether it was another move, a blow or a skill, from the end of its windup on: its arms have to be seen then. */
 	public boolean hasStruck() {
 		return kept && move == Move.OTHER && hasStruck;

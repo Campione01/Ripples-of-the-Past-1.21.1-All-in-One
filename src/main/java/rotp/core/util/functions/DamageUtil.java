@@ -151,10 +151,16 @@ public class DamageUtil {
 		if (fireTicks <= 0 || fireTicks <= prevFireTicks) {
 			return hurtEntity.test(entity);
 		}
-		
-		if (!trySetOnFire(entity, fireTicks, canSetStandOnFire)) {
-			return hurtEntity.test(entity);
+		if (PowerEffectImmunity.isProtected(entity) && PowerAbilityScope.current() != null) {
+			// Whoever turns the fire away may pay for it, so they are asked only once the hit has landed.
+			boolean landed = hurtEntity.test(entity);
+			if (landed) {
+				trySetOnFire(entity, fireTicks, canSetStandOnFire);
+			}
+			return landed;
 		}
+
+		ignite(entity, fireTicks, canSetStandOnFire);
 		boolean dealtDamage = hurtEntity.test(entity);
 		if (!dealtDamage) {
 			entity.setRemainingFireTicks(prevFireTicks);
@@ -166,16 +172,15 @@ public class DamageUtil {
 		trySetOnFire(entity, fireTicks, canSetStandOnFire);
 	}
 
-	private static boolean trySetOnFire(Entity entity, int fireTicks, boolean canSetStandOnFire) {
+	private static void trySetOnFire(Entity entity, int fireTicks, boolean canSetStandOnFire) {
 		if (PowerEffectImmunity.isProtected(entity) && PowerAbilityScope.current() != null) {
-			if (PowerEffectImmunity.isImmune(entity, null, Kind.STATE)) {
-				return false;
+			if (fireTicks <= entity.getRemainingFireTicks() || PowerEffectImmunity.isImmune(entity, null, Kind.STATE)) {
+				return;
 			}
 			PowerEffectImmunity.runAfterPass(entity, Kind.STATE, () -> ignite(entity, fireTicks, canSetStandOnFire));
 		} else {
 			ignite(entity, fireTicks, canSetStandOnFire);
 		}
-		return true;
 	}
 
 	private static void ignite(Entity entity, int fireTicks, boolean canSetStandOnFire) {

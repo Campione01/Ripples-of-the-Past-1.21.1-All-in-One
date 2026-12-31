@@ -12,8 +12,10 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.subsystems.outside.OutsideKills;
+import rotp.core.subsystems.powerimmunity.GuardedWrites;
 import rotp.core.subsystems.powerimmunity.PowerAbilityGuards;
 
 @Mixin(LivingEntity.class)
@@ -35,7 +37,7 @@ public abstract class LivingEntityAbilityGuardMixin {
 	@WrapMethod(method = "knockback(DDD)V")
 	private void jojo_ripples$guardKnockback(double strength, double x, double z, Operation<Void> original) {
 		LivingEntity target = (LivingEntity) (Object) this;
-		if (PowerAbilityGuards.denyKnockback(target, "LivingEntity#knockback")) return;
+		if (GuardedWrites.refusesKnockback(target, strength, "LivingEntity#knockback")) return;
 		boolean tracking = PowerAbilityGuards.beginKnockback(target);
 		try {
 			original.call(strength, x, z);
@@ -43,6 +45,12 @@ public abstract class LivingEntityAbilityGuardMixin {
 		finally {
 			if (tracking) PowerAbilityGuards.endKnockback(target);
 		}
+	}
+
+	// The place beside the vehicle belongs to a dismount that was let through already.
+	@WrapMethod(method = "dismountVehicle(Lnet/minecraft/world/entity/Entity;)V")
+	private void jojo_ripples$setDownBesideVehicle(Entity vehicle, Operation<Void> original) {
+		PowerEffectImmunity.runAfterPass((LivingEntity) (Object) this, Kind.DISPLACEMENT, () -> original.call(vehicle));
 	}
 
 	@WrapMethod(method = "heal(F)V")
@@ -72,7 +80,7 @@ public abstract class LivingEntityAbilityGuardMixin {
 
 	@Inject(method = "setHealth(F)V", at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$guardHealth(float health, CallbackInfo ci) {
-		if (PowerAbilityGuards.deny((LivingEntity) (Object) this, Kind.VITALS, "LivingEntity#setHealth")
+		if (GuardedWrites.refusesHealth((LivingEntity) (Object) this, health, "LivingEntity#setHealth")
 				|| OutsideKills.keepsHealth((LivingEntity) (Object) this, health)) ci.cancel();
 	}
 
@@ -88,6 +96,6 @@ public abstract class LivingEntityAbilityGuardMixin {
 
 	@Inject(method = "stopUsingItem()V", at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$guardStopUse(CallbackInfo ci) {
-		if (PowerAbilityGuards.deny((LivingEntity) (Object) this, Kind.CONTROL, "LivingEntity#stopUsingItem")) ci.cancel();
+		if (GuardedWrites.refusesStoppedUse((LivingEntity) (Object) this, "LivingEntity#stopUsingItem")) ci.cancel();
 	}
 }

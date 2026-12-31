@@ -142,22 +142,37 @@ public final class PowerEffectImmunity {
         return Verdict.PASS;
     }
 
+    /**
+     * Whether the target turns away what strikes it once: the answer is given, shown and paid for. What meets the same
+     * target every tick asks {@link #isProof} instead.
+     */
     public static boolean isImmune(Entity target, @Nullable LivingEntity sourceUser, Kind kind) {
-        if (!isProtected(target)) {
-            return false;
-        }
-        var scope = PowerAbilityScope.current();
-        if (scope != null && (sourceUser == null || StandNullificationEvent.standUserOf(sourceUser) == scope.user())) {
-            return resolve(new Query(target, scope.user(), scope.powerClass(), scope.sourceId(), kind,
-                    Intent.HARMFUL, false, scope.direct())) != Verdict.PASS;
-        }
-        return isImmune(target, sourceUser, null, null, kind);
+        return isProtected(target) && resolve(harm(target, sourceUser, kind)) != Verdict.PASS;
     }
 
     public static boolean isImmune(Entity target, @Nullable LivingEntity sourceUser,
             @Nullable PowerClass<?> sourceClass, @Nullable ResourceLocation sourceId, Kind kind) {
         return isProtected(target) && resolve(new Query(target, sourceUser, sourceClass, sourceId, kind,
                 Intent.HARMFUL, false, null)) != Verdict.PASS;
+    }
+
+    /** Whether the target would turn this away: only a question, unanswered and free, for fields and whatever else asks every tick. */
+    public static boolean isProof(Entity target, @Nullable LivingEntity sourceUser, Kind kind) {
+        return isProtected(target) && test(harm(target, sourceUser, kind)) != Verdict.PASS;
+    }
+
+    public static boolean isProof(Entity target, @Nullable LivingEntity sourceUser,
+            @Nullable PowerClass<?> sourceClass, @Nullable ResourceLocation sourceId, Kind kind) {
+        return isProtected(target) && test(new Query(target, sourceUser, sourceClass, sourceId, kind,
+                Intent.HARMFUL, false, null)) != Verdict.PASS;
+    }
+
+    // Inside an ability of that user the harm is that ability's.
+    private static Query harm(Entity target, @Nullable LivingEntity sourceUser, Kind kind) {
+        var scope = PowerAbilityScope.current();
+        return scope != null && (sourceUser == null || StandNullificationEvent.standUserOf(sourceUser) == scope.user())
+                ? new Query(target, scope.user(), scope.powerClass(), scope.sourceId(), kind, Intent.HARMFUL, false, scope.direct())
+                : new Query(target, sourceUser, null, null, kind, Intent.HARMFUL, false, null);
     }
 
     /** Carries the already-resolved effect through its immediate core sink. */

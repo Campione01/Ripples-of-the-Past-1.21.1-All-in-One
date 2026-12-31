@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.function.DoubleConsumer;
+import java.util.function.DoubleUnaryOperator;
 import java.util.function.Supplier;
 
 import com.mojang.authlib.GameProfile;
@@ -239,18 +239,18 @@ public final class StandSkillBodySizeGameTests {
 				bind.tick();
 			}
 			scene.check(bind.isAttachedToAnEntity(), "Red Bind did not take the cow before it");
-			DoubleConsumer heldAt = distance -> {
+			// the bind's hold sets every motion to 0: its pull moves the cow outright
+			DoubleUnaryOperator drawnIn = distance -> {
 				cow.setPos(stand.position().add(0, 0, distance));
 				cow.setDeltaMovement(Vec3.ZERO);
 				bind.tick();
+				return distance - (cow.getZ() - stand.getZ());
 			};
-			heldAt.accept(2 * scene.size.reach() - EDGE);
-			scene.near(cow.getDeltaMovement().length(), 0, "Red Bind's pull on one it already has close");
-			heldAt.accept(2 * scene.size.reach() + EDGE);
-			scene.near(cow.getDeltaMovement().length(), 0.2, "Red Bind's pull on one still away");
-			heldAt.accept(10 * scene.size.range() - EDGE);
+			scene.near(drawnIn.applyAsDouble(2 * scene.size.reach() - EDGE), 0, "Red Bind's pull on one it already has close");
+			scene.near(drawnIn.applyAsDouble(2 * scene.size.reach() + EDGE), 0.2, "Red Bind's pull on one still away");
+			drawnIn.applyAsDouble(10 * scene.size.range() - EDGE);
 			scene.check(bind.isAlive(), "Red Bind let go of one within its range");
-			heldAt.accept(10 * scene.size.range() + EDGE);
+			drawnIn.applyAsDouble(10 * scene.size.range() + EDGE);
 			scene.check(!bind.isAlive(), "Red Bind held one past its range");
 		});
 	}

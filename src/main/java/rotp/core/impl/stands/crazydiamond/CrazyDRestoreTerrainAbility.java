@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -520,7 +521,7 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 										Vec3 posD = Vec3.atCenterOf(targetBlockPos);
 						                boolean isCloseToAnchorPos = CrazyDAnchorBlockAbility.isCloseToAnchorPos(entity, posD);
 						                if (!isCloseToAnchorPos) {
-						                	CrazyDAnchorBlockAbility.moveWithAnchor(entity, posD);
+						                	CrazyDAnchorBlockAbility.moveWithAnchor(StandNullificationEvent.standUserOf(trackedEntity), entity, posD);
 						                    didSmthElse |= true;
 						                }
 						                placeBlockNow &= isCloseToAnchorPos;

@@ -359,6 +359,19 @@ public final class AreaRuntime {
 		}
 	}
 
+	/** See {@link HistoryRuntime#goesOnAs}. */
+	public void turnedBack(UUID former, Entity into) {
+		if (former.equals(into.getUUID())) {
+			return;
+		}
+		if (NotedBeings.any()) {
+			NotedBeings.turned(runtime.server, former, into.getUUID());
+		}
+		if (remembering()) {
+			trail.turnedBack(former, into);
+		}
+	}
+
 	/**
 	 * A player made something out of what they had, or traded.
 	 *

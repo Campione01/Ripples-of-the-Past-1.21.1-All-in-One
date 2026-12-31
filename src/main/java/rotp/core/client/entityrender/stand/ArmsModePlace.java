@@ -25,7 +25,8 @@ import net.minecraft.world.phys.Vec3;
  * @param guard the arms guard: they are not turned to the crosshair, which has to stay free
  * @param ownView the user sees them, in first person
  * @param staysLow a guard of this Stand keeps under the crosshair's height in its user's own view (StandEntityRenderer#guardStaysLow)
- * @param needsLook the clip leaves the arm level wherever the user looks, so it is turned up or down here
+ * @param needsLook the clip leaves the arm level wherever the user looks, so it is turned up or down here; for a guard, both
+ *        arms, which only {@link GuardInView#withTheLook} turns
  */
 public record ArmsModePlace(float widthScale, float heightScale, Vec3 offset, float eyeHeight, float lookXRot, boolean guard,
 		boolean ownView, boolean staysLow, boolean needsLook) {
@@ -71,6 +72,11 @@ public record ArmsModePlace(float widthScale, float heightScale, Vec3 offset, fl
 	public ArmsModePlace withNeedsLook(boolean needsLook) {
 		return needsLook == this.needsLook ? this
 				: new ArmsModePlace(widthScale, heightScale, offset, eyeHeight, lookXRot, guard, ownView, staysLow, needsLook);
+	}
+
+	/** The same place while its user looks level. */
+	public ArmsModePlace lookingLevel() {
+		return new ArmsModePlace(widthScale, heightScale, offset, eyeHeight, 0, guard, ownView, staysLow, needsLook);
 	}
 
 	/** From the user's eye to a point of the model given in pixels, still in the model's axes. */
