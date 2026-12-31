@@ -12,7 +12,11 @@ import org.jetbrains.annotations.ApiStatus;
 import net.minecraft.world.entity.LivingEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
-/** What a Stand's grab reaches for when there is neither a being nor a block before the Stand. */
+/**
+ * What a Stand's grab reaches for when there is neither a being nor a block in reach ahead of its user, from the press on:
+ * the Stand then goes to it at once, and not ahead first. Something that comes into reach before the hand closes is grabbed
+ * as ever.
+ */
 public final class StandGrabFallbacks {
 	private static final List<BiFunction<StandEntity, LivingEntity, LivingEntity>> FALLBACKS = new CopyOnWriteArrayList<>();
 
@@ -20,7 +24,8 @@ public final class StandGrabFallbacks {
 
 	/**
 	 * @param fallback asked on both sides with the Stand and its user, never for a Stand its user steers from afar: who is to
-	 *                 be taken hold of, or null for nobody. The first who names somebody is followed.
+	 *                 be taken hold of, a {@link rotp.core.api.entity.HeldInPlace} that says where the Stand stands for it
+	 *                 (anybody else is passed over), or null for nobody. The first who names somebody is followed.
 	 */
 	public static void register(BiFunction<StandEntity, LivingEntity, LivingEntity> fallback) {
 		FALLBACKS.add(Objects.requireNonNull(fallback));
