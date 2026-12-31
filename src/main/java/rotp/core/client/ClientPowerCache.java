@@ -9,7 +9,9 @@ import rotp.core.client.input.StandVanillaClickInput;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.condition.AvailableAbilities;
+import rotp.core.powersystem.playerpower.PlayerPower;
 
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
@@ -72,6 +74,24 @@ public class ClientPowerCache {
 		return (P) powersCache[powerClass.ordinal()];
 	}
 	
+	/**
+	 * The player's power an ability belongs to: of several powers beside the Stand its own, whichever is the chosen one; the
+	 * chosen one for an id without a type and while its own is not held.
+	 */
+	public static Power<?> getPower(AbilityId abilityId) {
+		Power<?> power = getPower(abilityId.powerClass());
+		return power instanceof PlayerPower several ? several.ofType(abilityId.powerTypeId()) : power;
+	}
+
+	/** {@link #getAvailableAbilities(PowerClass)} of the power an ability belongs to ({@link #getPower(AbilityId)}). */
+	public static AvailableAbilities getAvailableAbilities(AbilityId abilityId) {
+		AvailableAbilities ofChosen = getAvailableAbilities(abilityId.powerClass());
+		Power<?> chosen = getPower(abilityId.powerClass());
+		Power<?> power = getPower(abilityId);
+		return ofChosen == null || power == chosen || power.getPowerType() == chosen.getPowerType()
+				? ofChosen : power.updateAvailableMoves();
+	}
+
 	/**
 	 * @param powerClass
 	 * @param power Just in case, you don't have to provide it

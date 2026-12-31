@@ -3,6 +3,7 @@ package rotp.core.client.ui.screen_jojomenu;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -23,6 +24,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.PowerType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.client_screens.PlayerPowerSkillsScreen;
 import rotp.core.powersystem.standpower.StandPower;
@@ -90,10 +92,14 @@ public class JojoMenuTabs {
 		if (active.contains(CATEGORY_STAND) && CATEGORY_STAND.hasItsPower()) {
 			return CATEGORY_STAND;
 		}
-		return active.stream()
+		List<TabCategory> ofPowers = active.stream()
 				.filter(category -> category.powerClass != null && category.hasItsPower())
+				.toList();
+		return ofPowers.stream()
+				.filter(category -> category.powerType != null
+						&& getPowerForMenu(category.powerClass).getPowerType() == category.powerType.get())
 				.findFirst()
-				.orElse(null);
+				.orElse(ofPowers.isEmpty() ? null : ofPowers.getFirst());
 	}
 	
 	public static Tab getTabToOpen(TabCategory category) {
@@ -132,6 +138,22 @@ public class JojoMenuTabs {
 					player.getScoreboardName());
 		}
 		return direct;
+	}
+
+	/** What the player has of this class: the Stand, or each power beside it by itself, in the order they were got. */
+	static List<Power<?>> powersForMenu(PowerClass<?> powerClass) {
+		Power<?> power = getPowerForMenu(powerClass);
+		if (power == null || !power.hasPower()) {
+			return List.of();
+		}
+		return power instanceof PlayerPower several
+				? several.heldTypes().stream().<Power<?>>map(several::heldPower).toList() : List.of(power);
+	}
+
+	/** Whether the player has a power of this class, and of this type unless that is null. */
+	static boolean hasPowerForMenu(PowerClass<?> powerClass, @Nullable Supplier<? extends PowerType> powerType) {
+		return powersForMenu(powerClass).stream()
+				.anyMatch(power -> powerType == null || power.getPowerType() == powerType.get());
 	}
 
 	private static void logControlsFallback(List<TabCategory> active) {

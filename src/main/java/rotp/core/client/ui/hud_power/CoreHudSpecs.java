@@ -44,7 +44,7 @@ public final class CoreHudSpecs {
 		return hasStand() || power != null && power.hasPower();
 	}
 
-	/** Which of the four energy bars the player's power has, or null. */
+	/** Which of the four energy bars the player's chosen power has, or null. */
 	@Nullable
 	public static CoreHudLayout.Energy energyPower() {
 		PlayerPower power = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
@@ -68,7 +68,8 @@ public final class CoreHudSpecs {
 	}
 
 	private static boolean hasHamon() {
-		return energyPower() == CoreHudLayout.Energy.HAMON;
+		PlayerPower power = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
+		return power != null && power.holds(ModPlayerPowers.HAMON);
 	}
 
 	/** The Stand Arrow's levels by the experience bar, a claimant of the XP slot. */

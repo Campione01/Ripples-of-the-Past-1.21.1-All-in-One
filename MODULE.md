@@ -115,7 +115,8 @@ Pitfalls:
 ## Vampires, zombies and Pillar Men ("impl/powers/vampirism", "zombie", "pillarman")
 - `VampirismPowerType`, `VampirismData`; `ZombiePowerType`, `ZombieData`; `PillarmanPowerType`, `PillarmanData` with `PillarmanMode`.
 - `VampirismState` with `BloodEconomy`: the blood. `StoneMaskItem`: how one becomes a vampire. `HungryZombieEntity`: what a vampire makes.
-- `SunWeakness`, `CoreWeaknesses`: who suffers from the sun, and what else a being is weak to.
+- `SunWeakness`, `CoreWeaknesses`: who suffers from the sun, and what else a being is weak to. `UndeadBody`: the hardiest of these bodies somebody has, for the sun and Hamon.
+- `PassiveEffects`: the hidden vanilla effects of the powers. A body has each once, so of all it holds the highest level counts.
 
 Saved: in "player_power" like Hamon; the blood in "vampirism_state", which is kept through death.
 
@@ -206,8 +207,8 @@ Pitfalls:
 - Clothes registries merge the same file of several packs (`MergingDatapackRegistry`); the game's own registries take the top one.
 
 ## Client, HUD and animation ("client")
-- `ClientSetup`: the start on the client. `ClientProxy`: the player, camera and screens for code that runs on both sides. `ClientGlobals`, `ClientPowerCache`: what the local player sees, hears and can use.
-- `PowerHud`, `PowerHudControlsElement`, `AbilitySelectionWheel`: bars, skill bar, wheel. An add-on's row of slots (`SkillBarExtraRow`) stands under the bar and in an arc of the wheel, or, joined, as the next slots of the Stand's bar and ring.
+- `ClientSetup`: the start on the client. `ClientProxy`: the player, camera and screens for code that runs on both sides. `ClientGlobals`, `ClientPowerCache`: what the local player sees, hears and can use. For a move ask it by the `AbilityId`: with several powers held that is the move's own power, by the `PowerClass` alone it is the chosen one.
+- `PowerHud`, `PowerHudControlsElement`, `AbilitySelectionWheel`: bars, skill bar, wheel. The big energy bar is the chosen power's; the others held have small ones under it (`HeldEnergyRow`) while not at rest or just changed. A power with a bar of its own shows it only while chosen and gives its small one with `AbilityHud.addHeldEnergy`. An add-on's row of slots (`SkillBarExtraRow`) stands under the bar and in an arc of the wheel, or, joined, as the next slots of the Stand's bar and ring.
 - `BarSelectionWheel`: the same wheel with the bars themselves in it (the Stand's, that of each other power held, none), open while `BarWheelKey` is held. `SkillBarChoices` says which there are (rules: `BarWheelRules`) and shows the one chosen, making its power the chosen one (`PlayerPower.choosePower`); it never calls the Stand nor takes it back. `SkillBarHiding`: the chosen bar not drawn; only the drawing may ask it.
 - The arms' mode (the summon key with the variation key): `NoSummonStandType.StandHud` keeps it, `StandAwayMouseButtons` says when the arms take a click, `StandEntityAbility.armsForm` which move they can do, `ArmsModeMotion` how they come and go, `UsableInHand` which right clicks stay the player's. The server keeps no mode: each press says "by arms".
 - A skill of the bar with the Stand away: `StandEntityAbility` summons for its own actions, `StandCalledByPress` asks again with the Stand there where the skill's conditions refuse it for want of one. No mouse button calls a Stand.

@@ -1,5 +1,7 @@
 package rotp.core.client.ui.hud_layout;
 
+import javax.annotation.Nullable;
+
 import rotp.core.client.ui.hud_power.BarSprites;
 
 /**
@@ -239,6 +241,36 @@ public final class CoreHudLayout {
 
 	public static HudBox energy(Energy energy, boolean classic, int screenWidth) {
 		return bar(BAR_X, energyY(classic), classic, energy.ink(), screenWidth);
+	}
+
+	/** From one small bar of a held power to the next: in a row, in the classic look one under the other. */
+	public static final int HELD_ENERGY_STEP = 58;
+	/** From what the energy bar may draw to the small bars' emblems: their shafts lie 15 under its shaft, as agreed on sheet 133. */
+	private static final int HELD_ENERGY_GAP = 2;
+	private static final int CLASSIC_HELD_ENERGY_STEP = 11;
+	/** From the classic energy bar's y to the first official mini bar under it, clear of both bars' icons. */
+	private static final int CLASSIC_HELD_ENERGY_DROP = 17;
+
+	/**
+	 * The shaft's corner of the small bar number {@code index} under the energy bar at {@code energyY}: x, y.
+	 * {@code numberUnder}: the energy bar has its number under it ({@link #staminaReadoutUnder}).
+	 */
+	public static int[] heldEnergyAt(int index, int energyY, boolean numberUnder, boolean classic) {
+		if (classic) {
+			return new int[] {BAR_X + SHAFT_X, energyY + CLASSIC_HELD_ENERGY_DROP + index * CLASSIC_HELD_ENERGY_STEP};
+		}
+		HudBox above = numberUnder ? staminaReadoutUnder(BAR_X, energyY, 0, BarSprites.WIDE_SCREEN_WIDTH)
+				: bar(BAR_X, energyY, BarSprites.WIDE_SCREEN_WIDTH);
+		return new int[] {BAR_X + SHAFT_X + index * HELD_ENERGY_STEP, above.bottom() + HELD_ENERGY_GAP + BarSprites.SMALL_RISE};
+	}
+
+	/** All that the small bar with its shaft's corner at {@code at} may draw; {@code ink}: its classic icon's, null without one. */
+	public static HudBox heldEnergy(int[] at, boolean classic, @Nullable int[] ink) {
+		if (!classic) {
+			return new HudBox(at[0] - BarSprites.SMALL_LEFT, at[1] - BarSprites.SMALL_RISE,
+					BarSprites.SMALL_LEFT + BarSprites.Shaft.SMALL.length, BarSprites.SMALL_ROWS);
+		}
+		return ink != null ? classicMiniWithIcon(at[0], at[1], ink) : new HudBox(at[0], at[1], MINI_BAR_LENGTH, MINI_BAR_HEIGHT);
 	}
 
 	public static HudBox classicEnergy(Energy energy, boolean staminaShown) {

@@ -11,10 +11,12 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.mechanics.UndeadBody;
 import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.PowerType;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
@@ -44,6 +46,7 @@ public class PillarmanData extends PlayerPowerData {
 	public static final float BASE_MAX_ENERGY = 1000.0F;
 	private static final int MAX_ABILITY_NAME_LENGTH = 256;
 	private static final int MAX_ABILITY_COOLDOWNS = 1024;
+	private static final List<Holder<MobEffect>> PASSIVE_EFFECTS = List.of(MobEffects.NIGHT_VISION, MobEffects.REGENERATION);
 	private static final AttributeModifier ATTACK_DAMAGE = new AttributeModifier(
 			JojoMod.resLoc("pillar_man_attack_damage"), 1.0, AttributeModifier.Operation.ADD_VALUE);
 	private static final AttributeModifier ATTACK_SPEED = new AttributeModifier(
@@ -245,17 +248,10 @@ public class PillarmanData extends PlayerPowerData {
 		tickEatenTntFuse(user);
 		updatePillarmanBuffs(user);
 		if (stage > 1) {
-			if (user instanceof Player player) {
-				player.getFoodData().setFoodLevel(17);
-			}
+			UndeadBody.keepFed(user);
 			user.setAirSupply(user.getMaxAirSupply());
-			refreshHiddenEffect(user, MobEffects.NIGHT_VISION, Integer.MAX_VALUE, 0);
-			updatePillarmanRegeneration(user);
 		}
-		else {
-			removeHiddenPassiveEffect(user, MobEffects.NIGHT_VISION);
-			removeHiddenPassiveEffect(user, MobEffects.REGENERATION);
-		}
+		PassiveEffects.refresh(this, user);
 		if (isStoneFormEnabled()) {
 			user.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 20, 0, false, false, true));
 			user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 40, 3, false, false, true));
@@ -486,12 +482,6 @@ public class PillarmanData extends PlayerPowerData {
 	}
 
 	@Override
-	public void tickWhileTemporarilySuspended(
-			PlayerPower power) {
-		tickAbilityCooldowns(power.getCooldownSteps());
-	}
-
-	@Override
 	public void syncCooldownsAtRate(ServerPlayer user) {
 		if (!abilityCooldowns.isEmpty()) {
 			syncToPlayer(user);
@@ -513,9 +503,18 @@ public class PillarmanData extends PlayerPowerData {
 		}
 	}
 
-	private int getPassiveRegenerationAmplifier(LivingEntity user) {
+	@Override
+	protected List<Holder<MobEffect>> passiveEffects() {
+		return PASSIVE_EFFECTS;
+	}
+
+	@Override
+	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
 		if (stage == 1) {
 			return -1;
+		}
+		if (effect.is(MobEffects.NIGHT_VISION)) {
+			return 0;
 		}
 		float energyRatio = getEnergyRatio(user);
 		if (energyRatio >= 0.3F) {
@@ -561,19 +560,8 @@ public class PillarmanData extends PlayerPowerData {
 		removeAttributeModifier(user, Attributes.MOVEMENT_SPEED, MOVEMENT_SPEED);
 		removeAttributeModifier(user, NeoForgeMod.SWIM_SPEED, SWIMMING_SPEED);
 		removeAttributeModifier(user, Attributes.MAX_HEALTH, MAX_HEALTH);
-		removeHiddenPassiveEffect(user, MobEffects.NIGHT_VISION);
-		removeHiddenPassiveEffect(user, MobEffects.REGENERATION);
+		PassiveEffects.withdraw(this, user);
 		lastAppliedBuffStage = Integer.MIN_VALUE;
-	}
-
-	private void updatePillarmanRegeneration(LivingEntity user) {
-		int amplifier = getPassiveRegenerationAmplifier(user);
-		if (amplifier >= 0) {
-			refreshHiddenEffect(user, MobEffects.REGENERATION, Integer.MAX_VALUE, amplifier);
-		}
-		else {
-			removeHiddenPassiveEffect(user, MobEffects.REGENERATION);
-		}
 	}
 
 	private int getPillarmanBuffLevel() {
@@ -597,22 +585,6 @@ public class PillarmanData extends PlayerPowerData {
 		AttributeInstance instance = user.getAttribute(attribute);
 		if (instance != null) {
 			instance.removeModifier(modifier.id());
-		}
-	}
-
-	private static void refreshHiddenEffect(LivingEntity user, Holder<MobEffect> effect, int duration, int amplifier) {
-		MobEffectInstance current = user.getEffect(effect);
-		boolean currentHidden = current != null && !current.isVisible() && !current.showIcon();
-		if (current == null || currentHidden && current.getAmplifier() != amplifier || !currentHidden && current.getAmplifier() < amplifier) {
-			user.removeEffectNoUpdate(effect);
-			user.addEffect(new MobEffectInstance(effect, duration, amplifier, false, false, false));
-		}
-	}
-
-	private static void removeHiddenPassiveEffect(LivingEntity user, Holder<MobEffect> effect) {
-		MobEffectInstance current = user.getEffect(effect);
-		if (current != null && !current.isVisible() && !current.showIcon()) {
-			user.removeEffect(effect);
 		}
 	}
 }

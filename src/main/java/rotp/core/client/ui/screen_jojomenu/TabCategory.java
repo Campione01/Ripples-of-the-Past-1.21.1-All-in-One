@@ -7,7 +7,6 @@ import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
 import rotp.core.client.ui.utils.GuiIcon;
-import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerType;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -54,12 +53,7 @@ public class TabCategory implements IJojoMenuTab {
 
 	/** Whether the player has this category's power; a category of no power has none. */
 	public boolean hasItsPower() {
-		if (powerClass == null) {
-			return false;
-		}
-		Power<?> power =
-				JojoMenuTabs.getPowerForMenu(powerClass);
-		return power != null && power.hasPower() && (powerType == null || power.getPowerType() == powerType.get());
+		return powerClass != null && JojoMenuTabs.hasPowerForMenu(powerClass, powerType);
 	}
 
 

@@ -1,11 +1,15 @@
 package rotp.core.powersystem.playerpower;
 
+import java.util.List;
+
 import javax.annotation.Nullable;
 
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerData;
 
+import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.LivingEntity;
 
 public abstract class PlayerPowerData extends PowerData {
@@ -17,6 +21,18 @@ public abstract class PlayerPowerData extends PowerData {
 	@Override
 	public PlayerPowerType<?> getPowerType() {
 		return (PlayerPowerType<?>) super.getPowerType();
+	}
+
+	boolean passiveEffectsWithdrawn;
+
+	/** The hidden vanilla effects this power can give; {@link PassiveEffects} puts them on and takes them off. */
+	protected List<Holder<MobEffect>> passiveEffects() {
+		return List.of();
+	}
+
+	/** The amplifier at which this power gives one of {@link #passiveEffects} at this moment, -1 for not at all. Server. */
+	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
+		return -1;
 	}
 
 	public float getAbilityCooldownRatio(String abilityName, float partialTick) {
