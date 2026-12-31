@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.sunburst.client.SunburstVisual;
 import rotp.core.init.ModStatusEffects;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -53,7 +54,8 @@ public class HamonBurnLayer<T extends LivingEntity, M extends EntityModel<T>>
 	@Nullable
 	private static ResourceLocation getTexture(EntityModel<?> model, LivingEntity entity) {
 		MobEffectInstance hamonSpread = entity.getEffect(ModStatusEffects.HAMON_SPREAD);
-		if (hamonSpread != null) {
+		// one burnt open by his own Hamon shows other marks than these
+		if (hamonSpread != null && !SunburstVisual.isCracked(entity)) {
 			int lvl = Math.min(hamonSpread.getAmplifier(), 3);
 			TextureSize size = TextureSize.getClosestTexSize(model);
 			return LAYER_TEXTURES.get(size)[lvl];

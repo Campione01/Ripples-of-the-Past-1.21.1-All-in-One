@@ -1811,6 +1811,15 @@ tasks.register('bodyPartClothesSmokeTest', JavaExec) {
     systemProperty 'rotp.projectDir', projectDir.absolutePath
 }
 
+tasks.register('sunburstLookSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the plans, cracks, light and pieces of an undead body burnt open by its own Hamon.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.impl.powers.hamon.sunburst.client.SunburstLookSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
 tasks.register('clientPowerCacheTeardownSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that the client power cache is cleared when the client leaves a world and that no power update runs after that.'
@@ -1930,6 +1939,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('firstPersonArmLayersSmokeTest')
     dependsOn tasks.named('bodyPartClothesSmokeTest')
+    dependsOn tasks.named('sunburstLookSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
     dependsOn tasks.named('standAuraMotionSmokeTest')
     dependsOn tasks.named('entityMaskPostEffectSmokeTest')

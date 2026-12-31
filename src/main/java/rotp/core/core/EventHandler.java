@@ -8,6 +8,8 @@ import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.fate.FateLedger;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.ElementTags;
 import rotp.core.api.interplay.InterplayRules;
@@ -57,6 +59,7 @@ import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.ProjectileHamonChargeState;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.hamon.abilities.HamonPlantItemInfusionAbility;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.impl.powers.vampirism.SunWeakness;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismUtil;
@@ -426,6 +429,9 @@ public class EventHandler {
 				&& !CoreWeaknesses.isRemoved(entity, CoreWeaknesses.HAMON)) {
 			amount = HamonSpreadEffect.reduceUndeadHealing(entity.getEffect(ModStatusEffects.HAMON_SPREAD), amount);
 		}
+		if (amount > 0 && SunburstState.existing(entity).filter(SunburstState::healingRests).isPresent()) {
+			amount = VampireSunBurnEffect.reduceUndeadHealing();
+		}
 		if (amount <= 0) {
 			event.setCanceled(true);
 		}
@@ -664,6 +670,7 @@ public class EventHandler {
 							HamonAbilityHelpers.hamonHurt(target, hamonUser, 1.5F);
 							hamon.hamonPointsFromAction(HamonData.HamonStat.STRENGTH, energyCost);
 							OilItem.setWeaponOilUses(weapon, oilUses - 1);
+							UndeadHamonBurn.carriedBy(hamonUser, Limb.MAIN_ARM);
 						}
 						finally {
 							applyingOiledWeaponHamonDamage = false;

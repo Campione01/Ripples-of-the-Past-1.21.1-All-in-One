@@ -1,5 +1,8 @@
 package rotp.core.item;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.init.ModArmorMaterials;
 import rotp.core.init.ModStatusEffects;
@@ -60,6 +63,7 @@ public class SatiporojaScarfItem extends ArmorItem {
 			level.addFreshEntity(scarf);
 			player.getCooldowns().addCooldown(this, scarf.ticksLifespan());
 			hamon.syncOnUpdate(player);
+			UndeadHamonBurn.move(player, Weight.ofEnergy(SCARF_SWING_ENERGY_COST), Limb.of(hand));
 			return InteractionResultHolder.consume(stack);
 		}).orElse(InteractionResultHolder.pass(stack));
 	}
@@ -78,6 +82,7 @@ public class SatiporojaScarfItem extends ArmorItem {
 			}
 			if (hamon.consumeEnergy(MELEE_ENERGY_COST, user)
 					&& HamonAbilityHelpers.hamonHurt(target, user, 0.6F)) {
+				boolean bound = false;
 				if (StandManualInput.isShiftHeld(user)
 						&& hamon.isSkillLearned(ModHamonSkills.SNAKE_MUFFLER.get())
 						&& hamon.consumeEnergy(BINDING_ENERGY_COST, user)) {
@@ -88,9 +93,16 @@ public class SatiporojaScarfItem extends ArmorItem {
 					if (user instanceof Player player) {
 						player.getCooldowns().addCooldown(this, scarf.ticksLifespan());
 					}
+					bound = true;
 				}
 				hamon.hamonPointsFromAction(HamonData.HamonStat.STRENGTH, MELEE_ENERGY_COST);
 				hamon.syncOnUpdate(user);
+				if (bound) {
+					UndeadHamonBurn.move(user, Weight.ofEnergy(MELEE_ENERGY_COST + BINDING_ENERGY_COST), Limb.MAIN_ARM);
+				}
+				else {
+					UndeadHamonBurn.carriedBy(user, Limb.MAIN_ARM);
+				}
 				return true;
 			}
 			return false;

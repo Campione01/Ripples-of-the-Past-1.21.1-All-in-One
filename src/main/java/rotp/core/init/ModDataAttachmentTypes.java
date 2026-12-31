@@ -57,6 +57,7 @@ import rotp.core.impl.powers.hamon.ChargedHamonEggTracker;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonHypnosisState;
 import rotp.core.impl.powers.hamon.ProjectileHamonChargeState;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.impl.stands.goldexperience.GEGrowthSparkles;
 import rotp.core.impl.stands.goldexperience.GEProductEffectsState;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
@@ -195,6 +196,9 @@ public final class ModDataAttachmentTypes {
 
 	public static final Supplier<AttachmentType<HamonHypnosisState>> HAMON_HYPNOSIS_STATE = ATTACHMENT_TYPES.register("hamon_hypnosis_state",
 			() -> AttachmentType.serializable(obj -> obj instanceof LivingEntity entity ? new HamonHypnosisState(entity) : null).build());
+
+	public static final Supplier<AttachmentType<SunburstState>> SUNBURST = ATTACHMENT_TYPES.register("sunburst",
+			() -> AttachmentType.builder(obj -> obj instanceof LivingEntity entity ? new SunburstState(entity) : null).build());
 
 	public static final Supplier<AttachmentType<GELifeshotState>> GE_LIFESHOT_STATE = ATTACHMENT_TYPES.register("ge_lifeshot_state",
 			() -> AttachmentType.serializable(obj -> obj instanceof LivingEntity entity ? new GELifeshotState(entity) : null).build());

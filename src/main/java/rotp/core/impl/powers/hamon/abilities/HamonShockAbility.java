@@ -1,5 +1,8 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.StandUserSize;
@@ -150,6 +153,7 @@ public class HamonShockAbility extends EntityActionAbility {
 					() -> targetEntity.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK,
 							duration, amplifier, false, false, true)));
 			HamonUtil.emitHamonSparkParticles(user, targetEntity.getBoundingBox().getCenter(), 1.0F);
+			UndeadHamonBurn.move(user, Weight.MIDDLE, Limb.MAIN_ARM);
 		}
 
 		@Override
