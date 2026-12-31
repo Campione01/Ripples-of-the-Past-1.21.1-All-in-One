@@ -160,8 +160,17 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		@Override
 		public void handle(ClNoParamsPacket payload, IPayloadContext context) {
 			Player player = context.player();
+			if (payload.packetType == PacketType.ARMS_MODE_ENDED) {
+				// nothing its player does, but how their bar is now
+				StandPower standPower = StandPower.get(player);
+				if (standPower != null) {
+					standPower.onArmsModeEnded();
+				}
+				return;
+			}
 			if (EntityTimeRates.isPersonallyFrozen(player)) return;
 			switch (payload.packetType) {
+				case ARMS_MODE_ENDED -> {}
 				case SUMMON_STAND, STAND_CANCEL_ACTION -> {
 					// Both commands can recall an idle Stand.
 					if (TimeStopRestrictions.blocksStandInput(player)) return;
@@ -204,7 +213,9 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		STAND_LEAP,
 		PLAYER_POWER_LEAP,
 		OPEN_CLOTHES,
-		STAND_CANCEL_ACTION
+		STAND_CANCEL_ACTION,
+		/** The arms' mode, which the client alone keeps, is over ({@link StandPower#onArmsModeEnded}). */
+		ARMS_MODE_ENDED
 	}
 
 	@Override

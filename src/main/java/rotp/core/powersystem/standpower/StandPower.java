@@ -63,6 +63,7 @@ import rotp.core.powersystem.standpower.StandAwakening.AwakeningStage;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
+import rotp.core.powersystem.standpower.entity.KeptFinisherMeter;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.powersystem.standpower.packet.TrStandAbilityCooldownPacket;
@@ -177,6 +178,16 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		}
 		if (summonedStand != null) {
 			summonedStand.tickStand(getUser(), this);
+			StandEntity stand = getSummonedStandEntity();
+			if (stand != null && !stand.isArmsOfMode()) {
+				keptFinisherMeter.clear();
+			}
+		}
+		else if (!user.isAlive()) {
+			keptFinisherMeter.clear();
+		}
+		else if (!paused) {
+			keptFinisherMeter.tick(user);
 		}
 	}
 
@@ -305,7 +316,8 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		if (oldStand != null) {
 			oldStand.forceUnsummon(user, this);
 		}
-		
+		keptFinisherMeter.clear();
+
 		this.standInstance = newStandInstance;
 		StandType newStand = getPowerType();
 		
@@ -658,8 +670,38 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		}
 	}
 
+	/** The finisher meter of the arms' mode while no arms are out. */
+	public final KeptFinisherMeter keptFinisherMeter = new KeptFinisherMeter();
+
+	/** The kept meter as the Stand's own would read: 0 until the mechanic is unlocked. */
+	public float getKeptFinisherMeter() {
+		return keptFinisherMeter.value() > 0 && StandEntity.isFinisherMechanicUnlocked(this) ? keptFinisherMeter.value() : 0;
+	}
+
+	/** The arms' mode is over: on its user's client, which tells the server. */
+	public void onArmsModeEnded() {
+		keptFinisherMeter.clear();
+		StandEntity stand = getSummonedStandEntity();
+		if (stand != null) {
+			stand.onArmsModeEnded();
+		}
+	}
+
 	public void setSummonedStand(@Nullable SummonedStand summonedStand) {
+		StandEntity before = getSummonedStandEntity();
+		if (summonedStand == null && before != null) {
+			if (before.leavesFinisherMeter(user)) {
+				keptFinisherMeter.takeFrom(before);
+			}
+			else {
+				keptFinisherMeter.clear();
+			}
+		}
 		this.summonedStand = summonedStand;
+		if (user.level().isClientSide() && getSummonedStandEntity() != null && getSummonedStandEntity().isArmsOfMode()) {
+			// the server gives it as it marks the arms
+			keptFinisherMeter.giveTo(getSummonedStandEntity());
+		}
 		if (summonedStand != null) {
 			summonedStand.setUserAndPower(getUser(), this);
 			summonedStand.setSelectedSkin(standInstance.flatMap(StandInstance::getSelectedSkin));

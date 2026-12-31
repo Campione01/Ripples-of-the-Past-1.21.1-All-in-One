@@ -349,6 +349,12 @@ public final class HudStandGoneSmokeTest {
 			return holdsStand;
 		}
 
+		// made without its constructor, so it has no meter to keep
+		@Override
+		public float getKeptFinisherMeter() {
+			return 0;
+		}
+
 		@Override
 		public boolean usesResolve() {
 			return holdsStand;

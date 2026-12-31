@@ -62,7 +62,7 @@ public final class SummonKeyWithoutStandGameTests {
 	}
 
 	// a Handler's constructor writes the packet's static type: the registered one goes back in
-	private static void press(Player player, PacketType command) {
+	static void press(Player player, PacketType command) {
 		ClNoParamsPacket packet = ClNoParamsPacket.of(command);
 		var context = (IPayloadContext) Proxy.newProxyInstance(IPayloadContext.class.getClassLoader(), new Class<?>[] { IPayloadContext.class },
 				(proxy, method, args) -> {

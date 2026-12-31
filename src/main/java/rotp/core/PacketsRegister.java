@@ -202,7 +202,8 @@ public class PacketsRegister {
 	// 42: the synced common config carries soulAscensionSkip and playerArrowPoolBlacklist; clsoulskip lets a dead player go on before their soul's end,
 	// and a soul let go spawns with its player's profile and size. Serverbound cl_hamon_bar (the Hamon bar is open); the Hamon
 	// tracking sync carries it with the ticks left of the aura after a technique, a Hamon charge its spark. Clientbound
-	// tr_sunburst (an undead body burnt open by its own Hamon).
+	// tr_sunburst (an undead body burnt open by its own Hamon). A Stand syncs when its finisher meter's hold begins anew, and
+	// clsignal tells that the arms' mode is over.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
 	public static final String NETWORK_PROTOCOL_VERSION = "42";
 
