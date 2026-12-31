@@ -23,7 +23,6 @@ import rotp.core.powersystem.standpower.StandAwakening;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.history.apply.AttachmentRestore;
-import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.Holder;
 import rotp.core.subsystems.history.image.StandProofHistory;
@@ -66,8 +65,8 @@ final class FateApplier {
 	/**
 	 * What came of bringing a node about.
 	 *
-	 * @param happened whether the node happened: a death an answer avoided, an effect that a rule turned down and a removal
-	 *                 that was cancelled did not, and nothing of them is shown or recorded
+	 * @param happened whether the node happened: a death an answer avoided, an effect that a rule turned down, a removal
+	 *                 that was cancelled and a Stand that somebody else has did not, and nothing of them is shown or recorded
 	 * @param outcome  the creature a conversion made, which takes the place of the recorded outcome; null for any other node
 	 */
 	record Brought(boolean happened, @Nullable Mob outcome) {
@@ -251,9 +250,12 @@ final class FateApplier {
 		else if (kind.equals(FateKinds.STAND_CHANGE)) {
 			Optional<StandInstance> stand = payload.contains("Stand")
 					? StandInstance.CODEC.parse(NbtOps.INSTANCE, payload.get("Stand")).result() : Optional.empty();
-			// fate is not a grant: the rule against two holders does not veto it
-			try (StandUniqueness.OverrideScope scope = StandUniqueness.override()) {
-				PowerClass.STAND.attachGet(subject).setStandInstance(stand);
+			StandPower power = PowerClass.STAND.attachGet(subject);
+			power.setStandInstance(stand);
+			// a Stand that somebody else has by now stays theirs, and the subject keeps what they had
+			if (stand.isPresent() && power.getStandInstance().map(StandInstance::getStandId)
+					.filter(stand.get().getStandId()::equals).isEmpty()) {
+				return Brought.AVOIDED;
 			}
 		}
 		else if (kind.equals(FateKinds.STAND_AWAKENING)) {

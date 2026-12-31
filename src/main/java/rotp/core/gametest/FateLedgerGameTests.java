@@ -1236,6 +1236,40 @@ public final class FateLedgerGameTests {
 		});
 	}
 
+	// The owner, room #860: a Stand has one user, by whatever way it comes. Whoever has it by now keeps it.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "stand_taken")
+	public static void aFatedStandThatSomebodyElseHasByNowDoesNotCome(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		scene.afterTest(GameTestStandUsers.counted(scene.server)::close);
+		StandType theWorld = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("the_world"));
+		StandType starPlatinum = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+		Cow user = cow(helper, 2, 2);
+		StandPower power = PowerClass.STAND.attachGet(user);
+		StandPower other = PowerClass.STAND.attachGet(pig(helper, 3, 3));
+		power.setStand(starPlatinum);
+		LedgerRecording recording = record(scene, "stand_taken", null);
+
+		helper.runAfterDelay(1, () -> power.setStand(theWorld));
+		helper.runAfterDelay(3, () -> {
+			Ledger ledger = recording.cut();
+			helper.assertTrue(nodes(ledger, user.getUUID(), FateKinds.STAND_CHANGE).size() == 1,
+					"Setup: the Stand gained is no node: " + ledger.nodes());
+			// as after a rewind, and another one has got it in the meantime
+			power.setStand(starPlatinum);
+			other.setStand(theWorld);
+			helper.assertTrue(other.getPowerType() == theWorld, "Setup: the pig did not get the free Stand");
+			LedgerSession fate = apply(scene, ledger, ApplyRequest.plain());
+			scene.when(() -> !fate.running(), 20, "it has come due", () -> {
+				helper.assertTrue(power.getPowerType() == starPlatinum && other.getPowerType() == theWorld,
+						"The cow has " + power.getPowerType() + " and the pig " + other.getPowerType());
+				helper.assertTrue(fate.summary().applied() == 0 && fate.summary().voided() == 1,
+						"What did not happen counts as happened: " + fate.summary());
+				helper.succeed();
+			});
+		});
+	}
+
 	// A creature's conversion comes again at its moment, and what befell the creature it became then befalls the one
 	// it becomes now, which is another creature with another id.
 	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "conversion")

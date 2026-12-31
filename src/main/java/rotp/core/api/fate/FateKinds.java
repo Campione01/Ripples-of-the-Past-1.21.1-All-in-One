@@ -22,7 +22,10 @@ public final class FateKinds {
 	public static final ResourceLocation EFFECT_GAINED = kind("effect_gained");
 	/** Qualitative: an effect lost before it ran out. Payload: "Effect". */
 	public static final ResourceLocation EFFECT_LOST = kind("effect_lost");
-	/** Qualitative. Payload: "Stand" (the Stand instance), absent when the Stand was lost. */
+	/**
+	 * Qualitative. Payload: "Stand" (the Stand instance), absent when the Stand was lost. Void where somebody else has the Stand
+	 * by now (StandUniquenessApi).
+	 */
 	public static final ResourceLocation STAND_CHANGE = kind("stand_change");
 	/** Qualitative. Payload: "Stage". */
 	public static final ResourceLocation STAND_AWAKENING = kind("stand_awakening");

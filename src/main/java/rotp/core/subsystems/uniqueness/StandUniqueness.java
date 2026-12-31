@@ -144,7 +144,7 @@ public final class StandUniqueness {
 			if (except.contains(entry.getKey()) || !blocks(entry.getKey(), entry.getValue(), snapshot, now)) {
 				continue;
 			}
-			if (entry.getValue().heldIds(true).anyMatch(id -> !StandFamilies.isExempt(id)
+			if (entry.getValue().heldIds().anyMatch(id -> !StandFamilies.isExempt(id)
 					&& identity.equals(exact ? id : StandFamilies.identityOf(id)))) {
 				return entry.getKey();
 			}
@@ -170,7 +170,7 @@ public final class StandUniqueness {
 			return false;
 		}
 		ResourceLocation identity = StandFamilies.identityOf(standId);
-		return holding.heldIds(true).anyMatch(id -> StandFamilies.identityOf(id).equals(identity));
+		return holding.heldIds().anyMatch(id -> StandFamilies.identityOf(id).equals(identity));
 	}
 
 	/** The player or creature who keeps this Stand from them, or null when they may get it. */
@@ -443,7 +443,7 @@ public final class StandUniqueness {
 				StandFamilies::identityOf);
 		Holding holding = registry.holding(player.getUUID());
 		if (holding != null) {
-			CreatureStands.unmetGiveWay(player, holding.heldIds(true).toList());
+			CreatureStands.unmetGiveWay(player, holding.heldIds().toList());
 		}
 	}
 
@@ -530,7 +530,7 @@ public final class StandUniqueness {
 	}
 
 	static Set<ResourceLocation> heldBefore(@Nullable Holding holding) {
-		return holding == null ? Set.of() : holding.heldIds(true).collect(Collectors.toSet());
+		return holding == null ? Set.of() : holding.heldIds().collect(Collectors.toSet());
 	}
 
 	/**
@@ -676,7 +676,7 @@ public final class StandUniqueness {
 	public static Map<ResourceLocation, List<UUID>> duplicates(MinecraftServer server) {
 		Map<ResourceLocation, Set<UUID>> holders = new LinkedHashMap<>();
 		PlayerStandRegistry.get(server).snapshot().holdings().forEach((player, holding) ->
-				holding.heldIds(true).filter(id -> !StandFamilies.isExempt(id))
+				holding.heldIds().filter(id -> !StandFamilies.isExempt(id))
 						.forEach(id -> holders.computeIfAbsent(StandFamilies.identityOf(id), __ -> new LinkedHashSet<>()).add(player)));
 		Map<ResourceLocation, List<UUID>> shared = new LinkedHashMap<>();
 		holders.forEach((family, players) -> {

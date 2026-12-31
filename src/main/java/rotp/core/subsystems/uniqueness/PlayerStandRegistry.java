@@ -49,13 +49,9 @@ public final class PlayerStandRegistry extends SavedData {
 			return equipped == null && loanReserved == null && reservations.isEmpty();
 		}
 
-		/** The equipped Stand, then the reserved ones if they count. */
-		public Stream<ResourceLocation> heldIds(boolean withReservations) {
-			Stream<ResourceLocation> equippedId = Stream.ofNullable(equipped);
-			if (!withReservations) {
-				return equippedId;
-			}
-			return Stream.concat(Stream.concat(equippedId, Stream.ofNullable(loanReserved)),
+		/** The equipped Stand, then the reserved ones. */
+		public Stream<ResourceLocation> heldIds() {
+			return Stream.concat(Stream.concat(Stream.ofNullable(equipped), Stream.ofNullable(loanReserved)),
 					reservations.stream().map(Reservation::standId));
 		}
 	}
