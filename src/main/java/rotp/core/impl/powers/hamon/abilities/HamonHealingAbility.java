@@ -103,7 +103,8 @@ public class HamonHealingAbility extends HamonActionRuntimeAbility {
 		}
 		if (regenAmplifier >= 0 && regenDuration > 0) {
 			if (regenEffect != null && regenAmplifier > regenEffect.getAmplifier()) {
-				HamonUtil.emitHamonSparkParticles(level, null, entityToHeal.getBoundingBox().getCenter(), 0.1F);
+				HamonUtil.emitHamonSparkParticles(level, null, entityToHeal.getBoundingBox().getCenter(), 0.1F,
+						ModSoundEvents.HAMON_SPARK.get(), 1.0F, HamonData.sparkOf(user));
 			}
 			hamon.setRegenImpliedDuration(regenDuration);
 			regenDuration = updateRegenEffect(entityToHeal, regenDuration, regenAmplifier, MobEffects.REGENERATION);
@@ -246,8 +247,8 @@ public class HamonHealingAbility extends HamonActionRuntimeAbility {
 
 	private static void healingClientFeedback(LivingEntity user) {
 		HamonSparksLoopSound.playSparkSound(user, user.position(), 1.0F);
-		CustomParticlesHelper.createHamonSparkParticles(null,
-				user.getRandomX(1.0D), user.getRandomY(), user.getRandomZ(1.0D), 1);
+		CustomParticlesHelper.createHamonSparkParticlesOf(user,
+				new Vec3(user.getRandomX(1.0D), user.getRandomY(), user.getRandomZ(1.0D)), 1, 1.0F);
 	}
 
 	private static boolean bonemealEffect(Level level, Player applyingPlayer, BlockPos pos, Direction face) {

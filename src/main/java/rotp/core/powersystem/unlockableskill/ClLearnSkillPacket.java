@@ -105,15 +105,12 @@ public class ClLearnSkillPacket implements CustomPacketPayload {
 				if (powerData != null) {
 					switch (payload.packetType) {
 						case LEARN -> {
-							if (payload.skillName != null && player.isCreative()
+							// a creative player also learns what the conditions refuse
+							if (!powerData.unlockSkill(power, payload.skillName)
+									&& payload.skillName != null && player.isCreative()
 									&& payload.powerClass == PowerClass.PLAYER_POWER
-									&& !powerData.isSkillUnlocked(payload.skillName)) {
-								if (powerData._setSkillUnlocked(payload.skillName, true, true)) {
-									powerData.syncOnUpdate(player);
-								}
-							}
-							else {
-								powerData.unlockSkill(power, payload.skillName);
+									&& powerData._setSkillUnlocked(payload.skillName, true, true)) {
+								powerData.syncOnUpdate(player);
 							}
 						}
 						case LEARN_ALL -> {
