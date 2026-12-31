@@ -412,10 +412,12 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 		return 4.0D;
 	}
 
+	// 1.16 OwnerBoundProjectileEntity.onRemovedFromWorld, on both sides. A client takes an entity out of its level without
+	// a call of remove, and it alone moves a caught player.
 	@Override
-	public void remove(Entity.RemovalReason reason) {
+	public void onRemovedFromLevel() {
+		super.onRemovedFromLevel();
 		clearDraggedMotion();
-		super.remove(reason);
 	}
 
 	@Override
