@@ -152,8 +152,8 @@ public final class StandAuraPageSmokeTest {
 		widget(screen, shows("aura_settings")).onPress();
 		int sliders = StandAuraSettings.PARAMETERS.size();
 		int page = 1;
-		// the switch and the mode on every page; on the first the look, whom it shows on, the colour and the speed
-		checkPage(screen, locale, size, page, 2 + 4, fonts, problems, longest);
+		// the switch and the mode on every page; on the first the look, whom it shows on, the colour, the speed and the movement
+		checkPage(screen, locale, size, page, 2 + 5, fonts, problems, longest);
 		for (; sliders > 0; sliders -= 5) {
 			widget(screen, button -> button.getMessage().getString().equals(">")).onPress();
 			checkPage(screen, locale, size, ++page, 2 + Math.min(sliders, 5), fonts, problems, longest);

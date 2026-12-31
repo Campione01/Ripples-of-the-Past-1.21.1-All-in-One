@@ -50,6 +50,9 @@ uniform vec3 uLook;
 // The body's middle and a block's size at it, in shape units: the waves are as wide and rise as fast at every distance.
 uniform vec2 uAnchor;
 uniform float uBlockScale;
+// Where the band trails to, against the body's movement (StandAuraMotion): x to the right, y up, as long as the share of its
+// width it gains there. 0 at rest, and then nothing of it is done.
+uniform vec2 uTrail;
 
 in vec2 vUv;
 out vec4 fragColor;
@@ -67,6 +70,9 @@ const float OUTLINE_LEAD_PIXELS = 0.25;
 const float HIDDEN_FROM_BLOCKS = 0.25;
 const float MASK_THRESHOLD = 0.05;
 const float VALID_DEPTH_MAX = 0.99999;
+// How far the patterns lean over for the trail's length, and the share of it the band gives up on the side in front.
+const float TRAIL_LEAN = 4.0;
+const float TRAIL_FRONT = 0.6;
 
 float hashValue(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -201,6 +207,14 @@ void main() {
     }
     float nearestEntityDepth = texelFetch(uEntityDepthTex, min(nearest, ivec2(uMaskSize) - 1), 0).r;
     float antiAlias = max(uAntiAlias, 0.0001);
+    float stretch = 1.0;
+    if (uTrail != vec2(0.0)) {
+        vec2 outward = vUv * uMaskSize - (vec2(nearest) + 0.5);
+        float along = dot(outward / max(length(outward), 0.5), uTrail);
+        stretch += along > 0.0 ? along : along * TRAIL_FRONT;
+        // The farther out, the more of the patterns comes from ahead: their tongues lean back.
+        p -= uTrail * TRAIL_LEAN * distanceToMask;
+    }
     vec2 q = effectCoordinates(p) * mix(
         uNoiseScale,
         uNoiseScale * 1.25,
@@ -303,6 +317,9 @@ void main() {
             chaos
         ) * (tongue - 0.5);
     float shellPosition = min(auraWidth + edgeWarp, WIDEST - antiAlias);
+    if (uTrail != vec2(0.0)) {
+        shellPosition = min((auraWidth + edgeWarp) * stretch, WIDEST - antiAlias);
+    }
     float layerTone = 1.0;
     if (uLook.x > 0.0) {
         vec2 blocks = (p - uAnchor) / uBlockScale;

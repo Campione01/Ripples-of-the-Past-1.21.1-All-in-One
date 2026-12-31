@@ -7,6 +7,8 @@ import rotp.core.config.client.StandAuraSettings;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 
@@ -97,6 +99,11 @@ public final class StandAuraShaders {
         shader.safeGetUniform("uAnchor").set(
                 context.anchorX(), context.anchorY());
         shader.safeGetUniform("uBlockScale").set(context.blockScale());
+        Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        float[] trail = drawing.motion().trail(context.partialTick(),
+                camera.getLeftVector(), camera.getUpVector(), context.blockScale());
+        shader.safeGetUniform("uTrail").set(trail[0], trail[1]);
+        float edgeGain = drawing.motion().edge(context.partialTick());
         float thickness = context.auraThicknessScale()
                 * settings.auraThickness;
         float[] base = liftedBaseColor(color);
@@ -131,9 +138,9 @@ public final class StandAuraShaders {
                 .set(settings.fillAlphaFlow);
         shader.safeGetUniform("uCoreAlpha").set(settings.coreAlpha);
         shader.safeGetUniform("uEdgeAlphaBase")
-                .set(settings.edgeAlphaBase);
+                .set(settings.edgeAlphaBase * edgeGain);
         shader.safeGetUniform("uEdgeAlphaFlow")
-                .set(settings.edgeAlphaFlow);
+                .set(settings.edgeAlphaFlow * edgeGain);
         shader.safeGetUniform("uRimAlpha").set(settings.rimAlpha);
         setVec3(shader, "uInnerColorA", innerA);
         setVec3(shader, "uInnerColorB", innerB);

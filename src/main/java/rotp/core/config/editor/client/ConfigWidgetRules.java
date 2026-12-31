@@ -121,7 +121,7 @@ public final class ConfigWidgetRules {
 					"broadcasted.vampireGlowingEyes"),
 			section("clothes", "clothesArmorPriority"),
 			new SectionRule(STAND_AURA_SECTION, List.of("standAura.enabled", "standAura.mode", "standAura.style", "standAura.target",
-					"standAura.colorSource", "standAura.customColor", "standAura.flowSpeed"), "standAura."));
+					"standAura.colorSource", "standAura.customColor", "standAura.flowSpeed", "standAura.reactToMovement"), "standAura."));
 
 	private static final String INTERPLAY = "jojo_ripples/interplay.";
 
@@ -609,7 +609,7 @@ public final class ConfigWidgetRules {
 
 	/** The sections with a drawer, by the leaves of the rows they show at once. */
 	private static final Map<String, Set<String>> MAIN_ROWS = Map.of(STAND_AURA_SECTION,
-			Set.of("enabled", "mode", "style", "target", "colorSource", "customColor", "flowSpeed"),
+			Set.of("enabled", "mode", "style", "target", "colorSource", "customColor", "flowSpeed", "reactToMovement"),
 			"body_scale", Set.of("enableBodyScale", "scaleBodyBaseAttributes", "scaleIncomingDamage", "enlargementSymmetricDamageTaken",
 					"scaleNonStandPowers", "scaleNonStandSkillDamage", "speciesScalesStandSize", "speciesScalesStandStats"));
 
