@@ -648,8 +648,8 @@ public final class FirstPersonArmLayersSmokeTest {
 						"renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, null);"),
 				"[route] vanilla's own hand must keep telling the layers that it stands at its own place");
 		check(faults, inOrder(code("mixin/client/firstperson/PlayerRendererMixin.java"),
-						"FirstPersonModelLayer.setupRipplesFirstPersonAnim(getModel(), player, ClientUtil.partialTick());",
-						"FirstPersonRender.renderLayers(this, player, poseStack, buffer, combinedLight, side, ClientUtil.partialTick());"),
+						"FirstPersonModelLayer.setupRipplesFirstPersonAnim(getModel(), player, ClientUtil.partialTick(player));",
+						"FirstPersonRender.renderLayers(this, player, poseStack, buffer, combinedLight, side, ClientUtil.partialTick(player));"),
 				"[route] the layers on vanilla's hand must not take the pose of the body's last frame");
 
 		check(faults, code("api/client/render/FirstPersonPostArmLayers.java").contains("public void renderOtherArm() {"

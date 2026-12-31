@@ -70,8 +70,16 @@ public class ClientUtil {
 	 */
 	public static float partialTick(DeltaTracker deltaTracker, Entity entity) {
 		boolean isEntityFrozen = entity.level().tickRateManager().isEntityFrozen(entity);
-		return ClientEntityTimeFlow.partialTick(entity, ClientTimeStopHandler.getConstantEntityPartialTick(entity,
-				deltaTracker.getGameTimeDeltaPartialTick(!isEntityFrozen)));
+		return ownPartialTick(entity, deltaTracker.getGameTimeDeltaPartialTick(!isEntityFrozen));
+	}
+
+	/**
+	 * {@link #partialTick(Entity)} for whoever is handed the frame's partial tick by the game, the camera above all: the view
+	 * out of a held or slowed being has to stand where that being is drawn. Never of a partial tick that is an entity's own
+	 * already, a slowed one's would run through its tick twice. Client, render thread.
+	 */
+	public static float ownPartialTick(Entity entity, float framePartialTick) {
+		return ClientEntityTimeFlow.partialTick(entity, ClientTimeStopHandler.getConstantEntityPartialTick(entity, framePartialTick));
 	}
 
 	/**

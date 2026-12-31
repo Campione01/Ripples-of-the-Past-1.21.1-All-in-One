@@ -138,7 +138,7 @@ public final class TimeFlowClientLogicSmokeTest {
 				"a field boat's driver sends no boat pose");
 		String hand = compact(source("mixin/client/timeflow/ItemInHandRendererTimeFlowMixin.java"));
 		require(hand.contains("method=\"renderArmWithItem\"") && hand.contains("isUsingItem()Z") && hand.contains("require=2")
-				&& hand.contains("((TimeFlowItemUse)player).jojo_ripples$itemUsePartialTick(partialTicks)"),
+				&& hand.contains("((TimeFlowItemUse)player).jojo_ripples$itemUsePartialTick(ClientUtil.ownPartialTick(player,partialTicks))"),
 				"the first-person hand draws the use at the entity's rate");
 
 		String mining = compact(source("mixin/client/timeflow/MultiPlayerGameModeTimeFlowMixin.java"));
