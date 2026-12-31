@@ -40,6 +40,9 @@ public final class ResolveTargetMultiplierGameTests {
 			float hamon = power.getTargetResolveMultiplier(attackerStand);
 			helper.assertTrue(hamon == 2.0F, "1.16 Hamon target gives x2 Resolve, got x" + hamon);
 			power.setPowerType(ModPlayerPowers.ZOMBIE.get());
+			float both = power.getTargetResolveMultiplier(attackerStand);
+			helper.assertTrue(both == 2.0F, "a Zombie with Hamon gives the higher of x1 and x2 Resolve, got x" + both);
+			power.takePower(ModPlayerPowers.HAMON.get());
 			float zombie = power.getTargetResolveMultiplier(attackerStand);
 			helper.assertTrue(zombie == 1.0F, "1.16 Zombie target gives x1 Resolve, got x" + zombie);
 			helper.succeed();

@@ -68,7 +68,7 @@ public class AbilityInput {
 	public static boolean withConditionCheck(Ability ability, LivingEntity user) {
 		if (ability == null || user == null) return false;
 		
-		Power<?> power = ability.abilityId.powerClass().get(user);
+		Power<?> power = ability.getUserPower(user);
 		if (power == null) {
 			return false;
 		}
@@ -220,7 +220,7 @@ public class AbilityInput {
 			EntityActionInstance holdTakingCooldown = null;
 			if (!level.isClientSide() && bufferingState.isActionSuccess
 					&& ability.abilityId.powerClass() != null) {
-				Power<?> power = ability.abilityId.powerClass().get(user);
+				Power<?> power = ability.getUserPower(user);
 				if (power != null && ability.shouldSetCooldownOnKeyPress(inputMethod)) {
 					holdTakingCooldown = EntityActionAbility.getHoldTakingCooldown(ability, action);
 					if (holdTakingCooldown == null) {
@@ -778,8 +778,7 @@ public class AbilityInput {
 	@Nullable
 	public static HeldInputEntry keyPressMob(Ability ability, LivingEntity user, FriendlyByteBuf extraData, InputMethod inputMethod) {
 		forgetFinishedMobPresses(user);
-		PowerClass<?> powerClass = ability != null ? ability.abilityId.powerClass() : null;
-		Power<?> power = powerClass != null && user != null ? powerClass.get(user) : null;
+		Power<?> power = ability != null && user != null ? ability.getUserPower(user) : null;
 		if (power != null && AvailableAbilities.refusesRunningActionPressedAgain(power, ability)) {
 			return null;
 		}

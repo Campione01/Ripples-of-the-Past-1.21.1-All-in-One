@@ -1,8 +1,7 @@
 package rotp.core.gametest;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
-import java.util.Optional;
+import java.util.List;
 
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.ClHamonInteractAskTeacherPacket;
@@ -12,15 +11,12 @@ import rotp.core.impl.powers.hamon.entity.HamonMasterEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
-import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.playerpower.PlayerPower;
-import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
@@ -30,8 +26,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
  * 1.16 HamonUtil.canGetPower(HAMON) / givePower(HAMON): a non-Zeppeli Hamon teacher (for example a Hamon Master)
- * gives Hamon to a learner with no power, but a learner whose power is not replaceable with Hamon (for example
- * Zombie) is refused. See rotp.core.impl.powers.hamon.HamonUtil.startLearningHamon.
+ * gives Hamon to a learner. R778: whatever other power the learner has stays, and only who has Hamon is not taught.
+ * See rotp.core.impl.powers.hamon.HamonUtil.startLearningHamon.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -64,7 +60,7 @@ public final class HamonTeacherGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
-	public static void zombieLearnerIsRefusedHamon(GameTestHelper helper) {
+	public static void zombieLearnerGetsHamonBesideTheZombie(GameTestHelper helper) {
 		Player learner = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
 		HamonMasterEntity teacher = ModEntityTypes.HAMON_MASTER.get().create(helper.getLevel());
 		helper.assertTrue(teacher != null, "Could not create a Hamon Master");
@@ -76,10 +72,13 @@ public final class HamonTeacherGameTests {
 			PlayerPower learnerPower = PowerClass.PLAYER_POWER.attachGet(learner);
 			learnerPower.setPowerType(ModPlayerPowers.ZOMBIE.get());
 			HamonUtil.startLearningHamon(helper.getLevel(), learner, learnerPower, teacher, teacherHamon);
-			helper.assertTrue(learnerPower.getPowerType() == ModPlayerPowers.ZOMBIE.get(),
-					"1.16 a Zombie learner keeps its power instead of getting Hamon: got " + learnerPower.getPowerType());
-			helper.assertTrue(PlayerPower.getPowerData(learner, ModPlayerPowers.HAMON).isEmpty(),
-					"A refused learner must not have Hamon power data");
+			helper.assertTrue(learnerPower.holds(ModPlayerPowers.ZOMBIE)
+					&& PlayerPower.getPowerData(learner, ModPlayerPowers.HAMON).isPresent(),
+					"a Zombie learner holds " + learnerPower.heldTypes());
+			HamonData learnt = PlayerPower.getPowerData(learner, ModPlayerPowers.HAMON).orElseThrow();
+			HamonUtil.startLearningHamon(helper.getLevel(), learner, learnerPower, teacher, teacherHamon);
+			helper.assertTrue(PlayerPower.getPowerData(learner, ModPlayerPowers.HAMON).orElseThrow() == learnt
+					&& learnerPower.heldTypes().size() == 2, "whoever has Hamon was taught it anew");
 			helper.succeed();
 		} finally {
 			learner.discard();
@@ -97,13 +96,13 @@ public final class HamonTeacherGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
-	public static void keyAskQueuesLearnerWhosePowerHamonMayReplace(GameTestHelper helper) {
-		askPlayerTeacherByKey(helper, new ReplaceableByHamonPowerType(), true);
+	public static void keyAskQueuesLearnerWithAnotherPower(GameTestHelper helper) {
+		askPlayerTeacherByKey(helper, ModPlayerPowers.ZOMBIE.get(), true);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
-	public static void keyAskRefusesLearnerWhosePowerHamonMayNotReplace(GameTestHelper helper) {
-		askPlayerTeacherByKey(helper, ModPlayerPowers.ZOMBIE.get(), false);
+	public static void keyAskRefusesLearnerWhoHasHamon(GameTestHelper helper) {
+		askPlayerTeacherByKey(helper, ModPlayerPowers.HAMON.get(), false);
 	}
 
 	private static void askPlayerTeacherByKey(GameTestHelper helper, PlayerPowerType<?> learnerType, boolean expectQueued) {
@@ -116,7 +115,7 @@ public final class HamonTeacherGameTests {
 			PowerClass.PLAYER_POWER.attachGet(teacher).setPowerType(ModPlayerPowers.HAMON.get());
 			HamonData teacherHamon = PlayerPower.getPowerData(teacher, ModPlayerPowers.HAMON).orElseThrow();
 			learnerPower = PowerClass.PLAYER_POWER.attachGet(learner);
-			setCurrentType(learnerPower, learnerType);
+			learnerPower.setPowerType(learnerType);
 			helper.assertTrue(learnerPower.canGetPower(ModPlayerPowers.HAMON.get()) == expectQueued,
 					"test premise: canGetPower(HAMON) of " + describe(learnerType) + " is not " + expectQueued);
 
@@ -134,13 +133,10 @@ public final class HamonTeacherGameTests {
 					"1.16 the Hamon-window key asks a teacher exactly when canGetPower(HAMON): a learner with "
 							+ describe(learnerType) + " must " + (expectQueued ? "" : "not ")
 							+ "be queued with the player teacher, queued=" + teacherHamon.playerWantsToLearn(learner));
-			helper.assertTrue(PlayerPower.getPowerData(learner, ModPlayerPowers.HAMON).isEmpty(),
+			helper.assertTrue(learnerPower.heldTypes().equals(learnerType != null ? List.of(learnerType) : List.of()),
 					"asking a player teacher must not give Hamon by itself");
 			helper.succeed();
 		} finally {
-			if (learnerPower != null) {
-				setCurrentType(learnerPower, null);
-			}
 			learner.discard();
 			teacher.discard();
 		}
@@ -148,40 +144,6 @@ public final class HamonTeacherGameTests {
 
 	private static String describe(PlayerPowerType<?> type) {
 		return type == null ? "no power" : "the power " + type.getId();
-	}
-
-	// The core registers no power that Hamon may replace (the Speedwagon power is an add-on), so the unregistered
-	// test type is put in place directly, without the grant callbacks that need a registered type.
-	private static void setCurrentType(PlayerPower power, PlayerPowerType<?> type) {
-		boolean testType = type instanceof ReplaceableByHamonPowerType
-				|| power.getPowerType() instanceof ReplaceableByHamonPowerType;
-		if (!testType) {
-			power.setPowerType(type);
-			return;
-		}
-		try {
-			Field current = PlayerPower.class.getDeclaredField("curPowerType");
-			current.setAccessible(true);
-			current.set(power, Optional.ofNullable(type));
-		} catch (ReflectiveOperationException error) {
-			throw new IllegalStateException("Could not set the test power type", error);
-		}
-	}
-
-	private static final class ReplaceableByHamonPowerType extends PlayerPowerType<PlayerPowerData> {
-		private ReplaceableByHamonPowerType() {
-			super(ResourceLocation.fromNamespaceAndPath("rotp_test", "replaceable_by_hamon"), new MovesetBuilder());
-		}
-
-		@Override
-		public PlayerPowerData newDataInstance() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public boolean isReplaceableWith(PlayerPowerType<?> newType) {
-			return newType == ModPlayerPowers.HAMON.get();
-		}
 	}
 
 	private static void place(GameTestHelper helper, net.minecraft.world.entity.LivingEntity entity) {

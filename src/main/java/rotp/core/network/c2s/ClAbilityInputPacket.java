@@ -289,7 +289,7 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 			}
 			TemporalPress press = payload.temporalPress;
 			AbilityId id = press.abilityId();
-			Power<?> power = id.powerClass().get(player);
+			Power<?> power = id.userPower(player);
 			Ability ability = power != null ? power.getAbility(id.nameInMoveset()) : null;
 			if (!(ability instanceof TemporalSuspensionInput temporal) || !id.equals(ability.abilityId)) {
 				return;

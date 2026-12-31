@@ -1,6 +1,9 @@
 package rotp.core.gametest;
 
+import java.util.List;
+
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.init.ModItems;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.item.StoneMaskItem;
@@ -22,9 +25,8 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * 1.16 BleedingEffect.applyStoneMask gave Vampirism through NonStandPower.givePower, which PowerBaseImpl.canGetPower
- * allowed only for a user with no power or whose type isReplaceableWith(VAMPIRISM): Hamon yes (HamonPowerType:264),
- * Zombie, Vampirism and Pillar Man no. A Zombie wearing the mask kept its power and the mask stayed unused.
+ * 1.16 BleedingEffect.applyStoneMask gave Vampirism through NonStandPower.givePower, in place of Hamon and not to a Zombie.
+ * R778: the mask makes a vampire of whoever wears it, and the powers the wearer has stay. A full vampire's mask stays unused.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -32,18 +34,22 @@ public final class StoneMaskReplaceGameTests {
 	private StoneMaskReplaceGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
-	public static void zombieKeepsPowerUnderStoneMask(GameTestHelper helper) {
+	public static void zombieBecomesVampireBesideUnderStoneMask(GameTestHelper helper) {
 		Player player = maskedPlayer(helper);
 		try {
 			PlayerPower power = PowerClass.PLAYER_POWER.attachGet(player);
 			power.setPowerType(ModPlayerPowers.ZOMBIE.get());
 			ItemStack mask = player.getItemBySlot(EquipmentSlot.HEAD);
-			helper.assertTrue(!BleedingEffect.applyStoneMask(player, mask),
-					"a Zombie's Stone Mask activated: 1.16 ZombiePowerType.isReplaceableWith is false");
-			helper.assertTrue(power.getPowerType() == ModPlayerPowers.ZOMBIE.get(),
-					"the Stone Mask replaced a Zombie power with " + power.getPowerType());
-			helper.assertTrue(mask.getDamageValue() == 0 && StoneMaskItem.getActivatedTicks(mask) == 0,
-					"the refused Stone Mask still wore or activated: damage=" + mask.getDamageValue());
+			helper.assertTrue(BleedingEffect.applyStoneMask(player, mask) && StoneMaskItem.getActivatedTicks(mask) > 0,
+					"a Zombie's Stone Mask did not activate");
+			helper.assertTrue(power.heldTypes().equals(List.of(ModPlayerPowers.ZOMBIE.get(), ModPlayerPowers.VAMPIRISM.get()))
+					&& power.getCurTypeData(ModPlayerPowers.VAMPIRISM).orElseThrow().isVampireAtFullPower(),
+					"the Stone Mask left a Zombie with " + power.heldTypes());
+
+			ItemStack second = new ItemStack(ModItems.STONE_MASK.get());
+			helper.assertTrue(!BleedingEffect.applyStoneMask(player, second)
+					&& second.getDamageValue() == 0 && StoneMaskItem.getActivatedTicks(second) == 0,
+					"a full vampire's Stone Mask still wore or activated: damage=" + second.getDamageValue());
 			helper.succeed();
 		}
 		finally {
@@ -57,14 +63,16 @@ public final class StoneMaskReplaceGameTests {
 		try {
 			PlayerPower power = PowerClass.PLAYER_POWER.attachGet(player);
 			power.setPowerType(ModPlayerPowers.HAMON.get());
+			HamonData hamon = power.getCurTypeData(ModPlayerPowers.HAMON).orElseThrow();
 			ItemStack mask = player.getItemBySlot(EquipmentSlot.HEAD);
-			helper.assertTrue(BleedingEffect.applyStoneMask(player, mask),
-					"a Hamon user's Stone Mask did not activate: 1.16 Hamon is replaceable with Vampirism");
+			helper.assertTrue(BleedingEffect.applyStoneMask(player, mask), "a Hamon user's Stone Mask did not activate");
 			helper.assertTrue(power.getPowerType() == ModPlayerPowers.VAMPIRISM.get(),
 					"the Stone Mask did not make the Hamon user a vampire: " + power.getPowerType());
 			VampirismData vampirism = power.getCurTypeData(ModPlayerPowers.VAMPIRISM).orElseThrow();
 			helper.assertTrue(vampirism.isVampireAtFullPower() && vampirism.isVampireHamonUser(),
 					"the masked Hamon user is not a full-power vampire that was a Hamon user");
+			helper.assertTrue(power.getCurTypeData(ModPlayerPowers.HAMON).orElse(null) == hamon,
+					"the Stone Mask took or changed the wearer's Hamon");
 			helper.assertTrue(StoneMaskItem.getActivatedTicks(mask) > 0, "the Stone Mask did not activate");
 			helper.succeed();
 		}
@@ -74,34 +82,21 @@ public final class StoneMaskReplaceGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
-	public static void coreReplaceabilityRules(GameTestHelper helper) {
-		PlayerPowerType<?> hamon = ModPlayerPowers.HAMON.get();
-		PlayerPowerType<?> vampirism = ModPlayerPowers.VAMPIRISM.get();
-		PlayerPowerType<?> zombie = ModPlayerPowers.ZOMBIE.get();
-		PlayerPowerType<?> pillarman = ModPlayerPowers.PILLAR_MAN.get();
-		helper.assertTrue(hamon.isReplaceableWith(vampirism), "1.16 HamonPowerType.isReplaceableWith(VAMPIRISM) is true");
-		for (PlayerPowerType<?> other : new PlayerPowerType<?>[] { hamon, zombie, pillarman }) {
-			helper.assertTrue(!hamon.isReplaceableWith(other), "Hamon must not be replaceable with " + other.getId());
-		}
-		for (PlayerPowerType<?> type : new PlayerPowerType<?>[] { vampirism, zombie, pillarman }) {
-			for (PlayerPowerType<?> other : new PlayerPowerType<?>[] { hamon, vampirism, zombie, pillarman }) {
-				helper.assertTrue(!type.isReplaceableWith(other),
-						"1.16 " + type.getId() + ".isReplaceableWith is false, yet it accepts " + other.getId());
-			}
-		}
-
+	public static void corePowersAcceptEachOtherInAnyOrder(GameTestHelper helper) {
+		List<PlayerPowerType<?>> types = List.of(ModPlayerPowers.HAMON.get(), ModPlayerPowers.VAMPIRISM.get(),
+				ModPlayerPowers.ZOMBIE.get(), ModPlayerPowers.PILLAR_MAN.get());
 		Player player = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
 		try {
 			placeInTest(helper, player);
 			PlayerPower power = PowerClass.PLAYER_POWER.attachGet(player);
-			power.setPowerType(zombie);
-			helper.assertTrue(!power.trySetPowerType(vampirism) && power.getPowerType() == zombie,
-					"trySetPowerType replaced a Zombie power with Vampirism");
-			power.setPowerType(hamon);
-			helper.assertTrue(!power.trySetPowerType(zombie) && power.getPowerType() == hamon,
-					"trySetPowerType replaced Hamon with a Zombie power");
-			helper.assertTrue(power.trySetPowerType(vampirism) && power.getPowerType() == vampirism,
-					"trySetPowerType refused Vampirism for a Hamon user");
+			for (PlayerPowerType<?> first : types) {
+				for (PlayerPowerType<?> second : types) {
+					power.setPowerType(null);
+					helper.assertTrue(power.trySetPowerType(first), first.getId() + " is refused by a user without a power");
+					helper.assertTrue(power.trySetPowerType(second) == (first != second) && power.getPowerType() == second
+							&& power.holds(first), second.getId() + " after " + first.getId() + " leaves " + power.heldTypes());
+				}
+			}
 			helper.succeed();
 		}
 		finally {

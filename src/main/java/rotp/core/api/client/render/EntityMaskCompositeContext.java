@@ -149,7 +149,20 @@ public final class EntityMaskCompositeContext {
 	 * mask's size in pixels. Client, render thread, in the compositor; at most once a group.
 	 */
 	public void findOutline() {
-		outlineTexture = EntityMaskPostEffect.findOutline(this);
+		findOutline(0.0F, 0.0F);
+	}
+
+	/**
+	 * As {@link #findOutline()}, for an effect that reaches farther from the body on one side than on the other. The nearest
+	 * pixel is then the one whose distance, divided by {@code stretchToward} of {@code jojo_ripples:outline_stretch.glsl}, is
+	 * the smallest; the shader has to divide by the same. {@link EntityMaskPostEffect.Reach} must hold the longer side. Client,
+	 * render thread, in the compositor; at most once a group.
+	 *
+	 * @param trailX to the side where the effect is longer, x to the right and y up on the screen; its length, at most 0.5, is
+	 *               the share by which it is longer there. 0, 0 for the plain distance
+	 */
+	public void findOutline(float trailX, float trailY) {
+		outlineTexture = EntityMaskPostEffect.findOutline(this, trailX, trailY);
 	}
 
 	/**

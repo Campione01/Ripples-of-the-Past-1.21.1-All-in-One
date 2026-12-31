@@ -817,9 +817,9 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	}
 
 	/** @return the texture {@link EntityMaskCompositeContext#findOutline} promises */
-	static int findOutline(EntityMaskCompositeContext context) {
+	static int findOutline(EntityMaskCompositeContext context, float trailX, float trailY) {
 		return OUTLINE_FIELD.find(
-				context.maskTarget(), context.width(), context.height(), part(context), reachTexels(context));
+				context.maskTarget(), context.width(), context.height(), part(context), reachTexels(context), trailX, trailY);
 	}
 
 	/** See {@link EntityMaskCompositeContext#outlinePays}. */
@@ -831,7 +831,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	/** @return the texture {@link EntityMaskCompositeContext#findRoughOutline} promises */
 	static int findRoughOutline(EntityMaskCompositeContext context) {
 		return ROUGH_OUTLINE_FIELD.find(
-				context.maskTarget(), rough(context.width()), rough(context.height()), part(context), roughReachTexels(context));
+				context.maskTarget(), rough(context.width()), rough(context.height()), part(context), roughReachTexels(context), 0.0F, 0.0F);
 	}
 
 	/** See {@link EntityMaskCompositeContext#roughOutlinePays}. */
