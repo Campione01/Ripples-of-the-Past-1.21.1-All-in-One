@@ -7,6 +7,6 @@ public enum SoulAscensionStyle {
 	/** Volumetric gold clouds lit from within, in the same scene and timeline. */
 	REALISTIC;
 
-	/** The owner's choice (12-17): pixel art by default, the realistic look as the alternative. */
-	public static final SoulAscensionStyle DEFAULT = PIXEL;
+	/** The owner's choice (12-31): the realistic look by default, pixel art as the alternative. */
+	public static final SoulAscensionStyle DEFAULT = REALISTIC;
 }
