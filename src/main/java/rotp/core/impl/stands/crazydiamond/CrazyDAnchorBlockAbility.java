@@ -275,7 +275,8 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 	}
 	
 	/**
-	 * In each tick and on both sides: draws whoever holds the anchor to its place, 0.75 blocks a tick as 1.16 did.
+	 * In each tick and on both sides: draws whoever holds the anchor to its place, 0.75 blocks a tick as 1.16 did. That is the
+	 * user or their Stand, whom no protection of their own holds back; what they ride may be proof.
 	 *
 	 * @return false within 4 blocks of the place, where nobody is drawn any more
 	 */
@@ -285,7 +286,7 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 		if (isCloseToAnchorPos(entity, pos)) {
 			return false;
 		}
-		SteeredMotion.set(entity, motionToAnchor(entity, pos));
+		SteeredMotion.setByPower(anchor.entity, entity, motionToAnchor(entity, pos));
 		entity.fallDistance = 0;
 		return true;
 	}
@@ -294,8 +295,14 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 		return pos.subtract(entity.position()).normalize().scale(0.75);
 	}
 
-	/** Draws whoever has the block, on the server alone: no client knows which item the server follows, so a player is told. */
-	public static void moveWithAnchor(Entity entity, Vec3 pos) {
+	/**
+	 * Draws whoever has the block, unless they are proof against {@code user}'s power. On the server alone: no client knows
+	 * which item the server follows, so a player is told.
+	 */
+	public static void moveWithAnchor(@Nullable LivingEntity user, Entity entity, Vec3 pos) {
+		if (SteeredMotion.isProof(entity, user)) {
+			return;
+		}
 		entity.setDeltaMovement(motionToAnchor(entity, pos));
 		entity.fallDistance = 0;
 		entity.hurtMarked = true;

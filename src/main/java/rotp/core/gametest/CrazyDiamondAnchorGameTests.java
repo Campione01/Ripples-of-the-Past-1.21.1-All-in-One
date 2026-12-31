@@ -3,9 +3,12 @@ package rotp.core.gametest;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.gametest.HierophantGrappleMotionRateGameTests.MovingShield;
 import rotp.core.impl.stands.crazydiamond.CrazyDAnchorBlockAbility;
 import rotp.core.impl.stands.crazydiamond.CrazyDAnchorBlockState;
 import rotp.core.impl.stands.crazydiamond.CrazyDAnchorMakeAbility;
@@ -160,9 +163,58 @@ public final class CrazyDiamondAnchorGameTests {
 			var found = CrazyDAnchorBlockAbility.getItemToUseAsAnchor(power);
 			new GameTestClientLevel(helper.getLevel()).play(() -> CrazyDAnchorBlockAbility.drawHolder(found), user);
 			assertDrawn(helper, user, pull, "holder's own client");
+
+			// a protection against others' powers never holds the user's own move
+			var shield = new MovingShield(user);
+			try (var registration = PowerEffectImmunity.register(JojoMod.resLoc("gametest_anchor_own"), 100, shield)) {
+				PowerEffectImmunity.protect(user);
+				user.doTick();
+				user.setPos(at);
+				user.setDeltaMovement(Vec3.ZERO);
+				new GameTestClientLevel(helper.getLevel()).play(() -> CrazyDAnchorBlockAbility.drawHolder(found), user);
+				assertDrawn(helper, user, pull, "proof holder's own client");
+				user.setDeltaMovement(Vec3.ZERO);
+				CrazyDAnchorBlockAbility.drawHolder(found);
+				assertDrawn(helper, user, pull, "server, being proof");
+			}
+			finally {
+				PowerEffectImmunity.unprotect(user);
+			}
 		}
 		finally {
 			GameTestPlayers.discardAfterFailedSetup(user);
+		}
+		helper.succeed();
+	}
+
+	/** What the restoring of the terrain does each tick to whoever has the item it follows. */
+	@GameTest(template = "empty")
+	public static void whoeverIsProofIsNotDrawnToTheRestoredBlock(GameTestHelper helper) {
+		Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 8, 1)));
+		ServerPlayer user = GameTestPlayers.addServerPlayer(helper, "TerrainRestorer", at, packet -> {});
+		ServerPlayer holder = GameTestPlayers.addServerPlayer(helper, "ProofHolder", at.add(0, 0, 3), packet -> {});
+		var shield = new MovingShield(holder);
+		try (var registration = PowerEffectImmunity.register(JojoMod.resLoc("gametest_anchor_proof"), 100, shield)) {
+			Vec3 place = at.add(0, 6, 12);
+			holder.setDeltaMovement(Vec3.ZERO);
+			holder.hurtMarked = false;
+			PowerEffectImmunity.protect(holder);
+			PowerAbilityScope.run(user, PowerClass.STAND, JojoMod.resLoc("crazy_diamond"),
+					() -> CrazyDAnchorBlockAbility.moveWithAnchor(user, holder, place));
+			helper.assertTrue(holder.getDeltaMovement().equals(Vec3.ZERO) && !holder.hurtMarked,
+					"The proof holder is drawn by " + holder.getDeltaMovement() + ", sent " + holder.hurtMarked);
+			helper.assertTrue(shield.answers == 0, "The pull made the protection answer " + shield.answers + " times");
+
+			PowerEffectImmunity.unprotect(holder);
+			PowerAbilityScope.run(user, PowerClass.STAND, JojoMod.resLoc("crazy_diamond"),
+					() -> CrazyDAnchorBlockAbility.moveWithAnchor(user, holder, place));
+			helper.assertTrue(holder.hurtMarked && Math.abs(holder.getDeltaMovement().length() - 0.75) < 1.0E-6,
+					"Without a protection the holder is drawn by " + holder.getDeltaMovement() + ", sent " + holder.hurtMarked);
+		}
+		finally {
+			PowerEffectImmunity.unprotect(holder);
+			holder.discard();
+			user.discard();
 		}
 		helper.succeed();
 	}
