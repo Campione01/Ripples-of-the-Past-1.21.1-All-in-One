@@ -1200,6 +1200,8 @@ public class PlayerPower extends Power<PlayerPower> {
 		setHeld(HeldPowers.load(nbt, user.getScoreboardName()));
 		refreshMoveset();
 		leapCooldown = nbt.getInt("LeapCd");
+		// a rewind reads the save into a new power of the same player, whose client counts on
+		getOptional(user).ifPresent(attached -> choices = Math.max(choices, attached.choices));
 	}
 
 	/** Addons should call this through PlayerPowerTransitions. */
