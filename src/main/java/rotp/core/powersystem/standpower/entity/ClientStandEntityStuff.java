@@ -3,6 +3,7 @@ package rotp.core.powersystem.standpower.entity;
 import java.util.ArrayList;
 import java.util.List;
 
+import rotp.core.client.entityanim.ArmsModePose;
 import rotp.core.client.entityanim.barrage.BarrageSwings;
 import rotp.core.client.entityrender.stand.StandViewFade;
 import rotp.core.client.sound.barrage.BarrageHitSoundHandler;
@@ -14,6 +15,7 @@ public class ClientStandEntityStuff {
 	public final BarrageSwings barrageSwings = new BarrageSwings();
 	public final BarrageHitSoundHandler barrageHitSounds = new BarrageHitSoundHandler();
 	public final StandViewFade viewFade = new StandViewFade();
+	public final ArmsModePose armsModePose = new ArmsModePose();
 
 	public List<Vec3> tiltVecQueue = new ArrayList<>();
 	public float lastMotionTiltTick = -1;

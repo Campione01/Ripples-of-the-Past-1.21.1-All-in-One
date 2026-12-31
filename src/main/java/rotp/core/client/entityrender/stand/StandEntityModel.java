@@ -312,6 +312,9 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		}
 		placeArm(HumanoidArm.LEFT, renderState.armsPlace);
 		placeArm(HumanoidArm.RIGHT, renderState.armsPlace);
+		if (renderState.armsPlace != null && renderState.armsPlace.guard() && renderState.armsPlace.ownView()) {
+			bringGuardIntoView(renderState.armsPlace, renderState.armsExtent);
+		}
 		if (renderState.armsExtent < 1.0F) {
 			float scale = ArmsModeMotion.scale(renderState.armsExtent);
 			scaleAtShoulder(left_arm, scale);
@@ -327,6 +330,17 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		if (arm != null) {
 			arm.setPlace(place);
 			arm.moveToPlace();
+		}
+	}
+
+	/** @param share less than all of it while the arms go back */
+	private void bringGuardIntoView(ArmsModePlace place, float share) {
+		List<AfterimageArm> arms = new ArrayList<>(2);
+		if (leftAfterimageArm != null) arms.add(leftAfterimageArm);
+		if (rightAfterimageArm != null) arms.add(rightAfterimageArm);
+		GuardInView.Fit fit = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
+		for (AfterimageArm arm : arms) {
+			arm.bringIntoView(fit, share);
 		}
 	}
 

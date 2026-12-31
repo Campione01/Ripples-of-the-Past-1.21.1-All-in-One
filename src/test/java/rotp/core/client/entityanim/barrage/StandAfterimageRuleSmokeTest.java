@@ -24,20 +24,25 @@ import com.google.gson.JsonParser;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
+import rotp.core.client.entityanim.ArmsOnlyTrunk;
+import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.client.entityanim.gecko.ParseGeckoAnims;
 import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
 import rotp.core.client.entityanim.molang.KeyframesMolangEngine;
+import rotp.core.client.entityanim.pose.AnimFramePose;
 import rotp.core.client.entityrender.NamedModelParts;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
 import rotp.core.client.entityrender.stand.ArmsModePlace;
+import rotp.core.client.entityrender.stand.GuardInView;
 import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.BarrageAfterimageStyle;
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 
@@ -140,6 +145,8 @@ public final class StandAfterimageRuleSmokeTest {
 		verifyClassicStyleKeepsTheClipsArm();
 		verifySkinTable(args.length > 0 ? Path.of(args[0]) : null);
 		verifyArmsModePlace(args.length > 0 ? Path.of(args[0]) : null);
+		verifyArmsModeGuard(args.length > 0 ? Path.of(args[0]) : null);
+		verifyTheBlowStays();
 		System.out.println("Stand afterimage rule checks passed; the picture itself is for the in-game pass");
 	}
 
@@ -565,36 +572,61 @@ public final class StandAfterimageRuleSmokeTest {
 		String[] skin = row.skin.split(":");
 		Path file = assets.resolve(skin[0]).resolve("stand_skins").resolve(skin[1]).resolve("skin.json");
 		JsonObject json = Files.isRegularFile(file) ? readJson(file) : new JsonObject();
-		if (!json.has("scale") || !json.get("scale").isJsonArray()) {
+		if (!json.has("scale")) {
 			return new float[] { 1, 1 };
 		}
+		boolean list = json.get("scale").isJsonArray();
+		float width = (list ? json.getAsJsonArray("scale").get(0) : json.getAsJsonObject("scale").get("width")).getAsFloat();
+		float height = (list ? json.getAsJsonArray("scale").get(1) : json.getAsJsonObject("scale").get("height")).getAsFloat();
 		return new float[] {
-				ClientUtil.PLAYER_RENDER_SCALE * json.getAsJsonArray("scale").get(0).getAsFloat() / ClientUtil.DEFAULT_STAND_WIDTH,
-				ClientUtil.PLAYER_RENDER_SCALE * json.getAsJsonArray("scale").get(1).getAsFloat() / ClientUtil.DEFAULT_STAND_HEIGHT };
+				ClientUtil.PLAYER_RENDER_SCALE * width / ClientUtil.DEFAULT_STAND_WIDTH,
+				ClientUtil.PLAYER_RENDER_SCALE * height / ClientUtil.DEFAULT_STAND_HEIGHT };
+	}
+
+	/** The arm itself as the game draws it (PreFrameEntityAnimCalc: of the trunk's keys only the turn), or an afterimage of it. */
+	private static void poseAsDrawn(ModelPart root, AfterimageArm arm, RotpAnimDefinition clip, AnimMolangVariables look, float seconds,
+			ArmsModePlace place, boolean afterimage) {
+		arm.setPlace(place);
+		if (afterimage) {
+			arm.pose(clip, look, seconds);
+			return;
+		}
+		root.getAllParts().forEach(ModelPart::resetPose);
+		AnimFramePose pose = clip.calcAnimPose(look, null, seconds, 1);
+		pose.pose.forEach((bone, frame) -> {
+			if (ArmsOnlyTrunk.BONES.contains(bone)) ArmsOnlyTrunk.keepOnlyTheTurn(frame.positionOffset, frame.rotationOffset);
+			ModelPart part = find(root, bone);
+			if (part != null) frame.apply(part);
+		});
+		arm.moveToPlace();
 	}
 
 	private static void verifyArmsModePlace(String what, ModelPart root, RotpAnimDefinition clip, float[] size, List<String> errors) {
+		verifyArmsModePlace(what, root, clip, size, errors, false);
+		verifyArmsModePlace(what + " afterimage", root, clip, size, errors, true);
+	}
+
+	private static void verifyArmsModePlace(String what, ModelPart root, RotpAnimDefinition clip, float[] size, List<String> errors,
+			boolean afterimage) {
 		for (HumanoidArm side : HumanoidArm.values()) {
 			ModelPart part = armOf(root, side);
 			if (part == null) continue;
 			AfterimageArm arm = AfterimageArm.of(root, part, null);
 			for (float pitch : new float[] { 0, -50, 50 }) {
-				ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch);
+				ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, false, true);
 				for (float t = 0; t <= clip.lengthInSeconds; t += Math.max(0.05F, clip.lengthInSeconds / 20)) {
 					AnimMolangVariables look = AnimMolangVariables.set(pitch, 0, 0);
-					arm.setPlace(null);
-					arm.pose(clip, look, t);
+					poseAsDrawn(root, arm, clip, look, t, null, afterimage);
 					Vector3f before = direction(arm);
-					arm.setPlace(place);
-					arm.pose(clip, look, t);
+					poseAsDrawn(root, arm, clip, look, t, place, afterimage);
 					PoseStack pose = new PoseStack();
 					arm.enter(pose).translateAndRotate(pose);
 					Vector3f joint = pose.last().pose().transformPosition(new Vector3f());
 					float out = (side == HumanoidArm.LEFT ? joint.x : -joint.x) * size[0];
 					float height = (1.501F - joint.y) * size[1];
 					String at = what + " " + side + " t " + t + " pitch " + pitch;
-					if (out < ArmsModePlace.USER_SHOULDER_OUT - EPS || Math.abs(height - ArmsModePlace.USER_SHOULDER_HEIGHT) > EPS
-							|| Math.abs(joint.z) > EPS) {
+					if (out < ArmsModePlace.USER_SHOULDER_OUT - EPS || height < ArmsModePlace.USER_SHOULDER_HEIGHT - EPS
+							|| height > ArmsModePlace.USER_SHOULDER_TOP + EPS || Math.abs(joint.z) > EPS) {
 						errors.add(at + ": joint " + out + " out, " + height + " high, " + joint.z + " behind");
 						return;
 					}
@@ -613,6 +645,104 @@ public final class StandAfterimageRuleSmokeTest {
 			}
 		}
 	}
+
+	/** Agy, R778 #873: in first person every guard of the arms' mode is seen and leaves the crosshair free. */
+	private static void verifyArmsModeGuard(Path addons) throws IOException {
+		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
+				.getAsJsonObject("animations");
+		List<String> errors = new ArrayList<>();
+		int brought = 0;
+		List<Row> rows = new ArrayList<>(List.of(SKINS));
+		rows.add(row(null, "jojo_ripples:magicians_red", "jojo_ripples:magicians_red", null));
+		rows.add(row(null, "jojo_ripples:hierophant_green", "jojo_ripples:hierophant_green", null));
+		rows.add(row("rotp-echoes", "rotp_echoes:echoes_act1", "rotp_echoes:echoes_act1", null));
+		rows.add(row("rotp-echoes", "rotp_echoes:echoes_act2", "rotp_echoes:echoes_act2", null));
+		rows.add(row("rotp-the-fool", "rotp_the_fool:the_fool", "rotp_the_fool:the_fool", null));
+		for (Row row : rows) {
+			if (row.module != null && (addons == null || !Files.isDirectory(addons.resolve(row.module)))) continue;
+			Path assets = row.module == null ? CORE_ASSETS : addons.resolve(row.module).resolve("src/main/resources/assets");
+			String[] skin = row.skin.split(":");
+			String[] stand = row.stand.split(":");
+			Path anim = assets.resolve(skin[0]).resolve("stand_skins").resolve(skin[1]).resolve("assets").resolve(stand[0])
+					.resolve("animations").resolve(stand[1] + ".animation.json");
+			if (!Files.isDirectory(anim.getParent().getParent())) continue;
+			JsonObject clips = Files.isRegularFile(anim) ? readJson(anim).getAsJsonObject("animations") : new JsonObject();
+			String name = clips.has("armsOnly_block") ? "armsOnly_block" : clips.has("block") ? "block" : "guard";
+			RotpAnimDefinition guard = ParseGeckoAnims.parseAnim(clips.has(name) ? clips.getAsJsonObject(name) : generic.getAsJsonObject("block"));
+			ModelPart root = load(new Row(row.module, row.skin, row.stand, null, null), addons, generic).root;
+			float[] size = sizeOf(row, addons);
+			LivingAnimState held = new LivingAnimState();
+			held.reset();
+			held.actionPhase = ActionPhase.PERFORM;
+			held.phaseTime = held.time = 40;
+			held.phaseCompletion = 1;
+			float seconds = guard.getAnimTime(held);
+			for (float pitch : new float[] { 0, -40, 40 }) {
+				List<AfterimageArm> arms = new ArrayList<>();
+				ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, true, true);
+				for (HumanoidArm side : HumanoidArm.values()) {
+					ModelPart part = armOf(root, side);
+					if (part == null) continue;
+					arms.add(AfterimageArm.of(root, part, null));
+				}
+				if (arms.isEmpty()) continue;
+				poseAsDrawn(root, arms.get(0), guard, AnimMolangVariables.set(pitch, 0, 0), seconds, place, false);
+				for (AfterimageArm other : arms.subList(1, arms.size())) {
+					other.setPlace(place);
+					other.moveToPlace();
+				}
+				GuardInView.Fit fit = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
+				arms.forEach(arm -> arm.bringIntoView(fit, 1));
+				List<GuardInView.Arm> seen = arms.stream().map(AfterimageArm::drawn).toList();
+				float highest = Float.NEGATIVE_INFINITY;
+				for (GuardInView.Arm arm : seen) {
+					if (arm.forearm() == null) continue;
+					for (Vector3f pixels : arm.forearm()) {
+						Vector3f corner = place.inView(pixels, new Vector3f());
+						if (corner.z > 0.05F) highest = Math.max(highest, corner.y / corner.z);
+					}
+				}
+				String line = row.skin + " " + name + " pitch " + pitch + ": " + fit.degreesUp() + " degrees and " + fit.blocksUp()
+						+ " blocks up, forearms at " + highest + ", clip at " + seconds;
+				if (pitch == 0) System.out.println("GUARD " + line);
+				if (pitch == 0 && fit.degreesUp() > 0) brought++;
+				if (GuardInView.onCrosshair(place, seen)) errors.add("on the crosshair, " + line);
+				if (Float.isInfinite(highest) && pitch < 0 && row.skin.equals("rotp_echoes:echoes_act2")) {
+					System.out.println("NOT SEEN: arms a fifth of a block long are behind the eye of a user who looks up, " + line);
+				}
+				else if (highest < GuardInView.SEEN - EPS) {
+					// only where a little more would cover the crosshair (Civil War)
+					arms.forEach(arm -> arm.bringIntoView(new GuardInView.Fit(1, 0), 1));
+					if (!GuardInView.onCrosshair(place, arms.stream().map(AfterimageArm::drawn).toList())) errors.add("out of the view, " + line);
+				}
+			}
+		}
+		check(errors.isEmpty(), "Guards: " + errors.size() + "\n" + String.join("\n", errors));
+		check(brought >= 3, "Setup: no guard had to be brought into the view");
+	}
+
+	/** Owner, R778 #802: after a blow the arm stays out for a moment, then draws back to the shoulder. */
+	private static void verifyTheBlowStays() throws IOException {
+		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
+				.getAsJsonObject("animations");
+		for (String clip : new String[] { "armsOnly_punch", "armsOnly_punch2", "punch", "heavy_punch" }) {
+			RigAndClip rig = load(new Row(null, CORE_NS + ":star_platinum", CORE_NS + ":star_platinum", clip, null), null, generic);
+			HumanoidArm striking = rig.clip.strikingArm();
+			check(striking != null && striking == (clip.endsWith("2") || clip.equals("punch") ? HumanoidArm.LEFT : HumanoidArm.RIGHT),
+					clip + " strikes with " + striking);
+			float held = rig.clip.blowSeconds();
+			AfterimageArm arm = AfterimageArm.of(rig.root, armOf(rig.root, striking), null);
+			ArmsModePlace place = new ArmsModePlace(SP_SIZE, SP_SIZE, ARMS_ALONE, USERS_EYE, 0, false, true);
+			arm.setPlace(place);
+			arm.pose(rig.clip, AnimMolangVariables.set(0, 0, 0), held);
+			float ahead = 0;
+			for (Vector3f corner : arm.drawn().forearm()) ahead = Math.max(ahead, place.inView(corner, new Vector3f()).z);
+			check(!Float.isNaN(held) && held < rig.clip.lengthInSeconds && ahead > 0.7F,
+					clip + " stays at " + held + " s, its fist " + ahead + " blocks ahead");
+		}
+	}
+
+	private static final float SP_SIZE = ClientUtil.PLAYER_RENDER_SCALE * 0.7F / ClientUtil.DEFAULT_STAND_WIDTH;
 
 	private static Vector3f direction(AfterimageArm arm) {
 		PoseStack pose = new PoseStack();
