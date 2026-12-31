@@ -45,7 +45,8 @@ public final class BarWheelKey {
 				}
 				// GLFW lets go of every key as the window loses the keyboard
 				act(input, Minecraft.getInstance().isWindowActive() ? KEY.release() : KEY.giveUp());
-				return true;
+				// a screen that closed meanwhile has marked every mapping on this key as down (KeyMapping.setAll)
+				return false;
 			}
 			default -> {
 				return KEY.isDown(key);
