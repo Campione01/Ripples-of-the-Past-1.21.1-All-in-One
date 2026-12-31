@@ -135,7 +135,8 @@ public final class GuardInView {
 		for (int k = 0; k < HALVINGS; k++) {
 			float middle = (unseen + seen) / 2;
 			sink(0, -middle);
-			if (anyReaches(SEEN, SIDE)) seen = middle;
+			// at the view's sides an arm may be as high as it may get before one is seen further in
+			if (anyReaches(SEEN, SIDE) || anyReaches(-CROSSHAIR, WIDE)) seen = middle;
 			else unseen = middle;
 		}
 		sink(0, -seen);
