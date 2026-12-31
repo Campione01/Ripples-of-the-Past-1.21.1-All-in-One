@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.client;
 
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.impl.powers.pillarman.PillarmanExtendingBodyPartEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -33,7 +34,7 @@ public class HamonExtendingRenderer<T extends PillarmanExtendingBodyPartEntity, 
             MultiBufferSource buffer, int packedLight) {
         if (!entity.isInvisible() || !entity.isInvisibleTo(Minecraft.getInstance().player)) {
             Vec3 entityPos = entity.getPosition(partialTick);
-            Vec3 originPos = entity.getOriginPoint(partialTick);
+            Vec3 originPos = entity.getOriginPoint(ClientUtil.partialTickOfOther(entity.getOwner(), partialTick));
             Vec3 extentVec = entityPos.subtract(originPos);
             float length = (float) extentVec.length();
             if (length > 1.0E-5F) {

@@ -194,6 +194,8 @@ public final class HeldBodyPartialTickSmokeTest {
 		List<Supplier<Double>> asked = List.of(
 				() -> body.getPosition(ClientUtil.partialTick(body)).x,
 				() -> body.getPosition(ClientUtil.partialTick(timer, body)).x,
+				// the end of a string that is not held itself
+				() -> body.getPosition(ClientUtil.partialTickOfOther(body, timer.getGameTimeDeltaPartialTick(true))).x,
 				() -> WorldOnScreen.drawnBox(body).getCenter().x,
 				() -> MarkerRenderer.entityMarkerPos(body, timer.getGameTimeDeltaPartialTick(true)).x);
 		return asked.stream().mapToDouble(Supplier::get).toArray();
