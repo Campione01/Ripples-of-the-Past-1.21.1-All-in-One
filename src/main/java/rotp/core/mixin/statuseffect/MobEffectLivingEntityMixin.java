@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
@@ -91,6 +92,15 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 		if (effect.is(ModStatusEffects.TIME_STOP)) {
 			TimeStopState.revokeInvalidMovementGrant((LivingEntity) (Entity) this);
 		}
+	}
+
+	// The removal of what lay over a power's own effect is cancelled once the power's alone is left (PassiveEffects.keepOwn).
+	// Something was taken off all the same, and who takes an effect off to keep it goes by this answer.
+	@WrapMethod(method = "removeEffect")
+	private boolean jojo_ripples$answerForWhatLayOverAPowersEffect(Holder<MobEffect> effect, Operation<Boolean> original) {
+		LivingEntity target = (LivingEntity) (Object) this;
+		MobEffectInstance before = target.getEffect(effect);
+		return original.call(effect) || before != null && target.getEffect(effect) != before;
 	}
 
 	@Inject(method = "removeEffectNoUpdate", at = @At("RETURN"))
