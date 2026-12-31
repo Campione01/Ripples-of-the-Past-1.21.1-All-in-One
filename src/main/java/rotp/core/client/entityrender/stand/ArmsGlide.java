@@ -3,19 +3,17 @@ package rotp.core.client.entityrender.stand;
 import java.util.ArrayList;
 import java.util.List;
 
-import javax.annotation.Nullable;
-
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import rotp.core.client.entityrender.stand.GuardInView.Move;
 
 /**
- * Takes the jumps out of what {@link GuardInView} does to a Stand's arms while its user looks around: where an arm touches the
+ * Takes the jumps out of what {@link GuardInView} does to a guard's arms while the user looks around: where an arm touches the
  * crosshair the place wanted for it changes from one frame to the next. The arms follow every steady change at once; at a
  * jump they keep the difference to where they were and lose it over {@link #GLIDE_TICKS}, so that they rest exactly where
- * they are wanted. One for each Stand entity, on the client's render thread; by the frame's own time, so a frame drawn in
- * several passes gets the same answer in each.
+ * they are wanted. Not for blows, which are over before a glide would be. One for each Stand entity, on the client's render
+ * thread; by the frame's own time, so a frame drawn in several passes gets the same answer in each.
  */
 public final class ArmsGlide {
 	public static final float GLIDE_TICKS = 4;
@@ -34,23 +32,19 @@ public final class ArmsGlide {
 		float glideStart = Float.NEGATIVE_INFINITY;
 	}
 
-	/** What the arms do. */
-	public enum Doing { GUARD, BLOW, REST_FROM_BARRAGE }
-
 	private final List<Arm> arms = new ArrayList<>(2);
-	@Nullable private Doing doing;
 	private float lastTicks = Float.NEGATIVE_INFINITY;
 
 	/**
-	 * @param doing with something else than in the last frame the arms are where they are wanted at once
+	 * In a guard's first frame its arms are where they are wanted at once.
+	 *
 	 * @param ticks the Stand's age with the part of a tick of this frame
 	 * @param wanted one for each arm, or none at all for arms that stay as they are
 	 * @param count how many arms there are
 	 * @return one for each arm, or none where nothing is to be done
 	 */
-	public List<Move> follow(Doing doing, float ticks, List<Move> wanted, int count) {
-		boolean anew = doing != this.doing || ticks < lastTicks || ticks - lastTicks > LONGEST_FRAME_TICKS || arms.size() != count;
-		this.doing = doing;
+	public List<Move> follow(float ticks, List<Move> wanted, int count) {
+		boolean anew = ticks < lastTicks || ticks - lastTicks > LONGEST_FRAME_TICKS || arms.size() != count;
 		lastTicks = ticks;
 		if (anew) {
 			arms.clear();

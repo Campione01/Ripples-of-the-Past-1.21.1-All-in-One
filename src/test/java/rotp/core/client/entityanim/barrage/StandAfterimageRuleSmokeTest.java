@@ -765,8 +765,8 @@ public final class StandAfterimageRuleSmokeTest {
 					other.moveToPlace();
 				}
 				List<GuardInView.Move> next = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
-				List<GuardInView.Move> now = glide.follow(ArmsGlide.Doing.GUARD, frame * ticksPerFrame, next, arms.size());
-				check(now.equals(glide.follow(ArmsGlide.Doing.GUARD, frame * ticksPerFrame, next, arms.size())), row.skin
+				List<GuardInView.Move> now = glide.follow(frame * ticksPerFrame, next, arms.size());
+				check(now.equals(glide.follow(frame * ticksPerFrame, next, arms.size())), row.skin
 						+ ": a frame's second pass has its arms elsewhere");
 				if (frame == 0) {
 					check(now == next, row.skin + ": a guard glides to its first place");
@@ -781,9 +781,9 @@ public final class StandAfterimageRuleSmokeTest {
 			int count = Math.max(wanted.size(), shown.size());
 			float rests = (frame - 1) * ticksPerFrame + ArmsGlide.GLIDE_TICKS;
 			for (float ticks = (frame - 1) * ticksPerFrame + 1; ticks < rests; ticks++) {
-				glide.follow(ArmsGlide.Doing.GUARD, ticks, wanted, count);
+				glide.follow(ticks, wanted, count);
 			}
-			if (count > 0 && glide.follow(ArmsGlide.Doing.GUARD, rests, wanted, count) != wanted) {
+			if (count > 0 && glide.follow(rests, wanted, count) != wanted) {
 				errors.add(row.skin + " does not rest where it is wanted");
 			}
 			String line = row.skin + " turning " + turning + ": " + wantedStep + " degrees in a frame, with the glide " + shownStep;
