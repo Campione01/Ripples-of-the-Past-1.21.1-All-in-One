@@ -121,11 +121,15 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 
 		captions.add(new Caption(Component.translatable("jojo_ripples.stand_display.aura_settings"), y));
 		y += CAPTION_HEIGHT;
-		auraEnabledButton = addRenderableWidget(new PaperKit.Action(x, y, halfWidth, height, auraEnabledMessage(), () -> {
+		boolean firstPage = auraParameterPage == 0;
+		int switchWidth = firstPage ? controlWidth : halfWidth;
+		int modeX = firstPage ? x : x + halfWidth + 4;
+		int modeY = firstPage ? y + ROW_STEP : y;
+		auraEnabledButton = addRenderableWidget(new PaperKit.Action(x, y, switchWidth, height, auraEnabledMessage(), () -> {
 			ClientModSettings.edit(settings -> settings.standAura.enabled = !settings.standAura.enabled, false);
 			auraEnabledButton.setMessage(auraEnabledMessage());
 		}));
-		auraModeButton = addRenderableWidget(new PaperKit.Action(x + halfWidth + 4, y, halfWidth, height, auraModeMessage(), () -> {
+		auraModeButton = addRenderableWidget(new PaperKit.Action(modeX, modeY, switchWidth, height, auraModeMessage(), () -> {
 			ClientModSettings.edit(settings -> settings.standAura.mode =
 					settings.standAura.mode == StandAuraSettings.Mode.AUTO
 							? StandAuraSettings.Mode.OPEN
@@ -133,8 +137,8 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 			auraModeButton.setMessage(auraModeMessage());
 		}));
 
-		if (auraParameterPage == 0) {
-			addAuraLook(x, y + 26, controlWidth, aura);
+		if (firstPage) {
+			addAuraLook(x, modeY + 26, controlWidth, aura);
 		}
 		else {
 			int firstParameter = (auraParameterPage - 1) * AURA_PARAMETERS_PER_PAGE;

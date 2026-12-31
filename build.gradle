@@ -989,8 +989,12 @@ tasks.register('configScreenLogicSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the settings screen against a stand-in server: read-only, preview, refusal, one request at a time.'
     dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    // the aura's paper page is measured with the game's fonts: the bitmaps of its jar, the Unicode one of its asset cache
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
     mainClass = 'rotp.core.config.editor.client.ConfigScreenLogicSmokeTest'
+    dependsOn 'downloadAssets'
+    systemProperty 'rotp.assetsRoot', new File(gradle.gradleUserHomeDir, 'caches/neoformruntime/assets').path
 }
 
 tasks.register('resolveBgmSmokeTest', JavaExec) {

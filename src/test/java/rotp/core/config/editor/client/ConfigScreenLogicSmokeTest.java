@@ -26,6 +26,7 @@ import rotp.core.config.editor.client.ConfigEditSession.Answer;
 import rotp.core.config.editor.client.ConfigStore.Access;
 import rotp.core.config.editor.client.ConfigWidgetRules.Section;
 import rotp.core.config.editor.client.ConfigWidgetRules.WidgetKind;
+import rotp.core.powersystem.standpower.client_screens.StandAuraPageSmokeTest;
 
 /**
  * What the settings screen does with the server's answers, against a stand-in for the network: who may write, that a
@@ -119,6 +120,7 @@ public final class ConfigScreenLogicSmokeTest {
 		theClassicTabsAreTheNewLooksPages();
 		anAddonWithoutAStandShowsItsItemOrItsName();
 		ConfigRowIconsSmokeTest.run();
+		StandAuraPageSmokeTest.run();
 		System.out.println("Config screen logic smoke test passed");
 	}
 
