@@ -12,6 +12,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
 /**
@@ -67,7 +68,7 @@ final class LightBrush {
 
 	/** One material's quads until they are drawn: in batches of our own, so that no other drawing comes between beam and glow. */
 	private static final class Batch {
-		private final RenderType type;
+		private RenderType type;
 		private final ByteBufferBuilder memory;
 		@Nullable
 		private BufferBuilder open;
@@ -98,6 +99,8 @@ final class LightBrush {
 	private static final Batch FLASHES = new Batch(SunburstLightType.FLASH);
 	private static final Batch FLASH_BEAMS = new Batch(SunburstLightType.FLASH_BEAM);
 	private static final Batch FLASH_GLOWS = new Batch(SunburstLightType.FLASH_GLOW);
+	/** Of one picture at a time. */
+	private static final Batch SURFACES = new Batch(SunburstLightType.BEAM);
 
 	private final Batch beams;
 	private final Batch glows;
@@ -124,11 +127,25 @@ final class LightBrush {
 
 	/** Draws all there is of every brush, in the space of the render system's matrices now. */
 	static void flush() {
+		SURFACES.draw();
 		BEAMS.draw();
 		GLOWS.draw();
 		FLASHES.draw();
 		FLASH_BEAMS.draw();
 		FLASH_GLOWS.draw();
+	}
+
+	/**
+	 * Takes the light on things that have the given picture, which must have been drawn by the time another picture's is asked
+	 * for, or all is flushed.
+	 */
+	static VertexConsumer surface(ResourceLocation picture) {
+		RenderType type = SunburstLightType.surface(picture);
+		if (SURFACES.type != type) {
+			SURFACES.draw();
+			SURFACES.type = type;
+		}
+		return SURFACES.vertices();
 	}
 
 	/** After which part of its length a beam ends on something: at its left edge, in its middle and at its right edge; 1 for never. */
@@ -276,7 +293,8 @@ final class LightBrush {
 		}
 	}
 
-	private static void vertex(VertexConsumer vertices, Vector3f at, float r, float g, float b, float a, float u, float v) {
+	/** Its colour times its alpha already. */
+	static void vertex(VertexConsumer vertices, Vector3f at, float r, float g, float b, float a, float u, float v) {
 		vertices.addVertex(at.x, at.y, at.z).setColor(CrackPainter.clamp(r), CrackPainter.clamp(g), CrackPainter.clamp(b), CrackPainter.clamp(a))
 				.setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(0.0F, 1.0F, 0.0F);
 	}

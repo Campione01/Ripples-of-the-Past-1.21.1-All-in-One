@@ -13,6 +13,7 @@ import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.client.firstperson.FirstPersonRender;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -32,6 +33,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
@@ -49,6 +51,8 @@ public final class SunburstClientEvents {
 
 	private static long frame;
 	private static boolean drawingLevel;
+	/** What the game last made of the field of view for whoever the camera is with, while his body had not burst. */
+	private static float fovModifierBeforeBurst = 1.0F;
 	/** Leads out of the place the game draws the hands in, while we have them drawn. */
 	@Nullable
 	private static Matrix4f outOfHandSpace;
@@ -165,6 +169,20 @@ public final class SunburstClientEvents {
 	}
 
 	// ------------------------------------------------------------------------------------------------ the user's own view
+
+	/**
+	 * The view stays as wide as it was before the burst: whoever is locked has no walking speed, by which the game reckons it,
+	 * and would seem to be looked at from close by all at once.
+	 */
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onFovModifier(ComputeFovModifierEvent event) {
+		if (SunburstState.hasBurst(event.getPlayer())) {
+			event.setNewFovModifier(fovModifierBeforeBurst);
+		}
+		else {
+			fovModifierBeforeBurst = event.getNewFovModifier();
+		}
+	}
 
 	/** The user's own body where his hands are drawn as the game draws them, null otherwise: then they are not ours to crack. */
 	@Nullable
