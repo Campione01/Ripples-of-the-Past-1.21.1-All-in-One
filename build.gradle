@@ -63,7 +63,8 @@ repositories {
         content { includeGroup('mezz.jei') }
     }
     maven {
-        url = viewer_api('emi-maven', 'https://maven.terraformersmc.com/')
+        // maven.terraformersmc.com, which EMI names, sends its files on to here
+        url = viewer_api('emi-maven', 'https://repo.sleeping.town/')
         content { includeGroup('dev.emi') }
     }
     // JLayer (the Resolve music's MP3 decoder) from the project itself, so the build stays offline; its pom names a parent
