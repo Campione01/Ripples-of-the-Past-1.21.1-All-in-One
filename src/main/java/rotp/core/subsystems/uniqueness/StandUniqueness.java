@@ -210,7 +210,7 @@ public final class StandUniqueness {
 		if (outside != null && !except.contains(outside)) {
 			return outside;
 		}
-		if (user instanceof ServerPlayer ? playersCount() : config().mobsAvoidPlayerStands.get()) {
+		if (user instanceof ServerPlayer ? playersCount() : CreatureStands.count()) {
 			UUID player = otherHolder(server, standId, except, exact);
 			if (player != null) {
 				return player;

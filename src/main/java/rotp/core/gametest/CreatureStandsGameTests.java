@@ -81,6 +81,22 @@ public final class CreatureStandsGameTests {
 		helper.succeed();
 	}
 
+	// Else the players of all scenes, those who have left too, would keep their Stands from the creatures of every other one.
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void aPlayersStandIsKeptFromCreaturesOnlyWhereTheyCount(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			StandType diamond = scene.players.type("crazy_diamond");
+			power(scene.players.join("CreatureStandI")).setStand(diamond);
+			Mob husk = scene.creature(EntityType.HUSK);
+			power(husk).setStand(diamond);
+			helper.assertTrue(standOf(husk) == null, "The husk has the player's Stand");
+			CreatureStands.setCountForTests(false);
+			power(husk).setStand(diamond);
+			helper.assertTrue(standOf(husk) == diamond, "A player's Stand is kept from a creature that does not count");
+		}
+		helper.succeed();
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void aCreaturesStandIsKeptFromPlayersAndCreatures(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {
