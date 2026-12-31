@@ -48,6 +48,9 @@ import rotp.core.api.power.PowerEffectImmunity.Mode;
 import rotp.core.api.power.PowerEffectImmunity.Query;
 import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.core.JojoMod;
+import rotp.core.customobjects.entity_projectile.DamagingEntity;
+import rotp.core.impl.stands.hierophant.HGEmeraldEntity;
+import rotp.core.impl.stands.magiciansred.MRFireballEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -206,6 +209,94 @@ public final class PowerAbilityGuardGameTests {
 		helper.succeed();
 	}
 
+	// Whoever turns a write away may pay for it: only what takes something may be asked about.
+	@GameTest(template = "empty")
+	public static void nobodyIsAskedAboutWhatTakesNothing(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			ServerPlayer holder = scene.player(1);
+			Cow mob = scene.make(EntityType.COW, 3);
+			List<LivingEntity> targets = List.of(holder, mob);
+			for (LivingEntity target : targets) {
+				target.setNoGravity(true);
+				target.setInvisible(true);
+				target.setRemainingFireTicks(100);
+				target.setTicksFrozen(100);
+				target.setDeltaMovement(MOTION);
+				target.setHealth(3);
+			}
+			mob.setNoAi(true);
+			mob.setTarget(scene.attacker);
+			holder.getInventory().setItem(1, new ItemStack(Items.STONE, 4));
+			helper.assertTrue(holder.startRiding(scene.attacker, true), "The attacker must carry the holder");
+			scene.protect(holder, mob);
+			scene.foreign(PowerClass.STAND, () -> {
+				for (LivingEntity target : targets) {
+					target.setPos(target.position());
+					target.moveTo(target.position(), target.getYRot(), target.getXRot());
+					target.setDeltaMovement(MOTION);
+					target.push(0, 0, 0);
+					target.knockback(0, 1, 0);
+					target.stopUsingItem();
+					target.setNoGravity(false);
+					scene.check(false, !target.isNoGravity(), target, "setNoGravity(false)");
+					target.setInvisible(false);
+					scene.check(false, !target.isInvisible(), target, "setInvisible(false)");
+					target.setRemainingFireTicks(100);
+					target.clearFire();
+					scene.check(false, target.getRemainingFireTicks() == 0, target, "clearFire");
+					target.setTicksFrozen(100);
+					target.setTicksFrozen(0);
+					scene.check(false, target.getTicksFrozen() == 0, target, "thawing");
+					target.setHealth(4);
+					scene.check(false, target.getHealth() == 4, target, "setHealth upwards");
+					target.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TORCH));
+					scene.check(false, target.getOffhandItem().is(Items.TORCH), target, "a gift into an empty hand");
+				}
+				mob.setTarget(scene.attacker);
+				mob.setNoAi(false);
+				scene.check(false, !mob.isNoAi(), mob, "setNoAi(false)");
+				holder.stopRiding();
+				scene.check(false, !holder.isPassenger(), holder, "being let down by the carrier");
+				holder.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+				holder.getInventory().removeItemNoUpdate(9);
+				helper.assertTrue(holder.getInventory().add(new ItemStack(Items.DIAMOND, 3))
+						&& holder.getInventory().contains(new ItemStack(Items.DIAMOND)), "A gift must reach the bag");
+				holder.getInventory().setItem(1, new ItemStack(Items.STONE, 6));
+				scene.check(false, holder.getInventory().getItem(1).getCount() == 6, holder, "more of the same");
+				ItemEntity atTheirFeet = holder.drop(new ItemStack(Items.PAPER), false, false);
+				helper.assertTrue(atTheirFeet != null, "A gift the bag has no room for must lie at the holder's feet");
+				scene.entities.add(atTheirFeet);
+			});
+			helper.assertTrue(scene.commits == 0, "What took nothing was turned away " + scene.commits + " times");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void aShotThatDidNoHarmIsNotTurnedAway(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			Cow target = scene.make(EntityType.COW, 3);
+			target.setNoAi(true);
+			target.setNoGravity(true);
+			target.setInvulnerable(true);
+			scene.protect(target);
+			HGEmeraldEntity burning = new HGEmeraldEntity(scene.attacker, scene.level);
+			burning.setRemainingFireTicks(200);
+			for (DamagingEntity shot : List.of(new HGEmeraldEntity(scene.attacker, scene.level), burning,
+					new MRFireballEntity(scene.attacker, scene.level))) {
+				scene.shootAt(target, shot);
+				helper.assertTrue(scene.commits == 0 && target.getRemainingFireTicks() <= 0,
+						shot.getType() + " did no harm and was turned away " + scene.commits + " times");
+			}
+			target.setInvulnerable(false);
+			float health = target.getHealth();
+			scene.shootAt(target, new MRFireballEntity(scene.attacker, scene.level));
+			helper.assertTrue(target.getHealth() < health && scene.commits > 0 && target.getRemainingFireTicks() <= 0,
+					"The fire of a shot that landed must be turned away");
+		}
+		helper.succeed();
+	}
+
 	private static final class Scene implements AutoCloseable {
 		final GameTestHelper helper;
 		final ServerLevel level;
@@ -218,6 +309,7 @@ public final class PowerAbilityGuardGameTests {
 		final Cow attacker;
 		final Minecart vehicle;
 		int providerCalls;
+		int commits;
 
 		Scene(GameTestHelper helper) {
 			this.helper = helper;
@@ -234,7 +326,10 @@ public final class PowerAbilityGuardGameTests {
 
 				@Override public Verdict test(Query query) { return query.kind() == Kind.RESTORE ? Verdict.PASS : Verdict.VOID; }
 
-				@Override public Verdict commit(Query query) { return Verdict.VOID; }
+				@Override public Verdict commit(Query query) {
+					commits++;
+					return Verdict.VOID;
+				}
 			});
 			toggle.set(true);
 		}
@@ -249,6 +344,15 @@ public final class PowerAbilityGuardGameTests {
 		void foreign(PowerClass<?> powerClass, Runnable run) {
 			PowerAbilityScope.run(attacker, powerClass,
 					powerClass == PowerClass.STAND ? STAND_ABILITY : PLAYER_ABILITY, run);
+		}
+
+		void shootAt(LivingEntity target, DamagingEntity shot) {
+			shot.setPos(target.getBoundingBox().getCenter().add(0, 0, -2));
+			shot.setDeltaMovement(0, 0, 2);
+			helper.assertTrue(level.addFreshEntity(shot), "Could not add " + shot.getType());
+			entities.add(shot);
+			shot.tick();
+			shot.discard();
 		}
 
 		<E extends Entity> E make(EntityType<E> type, int x) {
@@ -371,7 +475,7 @@ public final class PowerAbilityGuardGameTests {
 					inventory.removeItem(inventory.getItem(2));
 					check(blocked, inventory.getItem(2).isEmpty(), target, "Inventory.removeItem by stack");
 					check(blocked, !inventory.removeItemNoUpdate(3).isEmpty(), target, "Inventory.removeItemNoUpdate");
-					check(blocked, target.drop(new ItemStack(Items.PAPER), false, false) != null, target, "Player.drop");
+					check(blocked, target.drop(inventory.getItem(1), false, false) != null, target, "Player.drop of what they hold");
 					check(blocked, target.drop(true), target, "ServerPlayer.drop of the selected slot");
 					inventory.clearContent();
 					check(blocked, inventory.isEmpty(), target, "Inventory.clearContent");

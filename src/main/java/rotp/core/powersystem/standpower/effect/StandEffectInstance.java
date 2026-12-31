@@ -239,7 +239,11 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 			if (!level.isClientSide()) {
 				if (targetUUID != null) {
 					Entity entity = ((ServerLevel) level).getEntity(targetUUID);
-					setTargetEntity(entity != null ? entity : findFormerTarget((ServerLevel) level));
+					Entity found = entity != null ? entity : findFormerTarget((ServerLevel) level);
+					// Looked for every tick: whoever is proof by now is only asked, or they would pay for it again and again.
+					if (!isProof(found)) {
+						setTargetEntity(found);
+					}
 				}
 			}
 			else if (targetNetworkId > -1) {
@@ -337,9 +341,18 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 	}
 
 	private boolean targetDenied(@Nullable Entity candidate) {
-		return candidate != null && PowerEffectImmunity.isProtected(candidate) && PowerEffectImmunity.resolve(
-				new Query(candidate, getStandUser(), PowerClass.STAND, effectType.registryKey, Kind.STATE,
-						helpsTarget() ? Intent.BENEFICIAL : Intent.HARMFUL, false, null)) != Verdict.PASS;
+		return candidate != null && PowerEffectImmunity.isProtected(candidate)
+				&& PowerEffectImmunity.resolve(queryOn(candidate)) != Verdict.PASS;
+	}
+
+	private boolean isProof(@Nullable Entity candidate) {
+		return candidate != null && PowerEffectImmunity.isProtected(candidate)
+				&& PowerEffectImmunity.test(queryOn(candidate)) != Verdict.PASS;
+	}
+
+	private Query queryOn(Entity candidate) {
+		return new Query(candidate, getStandUser(), PowerClass.STAND, effectType.registryKey, Kind.STATE,
+				helpsTarget() ? Intent.BENEFICIAL : Intent.HARMFUL, false, null);
 	}
 
 	@Nullable

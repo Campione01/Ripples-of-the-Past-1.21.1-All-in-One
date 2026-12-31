@@ -128,16 +128,17 @@ public class MRRedBindRenderer extends EntityRenderer<MRRedBindEntity> {
 	}
 
 	private Vec3 getOriginPos(MRRedBindEntity entity, float partialTick, boolean second) {
-		Vec3 originPos = entity.getOriginPoint(partialTick);
+		float ownersTick = ClientUtil.partialTickOfOther(entity.getOwner(), partialTick);
+		Vec3 originPos = entity.getOriginPoint(ownersTick);
 		if (entity.isInKickAttack() && entity.getOwner() instanceof StandEntity stand) {
 			EntityActionInstance action = stand.getCurStandAction();
 			if (action != null) {
 				ActionPhase phase = action.getPhase();
 				float anim = action.getCurPhaseLength() > 0 ? action.getPhaseRatio() : 1.0F;
-				originPos = stand.getPosition(partialTick).add(0, stand.getBbHeight() * 0.75F, 0);
+				originPos = stand.getPosition(ownersTick).add(0, stand.getBbHeight() * 0.75F, 0);
 				Vec3 shoulder = new Vec3(0, -0.234375, 0);
 				Vec3 foreArm = new Vec3(0, -0.234375, 0);
-				float yRot = 180F - Mth.lerp(partialTick, stand.yRotO, stand.getYRot());
+				float yRot = 180F - Mth.lerp(ownersTick, stand.yRotO, stand.getYRot());
 				if (second) {
 					Vec3 posArmLeft = new Vec3(-0.3515625, -0.1171875, 0);
 					posArmLeft = rotateVec(posArmLeft, getPartRotation(ModelPart.BODY, phase, anim), true);

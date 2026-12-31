@@ -572,6 +572,13 @@ public class HamonData extends PlayerPowerData {
 		}
 	}
 
+	@Override
+	protected void keepWhatClientTold(PlayerPowerData before) {
+		if (before instanceof HamonData hamon) {
+			barOpen = hamon.barOpen;
+		}
+	}
+
 	private HamonAuraColor getThisTickAuraColor(LivingEntity user, String actionName) {
 		HamonAuraColor techniqueColor = tickRememberedAuraTechnique(actionName);
 		if (techniqueColor != null) {

@@ -313,7 +313,7 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		placeArm(HumanoidArm.LEFT, renderState.armsPlace, renderState.leftArmNeedsLook);
 		placeArm(HumanoidArm.RIGHT, renderState.armsPlace, renderState.rightArmNeedsLook);
 		if (renderState.armsPlace != null && renderState.armsPlace.ownView() && (renderState.armsPlace.guard()
-				|| renderState.armsRestFromBarrage || renderState.armsHaveStruck)) {
+				|| renderState.armsRestFromBarrage || renderState.armsBlow)) {
 			bringIntoView(renderState.armsPlace, renderState);
 		}
 		if (renderState.armsExtent < 1.0F) {
@@ -339,8 +339,9 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		List<AfterimageArm> arms = new ArrayList<>(2);
 		if (leftAfterimageArm != null) arms.add(leftAfterimageArm);
 		if (rightAfterimageArm != null) arms.add(rightAfterimageArm);
-		List<GuardInView.Arm> drawn = arms.stream().map(AfterimageArm::drawn).toList();
-		List<GuardInView.Move> moves = renderState.armsHaveStruck ? GuardInView.ofBlow(place, drawn) : GuardInView.of(place, drawn);
+		List<GuardInView.Arm> drawn = GuardInView.turnedWithTheLook(place, arms);
+		List<GuardInView.Move> moves = renderState.armsBlow ? GuardInView.ofBlow(place, drawn, renderState.armsHaveStruck)
+				: GuardInView.of(place, drawn);
 		if (place.guard() && renderState.armsGlide != null) {
 			moves = renderState.armsGlide.follow(renderState.ageInTicks, moves, arms.size());
 		}
