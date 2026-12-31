@@ -54,10 +54,12 @@ final class StandAuraMaskCompositor {
             return false;
         }
         current.setOutputScale(settings.framebufferScale);
-        StandAuraDrawing drawing = StandAuraDrawing.of(settings, decision.ofScene());
+        StandAuraDrawing drawing = mist
+                ? StandAuraDrawing.of(settings, decision.ofScene())
+                : StandAuraDrawing.of(settings, decision.ofScene(), entity);
         EntityMaskPostEffect.Reach reach = mist
                 ? (auraThicknessScale, blockScale) -> StandAuraMist.reachBlocks(settings) * blockScale
-                : (auraThicknessScale, blockScale) -> bandReach(drawing.numbers(), auraThicknessScale);
+                : (auraThicknessScale, blockScale) -> bandReach(drawing, auraThicknessScale, blockScale);
         return current.queue(
                 entity,
                 new AuraGroup(
@@ -87,7 +89,7 @@ final class StandAuraMaskCompositor {
         if (roughOutline) {
             context.findRoughOutline();
         }
-        float raysReach = mist ? 0.0F : raysReach(context, group.drawing().numbers());
+        float raysReach = mist ? 0.0F : raysReach(context, group.drawing());
         if (!mist && raysReach <= 0.0F) {
             context.findOutline();
         }
@@ -119,23 +121,24 @@ final class StandAuraMaskCompositor {
      * passes of {@link EntityMaskCompositeContext#findOutline}; 0 for any other. Both give the same band but for small
      * notches at thin parts.
      */
-    private static float raysReach(EntityMaskCompositeContext context, StandAuraSettings numbers) {
-        float reach = bandReach(numbers, context.auraThicknessScale());
+    private static float raysReach(EntityMaskCompositeContext context, StandAuraDrawing drawing) {
+        float reach = bandReach(drawing, context.auraThicknessScale(), context.blockScale());
         return reach > RAYS_FARTHEST || context.outlinePays(RAYS * Mth.ceil(reach / RAY_STEP)) ? 0.0F : reach;
     }
 
     /**
      * How far stand_aura_composite.fsh's band can go past the silhouette, in shape units: its auraWidth and edgeWarp with
-     * every pattern at its peak, never more than its widest, and what it takes off the distance first. The shapes of the
-     * looks (uLook) only take away from it.
+     * every pattern at its peak, longer where it trails, never more than its widest, and what it takes off the distance
+     * first. The shapes of the looks (uLook) only take away from it.
      */
-    static float bandReach(StandAuraSettings settings, float auraThicknessScale) {
+    static float bandReach(StandAuraDrawing drawing, float auraThicknessScale, float blockScale) {
+        StandAuraSettings settings = drawing.numbers();
         float chaos = settings.chaos;
         float width = Mth.lerp(chaos, settings.baseAuraWidth, settings.baseAuraWidth * 0.80F)
                 + settings.auraWidthChaos * (Mth.lerp(chaos, 0.54F, 1.0F) + chaos * 0.36F)
                 + Mth.lerp(chaos, 0.012F + 0.010F + 0.008F, 0.020F + 0.018F + 0.016F)
                 + settings.edgeWarpStrength * chaos * (0.5F + 0.8F * 0.5F);
-        float reach = width * auraThicknessScale * settings.auraThickness;
+        float reach = width * auraThicknessScale * settings.auraThickness * drawing.motion().longest(blockScale);
         return Math.min(reach, WIDEST) + OUTLINE_LEAD;
     }
 

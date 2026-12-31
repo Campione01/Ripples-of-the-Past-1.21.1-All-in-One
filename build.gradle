@@ -1506,6 +1506,14 @@ tasks.register('standAuraFxIntegrationSmokeTest', JavaExec) {
     systemProperty 'standAuraProjectDir', project.projectDir.absolutePath
 }
 
+tasks.register('standAuraMotionSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies how the Stand aura answers to a moving body: the same at any frame rate, nothing at rest or switched off.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.entityrender.stand.aura.StandAuraMotionSmokeTest'
+}
+
 tasks.register('guiDepthHeadroomSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the GUI far-plane headroom: every HUD layer keeps room above its base, nothing drawn moves.'
@@ -1923,6 +1931,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('firstPersonArmLayersSmokeTest')
     dependsOn tasks.named('bodyPartClothesSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
+    dependsOn tasks.named('standAuraMotionSmokeTest')
     dependsOn tasks.named('entityMaskPostEffectSmokeTest')
     dependsOn tasks.named('animationLoaderForeignFilesSmokeTest')
     dependsOn tasks.named('animationScalarScaleSmokeTest')

@@ -253,7 +253,11 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(fragment, "constintRAYS=" + StandAuraMaskCompositor.RAYS + ";constfloatRAY_STEP=0.16/48.0;");
         check(StandAuraMaskCompositor.RAY_STEP == 0.16F / 48.0F, "the reads along rays are reckoned with another step");
         require(fragment, "if(distanceToMask>WIDEST){discard;}");
-        require(fragment, "floatshellPosition=min(auraWidth+edgeWarp,WIDEST-antiAlias);");
+        require(fragment, "floatshellPosition=min(auraWidth+edgeWarp,WIDEST-antiAlias);"
+                + "if(uTrail!=vec2(0.0)){shellPosition=min((auraWidth+edgeWarp)*stretch,WIDEST-antiAlias);}");
+        // no farther than the trail is long, which StandAuraMotion.longest leaves room for
+        require(fragment, "floatstretch=1.0;if(uTrail!=vec2(0.0)){vec2outward=vUv*uMaskSize-(vec2(nearest)+0.5);"
+                + "floatalong=dot(outward/max(length(outward),0.5),uTrail);stretch+=along>0.0?along:along*TRAIL_FRONT;");
         require(fragment, "floatspikePulse=(mix(0.012,0.020,chaos)*tongue1+mix(0.010,0.018,chaos)*tongue2"
                 + "+mix(0.008,0.016,chaos)*tongue3)*uAuraThickness;");
         require(fragment, "floatauraWidth=mix(uBaseAuraWidth,uBaseAuraWidth*0.80,chaos)"
@@ -278,16 +282,19 @@ public final class StandAuraFxIntegrationSmokeTest {
                             + settings.auraWidthChaos * 0.36F * chaos
                             + settings.edgeWarpStrength * chaos * 0.9F);
                     float needed = Math.min(widest, StandAuraMaskCompositor.WIDEST) + StandAuraMaskCompositor.OUTLINE_LEAD;
-                    check(close(StandAuraMaskCompositor.bandReach(settings, scale), needed, 1.0E-6F),
+                    check(close(reachAtRest(settings, scale), needed, 1.0E-6F),
                             "the band's reach at chaos " + chaos + ", settings at " + share + ", scale " + scale
                                     + " is not what the shader can draw: " + needed);
                 }
             }
         }
         StandAuraSettings usual = new StandAuraSettings();
-        check(StandAuraMaskCompositor.bandReach(usual, 0.18F) < 0.013F
-                        && StandAuraMaskCompositor.bandReach(usual, 2.6F) < 0.13F,
+        check(reachAtRest(usual, 0.18F) < 0.013F && reachAtRest(usual, 2.6F) < 0.13F,
                 "the usual band asks for more of the screen than it can fill");
+    }
+
+    private static float reachAtRest(StandAuraSettings settings, float thicknessScale) {
+        return StandAuraMaskCompositor.bandReach(StandAuraDrawing.of(settings, false), thicknessScale, 1.0F);
     }
 
     // The puffs are the gated prototype's (realm work realfx lane-electric tools/core_aura.py puffs, PUFF after ruling
@@ -533,7 +540,7 @@ public final class StandAuraFxIntegrationSmokeTest {
                 "? StandAuraShaders.mist()", "mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL,");
         // The shader's own uniforms: uWidth is widthBlocks x blockScale and the search ends at uWidth x (1 + uPlume).
         require(compact(compositor), "Reachreach=mist?(auraThicknessScale,blockScale)->StandAuraMist.reachBlocks(settings)*blockScale"
-                + ":(auraThicknessScale,blockScale)->bandReach(drawing.numbers(),auraThicknessScale);");
+                + ":(auraThicknessScale,blockScale)->bandReach(drawing,auraThicknessScale,blockScale);");
         require(compositor, "private record AuraGroup(int entityId, int color, int alphaBits, StandAuraFx.Style style, StandAuraDrawing drawing)");
         require(compact(compositor), "newAuraGroup(entity.getId(),color&0xFFFFFF,");
         requireOrder(compositor, "boolean mist = group.style() == StandAuraFx.Style.MIST;",
@@ -592,7 +599,7 @@ public final class StandAuraFxIntegrationSmokeTest {
             check(plain == (look == StandAuraLook.CLASSIC || look == StandAuraLook.CUSTOM), look + " takes the shader's other branch or not");
             StandAuraSettings settings = new StandAuraSettings();
             settings.choose(look);
-            check(StandAuraMaskCompositor.bandReach(settings, 2.6F) < 1.3F * StandAuraMaskCompositor.bandReach(classic, 2.6F),
+            check(reachAtRest(settings, 2.6F) < 1.3F * reachAtRest(classic, 2.6F),
                     look + " reaches more than three tenths farther than the classic look");
         }
     }
@@ -648,14 +655,15 @@ public final class StandAuraFxIntegrationSmokeTest {
                 StandAuraSettings read = readSettings(file,old).standAura;
                 check(read.style == StandAuraLook.CLASSIC && holds(read, StandAuraLook.CLASSIC)
                                 && read.target == StandAuraSettings.Target.STAND_AND_USER
-                                && read.colorSource == StandAuraSettings.ColorSource.STAND && read.flowSpeed == 1.0F,
+                                && read.colorSource == StandAuraSettings.ColorSource.STAND && read.flowSpeed == 1.0F
+                                && read.reactToMovement,
                         "a file with the aura's defaults is not the classic look: " + old);
             }
             StandAuraSettings fine = readSettings(file,"{\"standAura\": {\"framebufferScale\": 0.75}}").standAura;
             check(fine.style == StandAuraLook.CLASSIC && fine.framebufferScale == 0.75F, "the fineness alone made an old file CUSTOM");
             StandAuraSettings moved = readSettings(file,"{\"standAura\": {\"enabled\": false, \"mode\": \"OPEN\", \"noiseScale\": 12.5}}").standAura;
             check(moved.style == StandAuraLook.CUSTOM && moved.shape() == StandAuraLook.CLASSIC && moved.noiseScale == 12.5F
-                            && !moved.enabled && moved.mode == StandAuraSettings.Mode.OPEN && moved.chaos == 0.2F,
+                            && !moved.enabled && moved.mode == StandAuraSettings.Mode.OPEN && moved.chaos == 0.2F && moved.reactToMovement,
                     "an old file with a slider moved lost something or is not the player's own");
 
             ClientModSettings.Settings broken = readSettings(file,"""
@@ -663,7 +671,7 @@ public final class StandAuraFxIntegrationSmokeTest {
                       "standTransparency": 40.0,
                       "standAura": {
                         "enabled": "yes", "mode": 3, "style": {}, "target": 7, "colorSource": "NOWHERE", "customColor": "red",
-                        "flowSpeed": "fast", "chaos": "much", "globalAlpha": [], "rimAlpha": 1e999, "coreAlpha": 99,
+                        "flowSpeed": "fast", "reactToMovement": 0, "chaos": "much", "globalAlpha": [], "rimAlpha": 1e999, "coreAlpha": 99,
                         "ownNumbers": 5
                       }
                     }
@@ -671,7 +679,7 @@ public final class StandAuraFxIntegrationSmokeTest {
             StandAuraSettings kept = broken.standAura;
             check(broken.standTransparency == 40.0F, "a broken aura value cost the player the rest of the file");
             check(kept.enabled && kept.mode == StandAuraSettings.Mode.AUTO && kept.target == StandAuraSettings.Target.STAND_AND_USER
-                            && kept.colorSource == StandAuraSettings.ColorSource.STAND && kept.flowSpeed == 1.0F
+                            && kept.colorSource == StandAuraSettings.ColorSource.STAND && kept.flowSpeed == 1.0F && kept.reactToMovement
                             && kept.customColor == StandAuraSettings.FALLBACK_COLOR
                             && kept.chaos == 0.2F && kept.globalAlpha == 0.9F && kept.rimAlpha == 0.42F && kept.coreAlpha == 2.0F
                             && kept.style == StandAuraLook.CUSTOM,
@@ -692,10 +700,11 @@ public final class StandAuraFxIntegrationSmokeTest {
                 settings.standAura.choose(StandAuraLook.INTENSE);
                 parameter("noiseScale").set(settings.standAura, 20.0F);
                 settings.standAura.customColor = 0x12AB34;
+                settings.standAura.reactToMovement = false;
             }, false);
             StandAuraSettings own = ClientModSettings.readDetached(file.toFile()).standAura;
             check(own.style == StandAuraLook.CUSTOM && own.shape() == StandAuraLook.INTENSE && own.noiseScale == 20.0F
-                            && own.customColor == 0x12AB34,
+                            && own.customColor == 0x12AB34 && !own.reactToMovement,
                     "the player's own look did not survive saving");
             ClientModSettings.edit(settings -> settings.standAura.choose(StandAuraLook.CLASSIC), false);
             StandAuraSettings aside = ClientModSettings.readDetached(file.toFile()).standAura;

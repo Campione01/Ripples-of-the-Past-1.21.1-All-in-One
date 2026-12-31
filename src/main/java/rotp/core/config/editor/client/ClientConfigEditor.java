@@ -290,7 +290,9 @@ public final class ClientConfigEditor {
 						s -> s.standAura.customColor, (s, v) -> s.standAura.customColor = v),
 				decimal("standAura.flowSpeed", STAND_AURA, DISPLAY_LABEL + "aura_flow_speed",
 						decimalBound(StandAuraSettings.MIN_FLOW_SPEED), decimalBound(StandAuraSettings.MAX_FLOW_SPEED),
-						s -> s.standAura.flowSpeed, (s, v) -> s.standAura.flowSpeed = v)));
+						s -> s.standAura.flowSpeed, (s, v) -> s.standAura.flowSpeed = v),
+				bool("standAura.reactToMovement", STAND_AURA, DISPLAY_LABEL + "aura_react_to_movement",
+						s -> s.standAura.reactToMovement, (s, v) -> s.standAura.reactToMovement = v)));
 		for (StandAuraSettings.Parameter parameter : StandAuraSettings.PARAMETERS) {
 			String name = parameter.name();
 			fields.add(decimal("standAura." + name, STAND_AURA, "jojo_ripples.stand_aura.parameter." + name,
