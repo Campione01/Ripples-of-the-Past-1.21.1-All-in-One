@@ -1,6 +1,8 @@
 package rotp.core.client.ui.screen_jojomenu;
 
 import java.util.List;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Input rules of the controls editor (1.16 HudLayoutEditingScreen), kept free of client classes
@@ -67,6 +69,14 @@ public final class ControlSchemeEditorInput {
 			return SlotKey.BIND;
 		}
 		return SlotKey.PASS;
+	}
+
+	/**
+	 * The keys of the player's own that get a row in the editor: those whose move the power has. The key of a move that is
+	 * gone, or of an add-on taken out, is left where it is and saved with the others: the add-on may come back.
+	 */
+	public static <T> List<T> keyRows(List<T> keys, Function<T, String> move, Predicate<String> powerHasMove) {
+		return keys.stream().filter(key -> powerHasMove.test(move.apply(key))).toList();
 	}
 
 	/** 1.16 mouseClicked on a slot: LMB drags, RMB hides, other buttons become a custom key. */

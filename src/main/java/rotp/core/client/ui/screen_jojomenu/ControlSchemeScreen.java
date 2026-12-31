@@ -259,8 +259,10 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 					int rows = Math.max(1, (shown + HOTBAR_SLOTS_IN_ROW - 1) / HOTBAR_SLOTS_IN_ROW);
 					y += rows * SLOT_HEIGHT + 4;
 				}
-				for (Bind bind : group.binds) {
-					if (bind.custom) customBinds.add(new GroupBind(group, bind));
+				List<Bind> playersKeys = group.binds.stream().filter(bind -> bind.custom).toList();
+				for (Bind bind : ControlSchemeEditorInput.keyRows(playersKeys, bind -> bind.ability.abilityName(),
+						name -> editedPower.getMoveset().getAbility(name) != null)) {
+					customBinds.add(new GroupBind(group, bind));
 				}
 			}
 		}

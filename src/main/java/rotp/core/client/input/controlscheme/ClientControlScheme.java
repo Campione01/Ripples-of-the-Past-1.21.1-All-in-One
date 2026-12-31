@@ -111,7 +111,7 @@ public class ClientControlScheme {
 				if (group == null) continue;
 				List<Bind> shown = new ArrayList<>();
 				for (Bind bind : group.binds) {
-					ClientKey key = bind.input != null && bind.shownInHud(false) ? bind.input.getKey() : null;
+					ClientKey key = bind.input != null && bind.shownInHud(false) && !bind.isForMissingMove() ? bind.input.getKey() : null;
 					if (key == null) continue;
 					KeyModifier modifier = bind.input.getKeyModifier();
 					// the open HUD's own custom key, or an earlier power's, takes the press
@@ -143,7 +143,7 @@ public class ClientControlScheme {
 		protected Map<ClientKey, InputsByKeyModifier> getBinds(boolean hudActive, boolean forHudDisplay) {
 			bindsMap.clear();
 			for (Bind bind : binds) {
-				if (bind.input != null && bind.listedIn(hudActive, forHudDisplay, hotbarsEnabled)) {
+				if (bind.input != null && bind.listedIn(hudActive, forHudDisplay, hotbarsEnabled) && !bind.isForMissingMove()) {
 					addToMap(bind);
 				}
 			}
@@ -197,6 +197,13 @@ public class ClientControlScheme {
 		public boolean isAvailable() {
 			AvailableAbilities allAbilities = this.powerClass != null ? ClientPowerCache.getAvailableAbilities(this.powerClass) : null;
 			return allAbilities != null && allAbilities.getContextVariationContainer(this.abilityName) != null;
+		}
+
+		/** The player's power has this move at all, usable now or not. An entry that names no power counts as there. */
+		public boolean isInMoveset() {
+			if (this.powerClass == null) return true;
+			Power<?> power = ClientPowerCache.getPower(this.powerClass);
+			return power != null && power.getMoveset() != null && power.getMoveset().getAbility(this.abilityName) != null;
 		}
 	}
 	
@@ -253,7 +260,16 @@ public class ClientControlScheme {
 		}
 
 		public boolean customKeyMatches(ClientKey key, KeyModifier curModifier, boolean hudActive) {
-			return custom && input != null && activeType.canTrigger(hudActive) && input.keyMatches(key, curModifier);
+			return custom && input != null && activeType.canTrigger(hudActive) && input.keyMatches(key, curModifier)
+					&& !isForMissingMove();
+		}
+
+		/**
+		 * The player's own key for a move that is gone, or of an add-on taken out: the controls editor shows no row for it,
+		 * so it takes no press and stands in no key list. It stays among the binds, to be saved with the others.
+		 */
+		public boolean isForMissingMove() {
+			return custom && ability != null && !ability.isInMoveset();
 		}
 	}
 

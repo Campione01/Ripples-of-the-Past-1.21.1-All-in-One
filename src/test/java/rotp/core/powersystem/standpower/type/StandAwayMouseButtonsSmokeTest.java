@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -37,6 +38,7 @@ import rotp.core.config.client.ClientModSettings;
 import rotp.core.powersystem.Moveset;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.powersystem.ability.controls.ControlSchemeSettings.KeyActiveType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -52,6 +54,8 @@ import rotp.core.powersystem.standpower.StandPower;
 public final class StandAwayMouseButtonsSmokeTest {
 	private static final ResourceLocation STAND = ResourceLocation.fromNamespaceAndPath("test", "stand");
 	private static final int DIRECT_KEY = GLFW.GLFW_KEY_K;
+	// a mouse button: without a window all keyboard keys have one scan code, by which the key list tells them apart
+	private static final int DEAD_KEY = GLFW.GLFW_MOUSE_BUTTON_5;
 
 	private StandAwayMouseButtonsSmokeTest() {}
 
@@ -144,7 +148,40 @@ public final class StandAwayMouseButtonsSmokeTest {
 		group.binds.add(direct);
 		require(isTaken(input, DIRECT_KEY), "the player's own direct key does nothing with the Stand away and no bar open");
 		requireBarKeys(input, false, "with a direct key, the Stand away and no bar open");
+		verifyKeysOfMissingMoves(input, group);
 		verifyBarAfterRespawn(input, power.type);
+	}
+
+	/** The player's own key for a move that is gone has no row in the controls editor: it must not act where nobody finds it. */
+	private static void verifyKeysOfMissingMoves(InputHandler input, ClientControlScheme.MoveGroup group) {
+		ClientKey deadKey = ClientKey.make(InputConstants.Type.MOUSE, DEAD_KEY);
+		for (KeyModifier modifier : new KeyModifier[] { KeyModifier.NONE, KeyModifier.CONTROL }) {
+			ClientControlScheme.Bind dead = new ClientControlScheme.Bind(new ClientInputBind(deadKey, modifier),
+					InputMethod.CLICK, new ClientControlScheme.AbilityControlsEntry(PowerClass.STAND, "move_that_is_gone"));
+			dead.custom = true;
+			dead.activeType = KeyActiveType.ALWAYS;
+			group.binds.add(dead);
+		}
+		List<String> wrong = new ArrayList<>();
+		if (isTaken(input, deadKey)) {
+			wrong.add("it takes the press");
+		}
+
+		ClientControlScheme.AbilityControlsEntry other = new ClientControlScheme.AbilityControlsEntry(PowerClass.PLAYER_POWER, "other");
+		ClientControlScheme.MoveGroup openBar = new ClientControlScheme.MoveGroup("open", Component.empty(), null);
+		openBar.binds.add(new ClientControlScheme.Bind(new ClientInputBind(deadKey), InputMethod.CLICK, other));
+		var shown = openBar.getBinds();
+		var onDeadKey = shown.get(deadKey).movesByModifier;
+		if (!onDeadKey.equals(Map.of(KeyModifier.NONE, Map.of(InputMethod.CLICK, List.of(other))))) {
+			wrong.add("the open bar of another power shows " + onDeadKey + " on its key");
+		}
+		require(shown.containsKey(ClientKey.make(InputConstants.Type.KEYSYM, DIRECT_KEY)),
+				"the player's key for a move the Stand has is missing in the open bar of another power");
+
+		if (group.getBinds(true).containsKey(deadKey)) {
+			wrong.add("its own power's bar still routes presses to it");
+		}
+		require(wrong.isEmpty(), "a key whose move is gone still acts: " + wrong);
 	}
 
 	/** A rewind loads its player by a respawn: the new player holds no Stand until the server tells of the one of then. */
@@ -182,10 +219,13 @@ public final class StandAwayMouseButtonsSmokeTest {
 
 	/** A press the core has for itself leaves the key held; one it has not leaves nothing and goes on to the game. */
 	private static boolean isTaken(InputHandler input, int keyCode) {
-		ClientKey key = ClientKey.make(InputConstants.Type.KEYSYM, keyCode);
+		return isTaken(input, ClientKey.make(InputConstants.Type.KEYSYM, keyCode));
+	}
+
+	private static boolean isTaken(InputHandler input, ClientKey key) {
 		boolean cancelled = input.input(key, InputConstants.PRESS, 0);
 		boolean held = input.removeHeldKeyTimer(key) != null;
-		require(held || !cancelled, "key " + (char) keyCode + " is kept from the game and does nothing");
+		require(held || !cancelled, "key " + key + " is kept from the game and does nothing");
 		return held;
 	}
 
@@ -209,7 +249,7 @@ public final class StandAwayMouseButtonsSmokeTest {
 	private static FixturePower power() throws ReflectiveOperationException {
 		FixturePower power = allocate(FixturePower.class);
 		power.type = allocate(FixtureStand.class);
-		power.moveset = new Moveset(Map.of(), PowerClass.STAND, STAND);
+		power.moveset = new Moveset(Map.of("test", allocate(Ability.class)), PowerClass.STAND, STAND);
 		set(ClientPowerCache.class, null, "powersCache", new Power<?>[] { power, null });
 		set(ClientPowerCache.class, null, "availableAbilitiesCache", new AvailableAbilities[] { new AvailableAbilities(), null });
 		return power;
