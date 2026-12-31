@@ -1982,7 +1982,7 @@ public class PowerHud {
 				return power != null && power.getKeptFinisherMeter() > 0 && ClientGlobals.isStandRowShown(false);
 			}
 			// 1.16: only while the finisher mechanic is unlocked and the meter is not empty
-			return!ClientGlobals.isPlayerStandFullBodyUnsummoning()
+			return !ClientGlobals.isPlayerStandFullBodyUnsummoning()
 					&& StandEntity.isFinisherMechanicUnlocked(stand.getUserPower())
 					&& stand.getFinisherMeter() > 0;
 		}
