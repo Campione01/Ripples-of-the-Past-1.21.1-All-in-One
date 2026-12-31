@@ -15,8 +15,6 @@ import net.neoforged.neoforge.client.settings.KeyModifier;
  */
 final class KeyPairsToldApart {
 	private static final Set<Set<String>> PAIRS = Set.of(
-			// summon the Stand, and the Stand HUD mode
-			Set.of("jojo_ripples.key.toggle_stand", "jojo_ripples.key.stand_mode"),
 			// swap items with the Stand, and vanilla's swap with the offhand
 			Set.of("jojo_ripples.key.swap_items", "key.swapOffhand"));
 

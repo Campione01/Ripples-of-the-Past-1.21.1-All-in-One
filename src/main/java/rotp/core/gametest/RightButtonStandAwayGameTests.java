@@ -41,7 +41,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * The owner's ruling (R773 pass 4f, 「替身收回後不應該再因為右鍵防禦自動召喚；長按右鍵防禦只在替身召喚時為替身防禦，替身收回時
  * 右鍵為正常操作」): the right mouse button drives the Stand's guard, heavy punch and grab only while the Stand is out, its
  * arms alone too. Recalled with R, taken away by a skill that leaves its bar (a forced unsummon), or with the bar opened
- * while it is away (the Stand HUD key, "No summon"), a right click is vanilla whatever the hand holds and whatever modifier
+ * while it is away (but for the arms' mode of R778, ArmsModeGameTests), a right click is vanilla whatever the hand holds and whatever modifier
  * is down, and nothing brings the Stand out. Pass 4e saw King Crimson, recalled, come out in a guard when the right button
  * was held. The left button follows the same rule since the owner's D5 (LeftButtonStandAwayGameTests). The client's
  * routing is read from StandAwayMouseButtons' decisions, which InputHandler calls (checked in its bytecode, as the dedicated
@@ -85,7 +85,7 @@ public final class RightButtonStandAwayGameTests {
 				new State("its recall under way", barOpenedWithStandOut, true, true),
 				new State("recalled with R", NoSummonStandType.standHudAfterOwnRecall(barOpenedWithStandOut), false, false),
 				new State("recalled with R, bar opened while away", NoSummonStandType.standHudAfterOwnRecall(chosenAway), false, false),
-				new State("no-summon bar (Stand HUD key, Stand away)", chosenAway, false, false),
+				new State("no-summon bar (opened by a skill's own key, Stand away)", chosenAway, false, false),
 				new State("forced unsummon that keeps the bar", NoSummonStandType.standHudAfterForcedUnsummon(StandHud.NONE, true),
 						false, false),
 				// Mr. President and the add-ons' Stands that never come out: their bar is their only controls

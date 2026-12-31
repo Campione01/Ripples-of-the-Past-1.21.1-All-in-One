@@ -15,11 +15,13 @@ import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.client.polaroid.PolaroidHelper;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.init.ModItems;
+import rotp.core.init.ModSpecialActions;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.item.GlovesItem;
 import rotp.core.mechanics.clothes.client.layer.BodyPartClothes;
 import rotp.core.mechanics.clothes.client.layer.HumanoidClothesLayer;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
@@ -174,6 +176,18 @@ public class FirstPersonRender {
 			return cameraEntity instanceof LivingEntity living
 					&& PlayerPower.getPowerData(living, ModPlayerPowers.HAMON)
 							.map(HamonData::isMeditating).orElse(false);
+		}
+
+		/**
+		 * The arms of the arms' mode take the place of the player's own hands from the blow until they go back, but not of a
+		 * hand that uses an item (jojo_ripples:usable_with_stand_out).
+		 */
+		public static boolean hidesHandsForStandArms(@Nullable LivingEntity player, @Nullable StandEntity ownStand) {
+			if (player == null || player.isUsingItem() || ownStand == null || ownStand.isRemoved() || !ownStand.isArmsOfMode()) {
+				return false;
+			}
+			EntityActionInstance action = ownStand.getCurStandAction();
+			return action == null || action.ability != ModSpecialActions.STAND_UNSUMMON.get();
 		}
 
 		// Gloves in either hand and a free, non-empty main hand: draw the bare arm (empty hands are vanilla's).

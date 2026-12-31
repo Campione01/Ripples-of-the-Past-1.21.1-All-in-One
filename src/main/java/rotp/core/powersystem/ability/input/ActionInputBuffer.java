@@ -26,6 +26,8 @@ import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.entityaction.EntityActionInputState.HeldInputEntry;
 import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.powersystem.standpower.StandDamageContext;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.powerimmunity.PowerAbilitySources;
 
 import io.netty.buffer.Unpooled;
@@ -65,7 +67,14 @@ public class ActionInputBuffer {
 		this.buffered = new BufferedInputEntry(abilityToBuffer, InputMethod.HOLD, extraInput, keyId, inputGeneration);
 		return buffered;
 	}
-	
+
+	/** Makes the waiting press one of the arms' mode: its replay goes to the Stand's arms as the press itself would have. */
+	HeldInput keepByArms() {
+		BufferedInputEntry press = buffered;
+		buffered = new BufferedInputEntry(press.baseAbilityId, press.inputMethod, press.extraInput, press.keyId, press.inputGeneration, true);
+		return buffered;
+	}
+
 	public static class BufferingState {
 		protected boolean canBuffer;
 		protected boolean isAlreadyBuffered;
@@ -147,6 +156,12 @@ public class ActionInputBuffer {
 			if (power != null && power.hasPower() && baseAbilityId.powerTypeId().equals(power.getPowerType().getId())) {
 				AvailableAbilities abilities = power.updateAvailableMoves();
 				Ability ability = abilities.inMovesetAndCanBeUsed.get(baseAbilityId.nameInMoveset());
+				if (replaying.byArms && ability instanceof StandEntityAbility move && power instanceof StandPower standPower
+						&& move.armsForm(standPower, user) == null) {
+					// what the ring turned the move into since is none for the arms: they do the key's own one, as at a press
+					Ability own = power.getAbility(baseAbilityId.nameInMoveset());
+					ability = own != null && abilities.getCheckedContainerFor(power, own).conditionCheck.isPositive() ? own : null;
+				}
 				// 1.16 StandEntity.checkInputBuffer clicked a queued action again only once its Stand could take it.
 				if (ability != null && TimeStopRestrictions.blocksAbility(user, ability)) {
 					clearFailedBufferedInput(userInput, replaying);
@@ -230,6 +245,7 @@ public class ActionInputBuffer {
 			HeldInput newAction;
 			try (var stand = StandDamageContext.enter(StandDamageContext.of(ability.abilityId.powerClass(), user));
 					var use = StandAbilityFatigue.enterUse(user, ability);
+					var arms = userInput.pressByArms(replaying.byArms);
 					var scope = PowerAbilitySources.open(user, ability, user)) {
 				newAction = ability.onKeyPress(
 						user.level(), user, replayInput,
@@ -343,8 +359,14 @@ public class ActionInputBuffer {
 	}
 
 
+	/** @param byArms a click of the arms' mode (StandEntityAbility#armsForm) */
 	public static record BufferedInputEntry(AbilityId baseAbilityId, InputMethod inputMethod, @Nullable byte[] extraInput,
-			short keyId, long inputGeneration) implements HeldInput {
+			short keyId, long inputGeneration, boolean byArms) implements HeldInput {
+
+		public BufferedInputEntry(AbilityId baseAbilityId, InputMethod inputMethod, @Nullable byte[] extraInput,
+				short keyId, long inputGeneration) {
+			this(baseAbilityId, inputMethod, extraInput, keyId, inputGeneration, false);
+		}
 
 		public BufferedInputEntry(AbilityId baseAbilityId, InputMethod inputMethod, @Nullable byte[] extraInput) {
 			this(baseAbilityId, inputMethod, extraInput, (short) 0, 0L);

@@ -68,8 +68,6 @@
   "jojo_ripples.key.toggle_stand.desc": "Also toggles the Stand controls HUD.",
   "jojo_ripples.key.ability_hotbar": "Special ability wheel",
   "jojo_ripples.key.ability_hotbar.desc": "Hold to choose the selected special ability with 1-9, mouse wheel, or the ability wheel; release to confirm.",
-  "jojo_ripples.key.stand_mode": "Modalità: Stand",
-  "jojo_ripples.key.stand_mode.desc": "While your Stand is unsummoned, toggle its controls HUD.\n\nIts key abilities then work with only the arms summoned.",
   "jojo_ripples.key.non_stand_mode": "Modalità: Potere Non-Stand",
   "jojo_ripples.key.non_stand_mode.desc": "Toggle the controls HUD for your power other than a Stand (like Hamon or vampirism).",
   "jojo_ripples.key.hamon_breath": "Hamon Breath",
