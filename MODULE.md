@@ -148,7 +148,7 @@ Pitfalls:
 
 ## History: rewinding the world or a place ("api/history", "subsystems/history")
 - `WorldHistory`: opens a session that can put the whole world back (`WholeWorldSession`), or one that keeps the blocks of a square of chunks (`RangedMarkSession`). `HistoryRuntime` runs them, `WholeWorldRewind` applies them.
-- `AreaHistory`: notes a place and writes it back later, or lets a place go back to a moment of its recent past. `AreaRuntime`, `AreaWrite`, `AreaRecords`, `AreaCompletion` behind it.
+- `AreaHistory`: notes a place and writes it back later, or lets a place go back to a moment of its recent past. `AreaRuntime`, `AreaWrite`, `AreaRecords`, `AreaCompletion` behind it. Whoever takes a creature's turn back says so (`HistoryRuntime.goesOnAs`): marks, notes and the memory of places know it by its latest id only.
 - `HistoryParticipant`, `HistoryPreservation`: an add-on's own state in a rewind, and what no rewind may touch.
 - `WorldCopies`, `SilentBlocks`, `ItemWatch`: records of single blocks and beings, block writes nobody reacts to, and who gave which item to whom; for add-ons with a history of their own.
 - `ItemWatcher.hopper` hears vanilla transfers, NeoForge item handlers and, with Lithium, successful single-item moves between containers that bypass both. A level with its own history can hear those moves through `ItemWatch.HopperLinks`.

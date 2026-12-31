@@ -8,6 +8,8 @@ import java.util.function.Consumer;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.history.AreaHistory;
+import rotp.core.api.history.AreaPlan;
+import rotp.core.api.history.AreaRefusal;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.history.AreaWritten;
 import rotp.core.api.history.RewindRequest;
@@ -692,6 +694,84 @@ public final class CreatureTurningGameTests {
 				helper.assertTrue(written.written(), "Fixture: the place goes back: " + written);
 			}, () -> test.goesBackToTheTurnedOne(square, skeleton.getUUID(), stray.getUUID())));
 		});
+	}
+
+	// The place goes back behind the turn, and the creature leaves it as what it was. Nobody misses the turned one then.
+
+	@GameTest(template = "empty", timeoutTicks = 2 * AreaHistoryGameTests.WAIT_TICKS, batch = BATCH + "area_between")
+	public static void whoLeftThePlaceAfterItTookTheirTurnBackIsNotInItAsTheTurnedOne(GameTestHelper helper) {
+		takenBackAndGone(helper, false);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 2 * AreaHistoryGameTests.WAIT_TICKS, batch = BATCH + "area_note")
+	public static void whoLeftThePlaceAfterItTookTheirTurnBackDoesNotComeWithANoteOfTheTurnedOne(GameTestHelper helper) {
+		takenBackAndGone(helper, true);
+	}
+
+	/** @param noted whether the place is then written as it was noted between the two; else it goes back to that moment */
+	private static void takenBackAndGone(GameTestHelper helper, boolean noted) {
+		CreatureTurningGameTests test = new CreatureTurningGameTests(helper);
+		WorldHistoryScene scene = test.scene;
+		scene.afterTest(() -> {
+			AreaHistoryGameTests.ours(AreaHistory.writes(scene.server)).forEach(id -> AreaHistory.forgetWrite(scene.server, id));
+			AreaHistoryGameTests.ours(AreaHistory.notes(scene.server)).forEach(id -> AreaHistory.forgetNote(scene.server, id));
+		});
+		ServerPlayer watcher = scene.player(2.5, 2.0, 2.5);
+		Skeleton skeleton = test.mob(EntityType.SKELETON, 1);
+		skeleton.setNoGravity(true);
+		// a note keeps nobody whom the game takes away by itself
+		skeleton.setPersistenceRequired();
+		test.give(skeleton, ModStands.THE_WORLD.get());
+		AreaMomentGameTests.whenRemembered(scene, watcher, () -> {
+			long before = scene.level.getGameTime();
+			Stray stray = skeleton.convertTo(EntityType.STRAY, true);
+			stray.setNoGravity(true);
+			helper.runAfterDelay(AreaMomentGameTests.LONGEST_BEAT_TICKS + 1, () -> {
+				// the place is looked at right after a write too: that moment has the skeleton already
+				long between = scene.level.getGameTime() - 1;
+				UUID note = noted ? AreaHistoryGameTests.note(scene, AreaMomentGameTests.shapeOf(scene)) : null;
+				test.goBackTo(before, () -> {
+					helper.assertTrue(scene.level.getEntity(skeleton.getUUID()) instanceof Skeleton
+							&& scene.level.getEntity(stray.getUUID()) == null, "Setup: the turn is not taken back");
+					helper.assertTrue(test.planTo(between).counts().creaturesReturned().containsKey(EntityType.STRAY),
+							"Setup: the moment between does not have the stray");
+					Entity back = scene.level.getEntity(skeleton.getUUID());
+					back.moveTo(back.position().add(0.0, AreaOwnersGameTests.FAR_BLOCKS, 0.0));
+					Runnable last = () -> {
+						Entity outThere = scene.level.getEntity(skeleton.getUUID());
+						Entity inThePlace = scene.level.getEntity(stray.getUUID());
+						List.of(Optional.ofNullable(outThere), Optional.ofNullable(inThePlace)).forEach(one -> one.ifPresent(Entity::discard));
+						helper.assertTrue(outThere != null && inThePlace == null,
+								"The creature is out there as " + outThere + " and in the place as " + inThePlace);
+						helper.succeed();
+					};
+					helper.runAfterDelay(2, () -> {
+						if (noted) {
+							AreaHistoryGameTests.atSafePoint(scene, () -> {
+								AreaWritten written = AreaHistory.planNote(scene.server, note, AreaRules.NONE).write(AreaHistoryGameTests.label());
+								helper.assertTrue(written.written() || written.refusal() == AreaRefusal.NOTHING_TO_CHANGE,
+										"Setup: the noted place is not written: " + written);
+							}, last);
+						}
+						else {
+							test.goBackTo(between, last);
+						}
+					});
+				});
+			});
+		});
+	}
+
+	private AreaPlan planTo(long gameTime) {
+		return AreaHistory.planMoment(scene.level, AreaMomentGameTests.shapeOf(scene), (int) (scene.level.getGameTime() - gameTime),
+				AreaRules.NONE);
+	}
+
+	private void goBackTo(long gameTime, Runnable then) {
+		AreaHistoryGameTests.atSafePoint(scene, () -> {
+			AreaWritten written = planTo(gameTime).write(AreaHistoryGameTests.label());
+			helper.assertTrue(written.written(), "Setup: the place does not go back: " + written);
+		}, then);
 	}
 
 	/** As Requiem's automatic mark, which others' rewinds leave standing. */

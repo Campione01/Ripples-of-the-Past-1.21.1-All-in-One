@@ -162,10 +162,32 @@ public class StandUtil {
 		return selectRandomStand(player, random, Draw.COMMAND);
 	}
 
+	/**
+	 * How many different Stands an Arrow could give this player now: what {@link #rollAwakening} draws from. Whom standArrowMode
+	 * would prefer just now is not in it. Server side.
+	 */
+	public static int countArrowStands(ServerPlayer player) {
+		return drawPool(player, Draw.ARROW).map(stands -> (int) stands.stream().filter(stand -> safeRandomWeight(stand) > 0.0D).count(),
+				nothing -> 0);
+	}
+
 	private static Either<StandType, Component> selectRandomStand(Player player, RandomSource random, Draw draw) {
 		if (player.level().isClientSide()) {
 			throw new IllegalStateException("Can only use this function to get a random Stand on server side");
 		}
+		return drawPool(player, draw).flatMap(pool -> {
+			// 1.16 standArrowMode: LEAST_TAKEN / NOT_TAKEN narrow the pool server-wide
+			List<StandType> stands = limitByTakenCount(JojoModConfig.getCommonConfigInstance(false).standArrowMode.get(), player, pool);
+			if (stands.isEmpty()) {
+				return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
+			}
+			return randomWeightedStand(stands, random).<Either<StandType, Component>>map(Either::left)
+					.orElseGet(() -> Either.right(Component.translatable("jojo.arrow.no_stand_weights")));
+		});
+	}
+
+	/** What can be had by this draw now, or the refusal when that is nothing. Never empty. */
+	private static Either<List<StandType>, Component> drawPool(Player player, Draw draw) {
 		List<StandType> stands = standsForPlayerArrow().toList();
 		if (stands.isEmpty()) {
 			return Either.right(Component.translatable("jojo.arrow.no_stands"));
@@ -177,23 +199,21 @@ public class StandUtil {
 		}
 		// before the ranking by taken Stands: one that cannot be had could win it alone
 		stands = StandUniqueness.filterForPlayer(player, stands, StandType::getId);
+		MinecraftServer server = player.getServer();
 		if (draw == Draw.ARROW) {
-			MinecraftServer server = player.getServer();
 			stands = stands.stream().filter(stand -> !AppearedStands.isKeptFromArrows(server, stand.getId())).toList();
 		}
 		if (stands.isEmpty()) {
 			return Either.right(Component.translatable(ALL_STANDS_HELD));
 		}
-		// 1.16 standArrowMode: LEAST_TAKEN / NOT_TAKEN narrow the pool server-wide
-		StandRandomPoolFilter mode = JojoModConfig.getCommonConfigInstance(false).standArrowMode.get();
-		stands = draw == Draw.COMMAND ? limitByTakenCount(mode, player, stands) : limitStandPool(mode, player, stands);
-		if (stands.isEmpty()) {
-			return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
+		if (draw != Draw.COMMAND) {
+			stands = withoutThoseOnDiscs(server, stands);
 		}
-		Optional<StandType> selected = randomWeightedStand(stands, random);
-		return selected.<Either<StandType, Component>>map(Either::left)
-				.orElseGet(() -> Either.right(
-						Component.translatable("jojo.arrow.no_stand_weights")));
+		return stands.isEmpty() ? Either.right(Component.translatable("jojo.arrow.all_stands_taken")) : Either.left(stands);
+	}
+
+	private static List<StandType> withoutThoseOnDiscs(@Nullable MinecraftServer server, List<StandType> stands) {
+		return stands.stream().filter(stand -> !StandUniquenessApi.isOnExcludedDisc(server, stand.getId())).toList();
 	}
 
 	// 1.16 StandUtil.StandRandomPoolFilter (config key standArrowMode)
@@ -207,10 +227,7 @@ public class StandUtil {
 
 	public static List<StandType> limitStandPool(@Nullable StandRandomPoolFilter filter, Player player, List<StandType> stands) {
 		// Rank only eligible candidates. An excluded disc could otherwise win LEAST_TAKEN by itself.
-		MinecraftServer server = player.getServer();
-		List<StandType> available = stands.stream()
-				.filter(stand -> !StandUniquenessApi.isOnExcludedDisc(server, stand.getId())).toList();
-		return limitByTakenCount(filter, player, available);
+		return limitByTakenCount(filter, player, withoutThoseOnDiscs(player.getServer(), stands));
 	}
 
 	private static List<StandType> limitByTakenCount(@Nullable StandRandomPoolFilter filter, Player player, List<StandType> stands) {
