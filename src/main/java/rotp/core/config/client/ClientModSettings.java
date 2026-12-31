@@ -385,6 +385,7 @@ public class ClientModSettings {
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standPicksUpItems");
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standMovesBeyondEffectiveRange");
 		}
+		StandAuraSettings.normalize(settings);
 		normalizeHudLayout(settings);
 		normalizeResolveBgm(settings);
 		StandSkinPresets.normalize(settings);

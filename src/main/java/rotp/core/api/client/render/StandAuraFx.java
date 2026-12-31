@@ -8,7 +8,11 @@ import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
-/** Public exact-target request surface retained from StandAuraFx. */
+/**
+ * Public exact-target request surface retained from StandAuraFx. The player's look, colour and speed of the aura, and whom it
+ * shows on, are of the ordinary aura: a request with a colour of its own is drawn in that colour and in the classic look. The
+ * other settings, and numbers the player made of the classic look, count for every request.
+ */
 @OnlyIn(Dist.CLIENT)
 public final class StandAuraFx {
     private StandAuraFx() {}

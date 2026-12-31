@@ -269,7 +269,7 @@ The numbers are counted from the registrations. `NetworkProtocolFingerprintSmoke
 - "jojo_ripples-history.toml": `HistorySettings`, 11 settings in Whole-world rewind, Fate ledger
 <!-- /machine -->
 `InterplayConfig` is a server file, which clients are sent; the other three are common files. Not in a TOML file:
-- `ClientModSettings`: the player's own, "config/jojo_rotp/client_settings.json", with the HUD layout and `StandSkinPresets`; `TutorialProgress` beside it. What the server has to know of them goes over as `PlayerClientBroadcastedSettings`.
+- `ClientModSettings`: the player's own, "config/jojo_rotp/client_settings.json", with the HUD layout, `StandSkinPresets` and `StandAuraSettings`, whose looks are one table in `StandAuraLook`; `TutorialProgress` beside it. What the server has to know of them goes over as `PlayerClientBroadcastedSettings`.
 - `StandConfigCatalog`: a Stand's stats and tuning, in the world's "jojoconfig" data pack.
 - Screens: `ModConfigScreen`, in the classic look `ClassicConfigScreen`. The server's side is `CommonConfigEditor`; `AddonConfigCatalog` lists every add-on with a settings file.
 

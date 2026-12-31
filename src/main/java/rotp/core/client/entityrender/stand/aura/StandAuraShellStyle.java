@@ -14,10 +14,11 @@ final class StandAuraShellStyle {
         return scale < 0.45F ? 2 : scale < 0.8F ? 3 : 4;
     }
 
-    static float width(Entity entity, float partialTick) {
-        StandAuraSettings settings = settings();
+    static float width(StandAuraDrawing drawing, Entity entity, float partialTick) {
+        StandAuraSettings settings = drawing.numbers();
         float phase = (entity.tickCount + partialTick)
-                * (0.035F + settings.noiseScale * 0.0015F);
+                * (0.035F + settings.noiseScale * 0.0015F)
+                * drawing.flowSpeed();
         float disorder = Mth.sin(
                 phase * 1.618F + entity.getId() * 0.37F)
                 * settings.chaos;

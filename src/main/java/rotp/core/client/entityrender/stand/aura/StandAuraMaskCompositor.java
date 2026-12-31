@@ -38,10 +38,10 @@ final class StandAuraMaskCompositor {
         }
     }
 
-    static boolean queue(Entity entity, int color, float alpha, StandAuraFx.Style style) {
+    static boolean queue(Entity entity, int color, float alpha, StandAuraRenderRequests.Decision decision) {
         // Under an Iris pack too: the effects are composited over the pack's final image (EntityMaskPostEffect.PackFinalTarget).
         StandAuraSettings settings = settings();
-        boolean mist = style == StandAuraFx.Style.MIST;
+        boolean mist = decision.mist();
         ShaderInstance shader = mist
                 ? StandAuraShaders.mist()
                 : StandAuraShaders.composite();
@@ -54,9 +54,10 @@ final class StandAuraMaskCompositor {
             return false;
         }
         current.setOutputScale(settings.framebufferScale);
+        StandAuraDrawing drawing = StandAuraDrawing.of(settings, decision.ofScene());
         EntityMaskPostEffect.Reach reach = mist
                 ? (auraThicknessScale, blockScale) -> StandAuraMist.reachBlocks(settings) * blockScale
-                : (auraThicknessScale, blockScale) -> bandReach(settings, auraThicknessScale);
+                : (auraThicknessScale, blockScale) -> bandReach(drawing.numbers(), auraThicknessScale);
         return current.queue(
                 entity,
                 new AuraGroup(
@@ -64,7 +65,8 @@ final class StandAuraMaskCompositor {
                         color & 0xFFFFFF,
                         Float.floatToIntBits(
                                 Mth.clamp(alpha, 0.0F, 1.0F)),
-                        mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL),
+                        mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL,
+                        drawing),
                 reach);
     }
 
@@ -85,7 +87,7 @@ final class StandAuraMaskCompositor {
         if (roughOutline) {
             context.findRoughOutline();
         }
-        float raysReach = mist ? 0.0F : raysReach(context);
+        float raysReach = mist ? 0.0F : raysReach(context, group.drawing().numbers());
         if (!mist && raysReach <= 0.0F) {
             context.findOutline();
         }
@@ -104,6 +106,7 @@ final class StandAuraMaskCompositor {
                         StandAuraShaders.applyCompositeUniforms(
                                 activeShader,
                                 activeContext,
+                                group.drawing(),
                                 group.color(),
                                 group.alpha(),
                                 raysReach);
@@ -116,14 +119,15 @@ final class StandAuraMaskCompositor {
      * passes of {@link EntityMaskCompositeContext#findOutline}; 0 for any other. Both give the same band but for small
      * notches at thin parts.
      */
-    private static float raysReach(EntityMaskCompositeContext context) {
-        float reach = bandReach(settings(), context.auraThicknessScale());
+    private static float raysReach(EntityMaskCompositeContext context, StandAuraSettings numbers) {
+        float reach = bandReach(numbers, context.auraThicknessScale());
         return reach > RAYS_FARTHEST || context.outlinePays(RAYS * Mth.ceil(reach / RAY_STEP)) ? 0.0F : reach;
     }
 
     /**
      * How far stand_aura_composite.fsh's band can go past the silhouette, in shape units: its auraWidth and edgeWarp with
-     * every pattern at its peak, never more than its widest, and what it takes off the distance first.
+     * every pattern at its peak, never more than its widest, and what it takes off the distance first. The shapes of the
+     * looks (uLook) only take away from it.
      */
     static float bandReach(StandAuraSettings settings, float auraThicknessScale) {
         float chaos = settings.chaos;
@@ -140,7 +144,7 @@ final class StandAuraMaskCompositor {
     }
 
     /** A group for each body: in a shared one the farther body got the nearer one's thickness, and one's clock ran both. */
-    private record AuraGroup(int entityId, int color, int alphaBits, StandAuraFx.Style style) {
+    private record AuraGroup(int entityId, int color, int alphaBits, StandAuraFx.Style style, StandAuraDrawing drawing) {
         private float alpha() {
             return Float.intBitsToFloat(alphaBits);
         }
