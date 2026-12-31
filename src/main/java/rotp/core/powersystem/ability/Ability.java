@@ -43,6 +43,7 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.StandCalledByPress;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopClientAwareness;
 import rotp.core.subsystems.timestop.TimeStopStands;
@@ -546,6 +547,10 @@ public class Ability {
 			thisAbility.clientInputState = cl_abilityInputState(context)._value;
 			if (!check.isPositive() && refusedByCooldown && isUsableButForCooldown(context)) {
 				thisAbility.conditionCheck = check.asCooldownOnly();
+			}
+			// a refusal that says why (no stamina, no target) is one the Stand would not change
+			else if (check.getWarning() == null && StandCalledByPress.isRefusedForIt(this, check, context)) {
+				thisAbility.conditionCheck = check.asCallingStand();
 			}
 		}
 	}

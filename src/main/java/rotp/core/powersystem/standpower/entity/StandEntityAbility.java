@@ -83,12 +83,6 @@ public class StandEntityAbility extends EntityActionAbility {
 		}
 		else {
 			standEntity.bringAlongIfLeftBehind(user);
-			// The arms of the arms' mode are no Stand that is out: what is refused without one is refused with them. A move
-			// that only for now needs none (getAutoSummonMode of a time stop from Resolve 3 on) goes on.
-			if (standEntity.isArmsOfMode() && armsFormOfThisPress(power, user) == null && autoSummonMode == AutoSummonMode.DISABLED
-					&& getAutoSummonMode(power, user) == AutoSummonMode.DISABLED) {
-				return null;
-			}
 			if (standEntity.isArmsOnlyMode()) {
 				updateArmsOnlyStandForAction(power, user, standEntity);
 			}
@@ -119,7 +113,11 @@ public class StandEntityAbility extends EntityActionAbility {
 		}
 		
 		AutoSummonMode armsForm = armsFormOfThisPress(power, user);
-		switch (armsForm != null ? armsForm : getAutoSummonMode(power, user)) {
+		AutoSummonMode mode = armsForm != null ? armsForm : getAutoSummonMode(power, user);
+		if (mode == AutoSummonMode.DISABLED && isCalledByItsKey(user)) {
+			mode = AutoSummonMode.FULL;
+		}
+		switch (mode) {
 		case FULL:
 			entityStandType.summon(user, power, entity -> {}, false, this);
 			break;
@@ -140,6 +138,14 @@ public class StandEntityAbility extends EntityActionAbility {
 			summoned.markArmsOfMode();
 		}
 		return summoned;
+	}
+
+	/**
+	 * A player's press of a skill that no longer waits for its Stand calls the whole of it (owner, R778 #819,
+	 * 「全面一併打通「未召喚按招式鍵瞬間召喚並施放」」): with the Stand away only the bar's own keys press its skills, never a mouse button.
+	 */
+	private static boolean isCalledByItsKey(LivingEntity user) {
+		return user instanceof Player && !user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).isPressByArms();
 	}
 
 	@Nullable
@@ -180,7 +186,7 @@ public class StandEntityAbility extends EntityActionAbility {
 	 * takes its user's, an entity the server could not find included. Not sent: the Stand is not in the level yet, and
 	 * the next aim packet carries it.
 	 */
-	private static void takeUsersPressAim(LivingEntity user, StandEntity standEntity) {
+	static void takeUsersPressAim(LivingEntity user, StandEntity standEntity) {
 		ActionTargetAim userAim = LivingComponentAction.getAim(user);
 		if (userAim != null) {
 			LivingComponentAction.getComponent(standEntity).entityAim.restore(userAim.snapshot());
@@ -192,7 +198,13 @@ public class StandEntityAbility extends EntityActionAbility {
 		if (armsForm != null) {
 			standEntity.markArmsOfMode();
 		}
-		switch (armsForm != null ? armsForm : getAutoSummonMode(power, user)) {
+		AutoSummonMode mode = armsForm != null ? armsForm : getAutoSummonMode(power, user);
+		// one that only for now needs no Stand (getAutoSummonMode of a time stop from Resolve 3 on) leaves the arms as they are
+		if (mode == AutoSummonMode.DISABLED && autoSummonMode == AutoSummonMode.DISABLED && standEntity.isArmsOfMode()
+				&& isCalledByItsKey(user)) {
+			mode = AutoSummonMode.FULL;
+		}
+		switch (mode) {
 		case ARMS:
 			standEntity.setArmsOnlyMode();
 			break;

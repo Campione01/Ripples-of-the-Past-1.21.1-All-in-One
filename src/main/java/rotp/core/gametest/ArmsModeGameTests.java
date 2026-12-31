@@ -39,6 +39,8 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -54,6 +56,7 @@ public final class ArmsModeGameTests {
 	private static final int MOUSE_TYPE_ORDINAL = 2;
 	private static final short LEFT = InputKeyId.keyboardMouse(MOUSE_TYPE_ORDINAL, 0);
 	private static final short RIGHT = InputKeyId.keyboardMouse(MOUSE_TYPE_ORDINAL, 1);
+	private static final short BAR = 88;
 
 	private ArmsModeGameTests() {}
 
@@ -281,10 +284,10 @@ public final class ArmsModeGameTests {
 		scene.release(LEFT);
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "Setup: the arm does not rest"))
 				.thenExecute(() -> {
-					scene.press((short) 88, "time_stop", InputEventType.PRESS_HOLD, false);
+					scene.press(BAR, "time_stop", InputEventType.PRESS_HOLD, false);
 					helper.assertTrue(AbilityInput.getHeldAction(scene.user, PowerClass.STAND) != null, "The time stop does not charge");
 					// let go long before its least charge: no time stops here
-					scene.release((short) 88);
+					scene.release(BAR);
 				}).thenSucceed();
 	}
 
@@ -304,6 +307,50 @@ public final class ArmsModeGameTests {
 		}
 		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aBlockThatAnswersAHandKeepsTheRightClick(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 452);
+		List<String> wrong = new ArrayList<>();
+		for (Block block : List.of(Blocks.OAK_DOOR, Blocks.OAK_TRAPDOOR, Blocks.OAK_FENCE_GATE, Blocks.CHEST, Blocks.STONE_BUTTON,
+				Blocks.LEVER, Blocks.CRAFTING_TABLE, Blocks.FURNACE, Blocks.RED_BED)) {
+			if (!UsableInHand.answersAHand(scene.user, block.defaultBlockState())) {
+				wrong.add(block + ": the arms'");
+			}
+		}
+		for (Block block : List.of(Blocks.STONE, Blocks.DIRT, Blocks.OAK_LOG, Blocks.OAK_FENCE, Blocks.IRON_DOOR, Blocks.TORCH)) {
+			if (UsableInHand.answersAHand(scene.user, block.defaultBlockState())) {
+				wrong.add(block + ": the block's");
+			}
+		}
+		scene.user.setShiftKeyDown(true);
+		if (!UsableInHand.answersAHand(scene.user, Blocks.CHEST.defaultBlockState())) {
+			wrong.add("a chest, sneaking with empty hands: the arms'");
+		}
+		scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD));
+		if (UsableInHand.answersAHand(scene.user, Blocks.CHEST.defaultBlockState())) {
+			wrong.add("a chest, sneaking with a sword: the block's");
+		}
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	/** Silver Chariot sheds its armour as a whole: with its arm alone out it refuses, and the press calls the rest of it. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aSkillOfTheBodyCallsItToTheArmsInOnePress(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 453, "silver_chariot");
+		scene.power.setResolveLevel(scene.power.getMaxResolveLevel());
+		scene.press(LEFT, "light_attack", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		StandEntity stand = scene.stand();
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "Setup: the arm does not rest"))
+				.thenExecute(() -> {
+					helper.assertTrue(stand.isArmsOfMode() && stand.isArmsOnlyMode(), "Setup: no arm of the mode is out");
+					scene.press(BAR, "take_off_armor", InputEventType.PRESS_CLICK, false);
+					helper.assertTrue(scene.stand() == stand && !stand.isArmsOnlyMode() && scene.does("take_off_armor"),
+							"The press did not call the whole Stand and do it");
+				}).thenSucceed();
 	}
 
 	private static void check(Scene scene, Item item, HitResult.Type aim, boolean use, List<String> wrong) {
@@ -400,6 +447,7 @@ public final class ArmsModeGameTests {
 		noMode.put("a bar a skill's own key opened", barAlone);
 		noMode.put("the summon key", NoSummonStandType.standHudAfterSummonKey(null, StandHud.NONE));
 		noMode.put("the summon key in the mode", NoSummonStandType.standHudAfterSummonKey(null, mode));
+		noMode.put("the body called by a skill in the mode", NoSummonStandType.standHudAfterBodyCame(mode));
 		noMode.put("the whole Stand's recall", NoSummonStandType.standHudAfterOwnRecall(mode));
 		noMode.put("a Stand taken away by a skill", NoSummonStandType.standHudAfterForcedUnsummon(StandHud.NONE, true));
 		noMode.put("one taken away in the mode", NoSummonStandType.standHudAfterForcedUnsummon(mode, true));

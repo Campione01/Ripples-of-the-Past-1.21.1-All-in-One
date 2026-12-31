@@ -1619,6 +1619,18 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return (b & 1) != 0 && (b & ARMS_OF_MODE_BIT) != 0;
 	}
 
+	/** The arms alone as they are, for {@link #restoreArmsState}; 0 for the whole Stand. */
+	byte armsState() {
+		return isArmsOnlyMode() ? entityData.get(ARMS_ONLY_MODE) : 0;
+	}
+
+	/** Back to the arms alone within the tick in which they became the whole Stand: nobody has seen that. They rest, then go. */
+	void restoreArmsState(byte state) {
+		entityData.set(ARMS_ONLY_MODE, state);
+		setStandFlag(StandFlag.ARMS_ONLY_MODE, true);
+		keepArmsOfMode();
+	}
+
 	public void setArmsOnlyMode(boolean showMainArm, boolean showOffArm) {
 		byte b = (byte) (3 | entityData.get(ARMS_ONLY_MODE) & ARMS_OF_MODE_BIT);
 		if (showMainArm) {
