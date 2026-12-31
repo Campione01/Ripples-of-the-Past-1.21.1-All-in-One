@@ -70,6 +70,8 @@ public final class StandAuraLayer<
                 ? state.visualContext.effectiveAlpha()
                 : state.alpha;
         alpha *= decision.strength();
+        // the aura is the body's: it goes with an outlined or left out body too, whose arms stay
+        alpha *= state.bodyOutlineShare();
         if (alpha <= 0.0F) {
             return;
         }

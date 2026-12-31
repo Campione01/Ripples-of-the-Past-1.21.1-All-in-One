@@ -513,6 +513,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(api, "public static void renderAura(Entity entity, int auraColor, Style style, float strength)");
         require(requests, "return new Decision(true, request.color(), request.style(), request.strength());");
         requireOrder(layer, "alpha *= decision.strength();", "if (alpha <= 0.0F) {", "StandAuraMaskCompositor.queue(");
+        requireOrder(layer, "alpha *= decision.strength();", "alpha *= state.bodyOutlineShare();", "if (alpha <= 0.0F) {");
         requireOrder(livingLayer, "float strength = decision.strength();", "strength <= 0.0F", "StandAuraMaskCompositor.queue(");
         // A pack's shadow map also draws the viewer's own body and whoever is behind the camera, and a screen its figures: no
         // aura is asked for there, and the request is not taken from the world's pass.
