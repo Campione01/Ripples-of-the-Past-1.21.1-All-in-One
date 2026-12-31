@@ -6,6 +6,7 @@ import java.util.Optional;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.ui.marker.MarkerRenderer;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.PowerClass;
@@ -16,6 +17,7 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceMarkItemAbility;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
 public class GoldExperienceMarkedItemMarker extends MarkerRenderer {
@@ -53,7 +55,9 @@ public class GoldExperienceMarkedItemMarker extends MarkerRenderer {
         double rangeSqr = GoldExperienceMarkItemAbility.markedItemRangeSqr(mc.player);
         stand.userStandEffects.getEffectsOfType(ModStandAbilities.EFFECT_GE_ITEM_MARK.get()).forEach(effect -> {
             ItemTracker tracker = effect.getItemTracker(true);
-            Vec3 markerPos = tracker != null ? tracker.getPos(mc.level, partialTick) : null;
+            Entity holder = tracker != null ? tracker.getAtEntity(mc.level) : null;
+            Vec3 markerPos = tracker != null
+                    ? tracker.getPos(mc.level, holder != null ? ClientUtil.partialTick(holder) : partialTick) : null;
             if (markerPos != null && markerPos.distanceToSqr(mc.player.position()) < rangeSqr) {
                 list.add(new MarkerInstance(markerPos, effect == outlined, Optional.of(effect)));
             }

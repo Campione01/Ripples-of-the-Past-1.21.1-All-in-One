@@ -271,15 +271,18 @@ public abstract class MarkerRenderer {
 		}
 	}
 	
+	/**
+	 * Over the entity's head, where it is drawn this frame.
+	 *
+	 * @param partialTick the frame's, not looked at: a held or slowed entity is drawn by its own ({@link #drawnPosition})
+	 */
 	public static Vec3 entityMarkerPos(Entity entity, float partialTick) {
-		Vec3 position;
-		if (entity.level().isClientSide()) {
-			position = entity.getPosition(partialTick);
-		}
-		else {
-			position = entity.position();
-		}
-		return position.add(0, entity.getBbHeight() * 1.1, 0);
+		return drawnPosition(entity).add(0, entity.getBbHeight() * 1.1, 0);
+	}
+
+	/** The entity's feet, where it is drawn this frame: a mark on a being held by a stop of time stands as still as it does. */
+	public static Vec3 drawnPosition(Entity entity) {
+		return entity.level().isClientSide() ? entity.getPosition(ClientUtil.partialTick(entity)) : entity.position();
 	}
 	
 	public static Vec3 blockMarkerPos(BlockPos blockPos) {

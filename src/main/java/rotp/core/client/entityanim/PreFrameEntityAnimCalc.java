@@ -27,6 +27,7 @@ import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModSpecialActions;
@@ -55,7 +56,6 @@ import rotp.core.impl.stands._entitybase.StandEntityGrabAbility.StandEntityGrab;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility.StandEntityHeavyPunch;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility.StandEntityPunch;
 
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -63,7 +63,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.TickRateManager;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
@@ -112,9 +111,6 @@ public class PreFrameEntityAnimCalc {
 	private static final Vector3f CUT_WINDUP_TARGET = new Vector3f();
 
 	public static void onBeforeEntitiesRender(ClientLevel level) {
-		Minecraft mc = Minecraft.getInstance();
-		DeltaTracker deltaTracker = mc.getTimer();
-		TickRateManager tickRateManager = level.tickRateManager();
 		UserBipedPoses.beforeEntities();
 		AfterimageWeapons.beginFrame();
 		for (Entity entity : level.entitiesForRendering()) {
@@ -122,7 +118,7 @@ public class PreFrameEntityAnimCalc {
 			if (HitStop.holds(entity.getId())) {
 				continue;
 			}
-			float partialTick = deltaTracker.getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity));
+			float partialTick = ClientUtil.partialTick(entity);
 			@Nullable AnimFramePose pose = null;
 			if (entity instanceof LivingEntity living) {
 				pose = getLivingPose(living, partialTick, true);

@@ -63,8 +63,8 @@ public class ClackersItemRenderer extends BlockEntityWithoutLevelRenderer implem
 		ClackersModel model = getClackersModel();
 		boolean leftHand = displayContext == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
 				|| displayContext == ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
-		// render partial tick, as 1.16 ClientUtil.getPartialTick()
-		float partialTick = ClientUtil.partialTick();
+		// render partial tick, as 1.16 ClientUtil.getPartialTick(); a holder who is held or slowed swings them by its own
+		float partialTick = entity != null ? ClientUtil.partialTick(entity) : ClientUtil.partialTick();
 
 		setupModel(itemStack, model, leftHand, partialTick);
 

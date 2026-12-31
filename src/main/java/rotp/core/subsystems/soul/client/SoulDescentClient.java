@@ -9,6 +9,7 @@ import java.util.Set;
 import rotp.core.api.client.render.WorldRenderBuffers;
 import rotp.core.api.client.soul.SoulDescentStyles;
 import rotp.core.client.ClientTimeStopHandler;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModParticles;
 import rotp.core.subsystems.soul.SoulAscensionLook;
@@ -248,19 +249,19 @@ public final class SoulDescentClient {
 		MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
 		// Keep the entity-stage snapshot. Only the private draw must wait for Iris's opaque entities.
 		if (!pixel.isEmpty() && WorldRenderBuffers.batchesWorld(buffers) && !SoulPackLate.takes()) {
-			afterParticles = () -> draw(shots, pixel, partialTick, camera, WorldRenderBuffers.ordered(buffers));
+			afterParticles = () -> draw(shots, pixel, camera, WorldRenderBuffers.ordered(buffers));
 		}
 		else {
-			draw(shots, pixel, partialTick, camera, buffers);
+			draw(shots, pixel, camera, buffers);
 		}
 	}
 
-	private static void draw(List<SoulDescentFx.Shot> shots, List<SoulDescentFx.Shot> pixel, float partialTick,
-			Camera camera, MultiBufferSource.BufferSource buffers) {
+	private static void draw(List<SoulDescentFx.Shot> shots, List<SoulDescentFx.Shot> pixel, Camera camera,
+			MultiBufferSource.BufferSource buffers) {
 		try {
 			Set<RenderType> forms = new LinkedHashSet<>();
 			for (SoulDescentFx.Shot shot : shots) {
-				SoulDescentFx.drawForms(shot, partialTick, buffers, forms);
+				SoulDescentFx.drawForms(shot, ClientUtil.partialTick(shot.body()), buffers, forms);
 			}
 			forms.forEach(buffers::endBatch);
 			for (SoulDescentFx.Shot shot : pixel) {

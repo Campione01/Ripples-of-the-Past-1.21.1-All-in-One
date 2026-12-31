@@ -29,7 +29,7 @@ public class CloneCharactersMarker extends MarkerRenderer {
 		if (!clones.isEmpty()) {
 			Entity hovered = CharacterTestItem.getHovered(mc.player, clones);
 			for (Entity entity : clones) {
-				list.add(new MarkerInstance(entity.getPosition(partialTick).add(0, entity.getBbHeight() + 0.6, 0), 
+				list.add(new MarkerInstance(drawnPosition(entity).add(0, entity.getBbHeight() + 0.6, 0),
 						!StandManualInput.isShiftHeld(mc.player) && entity == hovered));
 			}
 		}

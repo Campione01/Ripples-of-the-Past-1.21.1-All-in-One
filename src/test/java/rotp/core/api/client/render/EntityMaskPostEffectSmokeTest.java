@@ -26,7 +26,6 @@ import com.mojang.blaze3d.vertex.VertexFormatElement;
 import com.mojang.blaze3d.vertex.VertexMultiConsumer;
 
 import net.minecraft.SharedConstants;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
@@ -310,20 +309,18 @@ public final class EntityMaskPostEffectSmokeTest {
 		}
 	}
 
+	/** What the partial tick is for a held, slowed or paused body: HeldBodyPartialTickSmokeTest. */
 	private static void verifyEntityInterpolation() {
-		DeltaTracker.Timer timer = new DeltaTracker.Timer(20.0F, 0L, milliseconds -> milliseconds);
-		timer.advanceTime(80L, true);
-		check(timer.getGameTimeDeltaTicks() > 1.0F
-				&& Math.abs(EntityMaskPostEffect.capturePartialTick(timer, false) - 0.6F) < 0.00001F,
-				"mask used elapsed frame ticks instead of the entity interpolation residual");
-		timer.updateFrozenState(true);
-		check(EntityMaskPostEffect.capturePartialTick(timer, true) == 1.0F
-				&& Math.abs(EntityMaskPostEffect.capturePartialTick(timer, false) - 0.6F) < 0.00001F,
-				"mask ignored per-entity frozen interpolation");
-		timer.updatePauseState(true);
-		timer.advanceTime(140L, true);
-		check(Math.abs(EntityMaskPostEffect.capturePartialTick(timer, false) - 0.6F) < 0.00001F,
-				"mask ignored the paused interpolation residual");
+		String mask = compact(read(Path.of("src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
+		check(mask.contains("prepareRequest(dispatcher,request,ClientUtil.partialTick(event.getPartialTick(),request.entity()));")
+						&& mask.contains("entity,yaw,HitStop.partialTick(entity.getId(),entity.tickCount,partialTick),poseStack,forcedMask,")
+						&& !mask.contains("PartialTick(!") && !mask.contains("getGameTimeDeltaPartialTick("),
+				"the mask is not drawn with the partial tick the level draws its body with");
+		String outline = compact(read(Path.of("src/main/java/rotp/core/client/render/creature/CreatureOutlineRenderer.java")));
+		check(outline.contains("floatpartialTick=ClientUtil.partialTick(deltaTracker,entity);")
+						&& outline.contains("HitStop.partialTick(entity.getId(),entity.tickCount,partialTick),pose,silhouette,")
+						&& !outline.contains("getGameTimeDeltaPartialTick("),
+				"a creature's outline is not drawn with the partial tick the level draws the creature with");
 	}
 
 	private static void verifyDepthWriteResetBetweenGroups() {
@@ -768,7 +765,7 @@ public final class EntityMaskPostEffectSmokeTest {
 				&& compactSource.contains("returnnewMaskRedirectRenderType(RenderType.create(")
 				&& compactSource.contains("MASK_EXTENT.around(group.reach(),aspect,(float)ROOM_TEXELS/currentAuraTarget.viewWidth,"
 						+ "(float)ROOM_TEXELS/currentAuraTarget.viewHeight);if(bounds.isEmpty()){continue;}")
-				&& compactSource.contains("tracker.getGameTimeDeltaPartialTick(!entityFrozen)")
+				&& compactSource.contains("ClientUtil.partialTick(event.getPartialTick(),request.entity())")
 				&& count(compactSource, "floatpartialTick=request.partialTick();") == 2
 				&& count(compactSource, "entity.xOld") == 2
 				&& count(compactSource, "entity.yOld") == 2

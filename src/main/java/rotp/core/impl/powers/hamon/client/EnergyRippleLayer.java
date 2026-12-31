@@ -146,7 +146,7 @@ public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T
 		}
 
 		HamonEnergyRippleHandler sparksHandler = getSparksHandler(entity);
-		float ticks = entity.tickCount + ClientUtil.partialTick();
+		float ticks = entity.tickCount + ClientUtil.partialTick(entity);
 		sparksHandler.updateSparks(ticks, model, hamon);
 		sparksHandler.postRender(ticks);
 		return sparksHandler.sparks.get(hand == HumanoidArm.LEFT ? BipedModelPart.LEFT_ARM : BipedModelPart.RIGHT_ARM);

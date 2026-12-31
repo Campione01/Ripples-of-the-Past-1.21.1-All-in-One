@@ -128,7 +128,7 @@ public class TimeStopShaderManager {
 		this.previousShader = this.selectedShader;
 		this.selectedShader = selectShaderPath(instance, animationConfig);
         logSelectedShader(instance, animationConfig);
-        updateCenter(event, instance, partialTick);
+        updateCenter(event, instance);
         openingVisualPending = false;
     }
 
@@ -305,7 +305,7 @@ public class TimeStopShaderManager {
         return localStand != null && localStand.hasPower() ? localStand : null;
     }
 
-    private void updateCenter(RenderLevelStageEvent event, TimeStopState.Instance instance, float partialTick) {
+    private void updateCenter(RenderLevelStageEvent event, TimeStopState.Instance instance) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) {
             center.set(0.5f, 0.5f);
@@ -329,7 +329,7 @@ public class TimeStopShaderManager {
 			center.set(0.5f, 0.5f);
 			return;
 		}
-		Vec3 pos = user.getPosition(partialTick).add(0, user.getBbHeight() * 0.5f, 0);
+		Vec3 pos = user.getPosition(ClientUtil.partialTick(event.getPartialTick(), user)).add(0, user.getBbHeight() * 0.5f, 0);
 		ClientUtil.PosOnScreen posOnScreen = ClientUtil.posOnScreen(pos, event.getCamera(),
 				event.getModelViewMatrix(), event.getProjectionMatrix());
 		if (!posOnScreen.isOnScreen()) {
