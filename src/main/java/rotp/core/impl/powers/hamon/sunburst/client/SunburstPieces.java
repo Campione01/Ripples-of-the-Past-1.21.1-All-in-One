@@ -81,9 +81,12 @@ final class SunburstPieces {
 	 * an entity's place out altogether, so what shines or is lit by the burst is drawn over the pieces by ourselves (Shine).
 	 */
 	private static final float MOST_BLOCK_LIGHT = 14.0F;
-	/** How bright a side is that looks away from above, where the game's two lights come from; one that looks there has 1. */
-	static final float SHADED = 0.76F;
+	/** The burst lights the outside as the game does by night with that block light: so much of its colour, and on a side away from both lights less. */
+	private static final float LIT = 0.92F;
+	private static final float SHADED = 0.4F;
 	private static final Vector3f[] FROM_ABOVE = { new Vector3f(0.2F, 1.0F, -0.7F).normalize(), new Vector3f(-0.2F, 1.0F, 0.7F).normalize() };
+	/** At most so many times as bright as the outside beside it is a hot cut edge. */
+	private static final float RIM_TO_OUTSIDE = 1.5F;
 	/** What is left of the break's brightness right under the cut edge when the burst's light has gone. */
 	private static final float COOLED_EDGE = 0.55F;
 	/** So far before the piece its light is laid, to pass for its surface: a pack shakes the picture by up to a pixel. */
@@ -266,7 +269,7 @@ final class SunburstPieces {
 							vertex(corner, rim, u, v, normal);
 							if (outsideSeen) {
 								// the cut edge cools with the burst's light: it is never a bright line round a dark piece
-								float bright = hot ? 1.0F : lit;
+								float bright = hot ? Math.min(RIM_TO_OUTSIDE * lit, 1.0F) : lit;
 								shine(corner, (rim >> 16 & 0xFF) / 255.0F * bright, (rim >> 8 & 0xFF) / 255.0F * bright, (rim & 0xFF) / 255.0F * bright,
 										hot ? shine.burst : shine.outside, u, v);
 							}
@@ -325,7 +328,7 @@ final class SunburstPieces {
 		for (Vector3f from : FROM_ABOVE) {
 			light += Math.max(from.dot(normal), 0.0F);
 		}
-		return CrackPainter.lerp(SHADED, 1.0F, Math.min(light, 1.0F));
+		return LIT * CrackPainter.lerp(SHADED, 1.0F, Math.min(light, 1.0F));
 	}
 
 	/** The polygon with its outline edges moved inwards by {@code wide} texels. */
