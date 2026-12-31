@@ -102,7 +102,7 @@ public final class StandRegistryCommand {
 			for (int i = 0; i < players.size(); i++) {
 				UUID player = players.get(i);
 				Holding holding = registry.holding(player);
-				ResourceLocation stand = holding == null ? family : holding.heldIds(true)
+				ResourceLocation stand = holding == null ? family : holding.heldIds()
 						.filter(id -> StandFamilies.identityOf(id).equals(family)).findFirst().orElse(family);
 				if (i > 0) {
 					holders.append(", ");

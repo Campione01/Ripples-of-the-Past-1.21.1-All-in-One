@@ -172,7 +172,7 @@ Pitfalls:
 
 ## Fate ("api/fate", "subsystems/fate")
 - `FateLedger`: what befell beings from a mark on, brought about again after a rewind to it. `FateKinds`: the kinds of results the core knows.
-- `FateRecorder` writes, `FateApplier` brings about, `FateRuntime` holds both for one server. `AttackInstances`: what counts as one attack.
+- `FateRecorder` writes, `FateApplier` brings about, `FateRuntime` holds both for one server. Fate stands above conditions, not above the rule that a Stand has one user. `AttackInstances`: what counts as one attack.
 
 Pitfalls:
 - It settles results and moves nobody. The foreseen tracks of Epitaph and Made in Heaven are other systems.
