@@ -148,17 +148,64 @@ final class LightBrush {
 		return SURFACES.vertices();
 	}
 
-	/** After which part of its length a beam ends on something: at its left edge, in its middle and at its right edge; 1 for never. */
-	record Ends(float left, float middle, float right) {
-		static final Ends FREE = new Ends(1.0F, 1.0F, 1.0F);
+	/**
+	 * Where a beam ends on something.
+	 *
+	 * @param across after which part of its length, 1 for never: at an odd number of places evenly spread from its left edge to
+	 *        its right one
+	 * @param surface the normal of what its middle ends on, null when that is free
+	 */
+	record Ends(float[] across, @Nullable Vector3f surface) {
+		static final Ends FREE = new Ends(new float[] { 1.0F, 1.0F, 1.0F }, null);
 
-		private float at(int side) {
-			return side < 0 ? left : side == 0 ? middle : right;
+		float middle() {
+			return across[across.length / 2];
+		}
+
+		/** From -1 at the left edge to 1 at the right one. */
+		float side(int place) {
+			return 2.0F * place / (across.length - 1) - 1.0F;
+		}
+
+		/**
+		 * How much of the beam is left there after the part {@code t} of its length: gone a little before the block, so that this
+		 * does not cut a line through it. Whatever runs askew through the beam between two places lies behind the sooner end of
+		 * both, so a place goes by the soonest of its own and its neighbours'.
+		 */
+		float light(int place, float t) {
+			float until = Math.min(across[place], Math.min(across[Math.max(place - 1, 0)], across[Math.min(place + 1, across.length - 1)]));
+			return until >= 1.0F ? 1.0F : CrackPainter.smooth(until * 0.96F, until * 0.66F, t);
 		}
 
 		private float last() {
-			return Math.max(middle, Math.max(left, right));
+			float last = 0.0F;
+			for (float until : across) {
+				last = Math.max(last, until);
+			}
+			return Math.min(last, 1.0F);
 		}
+
+		private boolean isFree() {
+			for (float until : across) {
+				if (until < 1.0F) {
+					return false;
+				}
+			}
+			return true;
+		}
+	}
+
+	/**
+	 * How much nearer to the eye, the origin, a round light has to be drawn, and how much smaller, to look the same and not to be
+	 * cut by the surface it lies on.
+	 */
+	static float uncut(Vector3f place, float radius, Vector3f surface) {
+		float eyeAbove = -surface.dot(place);
+		if (eyeAbove <= 0.0F) {
+			return 1.0F;
+		}
+		float headOn = eyeAbove / place.length();
+		return eyeAbove / (eyeAbove + radius * Mth.sqrt(Math.max(1.0F - headOn * headOn, 0.0F)));
 	}
 
 	/** Towards the right edge of a beam as it is seen from the eye, the origin; its length is 0 for one that points at it. */
@@ -187,9 +234,9 @@ final class LightBrush {
 		aside.set(aside(from, direction));
 		int column = Math.floorMod(look, 4) + (wedge ? 4 : 0);
 		float cap = wedge ? 0.0F : Math.min(1.3F * startWidth / length, 0.5F);
-		float longest = ends.left < 1.0F || ends.middle < 1.0F || ends.right < 1.0F ? FADING_CUT : FREE_CUT;
+		float longest = ends.isFree() ? FREE_CUT : FADING_CUT;
 		float widening = from.length() < BEFORE_THE_EYE_BLOCKS ? CUT_WIDENING_BEFORE_THE_EYE : CUT_WIDENING;
-		float last = Math.min(ends.last(), 1.0F);
+		float last = ends.last();
 		// the first piece is the blunt start
 		float t = cap;
 		if (cap > 0.0F) {
@@ -207,14 +254,13 @@ final class LightBrush {
 
 	private void segment(VertexConsumer vertices, Vector3f from, float length, float r0, float r1, float t0, float t1, float cap, int column,
 			float strength, Ends ends) {
-		for (int half = -1; half < 1; half++) {
+		for (int strip = 0; strip < ends.across.length - 1; strip++) {
 			for (int corner = 0; corner < 4; corner++) {
 				float t = corner == 1 || corner == 2 ? t1 : t0;
-				int side = corner == 0 || corner == 1 ? half : half + 1;
+				int place = corner == 0 || corner == 1 ? strip : strip + 1;
+				float side = ends.side(place);
 				at.set(along).mul(length * t).add(from).fma(Mth.lerp(t, r0, r1) * side, aside);
-				float until = ends.at(side);
-				// gone a little before the block, so that this does not cut a line through it
-				float shown = until >= 1.0F ? strength : strength * CrackPainter.smooth(until * 0.96F, until * 0.66F, t);
+				float shown = strength * ends.light(place, t);
 				float row = cap <= 0.0F ? CAP_ROWS + t * (BEAM_LENGTH - CAP_ROWS - 1.0F)
 						: t <= cap ? 0.5F + t / cap * (CAP_ROWS - 0.5F) : CAP_ROWS + (t - cap) / (1.0F - cap) * (BEAM_LENGTH - CAP_ROWS - 1.0F);
 				float u = column * BEAM_WIDTH + 0.5F * BEAM_WIDTH + side * (0.5F * BEAM_WIDTH - 1.0F);

@@ -68,6 +68,7 @@ public final class SunburstLookSmokeTest {
 			armour(plan, skin);
 		}
 		limbs();
+		ground();
 		System.out.println("Sunburst look smoke test passed: plans, cracks, flash, armour, pieces and limbs.");
 	}
 
@@ -80,6 +81,34 @@ public final class SunburstLookSmokeTest {
 		}
 		check(plan.pieces.size() >= 50 && plan.pieces.size() <= 80, "50 to 80 pieces, not " + plan.pieces.size());
 		check(large >= 10 && large <= 15, "10 to 15 large pieces, not " + large);
+	}
+
+	/**
+	 * A flat ground that runs askew through a broad beam finds nothing left of it, nor does it cut the light lying there.
+	 * {@code 1 / until} changes evenly from one edge of such a beam to the other.
+	 */
+	private static void ground() {
+		for (float[] edges : new float[][] { { 1.8F, 0.6F }, { 0.3F, 3.0F }, { 4.0F, 0.2F }, { 2.4F, 2.4F } }) {
+			float[] across = new float[9];
+			for (int place = 0; place < across.length; place++) {
+				across[place] = Math.min(1.0F / (edges[0] + (edges[1] - edges[0]) * place / 8.0F), 1.0F);
+			}
+			LightBrush.Ends ends = new LightBrush.Ends(across, new Vector3f(0.0F, 1.0F, 0.0F));
+			check(ends.light(0, 0.1F) > 0.9F, "a beam is dark before the ground");
+			for (float place = 0.0F; place < 8.0F; place += 0.125F) {
+				float until = 1.0F / (edges[0] + (edges[1] - edges[0]) * place / 8.0F);
+				int left = (int) place;
+				float light = until >= 1.0F ? 0.0F : CrackPainter.lerp(ends.light(left, until), ends.light(left + 1, until), place - left);
+				check(light < 0.01F, "the ground cuts a beam that still has " + light + " of its light");
+			}
+		}
+		Vector3f pool = new Vector3f(-1.4F, -1.62F, -2.6F);
+		float radius = 0.58F;
+		float nearer = LightBrush.uncut(pool, radius, new Vector3f(0.0F, 1.0F, 0.0F));
+		Vector3f ahead = new Vector3f(pool).normalize();
+		Vector3f down = new Vector3f(0.0F, -1.0F, 0.0F).fma(ahead.y, ahead).normalize();
+		float lowest = new Vector3f(pool).fma(radius, down).mul(nearer).y;
+		check(nearer > 0.6F && Math.abs(lowest + 1.62F) < 1.0E-3F, "the light on the ground reaches " + (lowest + 1.62F) + " from it");
 	}
 
 	private record Corner(float u, float v, float[] rgba, int blockLight) {
