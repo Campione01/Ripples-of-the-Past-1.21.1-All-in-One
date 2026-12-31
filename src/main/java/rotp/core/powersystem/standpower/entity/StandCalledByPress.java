@@ -1,5 +1,7 @@
 package rotp.core.powersystem.standpower.entity;
 
+import java.util.Set;
+
 import javax.annotation.Nullable;
 
 import rotp.core.powersystem.Power;
@@ -9,6 +11,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import rotp.core.powersystem.standpower.type.StandType;
 
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
@@ -51,6 +54,19 @@ public final class StandCalledByPress implements AutoCloseable {
 		StandEntity stand = standPower.getSummonedStandEntity();
 		boolean away = stand != null ? stand.isArmsOfMode() : !standPower.isSummoned();
 		return away && ability.checkMainModLogicConditions(power).isPositive();
+	}
+
+	/** The add-ons' own refusals that name nothing but the Stand that is away, by what their text keys end with. */
+	private static final Set<String> ASKS_FOR_STAND = Set.of("not_summoned", "summon_first", "needs_stand", "message.summon");
+
+	/**
+	 * Whether the refused skill is drawn usable for that: its refusal gives no reason or that one. One that says something
+	 * else (no stamina, no target) would stand with the Stand out as well. Client side.
+	 */
+	public static boolean isDrawnUsable(Ability ability, ConditionCheck refusal, Power<?> power) {
+		boolean forStand = refusal.getWarning() == null || refusal.getWarning().getContents() instanceof TranslatableContents text
+				&& ASKS_FOR_STAND.stream().anyMatch(text.getKey()::endsWith);
+		return forStand && isRefusedForIt(ability, refusal, power);
 	}
 
 	/**

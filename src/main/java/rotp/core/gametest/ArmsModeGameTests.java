@@ -16,12 +16,14 @@ import rotp.core.init.ModSpecialActions;
 import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.ArmsModeMotion;
+import rotp.core.powersystem.standpower.entity.StandCalledByPress;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
@@ -67,6 +69,7 @@ public final class ArmsModeGameTests {
 		final CreatureScene.TestPlayer user;
 		final StandPower power;
 		private long inputGeneration;
+		private final Map<Short, Long> pressOfKey = new TreeMap<>();
 		boolean bodySeen;
 		int restTicks;
 		int backTicks;
@@ -96,12 +99,13 @@ public final class ArmsModeGameTests {
 		void press(short key, String move, InputEventType type, boolean byArms, ActionTarget aim) {
 			Ability ability = power.getAbility(move);
 			helper.assertTrue(ability != null, "Setup: no move " + move);
-			PuppetScene.send(user, ClAbilityInputPacket.keyPress(key, ++inputGeneration, user, ability, ability, type, 0.0F,
+			pressOfKey.put(key, ++inputGeneration);
+			PuppetScene.send(user, ClAbilityInputPacket.keyPress(key, inputGeneration, user, ability, ability, type, 0.0F,
 					aim, ActionTarget.EMPTY, byArms), ClAbilityInputPacket.Handler::new);
 		}
 
 		void release(short key) {
-			PuppetScene.send(user, ClAbilityInputPacket.releaseHold(key, inputGeneration), ClAbilityInputPacket.Handler::new);
+			PuppetScene.send(user, ClAbilityInputPacket.releaseHold(key, pressOfKey.get(key)), ClAbilityInputPacket.Handler::new);
 		}
 
 		private void watch() {
@@ -351,6 +355,44 @@ public final class ArmsModeGameTests {
 					helper.assertTrue(scene.stand() == stand && !stand.isArmsOnlyMode() && scene.does("take_off_armor"),
 							"The press did not call the whole Stand and do it");
 				}).thenSucceed();
+	}
+
+	/** Refused with the Stand there as well: nobody sees the body that was made for the question, and the arms stay arms. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aRefusedSkillLeavesNoStandBehind(GameTestHelper helper) {
+		// a barrier needs a block to hang on, and there is none in the sky
+		Scene scene = new Scene(helper, 454, "hierophant_green");
+		scene.power.setResolveLevel(scene.power.getMaxResolveLevel());
+		scene.user.setXRot(-90.0F);
+		int before = helper.getLevel().getEntitiesOfClass(StandEntity.class, scene.user.getBoundingBox().inflate(4)).size();
+		scene.press(BAR, "barrier", InputEventType.PRESS_CLICK, false);
+		helper.assertTrue(scene.stand() == null &&helper.getLevel().getEntitiesOfClass(StandEntity.class,
+				scene.user.getBoundingBox().inflate(4)).size() == before, "A refused skill left its Stand there");
+
+		scene.press(RIGHT, "guard", InputEventType.PRESS_HOLD, true);
+		StandEntity arms = scene.stand();
+		scene.assertArmsOut("guard", true);
+		scene.press(BAR, "barrier", InputEventType.PRESS_CLICK, false);
+		helper.assertTrue(scene.stand() == arms, "A refused skill took the arms away");
+		scene.assertArmsOut("guard", true);
+		scene.release(RIGHT);
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
+				.thenExecute(() -> helper.assertTrue(!scene.bodySeen, "The body was seen")).thenSucceed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aSkillThatWantsItsStandIsDrawnUsable(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 455);
+		Ability move = scene.power.getAbility("barrage");
+		helper.assertTrue(StandCalledByPress.isDrawnUsable(move, ConditionCheck.NEGATIVE, scene.power)
+				&& StandCalledByPress.isDrawnUsable(move, ConditionCheck.createNegative("some_stand_not_summoned"), scene.power),
+				"A skill that only wants its Stand is drawn unusable");
+		helper.assertTrue(!StandCalledByPress.isDrawnUsable(move, ConditionCheck.createNegative("not_enough_stamina"), scene.power),
+				"A skill without its stamina is drawn usable");
+		helper.assertTrue(scene.power.getPowerType().summon(scene.user, scene.power)
+				&& !StandCalledByPress.isDrawnUsable(move, ConditionCheck.NEGATIVE, scene.power),
+				"A skill refused with its Stand out is drawn usable");
+		helper.succeed();
 	}
 
 	private static void check(Scene scene, Item item, HitResult.Type aim, boolean use, List<String> wrong) {

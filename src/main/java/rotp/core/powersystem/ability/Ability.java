@@ -548,8 +548,7 @@ public class Ability {
 			if (!check.isPositive() && refusedByCooldown && isUsableButForCooldown(context)) {
 				thisAbility.conditionCheck = check.asCooldownOnly();
 			}
-			// a refusal that says why (no stamina, no target) is one the Stand would not change
-			else if (check.getWarning() == null && StandCalledByPress.isRefusedForIt(this, check, context)) {
+			else if (StandCalledByPress.isDrawnUsable(this, check, context)) {
 				thisAbility.conditionCheck = check.asCallingStand();
 			}
 		}
