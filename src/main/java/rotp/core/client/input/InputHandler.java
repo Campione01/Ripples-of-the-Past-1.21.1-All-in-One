@@ -198,11 +198,11 @@ public class InputHandler {
 		AllControlSchemes.followVariationKey();
 		syncVariationKey(false);
 		ExtraRowControls.row();
-		keepHotbarSelectionsOnUsableSlots();
 		// a page has opened since the press, which the game forgets then: it must not act when the page closes
 		if (mc.screen != null) {
 			summonPressedWithVariation = false;
 		}
+		keepHotbarSelectionsOnUsableSlots();
 		vanillaKeybinds.handleTick();
 		tickOwnStandRecall();
 		tickStandLeavingForArms();
