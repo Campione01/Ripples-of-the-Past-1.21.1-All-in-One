@@ -57,6 +57,11 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	/** Where the arms of the arms' mode have their joints, null for in the body. */
 	@Nullable ArmsModePlace armsPlace;
 	boolean armsRestFromBarrage;
+	/** {@link rotp.core.client.entityanim.ArmsModePose#hasStruck}. */
+	boolean armsHaveStruck;
+	/** {@link rotp.core.client.entityanim.ArmsModePose#needsLook}. */
+	boolean leftArmNeedsLook;
+	boolean rightArmNeedsLook;
 	public boolean doScalingFromStandSkin;
 	public boolean silverChariotArmorVisible = true;
 	public boolean silverChariotRapierVisible = true;
