@@ -71,7 +71,7 @@ public class BarrageSwings {
 		
 		if (entity instanceof StandEntity stand) {
 			barrageSwingsPerSecond = AfterimageRule.visualSwingsPerSecond(StandStatFormulas.getBarrageHitsPerSecond(stand.getPunchSpeed()));
-			barragePrecision = (float) stand.getPrecision();
+			barragePrecision = (float) stand.getAfterimagePrecision();
 		}
 		StandEntityBarrage barrage = meleeBarrage && LivingComponentAction.getCurEntityAction(entity) instanceof StandEntityBarrage current
 				? current : null;

@@ -300,8 +300,11 @@ public class PreFrameEntityAnimCalc {
 					// OFFPOSES: a user's JoJo pose may name the summon clip its Stand appears with
 					int summonVariant = ClientJojoPoseLoader.standSummonVariant(stand).orElse(stand.getSummonPoseRandomByte());
 					ActionAnimIdentifier summonId = ActionAnimIdentifier.getOrCreate(SUMMON_ANIM.name(), summonVariant, false);
-					RotpAnimDefinition summonAnim = weaponClips != null ? weaponClips.variant(summonId, null, hasClip -> null) : null;
-					if (summonAnim == null && standSkin != null) {
+					// 1.16 StandEntity.getCurPose: a Stand that came as arms alone never takes its summon pose
+					boolean posesAsSummoned = !stand.wasSummonedAsArms();
+					RotpAnimDefinition summonAnim = posesAsSummoned && weaponClips != null
+							? weaponClips.variant(summonId, null, hasClip -> null) : null;
+					if (summonAnim == null && posesAsSummoned && standSkin != null) {
 						summonAnim = standSkin.getStandAnimation(anims -> anims.getSummonAnim(SUMMON_ANIM.name(), summonVariant));
 					}
 					if (summonAnim != null && standTicks <= summonAnim.lengthInSeconds * 20) {

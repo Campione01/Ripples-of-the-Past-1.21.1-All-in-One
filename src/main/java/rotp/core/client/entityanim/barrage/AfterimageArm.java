@@ -17,10 +17,13 @@ import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
 import rotp.core.client.entityanim.molang.animelement.AnimationChannelQuery;
 import rotp.core.client.entityanim.molang.animelement.IAnimationChannel;
 import rotp.core.client.entityanim.molang.animelement.KeyframeQuery;
+import rotp.core.client.entityrender.stand.ArmsModePlace;
+import rotp.core.compat.v1_21_4.missingmethods._PartPose;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.animation.AnimationChannel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.util.Mth;
 
 /**
@@ -40,6 +43,9 @@ public final class AfterimageArm {
 	private final Map<RotpAnimDefinition, ClipChannels> clips = new IdentityHashMap<>();
 	private final Quaternionf parentRotation = new Quaternionf();
 	private final Quaternionf localPitch = new Quaternionf();
+	private final Quaternionf partRotation = new Quaternionf();
+	private final float restX;
+	@Nullable private ArmsModePlace place;
 
 	private AfterimageArm(ModelPart arm, List<ModelPart> toArm, List<ModelPart> parts, List<String> names,
 			@Nullable Collection<ModelPart> initiallyHidden) {
@@ -47,6 +53,7 @@ public final class AfterimageArm {
 		this.toArm = toArm.toArray(ModelPart[]::new);
 		this.parts = parts.toArray(ModelPart[]::new);
 		this.names = names.toArray(String[]::new);
+		this.restX = restX(this.toArm, arm);
 		this.hidden = new boolean[this.parts.length];
 		for (int i = 0; i < this.parts.length; i++) {
 			hidden[i] = initiallyHidden != null && initiallyHidden.contains(this.parts[i]);
@@ -95,6 +102,46 @@ public final class AfterimageArm {
 
 	public ModelPart arm() {
 		return arm;
+	}
+
+	/** Where the arms of the arms' mode have their joints from now on, for the arm itself and its afterimages; null for in the body. */
+	public void setPlace(@Nullable ArmsModePlace place) {
+		this.place = place;
+	}
+
+	/**
+	 * Moves the posed arm to its {@link #setPlace place}, its joint there whatever the bones above it do, and turns it as
+	 * the place says. Nothing without a place. Once after each pose.
+	 */
+	public void moveToPlace() {
+		if (place == null) return;
+		Vector3f joint = place.joint(restX, SCRATCH);
+		Quaternionf aim = place.aim(joint, localPitch);
+		Quaternionf parent = parentRotation.identity();
+		for (ModelPart part : toArm) {
+			joint.sub(part.x, part.y, part.z);
+			partRotation.rotationZYX(part.zRot, part.yRot, part.xRot);
+			partRotation.transformInverse(joint);
+			joint.div(part.xScale, part.yScale, part.zScale);
+			parent.mul(partRotation);
+		}
+		arm.setPos(joint.x, joint.y, joint.z);
+		// as in alignBarragePitch: P * (P^-1 * aim * P) = aim * P, and ZYX angles by the inverted XYZ
+		partRotation.set(parent).conjugate().mul(aim).mul(parent)
+				.rotateZYX(arm.zRot, arm.yRot, arm.xRot).conjugate().getEulerAnglesXYZ(SCRATCH);
+		arm.setRotation(-SCRATCH.x, -SCRATCH.y, -SCRATCH.z);
+	}
+
+	// the arm's joint across the body, with every bone at rest
+	private static float restX(ModelPart[] toArm, ModelPart arm) {
+		PartPose own = arm.getInitialPose();
+		Vector3f joint = new Vector3f(own.x, own.y, own.z);
+		for (int i = toArm.length - 1; i >= 0; i--) {
+			PartPose rest = toArm[i].getInitialPose();
+			joint.mul(_PartPose.xScale(rest), _PartPose.yScale(rest), _PartPose.zScale(rest));
+			new Quaternionf().rotationZYX(rest.zRot, rest.yRot, rest.xRot).transform(joint).add(rest.x, rest.y, rest.z);
+		}
+		return joint.x;
 	}
 
 	/**
@@ -167,6 +214,7 @@ public final class AfterimageArm {
 		arm.yRot = Mth.lerp(swingAmount, arm.yRot, 0);
 		arm.zRot = Mth.lerp(swingAmount, arm.zRot, arm.zRot + coneRoll);
 		alignBarragePitch(molang != null ? molang.xRot : 0);
+		moveToPlace();
 	}
 
 	/** Moves the pose to the arm's parent. Render the arm next, inside the caller's pushed pose. */

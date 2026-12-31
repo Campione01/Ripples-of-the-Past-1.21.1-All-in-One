@@ -46,6 +46,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -143,6 +144,15 @@ public final class ArmsModeGameTests {
 					&& (!both || stand.showArm(InteractionHand.OFF_HAND)), move + " did not come by the arms alone");
 		}
 
+		/** As a client draws them: where they strike from their first moment on, not on the way there from the body's place. */
+		void assertComeWithoutGlide(String move) {
+			StandEntity stand = stand();
+			Vec3 drawn = stand.offsetFromUser.getAbsoluteOffset(user, true);
+			Vec3 place = stand.offsetFromUser.getAbsoluteOffset(user, false);
+			helper.assertTrue(stand.tickCount == 0 && drawn.distanceTo(place) < 1.0E-4,
+					"The arm of " + move + " starts at " + drawn + " and glides to " + place);
+		}
+
 		void assertGoneAsAsked(String move) {
 			helper.assertTrue(stand() == null, "The arms of " + move + " have not gone");
 			helper.assertTrue(!bodySeen, move + " in the arms' mode showed the Stand's body");
@@ -157,6 +167,7 @@ public final class ArmsModeGameTests {
 		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
 		scene.release(LEFT);
 		scene.assertArmsOut("punch", false);
+		scene.assertComeWithoutGlide("a punch");
 		helper.assertTrue(!scene.stand().showArm(InteractionHand.OFF_HAND), "The first punch brought both arms out");
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
 				.thenExecute(() -> scene.assertGoneAsAsked("a punch")).thenSucceed();
@@ -581,6 +592,7 @@ public final class ArmsModeGameTests {
 		StandEntity stand = scene.stand();
 		helper.assertTrue(stand != null && stand.isArmsOnlyMode() && !stand.isArmsOfMode()
 				&& !HandVisibility.hidesHandsForStandArms(scene.user, stand), "Setup: the arm did not come as a skill's");
+		scene.assertComeWithoutGlide("a skill");
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
 				.thenExecute(() -> helper.assertTrue(scene.restTicks == 0 && Math.abs(scene.backTicks - 7) <= 1,
 						"A skill's arm rested " + scene.restTicks + " ticks and went back in " + scene.backTicks + ", not at once in 7"))

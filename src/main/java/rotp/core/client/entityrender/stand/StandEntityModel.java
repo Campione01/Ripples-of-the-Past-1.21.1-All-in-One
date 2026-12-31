@@ -310,6 +310,8 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 				StandHeadChestLimit.applyToParts(head, body_rot, headChestLimit);
 			}
 		}
+		placeArm(HumanoidArm.LEFT, renderState.armsPlace);
+		placeArm(HumanoidArm.RIGHT, renderState.armsPlace);
 		if (renderState.armsExtent < 1.0F) {
 			float scale = ArmsModeMotion.scale(renderState.armsExtent);
 			scaleAtShoulder(left_arm, scale);
@@ -318,6 +320,14 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		swayHair(renderState.ageInTicks);
 		poseAddedItemPoints(renderState);
 		applySilverChariotVisualState(renderState);
+	}
+
+	private void placeArm(HumanoidArm side, @Nullable ArmsModePlace place) {
+		AfterimageArm arm = place != null ? afterimageArm(side) : side == HumanoidArm.LEFT ? leftAfterimageArm : rightAfterimageArm;
+		if (arm != null) {
+			arm.setPlace(place);
+			arm.moveToPlace();
+		}
 	}
 
 	// over what the clip scaled; the pose reset above puts it back
