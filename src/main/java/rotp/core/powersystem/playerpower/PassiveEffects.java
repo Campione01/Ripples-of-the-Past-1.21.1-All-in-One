@@ -2,6 +2,7 @@ package rotp.core.powersystem.playerpower;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.NativeGifts;
 import rotp.core.mixin.statuseffect.LivingEntityMobEffectStuffAccessor;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
 
@@ -21,8 +22,9 @@ public final class PassiveEffects {
 
 	private PassiveEffects() {}
 
-	/** After {@code data} has come, or the levels it gives have changed. */
+	/** After {@code data} has come, or the levels it gives have changed; its native gifts go along (NativeGifts). */
 	public static void refresh(PlayerPowerData data, LivingEntity user) {
+		NativeGifts.refresh(user);
 		for (Holder<MobEffect> effect : data.passiveEffects()) {
 			setOwn(user, effect, highestLevel(user, effect));
 		}

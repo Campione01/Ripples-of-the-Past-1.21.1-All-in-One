@@ -4,6 +4,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.NativeGift;
 import rotp.core.mechanics.UndeadBody;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerData;
@@ -28,9 +29,7 @@ import net.minecraft.world.entity.player.Player;
 public class ZombieData extends PlayerPowerData {
 	public static final float BASE_MAX_ENERGY = 1000.0F;
 	private static final int LAST_BLOOD_LEVEL_UNKNOWN = -999;
-	private static final List<Holder<MobEffect>> PASSIVE_EFFECTS = List.of(
-			MobEffects.HEALTH_BOOST, MobEffects.DAMAGE_BOOST, MobEffects.MOVEMENT_SPEED,
-			MobEffects.DIG_SPEED, MobEffects.JUMP, MobEffects.NIGHT_VISION);
+	private static final List<Holder<MobEffect>> PASSIVE_EFFECTS = List.of(MobEffects.NIGHT_VISION);
 
 	private int lastBloodLevel = LAST_BLOOD_LEVEL_UNKNOWN;
 	private boolean disguised;
@@ -230,20 +229,19 @@ public class ZombieData extends PlayerPowerData {
 		return PASSIVE_EFFECTS;
 	}
 
-	// 1.16 ZombiePowerType.getPassiveEffectLevel
 	@Override
 	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
-		if (effect.is(MobEffects.HEALTH_BOOST)) {
-			return getDifficultyId(user) * 2;
-		}
-		if (effect.is(MobEffects.NIGHT_VISION)) {
-			return 0;
-		}
-		if (effect.is(MobEffects.DAMAGE_BOOST) || effect.is(MobEffects.MOVEMENT_SPEED)
-				|| effect.is(MobEffects.DIG_SPEED) || effect.is(MobEffects.JUMP)) {
-			return disguised ? -1 : bloodLevel(user) - 5;
-		}
-		return -1;
+		return effect.is(MobEffects.NIGHT_VISION) ? 0 : -1;
+	}
+
+	// 1.16 ZombiePowerType.getPassiveEffectLevel
+	@Override
+	protected int nativeGiftLevel(LivingEntity user, NativeGift gift) {
+		return switch (gift) {
+			case HEALTH -> getDifficultyId(user) * 2 + 1;
+			case STRENGTH, SPEED, HASTE, JUMP -> disguised ? 0 : bloodLevel(user) - 4;
+			default -> 0;
+		};
 	}
 
 	/** {@link PassiveEffects#isKept}, which answers for every held power. */

@@ -13,6 +13,7 @@ import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.ElementTags;
 import rotp.core.api.interplay.InterplayRules;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.api.timestop.StoppedTime;
 import rotp.core.api.world.FinishedChunks;
@@ -1023,6 +1024,9 @@ public class EventHandler {
 
 	/** What the core does as an entity joins a level; also run for a copy kept outside the world (EntitySimulations). */
 	public static void onEntityJoined(Entity entity, Level level, boolean loadedFromDisk) {
+		if (entity instanceof LivingEntity living && !level.isClientSide()) {
+			NativeGifts.onJoin(living);
+		}
 		/* 
 		 * Attach the power data to the player.
 		 * The capabilities system is now strictly per-EntityType, can't have an instanceof check anymore 
@@ -1182,6 +1186,7 @@ public class EventHandler {
 			Player newEntity = event.getEntity();
 			boolean wasDeath = event.isWasDeath();
 			data.onClone(newEntity, wasDeath);
+			keepHealthOfNewBody(original, newEntity, wasDeath);
 			// after the loop so the PlayerPower stamina factor is already cloned
 			StandPower newStandPower = StandPower.get(newEntity);
 			if (newStandPower != null) {
@@ -1190,6 +1195,19 @@ public class EventHandler {
 		}
 	}
 	
+	// ServerPlayer.restoreFrom has set the new body's health by the most it has without any modifier
+	private static void keepHealthOfNewBody(Player original, Player newBody, boolean wasDeath) {
+		float mostWithoutPowers = newBody.getMaxHealth();
+		PlayerPower power = PlayerPower.get(newBody);
+		if (power != null) {
+			power.onNewBody();
+		}
+		NativeGifts.refresh(newBody);
+		if (newBody.getMaxHealth() > mostWithoutPowers) {
+			newBody.setHealth(wasDeath ? newBody.getMaxHealth() : original.getHealth());
+		}
+	}
+
 	@SubscribeEvent
 	public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
 		ServerPlayer player = (ServerPlayer) event.getEntity();

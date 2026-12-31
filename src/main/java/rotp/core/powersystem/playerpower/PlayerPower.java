@@ -18,6 +18,7 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.api.playerpower.PlayerPowerDelegations;
 import rotp.core.api.playerpower.PlayerPowerTransitions;
 import rotp.core.api.playerpower.PlayerPowerTransitions.SlotSnapshot;
+import rotp.core.api.power.NativeGift;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.client.ClientProxy;
 import rotp.core.command.commands.JojoControlsCommand;
@@ -605,6 +606,25 @@ public class PlayerPower extends Power<PlayerPower> {
 	public <T extends PlayerPowerType<D>, D extends PlayerPowerData> Optional<D> getCurTypeData(Supplier<T> heldType) {
 		T type = heldType != null ? heldType.get() : null;
 		return holds(type) ? Optional.of((D) getPowerTypeData(type)) : Optional.empty();
+	}
+
+	/** The strongest level at which a held type gives its holder this gift now, 0 for none (NativeGifts.level). Server. */
+	@ApiStatus.Internal
+	public int nativeGiftLevel(NativeGift gift) {
+		int highest = 0;
+		for (PlayerPowerType<?> type : heldTypes()) {
+			PlayerPowerData data = dataOf(type);
+			if (!data.passiveEffectsWithdrawn) {
+				highest = Math.max(highest, data.nativeGiftLevel(user, gift));
+			}
+		}
+		return highest;
+	}
+
+	/** After {@link #onPlayerCloneData}, on the new body. Server. */
+	@ApiStatus.Internal
+	public void onNewBody() {
+		heldTypes().forEach(type -> dataOf(type).onNewBody(user));
 	}
 
 	/** What the Resolve of a Stand user who hurts this one is multiplied by: the highest any held type gives. */

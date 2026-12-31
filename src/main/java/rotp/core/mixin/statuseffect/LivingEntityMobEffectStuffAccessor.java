@@ -12,4 +12,5 @@ import net.minecraft.world.entity.LivingEntity;
 @Mixin(LivingEntity.class)
 public interface LivingEntityMobEffectStuffAccessor {
 	@Invoker("onEffectUpdated") void invokeOnEffectUpdated(MobEffectInstance effectInstance, boolean forced, @Nullable Entity entity);
+	@Invoker("refreshDirtyAttributes") void invokeRefreshDirtyAttributes();
 }

@@ -11,6 +11,8 @@ import com.mojang.authlib.GameProfile;
 import rotp.core.JojoModConfig;
 import rotp.core.api.playerpower.PlayerPowerTransitions;
 import rotp.core.api.playerpower.PlayerPowerTransitions.SlotSnapshot;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonData.HamonStat;
@@ -120,7 +122,7 @@ public final class ReversiblePlayerPowerGameTests {
 		SlotSnapshot removed = PlayerPowerTransitions.exchangeArchived(power, zombie.getId(), loadedEmpty).orElseThrow();
 		helper.assertTrue(zombie.getId().equals(removed.powerTypeId()) && power.getPowerType() == null,
 				"Restoring an empty slot did not return and clear the zombie data");
-		helper.assertTrue(!user.hasEffect(MobEffects.NIGHT_VISION) && !user.hasEffect(MobEffects.HEALTH_BOOST)
+		helper.assertTrue(!user.hasEffect(MobEffects.NIGHT_VISION) && NativeGifts.level(user, NativeGift.HEALTH) == 0
 				&& power.peekTypeDataNbt(zombie.getId()).isEmpty(), "The cleared zombie left passives or attached data");
 		helper.assertTrue(user.getMaxHealth() == originalMaxHealth && user.getHealth() == originalMaxHealth,
 				"Clearing the health boost must clamp only to the new maximum");

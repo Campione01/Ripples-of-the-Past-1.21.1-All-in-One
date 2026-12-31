@@ -15,6 +15,7 @@ import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.gravity.DirectionalGravityData;
+import rotp.core.api.power.NativeGiftState;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.DataEventListeners;
 import rotp.core.entityattachment.PlayerOneTimeNotifications;
@@ -123,6 +124,10 @@ public final class ModDataAttachmentTypes {
 
 	public static final Supplier<AttachmentType<PlayerPower>> PLAYER_POWER = ATTACHMENT_TYPES.register("player_power",
 			() -> AttachmentType.serializable(entity -> PowerClass._tryAttach(entity, PlayerPower::new)).build());
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<NativeGiftState>> NATIVE_GIFTS = ATTACHMENT_TYPES.register("native_gifts",
+			() -> AttachmentType.builder(() -> new NativeGiftState()).build());
 
 	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<CompoundTag>> WEAKNESS_SUPPRESSIONS =
