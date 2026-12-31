@@ -7,10 +7,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.annotation.Nullable;
 
@@ -28,6 +31,7 @@ import rotp.core.powersystem.PowerType;
 import rotp.core.powersystem.ability.controls.ControlSchemeSettings;
 import rotp.core.powersystem.ability.controls.ControlSchemeTemplate;
 import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.datapack.UsualControls;
 import rotp.core.powersystem.standpower.type.StandCreationSource;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -221,7 +225,7 @@ public class AllControlSchemes {
 			}
 			for (ControlSchemeSettings.Keybind keybind : groupSettings.keybinds) {
 				Bind bind = new Bind(toInput(keybind.key, keybind.modifier), keybind.inputMethod,
-						new AbilityControlsEntry(scheme.powerClassCosmetic, keybind.ability));
+						scheme.entry(keybind.ability));
 				bind.custom = true;
 				bind.onKeyPress = keybind.onKeyPress;
 				bind.activeType = keybind.activeType;
@@ -265,7 +269,7 @@ public class AllControlSchemes {
 	/** A new unbound player key for the ability, using the input method its template controls use. */
 	public static Bind addCustomBind(ClientControlScheme scheme, MoveGroup group, String abilityName) {
 		Bind bind = new Bind(new ClientInputBind((ClientKey) null), templateInputMethod(group, abilityName),
-				new AbilityControlsEntry(scheme.powerClassCosmetic, abilityName));
+				scheme.entry(abilityName));
 		bind.custom = true;
 		group.binds.add(bind);
 		return bind;
@@ -327,16 +331,28 @@ public class AllControlSchemes {
 		if (activeScheme != null && activeScheme.hasCustomBindFor(key, keyModifier, true)) {
 			return activeScheme;
 		}
-		for (PowerClass<?> powerClass : PowerClass.values()) {
-			Power<?> power = ClientPowerCache.getPower(powerClass);
-			if (power != null && power.hasPower()) {
-				ClientControlScheme scheme = getForPowerType(power.getPowerType());
-				if (scheme != null && scheme != activeScheme && scheme.hasCustomBindFor(key, keyModifier, false)) {
-					return scheme;
-				}
+		for (ClientControlScheme scheme : ofHeldPowers()) {
+			if (scheme != activeScheme && scheme.hasCustomBindFor(key, keyModifier, false)) {
+				return scheme;
 			}
 		}
 		return null;
+	}
+
+	/** The controls of all powers the player holds, in the order in which they get a key: the Stand's, the chosen power's, the others'. */
+	static Collection<ClientControlScheme> ofHeldPowers() {
+		Set<ClientControlScheme> schemes = new LinkedHashSet<>();
+		for (PowerClass<?> powerClass : PowerClass.values()) {
+			Power<?> power = ClientPowerCache.getPower(powerClass);
+			if (power != null && power.hasPower()) {
+				schemes.add(getForPowerType(power.getPowerType()));
+				if (power instanceof PlayerPower several) {
+					several.heldTypes().forEach(type -> schemes.add(getForPowerType(type)));
+				}
+			}
+		}
+		schemes.remove(null);
+		return schemes;
 	}
 
 }

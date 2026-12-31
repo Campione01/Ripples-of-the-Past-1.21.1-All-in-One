@@ -11,17 +11,20 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.client.firstperson.FirstPersonRender.HandVisibility;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.ArmsModeMotion;
+import rotp.core.powersystem.standpower.entity.StandCalledByPress;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
@@ -30,16 +33,24 @@ import rotp.core.powersystem.standpower.type.NoSummonStandType.StandHud;
 import rotp.core.powersystem.standpower.type.StandAwayMouseButtons;
 import rotp.core.powersystem.standpower.type.UsableInHand;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -54,6 +65,7 @@ public final class ArmsModeGameTests {
 	private static final int MOUSE_TYPE_ORDINAL = 2;
 	private static final short LEFT = InputKeyId.keyboardMouse(MOUSE_TYPE_ORDINAL, 0);
 	private static final short RIGHT = InputKeyId.keyboardMouse(MOUSE_TYPE_ORDINAL, 1);
+	private static final short BAR = 88;
 
 	private ArmsModeGameTests() {}
 
@@ -64,6 +76,7 @@ public final class ArmsModeGameTests {
 		final CreatureScene.TestPlayer user;
 		final StandPower power;
 		private long inputGeneration;
+		private final Map<Short, Long> pressOfKey = new TreeMap<>();
 		boolean bodySeen;
 		int restTicks;
 		int backTicks;
@@ -93,12 +106,13 @@ public final class ArmsModeGameTests {
 		void press(short key, String move, InputEventType type, boolean byArms, ActionTarget aim) {
 			Ability ability = power.getAbility(move);
 			helper.assertTrue(ability != null, "Setup: no move " + move);
-			PuppetScene.send(user, ClAbilityInputPacket.keyPress(key, ++inputGeneration, user, ability, ability, type, 0.0F,
+			pressOfKey.put(key, ++inputGeneration);
+			PuppetScene.send(user, ClAbilityInputPacket.keyPress(key, inputGeneration, user, ability, ability, type, 0.0F,
 					aim, ActionTarget.EMPTY, byArms), ClAbilityInputPacket.Handler::new);
 		}
 
 		void release(short key) {
-			PuppetScene.send(user, ClAbilityInputPacket.releaseHold(key, inputGeneration), ClAbilityInputPacket.Handler::new);
+			PuppetScene.send(user, ClAbilityInputPacket.releaseHold(key, pressOfKey.get(key)), ClAbilityInputPacket.Handler::new);
 		}
 
 		private void watch() {
@@ -134,6 +148,15 @@ public final class ArmsModeGameTests {
 					&& (!both || stand.showArm(InteractionHand.OFF_HAND)), move + " did not come by the arms alone");
 		}
 
+		/** As a client draws them: where they strike from their first moment on, not on the way there from the body's place. */
+		void assertComeWithoutGlide(String move) {
+			StandEntity stand = stand();
+			Vec3 drawn = stand.offsetFromUser.getAbsoluteOffset(user, true);
+			Vec3 place = stand.offsetFromUser.getAbsoluteOffset(user, false);
+			helper.assertTrue(stand.tickCount == 0 && drawn.distanceTo(place) < 1.0E-4,
+					"The arm of " + move + " starts at " + drawn + " and glides to " + place);
+		}
+
 		void assertGoneAsAsked(String move) {
 			helper.assertTrue(stand() == null, "The arms of " + move + " have not gone");
 			helper.assertTrue(!bodySeen, move + " in the arms' mode showed the Stand's body");
@@ -148,6 +171,7 @@ public final class ArmsModeGameTests {
 		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
 		scene.release(LEFT);
 		scene.assertArmsOut("punch", false);
+		scene.assertComeWithoutGlide("a punch");
 		helper.assertTrue(!scene.stand().showArm(InteractionHand.OFF_HAND), "The first punch brought both arms out");
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
 				.thenExecute(() -> scene.assertGoneAsAsked("a punch")).thenSucceed();
@@ -273,18 +297,35 @@ public final class ArmsModeGameTests {
 	}
 
 	/** From Resolve 3 on The World's time stop needs no Stand, and asks for none: an arm that is out must not refuse it. */
-	@GameTest(template = "empty", timeoutTicks = 60)
+	/** No time may stop in that test; if it does all the same, no stop of its user outlives it. */
+	private static void endStopsAfterwards(Scene scene) {
+		scene.helper.testInfo.addListener(new GameTestListener() {
+			@Override public void testStructureLoaded(GameTestInfo test) {}
+			@Override public void testPassed(GameTestInfo test, GameTestRunner runner) { end(); }
+			@Override public void testFailed(GameTestInfo test, GameTestRunner runner) { end(); }
+			@Override public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) { end(); }
+
+			private void end() {
+				TimeStopState state = scene.helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
+				List.copyOf(state.getInstances()).stream().filter(stop -> stop.userId() == scene.user.getId())
+						.forEach(stop -> state.removeInstance(stop.id()));
+			}
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = GameTestBatches.TIME_STOP_ARMS_MODE)
 	public static void aTimeStopThatNeedsNoStandStartsWithAnArmOut(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 451, "the_world");
+		endStopsAfterwards(scene);
 		scene.power.setResolveLevel(3);
 		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
 		scene.release(LEFT);
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "Setup: the arm does not rest"))
 				.thenExecute(() -> {
-					scene.press((short) 88, "time_stop", InputEventType.PRESS_HOLD, false);
+					scene.press(BAR, "time_stop", InputEventType.PRESS_HOLD, false);
 					helper.assertTrue(AbilityInput.getHeldAction(scene.user, PowerClass.STAND) != null, "The time stop does not charge");
 					// let go long before its least charge: no time stops here
-					scene.release((short) 88);
+					scene.release(BAR);
 				}).thenSucceed();
 	}
 
@@ -303,6 +344,126 @@ public final class ArmsModeGameTests {
 			}
 		}
 		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aBlockThatAnswersAHandKeepsTheRightClick(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 452);
+		List<String> wrong = new ArrayList<>();
+		for (Block block : List.of(Blocks.OAK_DOOR, Blocks.OAK_TRAPDOOR, Blocks.OAK_FENCE_GATE, Blocks.CHEST, Blocks.STONE_BUTTON,
+				Blocks.LEVER, Blocks.CRAFTING_TABLE, Blocks.FURNACE, Blocks.RED_BED)) {
+			if (!UsableInHand.answersAHand(scene.user, block.defaultBlockState())) {
+				wrong.add(block + ": the arms'");
+			}
+		}
+		for (Block block : List.of(Blocks.STONE, Blocks.DIRT, Blocks.OAK_LOG, Blocks.OAK_FENCE, Blocks.IRON_DOOR, Blocks.TORCH)) {
+			if (UsableInHand.answersAHand(scene.user, block.defaultBlockState())) {
+				wrong.add(block + ": the block's");
+			}
+		}
+		scene.user.setShiftKeyDown(true);
+		if (!UsableInHand.answersAHand(scene.user, Blocks.CHEST.defaultBlockState())) {
+			wrong.add("a chest, sneaking with empty hands: the arms'");
+		}
+		scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD));
+		if (UsableInHand.answersAHand(scene.user, Blocks.CHEST.defaultBlockState())) {
+			wrong.add("a chest, sneaking with a sword: the block's");
+		}
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aTraderAMountOrAPetKeepsTheRightClick(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 456);
+		List<String> wrong = new ArrayList<>();
+		for (EntityType<?> type : List.of(EntityType.VILLAGER, EntityType.WANDERING_TRADER, EntityType.HORSE, EntityType.BOAT,
+				EntityType.MINECART, EntityType.CHEST_MINECART, EntityType.ARMOR_STAND, EntityType.ITEM_FRAME)) {
+			if (!UsableInHand.answersAHand(scene.user, type.create(helper.getLevel()))) {
+				wrong.add(type + ": the arms'");
+			}
+		}
+		for (EntityType<?> type : List.of(EntityType.ZOMBIE, EntityType.COW, EntityType.PIG, EntityType.WOLF, EntityType.IRON_GOLEM,
+				EntityType.ITEM)) {
+			if (UsableInHand.answersAHand(scene.user, type.create(helper.getLevel()))) {
+				wrong.add(type + ": its own");
+			}
+		}
+		Wolf pet = EntityType.WOLF.create(helper.getLevel());
+		pet.setOwnerUUID(scene.user.getUUID());
+		if (!UsableInHand.answersAHand(scene.user, pet)) {
+			wrong.add("the user's own wolf: the arms'");
+		}
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	/** Silver Chariot sheds its armour as a whole: with its arm alone out it refuses, and the press calls the rest of it. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aSkillOfTheBodyCallsItToTheArmsInOnePress(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 453, "silver_chariot");
+		scene.power.setResolveLevel(scene.power.getMaxResolveLevel());
+		scene.press(LEFT, "light_attack", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		StandEntity stand = scene.stand();
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "Setup: the arm does not rest"))
+				.thenExecute(() -> {
+					helper.assertTrue(stand.isArmsOfMode() && stand.isArmsOnlyMode(), "Setup: no arm of the mode is out");
+					scene.press(BAR, "take_off_armor", InputEventType.PRESS_CLICK, false);
+					helper.assertTrue(scene.stand() == stand && !stand.isArmsOnlyMode() && scene.does("take_off_armor"),
+							"The press did not call the whole Stand and do it");
+				}).thenSucceed();
+	}
+
+	/** Refused with the Stand there as well: nobody sees the body that was made for the question, and the arms stay arms. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aRefusedSkillLeavesNoStandBehind(GameTestHelper helper) {
+		// a barrier needs a block to hang on, and there is none in the sky
+		Scene scene = new Scene(helper, 454, "hierophant_green");
+		scene.power.setResolveLevel(scene.power.getMaxResolveLevel());
+		scene.user.setXRot(-90.0F);
+		int before = helper.getLevel().getEntitiesOfClass(StandEntity.class, scene.user.getBoundingBox().inflate(4)).size();
+		scene.press(BAR, "barrier", InputEventType.PRESS_CLICK, false);
+		helper.assertTrue(scene.stand() == null &&helper.getLevel().getEntitiesOfClass(StandEntity.class,
+				scene.user.getBoundingBox().inflate(4)).size() == before, "A refused skill left its Stand there");
+
+		scene.press(RIGHT, "guard", InputEventType.PRESS_HOLD, true);
+		StandEntity arms = scene.stand();
+		scene.assertArmsOut("guard", true);
+		scene.press(BAR, "barrier", InputEventType.PRESS_CLICK, false);
+		helper.assertTrue(scene.stand() == arms, "A refused skill took the arms away");
+		scene.assertArmsOut("guard", true);
+		scene.release(RIGHT);
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
+				.thenExecute(() -> helper.assertTrue(!scene.bodySeen, "The body was seen")).thenSucceed();
+	}
+
+	/** Asking is no summon: that would give Silver Chariot its lost armour back, and tell the user's client of a Stand. */
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void askingASkillLeavesNoTrace(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 457, "silver_chariot");
+		scene.power.setResolveLevel(scene.power.getMaxResolveLevel());
+		SilverChariotState armour = SilverChariotState.get(scene.user);
+		armour.setHasArmor(false);
+		scene.press(BAR, "take_off_armor", InputEventType.PRESS_CLICK, false);
+		helper.assertTrue(!armour.hasArmor() && scene.stand() == null && !scene.power.isSummoned(),
+				"A refused skill left something of its question behind");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aSkillThatWantsItsStandIsDrawnUsable(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 455);
+		Ability move = scene.power.getAbility("barrage");
+		helper.assertTrue(StandCalledByPress.isDrawnUsable(move, ConditionCheck.NEGATIVE, scene.power)
+				&& StandCalledByPress.isDrawnUsable(move, ConditionCheck.createNegative("some_stand_not_summoned"), scene.power),
+				"A skill that only wants its Stand is drawn unusable");
+		helper.assertTrue(!StandCalledByPress.isDrawnUsable(move, ConditionCheck.createNegative("not_enough_stamina"), scene.power),
+				"A skill without its stamina is drawn usable");
+		helper.assertTrue(scene.power.getPowerType().summon(scene.user, scene.power)
+				&& !StandCalledByPress.isDrawnUsable(move, ConditionCheck.NEGATIVE, scene.power),
+				"A skill refused with its Stand out is drawn usable");
 		helper.succeed();
 	}
 
@@ -400,6 +561,7 @@ public final class ArmsModeGameTests {
 		noMode.put("a bar a skill's own key opened", barAlone);
 		noMode.put("the summon key", NoSummonStandType.standHudAfterSummonKey(null, StandHud.NONE));
 		noMode.put("the summon key in the mode", NoSummonStandType.standHudAfterSummonKey(null, mode));
+		noMode.put("the body called by a skill in the mode", NoSummonStandType.standHudAfterBodyCame(mode));
 		noMode.put("the whole Stand's recall", NoSummonStandType.standHudAfterOwnRecall(mode));
 		noMode.put("a Stand taken away by a skill", NoSummonStandType.standHudAfterForcedUnsummon(StandHud.NONE, true));
 		noMode.put("one taken away in the mode", NoSummonStandType.standHudAfterForcedUnsummon(mode, true));
@@ -451,6 +613,7 @@ public final class ArmsModeGameTests {
 		StandEntity stand = scene.stand();
 		helper.assertTrue(stand != null && stand.isArmsOnlyMode() && !stand.isArmsOfMode()
 				&& !HandVisibility.hidesHandsForStandArms(scene.user, stand), "Setup: the arm did not come as a skill's");
+		scene.assertComeWithoutGlide("a skill");
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
 				.thenExecute(() -> helper.assertTrue(scene.restTicks == 0 && Math.abs(scene.backTicks - 7) <= 1,
 						"A skill's arm rested " + scene.restTicks + " ticks and went back in " + scene.backTicks + ", not at once in 7"))

@@ -16,7 +16,10 @@ public final class LeapChoice {
 
 	private LeapChoice() {}
 
-	/** The open bar's power leaps when it can; never the other power in its place. */
+	/**
+	 * The open bar's power leaps when it can; never the Stand in place of a player power, nor the other way round. Of
+	 * several player powers it is the same one whichever's bar is open: PlayerPower#leapingPower.
+	 */
 	public static Pick pick(Bar bar, boolean standCanLeap, boolean playerCanLeap) {
 		return switch (bar) {
 			case STAND -> standCanLeap ? Pick.STAND : Pick.NONE;

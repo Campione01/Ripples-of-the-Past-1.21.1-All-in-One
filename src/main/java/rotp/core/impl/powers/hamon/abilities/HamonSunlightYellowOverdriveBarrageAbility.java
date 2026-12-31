@@ -1,6 +1,9 @@
 package rotp.core.impl.powers.hamon.abilities;
 
 import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.init.ModParticles;
@@ -23,6 +26,7 @@ import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.functions.UtilFunctions;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -38,6 +42,8 @@ import net.minecraft.world.level.block.state.BlockState;
 public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRuntimeAbility {
 	private static final int MAX_BARRAGE_DURATION = 70;
 	private static final int FINISHING_PUNCH_DURATION = 10;
+	/** The whole barrage costs an undead user what two heavy moves do, its finisher included. */
+	private static final float UNDEAD_BURN_PER_BEAT = 2.0F / (MAX_BARRAGE_DURATION / SunburstState.BEAT_TICKS + 1);
 	private static final ActionAnimIdentifier SYO_BARRAGE_START_ANIM = ActionAnimIdentifier.getOrCreate("syo_barrage_start", false);
 	private static final ActionAnimIdentifier SYO_BARRAGE_LOOP_ANIM = ActionAnimIdentifier.getOrCreate("punch_barrage", false);
 	private static final ActionAnimIdentifier SYO_BARRAGE_FINISHER_ANIM = ActionAnimIdentifier.getOrCreate("syo_barrage_finisher", false);
@@ -192,6 +198,9 @@ public class HamonSunlightYellowOverdriveBarrageAbility extends HamonActionRunti
 			}
 			else if (tick == MAX_BARRAGE_DURATION && !level().isClientSide()) {
 				startFinishingPunch(user);
+			}
+			if (tick <= MAX_BARRAGE_DURATION && tick % SunburstState.BEAT_TICKS == 0) {
+				UndeadHamonBurn.beat(user, Weight.HEAVY, UNDEAD_BURN_PER_BEAT, Limb.BOTH_ARMS);
 			}
 		}
 

@@ -144,10 +144,15 @@ public final class ModCriteriaTriggers {
         public boolean matches(LivingEntity user) {
             return classification.map(value -> switch (value) {
                 case STAND -> matches(StandPower.get(user));
-                case NON_STAND -> matches(PlayerPower.get(user));
+                case NON_STAND -> matchesHeld(PlayerPower.get(user));
             }).orElseGet(() -> type.none()
-                    ? matches(StandPower.get(user)) && matches(PlayerPower.get(user))
-                    : matches(StandPower.get(user)) || matches(PlayerPower.get(user)));
+                    ? matches(StandPower.get(user)) && matchesHeld(PlayerPower.get(user))
+                    : matches(StandPower.get(user)) || matchesHeld(PlayerPower.get(user)));
+        }
+
+        private boolean matchesHeld(@Nullable PlayerPower power) {
+            return power == null || !power.hasPower() ? matches(power)
+                    : power.heldTypes().stream().anyMatch(held -> matches(power.heldPower(held)));
         }
     }
 
@@ -627,8 +632,8 @@ public final class ModCriteriaTriggers {
             return;
         }
         PlayerPower power = PlayerPower.get(player);
-        if (power != null && power.hasPower()) {
-            triggerGetPower(player, power);
+        if (power != null) {
+            power.heldTypes().forEach(type -> triggerGetPower(player, power.heldPower(type)));
         }
     }
 

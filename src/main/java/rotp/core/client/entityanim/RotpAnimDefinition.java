@@ -64,6 +64,7 @@ public class RotpAnimDefinition {
 	private float armStrokeLoopSeconds;
 	// null until it is asked for
 	@Nullable private Optional<HumanoidArm> strikingArm;
+	@Nullable private Float blowSeconds;
 	@Nullable private RotpAnimDefinition mirrored;
 	private final RotpAnimDefinition[] withSecondSword = new RotpAnimDefinition[HumanoidArm.values().length];
 	@Nullable private Map<OtherArm, RotpAnimDefinition> withOtherArm;
@@ -451,6 +452,7 @@ public class RotpAnimDefinition {
 
 	private static final float BLOW_STEP_SECONDS = 0.05F;
 	private static final int BLOW_SAMPLES = 40;
+	private static final float STILL_GOING_OUT_PX = 0.1F;
 	/** How much stronger the blow of the one striking arm is at least; a finisher with both fists stays below. */
 	private static final float ONE_ARMED_BLOW = 1.25F;
 
@@ -500,6 +502,57 @@ public class RotpAnimDefinition {
 			return null;
 		}
 		return left > right ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+	}
+
+	/**
+	 * When the thrust of a blow's {@link #strikingArm} has ended, not before its PERFORM, in seconds of the clip; NaN for a clip
+	 * without one such arm or without PERFORM.
+	 */
+	public float blowSeconds() {
+		if (blowSeconds == null) {
+			blowSeconds = readBlowSeconds();
+		}
+		return blowSeconds;
+	}
+
+	private float readBlowSeconds() {
+		HumanoidArm arm = strikingArm();
+		if (arm == null || instructionTimelines.phases == null) {
+			return Float.NaN;
+		}
+		float perform = Float.NaN;
+		for (Float2ObjectMap.Entry<AnimActionPhase> entry : instructionTimelines.phases.getEntries()) {
+			if (entry.getValue().phase == ActionPhase.PERFORM) {
+				perform = entry.getFloatKey();
+			}
+		}
+		if (Float.isNaN(perform)) {
+			return Float.NaN;
+		}
+		for (String[] names : arm == HumanoidArm.LEFT ? LEFT_ARM_BONES : RIGHT_ARM_BONES) {
+			List<IAnimationChannel> upper = boneAnimations.get(names[0]);
+			List<IAnimationChannel> bend = boneAnimations.get(names[1]);
+			if (upper != null || bend != null) {
+				// the end of the strongest thrust, then on for as long as the fist still goes out
+				float strongest = 0;
+				float seconds = perform;
+				for (int i = 0; i <= BLOW_SAMPLES; i++) {
+					float time = (lengthInSeconds - BLOW_STEP_SECONDS) * i / BLOW_SAMPLES;
+					float blow = AfterimageRule.blow(fistAt(upper, bend, time), fistAt(upper, bend, time + BLOW_STEP_SECONDS));
+					if (blow > strongest) {
+						strongest = blow;
+						seconds = time + BLOW_STEP_SECONDS;
+					}
+				}
+				seconds = Math.max(seconds, perform);
+				while (seconds + BLOW_STEP_SECONDS <= lengthInSeconds
+						&& fistAt(upper, bend, seconds + BLOW_STEP_SECONDS).z < fistAt(upper, bend, seconds).z - STILL_GOING_OUT_PX) {
+					seconds += BLOW_STEP_SECONDS;
+				}
+				return seconds;
+			}
+		}
+		return Float.NaN;
 	}
 
 	private float strongestBlow(String[][] boneNames, float from, float to) {

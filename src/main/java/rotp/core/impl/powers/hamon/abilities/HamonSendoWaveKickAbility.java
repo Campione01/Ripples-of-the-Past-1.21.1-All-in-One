@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.hamon.HamonForm;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.power.ModPlayerPowers;
@@ -61,6 +62,11 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 		setDefaultPhaseLength(ActionPhase.WINDUP, 0);
 		setDefaultPhaseLength(ActionPhase.PERFORM, SendoWaveKickInstance.USUAL_SENDO_WAVE_KICK_DURATION);
 		setDefaultPhaseLength(ActionPhase.RECOVERY, 0);
+	}
+
+	@Override
+	protected Limb usedLimb() {
+		return Limb.LEGS;
 	}
 
 	@Override

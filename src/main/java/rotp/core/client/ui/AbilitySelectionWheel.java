@@ -615,7 +615,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			for (InputMethod inputMethod : InputMethod.values()) {
 				AbilityControlsEntry abilityPath = hoveredSlot.getBaseBind(inputMethod);
 				if (abilityPath == null) continue;
-				Power<?> power = ClientPowerCache.getPower(abilityPath.powerClass());	if (power == null) continue;
+				Power<?> power = ClientPowerCache.getPower(abilityPath.moveId());	if (power == null) continue;
 				Moveset moveset = power.getMoveset();									if (moveset == null) continue;
 				// 1.16 drawHotbarText named the action the slot resolves to now, the one its icon shows
 				AbilityConditionCheck resolved = abilityPath.getAbility();

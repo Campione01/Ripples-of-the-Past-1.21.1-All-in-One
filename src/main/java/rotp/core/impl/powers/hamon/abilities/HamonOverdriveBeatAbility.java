@@ -1,6 +1,9 @@
 package rotp.core.impl.powers.hamon.abilities;
 
 import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
@@ -97,6 +100,7 @@ public class HamonOverdriveBeatAbility extends HamonActionRuntimeAbility {
 			}
 			else if (tick == 5 && !level().isClientSide()) {
 				punch(user);
+				UndeadHamonBurn.move(user, Weight.ofEnergy(ENERGY_COST), Limb.OFF_ARM);
 			}
 			else if (tick >= 8) {
 				forceStop();

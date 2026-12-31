@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -22,6 +23,11 @@ public class HamonSpeedBoostAbility extends HamonActionRuntimeAbility {
 	public HamonSpeedBoostAbility(AbilityType<?> abilityType, AbilityId abilityId) {
 		// 1.16 had no hold and no phases: the click performs at once, so the default phases stay.
 		super(abilityType, abilityId, SpeedBoostInstance::new);
+	}
+
+	@Override
+	protected Limb usedLimb() {
+		return Limb.BODY;
 	}
 
 	@Override

@@ -1,5 +1,6 @@
 package rotp.core.powersystem.playerpower;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -416,9 +417,7 @@ public class PlayerPower extends Power<PlayerPower> {
 
 	@Override
 	public void tick() {
-		if (heldViews != null) {
-			heldViews.values().forEach(view -> view.cachedMovesThisTick = false);
-		}
+		forgetAvailableMoves();
 		super.tick();
 		// Frozen in stopped time: energy, blood and cooldowns wait, as 1.16 skipped the user's tick.
 		if (isPausedInStoppedTime()) {
@@ -532,6 +531,20 @@ public class PlayerPower extends Power<PlayerPower> {
 		return own.updateAvailableMoves();
 	}
 
+	/** Of every held type, though only the main one's are the answer. */
+	@Override
+	public AvailableAbilities recomputeAvailableMoves() {
+		forgetAvailableMoves();
+		return updateAvailableMoves();
+	}
+
+	private void forgetAvailableMoves() {
+		cachedMovesThisTick = false;
+		if (heldViews != null) {
+			heldViews.values().forEach(view -> view.cachedMovesThisTick = false);
+		}
+	}
+
 	@Override
 	public void afterConfigApply() {
 		refreshMoveset();
@@ -641,7 +654,40 @@ public class PlayerPower extends Power<PlayerPower> {
 	}
 
 
-	// leaping: the main one's, with one cooldown for all
+	// leaping: the main one's, of a view its own type's, with one cooldown for all
+
+	/**
+	 * The one of the held powers whose leap a user makes with the bar of any of them open: the strongest leap there is
+	 * energy for, of two equally strong ones the cheaper. With the energy for none the strongest, whose {@link #canLeap} is
+	 * false then. Null while no held power has a leap. The view it answers with pays for the leap and starts its own
+	 * cooldown ({@link #onLeap}). Both sides.
+	 */
+	@Nullable
+	public PlayerPower leapingPower() {
+		PlayerPower leaping = null;
+		for (PlayerPowerType<?> type : heldTypes()) {
+			PlayerPower power = heldPower(type);
+			if (power.isLeapUnlocked() && (leaping == null || power.leapsBefore(leaping))) {
+				leaping = power;
+			}
+		}
+		return leaping;
+	}
+
+	private boolean leapsBefore(PlayerPower other) {
+		boolean hasEnergy = hasLeapEnergy();
+		if (hasEnergy != other.hasLeapEnergy()) {
+			return hasEnergy;
+		}
+		int stronger = Float.compare(leapStrength(), other.leapStrength());
+		return stronger != 0 ? stronger > 0
+				: getPowerType().getLeapEnergyCost(this) < other.getPowerType().getLeapEnergyCost(other);
+	}
+
+	private boolean hasLeapEnergy() {
+		PlayerPowerType<?> powerType = getPowerType();
+		return powerType != null && powerType.hasLeapEnergy(this, powerType.getLeapEnergyCost(this));
+	}
 
 	public boolean isLeapUnlocked() {
 		PlayerPowerType<?> powerType = getPowerType();
@@ -649,12 +695,7 @@ public class PlayerPower extends Power<PlayerPower> {
 	}
 
 	public boolean canLeap() {
-		PlayerPowerType<?> powerType = getPowerType();
-		if (powerType == null || getLeapCooldown() > 0 || !isLeapUnlocked()) {
-			return false;
-		}
-		return powerType.hasLeapEnergy(
-						this, powerType.getLeapEnergyCost(this))
+		return getLeapCooldown() <= 0 && isLeapUnlocked() && hasLeapEnergy()
 				&& LeapAccessPolicies.allowsExecution(
 						user, LeapSource.PLAYER_POWER);
 	}
@@ -680,6 +721,21 @@ public class PlayerPower extends Power<PlayerPower> {
 			strength *= (float) (movementSpeed.getValue() / movementSpeed.getBaseValue());
 		}
 		return strength;
+	}
+
+	/**
+	 * The strongest leap the entity's held types have, the main one or not, ready or not; 0 without any. A fall is softened
+	 * by it. Both sides.
+	 */
+	public float strongestLeapStrength() {
+		float strongest = 0.0F;
+		for (PlayerPowerType<?> type : heldTypes()) {
+			PlayerPower power = heldPower(type);
+			if (power.isLeapUnlocked()) {
+				strongest = Math.max(strongest, power.leapStrength());
+			}
+		}
+		return strongest;
 	}
 
 	public int getLeapCooldownPeriod() {
@@ -1144,6 +1200,18 @@ public class PlayerPower extends Power<PlayerPower> {
 		setHeld(HeldPowers.load(nbt, user.getScoreboardName()));
 		refreshMoveset();
 		leapCooldown = nbt.getInt("LeapCd");
+	}
+
+	/** Addons should call this through PlayerPowerTransitions. */
+	@ApiStatus.Internal
+	public static List<PlayerPowerTransitions.Snapshot> savedPowers(CompoundTag saved) {
+		HeldPowers held = HeldPowers.load(saved, "a save");
+		CompoundTag data = saved.getCompound(POWERS_DATA_KEY);
+		return held.types().stream()
+				.filter(type -> type != held.temporary())
+				.sorted(Comparator.comparing(type -> type != held.main()))
+				.map(type -> new PlayerPowerTransitions.Snapshot(type.getId(), data.getCompound(type.getId().toString())))
+				.toList();
 	}
 
 

@@ -84,6 +84,9 @@ final class GameTestBatches {
 	/** The plants' meadow under fast time: its stop reaches four chunks round it, over the cells beside. */
 	static final String TIME_STOP_NATURAL_FLORA = "jojo_ripples_natural_flora_time_stop";
 
+	/** The arms' mode charges a time stop while an arm rests, some ticks after its blow. */
+	static final String TIME_STOP_ARMS_MODE = "jojo_ripples_arms_mode_time_stop";
+
 	/** A level's tick rates act on the whole level, so the test that sets them runs alone. */
 	static final String LEVEL_TICK_RATES = "jojo_ripples_level_tick_rates";
 

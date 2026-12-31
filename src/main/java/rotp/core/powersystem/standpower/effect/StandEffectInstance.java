@@ -19,7 +19,10 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.api.history.MadeOf;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -334,8 +337,9 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 	}
 
 	private boolean targetDenied(@Nullable Entity candidate) {
-		return candidate != null && PowerEffectImmunity.isImmune(candidate, getStandUser(),
-				PowerClass.STAND, effectType.registryKey, Kind.STATE);
+		return candidate != null && PowerEffectImmunity.isProtected(candidate) && PowerEffectImmunity.resolve(
+				new Query(candidate, getStandUser(), PowerClass.STAND, effectType.registryKey, Kind.STATE,
+						helpsTarget() ? Intent.BENEFICIAL : Intent.HARMFUL, false, null)) != Verdict.PASS;
 	}
 
 	@Nullable

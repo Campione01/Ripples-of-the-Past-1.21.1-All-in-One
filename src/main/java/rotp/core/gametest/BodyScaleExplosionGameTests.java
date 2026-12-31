@@ -4,11 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonBlastExplosion;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanSelfDetonationAbility.PillarmanExplosion;
 import rotp.core.init.ModDamageTypes;
@@ -91,7 +95,7 @@ public final class BodyScaleExplosionGameTests {
 			var data = PlayerPower.getPowerData(scene.user, ModPlayerPowers.VAMPIRISM).orElseThrow();
 			helper.assertTrue(data.getHamonStrengthLevel() == 10, "Converted vampire needs blast strength 10 x 0.1");
 			resize(scene.user, 0.5F);
-			Pig hit = scene.detonate("vampirism_hamon_suicide", scene.user.getBoundingBox().getCenter(),
+			Pig hit = scene.detonate("the vampire's burst", () -> scene.burstByOwnHamon(), scene.user.getBoundingBox().getCenter(),
 					HamonBlastExplosion.class, 6.0F, 32.5F, 0.2F * HamonAbilityHelpers.configHamonDamageMultiplier());
 			scene.checkHamonHit(hit, true);
 		}
@@ -117,7 +121,7 @@ public final class BodyScaleExplosionGameTests {
 			Pig hit;
 			NeoForge.EVENT_BUS.addListener(LivingIncomingDamageEvent.class, record);
 			try {
-				hit = scene.detonate("pillarman_self_detonation", scene.user.position(),
+				hit = scene.detonate("pillarman_self_detonation", () -> scene.perform("pillarman_self_detonation"), scene.user.position(),
 						PillarmanExplosion.class, 3.0F, 16.75F, 1.0F);
 			}
 			finally {
@@ -181,7 +185,29 @@ public final class BodyScaleExplosionGameTests {
 					&& HamonBlastExplosion.isMomentumDamage(source) == blast, "Incorrect Hamon source for blast=" + blast);
 		}
 
-		private Pig detonate(String name, Vec3 center, Class<? extends CustomExplosion> expectedType,
+		private void perform(String name) {
+			var ability = power.getAbility(name);
+			helper.assertTrue(ability instanceof EntityActionAbility, "Missing registered ability " + name);
+			var action = ((EntityActionAbility) ability).initActionOnAbilityUse(helper.getLevel(), user, user, null);
+			action.setPhaseStart(ActionPhase.PERFORM);
+			LivingComponentAction actions = LivingComponentAction.getComponent(user);
+			actions.setAction(action, user, SyncType.NO_SYNC);
+			user.tickCount++;
+			actions.tick();
+		}
+
+		// a vampire at his last health uses Hamon: it bursts him, and the wave goes out with the flash
+		private void burstByOwnHamon() {
+			user.setHealth(1.0F);
+			helper.assertTrue(UndeadHamonBurn.move(user, Weight.HEAVY, Limb.BODY), "The vampire's own Hamon did not burn him");
+			SunburstState state = SunburstState.get(user);
+			helper.assertTrue(state.isLocked(), "The vampire's own Hamon did not burst him: " + state.course());
+			for (int i = 0; i < SunburstState.WAVE_TICK; i++) {
+				state.tick();
+			}
+		}
+
+		private Pig detonate(String name, Runnable cause, Vec3 center, Class<? extends CustomExplosion> expectedType,
 				float baseRadius, float baseDamageAtHalfImpact, float resistance) {
 			float radius = baseRadius * (float) Math.pow(0.5, 0.75);
 			// Entity reach is twice the radius. The second pig is inside the old reach but beyond the scaled reach.
@@ -196,14 +222,7 @@ public final class BodyScaleExplosionGameTests {
 			};
 			NeoForge.EVENT_BUS.addListener(ExplosionEvent.Detonate.class, record);
 			try {
-				var ability = power.getAbility(name);
-				helper.assertTrue(ability instanceof EntityActionAbility, "Missing registered ability " + name);
-				var action = ((EntityActionAbility) ability).initActionOnAbilityUse(helper.getLevel(), user, user, null);
-				action.setPhaseStart(ActionPhase.PERFORM);
-				LivingComponentAction actions = LivingComponentAction.getComponent(user);
-				actions.setAction(action, user, SyncType.NO_SYNC);
-				user.tickCount++;
-				actions.tick();
+				cause.run();
 			}
 			finally {
 				NeoForge.EVENT_BUS.unregister(record);

@@ -1,10 +1,8 @@
 package rotp.core.impl.powers.vampirism.abilities;
 
-import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.hamon.UndeadHamonBurn;
 import rotp.core.client.sound.ClientsideSoundsHelper;
-import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.init.ModSoundEvents;
-import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -13,27 +11,27 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.util.functions.JojoModUtil;
-import rotp.core.impl.powers.hamon.HamonBlastExplosion;
-import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.hamon.abilities.HamonBreathAbility;
+import rotp.core.impl.powers.hamon.sunburst.SunburstBody;
 import rotp.core.impl.powers.vampirism.VampirismData;
 
 import javax.annotation.Nullable;
 
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.registries.DeferredHolder;
 
+/**
+ * A vampire who once knew Hamon breathes it on purpose. The breath does to his body what any undead body's own Hamon does
+ * (SunburstState): held to the end, it burns him open and bursts him, which also ends this action.
+ */
 public class VampirismHamonSuicideAbility extends VampirismActionAbility {
-	private static final int HOLD_TO_FIRE_TICKS = 100;
+	private static final int HOLD_TO_BURST_TICKS = SunburstBody.VAMPIRE.breathTicks();
 
 	public VampirismHamonSuicideAbility(AbilityType<?> abilityType, AbilityId abilityId) {
 		super(abilityType, abilityId, Integer.MAX_VALUE, 0.0F, HamonSuicideInstance::new);
-		setDefaultPhaseLength(ActionPhase.WINDUP, HOLD_TO_FIRE_TICKS);
+		setDefaultPhaseLength(ActionPhase.WINDUP, HOLD_TO_BURST_TICKS);
 		setDefaultPhaseLength(ActionPhase.PERFORM, 1);
 		setDefaultPhaseLength(ActionPhase.RECOVERY, 0);
 		setIgnoresPerformerStun();
@@ -41,7 +39,7 @@ public class VampirismHamonSuicideAbility extends VampirismActionAbility {
 
 	@Override
 	protected float getWindupHoldToFireIndicatorLength() {
-		return HOLD_TO_FIRE_TICKS;
+		return HOLD_TO_BURST_TICKS;
 	}
 
 	@Override
@@ -65,7 +63,8 @@ public class VampirismHamonSuicideAbility extends VampirismActionAbility {
 		if (!check.isPositive()) {
 			return check;
 		}
-		return isVampireHamonUser(context) ? ConditionCheck.POSITIVE : ConditionCheck.NEGATIVE;
+		return isVampireHamonUser(context) && SunburstBody.of(context.getUser()) != null
+				? ConditionCheck.POSITIVE : ConditionCheck.NEGATIVE;
 	}
 
 	private static boolean isVampireHamonUser(Power<?> context) {
@@ -76,6 +75,12 @@ public class VampirismHamonSuicideAbility extends VampirismActionAbility {
 	public static class HamonSuicideInstance extends EntityActionInstance {
 		public HamonSuicideInstance(EntityActionType ability) {
 			super(ability);
+		}
+
+		// a body that was partly open bursts sooner, one still held at the full length goes on burning
+		@Override
+		protected boolean shouldHoldPhaseAtEnd() {
+			return getPhase() == ActionPhase.WINDUP;
 		}
 
 		@Override
@@ -106,8 +111,7 @@ public class VampirismHamonSuicideAbility extends VampirismActionAbility {
 			if (user == null || level().isClientSide()) {
 				return;
 			}
-			int tick = (int) getPhaseTick();
-			if (tick == 0) {
+			if (getPhaseTick() < 1.0F) {
 				VampirismData data = getVampirismData(user, this);
 				String character = data != null ? data.getPrevHamonCharacter() : "";
 				DeferredHolder<SoundEvent, SoundEvent> breath = breathSound(character);
@@ -115,46 +119,7 @@ public class VampirismHamonSuicideAbility extends VampirismActionAbility {
 					JojoModUtil.sayVoiceLine(user, breath.get());
 				}
 			}
-			// 1.16 PowerBaseImpl.tickHeldAction counted the held ticks from one and fired inside the last of them,
-			// without a holdTick on that tick.
-			int heldTicks = Mth.floor(getPhaseTick()) + 1;
-			if (heldTicks >= HOLD_TO_FIRE_TICKS) {
-				float partialTick = Mth.clamp(Mth.frac(getPhaseTick()), 0.0F, 0.9999F);
-				setPhaseStart(ActionPhase.PERFORM);
-				setPartialTick(partialTick);
-				syncPhaseChanges();
-				return;
-			}
-			if (heldTicks % 10 == 5) {
-				HamonAbilityHelpers.hamonHurt(user, 4.0F, user, user);
-			}
-			if (heldTicks == 30) {
-				user.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SPREAD, 100, 1, false, true));
-			}
-		}
-
-		@Override
-		public void actionPerformStart() {
-			Level level = level();
-			if (level.isClientSide()) {
-				return;
-			}
-			LivingEntity user = getPowerUser();
-			if (user == null) {
-				return;
-			}
-			VampirismData data = getVampirismData(user, this);
-			float hamonStrength = data != null ? data.getHamonStrengthLevel() : 0.0F;
-			StandUserSize.Snapshot size = StandUserSize.power(user);
-			HamonAbilityHelpers.hamonHurt(user, 200.0F, user, user);
-			if (hamonStrength > 0) {
-				Vec3 center = user.getBoundingBox().getCenter();
-				HamonBlastExplosion explosion = new HamonBlastExplosion(level, user,
-						HamonAbilityHelpers.hamonDamageSource(level, user, user),
-						center.x, center.y, center.z, 6.0F, size);
-				explosion.setHamonDamage(hamonStrength * 0.1F);
-				CustomExplosion.explode(explosion);
-			}
+			UndeadHamonBurn.breathe(user);
 		}
 
 		@Override

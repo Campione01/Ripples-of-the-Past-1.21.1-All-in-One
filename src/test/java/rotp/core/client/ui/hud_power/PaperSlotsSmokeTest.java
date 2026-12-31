@@ -138,10 +138,10 @@ public final class PaperSlotsSmokeTest {
 				&& render.contains("if(cue){lines.add(Component.translatable(\"jojo.screen.edit_hud_layout.hint.lmb\")")
 				&& count(screen, "slotCue.cancel();") == 2,
 				"in the R775 look a slot's mouse buttons show in its tooltip once the pointer has rested 1.5 s on it");
-		require(render.indexOf("if(powerClassLine.powerClass==editedPowerClass&&steel){SlotFrames.renderPaper(guiGraphics.pose(),"
+		require(render.indexOf("if(power==editedPower&&steel){SlotFrames.renderPaper(guiGraphics.pose(),"
 						+ "powerIconX-1,powerIconY-1,SlotFrameAtlas.Paper.EDITED);}") >= 0
 				&& render.indexOf("SlotFrameAtlas.Paper.EDITED") < render.indexOf("PowerHud.renderClientStandIcon(")
-				&& render.contains("if(powerClassLine.powerClass==editedPowerClass&&!steel){guiGraphics.renderOutline(powerIconX-1,"
+				&& render.contains("if(power==editedPower&&!steel){guiGraphics.renderOutline(powerIconX-1,"
 						+ "powerIconY-1,18,18,0xFF404040);}") && !render.contains("PaperOverlay.EDITED"),
 				"the edited power's slot lies behind its icon, which stays whole; the classic look keeps its outline");
 		require(render.contains("if(chosen&&steel){SlotFrames.renderPaperOverlay(pose,abilityX,abilityY,SlotFrameAtlas.PaperOverlay.CHOSEN);}"
