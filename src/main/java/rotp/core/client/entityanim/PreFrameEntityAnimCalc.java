@@ -107,6 +107,7 @@ public class PreFrameEntityAnimCalc {
 	private static final ActionAnimIdentifier GENERIC_BARRAGE_ANIM = ActionAnimIdentifier.getOrCreate("barrage", false);
 	private static final AnimFramePose RECOVERY_IDLE_POSE = new AnimFramePose();
 	private static final Vector3f RECOVERY_IDLE_TARGET = new Vector3f();
+	private static final AnimFramePose BARRAGE_REST_POSE = new AnimFramePose();
 	private static final AnimFramePose CUT_WINDUP_POSE = new AnimFramePose();
 	private static final Vector3f CUT_WINDUP_TARGET = new Vector3f();
 
@@ -369,6 +370,12 @@ public class PreFrameEntityAnimCalc {
 					timeSeconds = anim.blowSeconds();
 					animVariables.recoveryIdleBlend = 0;
 				}
+				float clipSeconds = timeSeconds;
+				boolean barrageOfArms = armsModePose != null && action instanceof StandEntityBarrage;
+				if (barrageOfArms && action.getPhase() == ActionPhase.RECOVERY) {
+					timeSeconds = anim.furthestOutSeconds();
+					animVariables.recoveryIdleBlend = 0;
+				}
 				float tailElapsed = rebuffTail != null ? rebuffTail.elapsedTicks(living.tickCount, rebuffPartialTick) : 0;
 				if (rebuffTail != null) {
 					// 1.16 advances the old clip throughout its OUTCUBIC stop fade.
@@ -385,6 +392,12 @@ public class PreFrameEntityAnimCalc {
 				if (windupPose != null && animVariables.cutWindupShare > 0) {
 					// before the frame's own pose: each pose leaves the clip's queries evaluated at its time
 					cutWindupFirst = cutWindupFirst(anim, molangVariables, windupPose, animVariables.cutWindupStart, headLookLimit);
+				}
+				if (barrageOfArms && newFrame) {
+					// it can end at any stroke, its arms drawn back too; before the frame's own pose, as above
+					AnimFramePose rest = anim.calcAnimPose(molangVariables, null, anim.furthestOutSeconds(), 1, BARRAGE_REST_POSE, RECOVERY_IDLE_TARGET);
+					keepOnlyTheTrunksTurn(rest);
+					armsModePose.keep(rest, ArmsModePose.Move.BARRAGE, null);
 				}
 				pose = anim.calcAnimPose(molangVariables, windupPose, timeSeconds, 1);
 				pose.movesHeldItem = stand != null && VanillaItemUseAsAction.movesHeldItem(animVariables.animId);
@@ -436,19 +449,15 @@ public class PreFrameEntityAnimCalc {
 						&& AnimationSet.copiesUserPoseInArmsOnly(animVariables.animId.name())
 						&& copyUserBipedPose(stand, pose);
 				if (stand != null && stand.isArmsOnlyMode()) {
-					for (String trunkBone : ArmsOnlyTrunk.BONES) {
-						AnimFramePose.ModelPartFrame trunk = pose.getIfPresent(trunkBone);
-						if (trunk != null) {
-							ArmsOnlyTrunk.keepOnlyTheTurn(trunk.positionOffset, trunk.rotationOffset);
-						}
-					}
+					keepOnlyTheTrunksTurn(pose);
 				}
 				if (armsModePose != null && !userPoseCopied) {
 					if (action == null || action.ability == ModSpecialActions.STAND_UNSUMMON.get()) {
 						armsModePose.show(pose, stand.getArmsExtent(partialTick));
 					}
-					else if (newFrame) {
-						armsModePose.keep(pose, JojoModUtil.isStandGuardAbility(action.ability), blowOfArms ? anim.strikingArm() : null);
+					else if (newFrame && !barrageOfArms) {
+						armsModePose.keep(pose, JojoModUtil.isStandGuardAbility(action.ability) ? ArmsModePose.Move.GUARD : ArmsModePose.Move.OTHER,
+								blowOfArms ? anim.strikingArm() : null);
 					}
 				}
 				((AnimatedEntity) living).jojo_ripples$setModelPose(AnimatedEntity.PoseType.UNMODIFIED, pose);
@@ -456,7 +465,7 @@ public class PreFrameEntityAnimCalc {
 				if (newFrame) {
 					BarrageSwings barrageSwings = getBarrageSwings(living);
 					if (barrageSwings != null) {
-						barrageSwings.frameStandBarrage(Minecraft.getInstance(), anim, timeSeconds, living, living.tickCount + partialTick,
+						barrageSwings.frameStandBarrage(Minecraft.getInstance(), anim, barrageOfArms ? clipSeconds : timeSeconds, living, living.tickCount + partialTick,
 								stand != null && action instanceof StandEntityBarrage);
 					}
 					swingsFramed = true;
@@ -493,6 +502,15 @@ public class PreFrameEntityAnimCalc {
 			}
 		}
 		return pose;
+	}
+
+	private static void keepOnlyTheTrunksTurn(AnimFramePose pose) {
+		for (String trunkBone : ArmsOnlyTrunk.BONES) {
+			AnimFramePose.ModelPartFrame trunk = pose.getIfPresent(trunkBone);
+			if (trunk != null) {
+				ArmsOnlyTrunk.keepOnlyTheTurn(trunk.positionOffset, trunk.rotationOffset);
+			}
+		}
 	}
 
 	/**

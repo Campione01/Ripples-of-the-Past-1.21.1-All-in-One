@@ -56,6 +56,7 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	float armsExtent = 1.0F;
 	/** Where the arms of the arms' mode have their joints, null for in the body. */
 	@Nullable ArmsModePlace armsPlace;
+	boolean armsRestFromBarrage;
 	public boolean doScalingFromStandSkin;
 	public boolean silverChariotArmorVisible = true;
 	public boolean silverChariotRapierVisible = true;

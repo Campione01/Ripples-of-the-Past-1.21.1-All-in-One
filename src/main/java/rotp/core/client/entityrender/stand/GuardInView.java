@@ -1,9 +1,11 @@
 package rotp.core.client.entityrender.stand;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import javax.annotation.Nullable;
 
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import net.minecraft.util.Mth;
@@ -11,31 +13,46 @@ import net.minecraft.util.Mth;
 /**
  * How a guard of the arms' mode is brought into its user's own view (agy, R778 #873: the arms are all there is to see of it,
  * so every one of them shows clearly and leaves the crosshair free). Some Stands' arms are too short or too low to be seen
- * there, others cross before the eyes: both arms turn together about their shoulders, up until a forearm is seen or down off
- * the crosshair, by where the clip leaves them. A guard that is seen and leaves the crosshair free stays as it is.
+ * there: both turn about their shoulders towards a spot low in their half of the view, only as far as it takes until a
+ * forearm is seen. Others cross before the eyes: both sink off the crosshair. A guard that is seen and leaves the crosshair
+ * free stays as it is. The arms that rest from a barrage are looked at in the same way: the user's own hand is not back yet,
+ * and with neither the view would be empty for some ticks.
  */
 public final class GuardInView {
 	/** The lower edge of the view at vanilla's usual field of view of 70 degrees, as height over distance. */
 	private static final float LOWER_EDGE = -Mth.sin(35 * Mth.DEG_TO_RAD) / Mth.cos(35 * Mth.DEG_TO_RAD);
 	/** A forearm is seen when it reaches half way from there to the crosshair. */
 	public static final float SEEN = LOWER_EDGE / 2;
+	/** And no further to a side than the view is high, whatever the window's shape: at its edges an arm is easily missed. */
+	public static final float SIDE = -LOWER_EDGE;
 	/** Vanilla's crosshair, 15 pixels wide, at the largest GUI scale, where a screen is at least 240 of them high. */
 	public static final float CROSSHAIR = -LOWER_EDGE * 15 / 240;
 	private static final float NEAR_PLANE = 0.05F;
+	/** The middle of a forearm comes no nearer to the eye than this. */
+	private static final float NEAREST_BLOCKS = 0.3F;
 	/** Beside what a clip that does not follow the look needs to do so. */
-	private static final int MOST_DEGREES = 60;
+	private static final int MOST_DEGREES_DOWN = 60;
+	private static final int STEPS = 16;
 	private static final int REFINEMENTS = 6;
 	private static final float STEP_DOWN_BLOCKS = 0.02F;
 	private static final int MOST_STEPS_DOWN = 50;
 
 	private final ArmsModePlace place;
 	private final List<Arm> arms;
-	private final Vector3f corner = new Vector3f();
-	private float lowered;
+	private final Vector3f step = new Vector3f();
+	/** What {@link #see} does to each arm now. */
+	private final Quaternionf[] turns;
+	private final Vector3f[] shifts;
 
 	private GuardInView(ArmsModePlace place, List<Arm> arms) {
 		this.place = place;
 		this.arms = arms;
+		turns = new Quaternionf[arms.size()];
+		shifts = new Vector3f[arms.size()];
+		for (int i = 0; i < turns.length; i++) {
+			turns[i] = new Quaternionf();
+			shifts[i] = new Vector3f();
+		}
 	}
 
 	/**
@@ -46,93 +63,178 @@ public final class GuardInView {
 	 */
 	public record Arm(Vector3f joint, @Nullable Vector3f[] forearm, List<Vector3f[]> boxes) {}
 
-	/** What is done to both arms: turned up by so many degrees, then moved up in the view by so many blocks. */
-	public record Fit(float degreesUp, float blocksUp) {
-		public static final Fit NONE = new Fit(0, 0);
+	/** What is done to an arm: turned about its joint and then moved, in the model's axes and pixels. */
+	public record Move(Quaternionf turn, Vector3f shift) {
+		/** Degrees and pixels, for a log. */
+		@Override
+		public String toString() {
+			return Math.round(turn.angle() * Mth.RAD_TO_DEG) + " degrees, " + Math.round(shift.length() * 10) / 10F + " px";
+		}
 	}
 
-	public static Fit of(ArmsModePlace place, List<Arm> arms) {
-		return new GuardInView(place, arms).fit();
+	/** One for each arm, in their order; empty when the guard is seen as it is. */
+	public static List<Move> of(ArmsModePlace place, List<Arm> arms) {
+		GuardInView view = new GuardInView(place, arms);
+		if (!view.fit()) {
+			return List.of();
+		}
+		List<Move> moves = new ArrayList<>(arms.size());
+		for (int i = 0; i < view.turns.length; i++) {
+			moves.add(new Move(view.turns[i], view.shifts[i]));
+		}
+		return moves;
 	}
 
 	/** Whether something of the arms shows at the crosshair. */
 	public static boolean onCrosshair(ArmsModePlace place, List<Arm> arms) {
-		return new GuardInView(place, arms).onCrosshair(0);
+		return new GuardInView(place, arms).onCrosshair();
 	}
 
-	private Fit fit() {
-		int most = MOST_DEGREES + Mth.ceil(Math.abs(place.lookXRot()));
-		if (onCrosshair(0)) {
-			return offTheCrosshair(most);
+	/** @return whether the arms are moved */
+	private boolean fit() {
+		if (onCrosshair()) {
+			return offTheCrosshair();
 		}
-		if (missing(0) <= 0) {
-			return Fit.NONE;
-		}
-		for (int degrees = 1; degrees <= most; degrees++) {
-			if (onCrosshair(degrees)) {
-				// the free crosshair goes before
-				return new Fit(degrees - 1, 0);
-			}
-			if (missing(degrees) <= 0) {
-				float seen = degrees;
-				float unseen = degrees - 1;
-				for (int i = 0; i < REFINEMENTS; i++) {
-					float middle = (seen + unseen) / 2;
-					if (missing(middle) <= 0) seen = middle;
-					else unseen = middle;
-				}
-				return new Fit(seen, 0);
-			}
-		}
-		// arms too short to be seen however they turn
-		float missing = missing(most);
-		return Float.isInfinite(missing) ? Fit.NONE : new Fit(most, missing);
+		return !isSeen() && towardsTheirSpots();
 	}
 
-	private Fit offTheCrosshair(int most) {
-		for (int degrees = 1; degrees <= most; degrees++) {
-			if (!onCrosshair(-degrees)) {
-				float free = degrees;
-				float covered = degrees - 1;
-				for (int i = 0; i < REFINEMENTS; i++) {
-					float middle = (free + covered) / 2;
-					if (onCrosshair(-middle)) covered = middle;
-					else free = middle;
-				}
-				return new Fit(-free, 0);
+	private boolean towardsTheirSpots() {
+		// half way to the side; long arms would reach from there across the crosshair
+		for (int quarters = 2; quarters <= 4; quarters++) {
+			if (towardsTheirSpots(SIDE * quarters / 4)) {
+				return true;
 			}
+		}
+		return false;
+	}
+
+	private boolean towardsTheirSpots(float beside) {
+		Quaternionf[] whole = new Quaternionf[turns.length];
+		Vector3f[] wholeShift = new Vector3f[turns.length];
+		for (int i = 0; i < turns.length; i++) {
+			whole[i] = new Quaternionf();
+			wholeShift[i] = new Vector3f();
+			if (arms.get(i).forearm != null) {
+				toItsSpot(arms.get(i), beside, whole[i], wholeShift[i]);
+			}
+		}
+		for (int at = 1; at <= STEPS; at++) {
+			goTowards(whole, wholeShift, (float) at / STEPS);
+			if (!isSeen() || onCrosshair()) continue;
+			float enough = (float) at / STEPS;
+			float tooLittle = (float) (at - 1) / STEPS;
+			for (int i = 0; i < REFINEMENTS; i++) {
+				float middle = (enough + tooLittle) / 2;
+				goTowards(whole, wholeShift, middle);
+				if (isSeen() && !onCrosshair()) enough = middle;
+				else tooLittle = middle;
+			}
+			goTowards(whole, wholeShift, enough);
+			return true;
+		}
+		return false;
+	}
+
+	private void goTowards(Quaternionf[] whole, Vector3f[] wholeShift, float share) {
+		for (int i = 0; i < turns.length; i++) {
+			turns[i].identity().slerp(whole[i], share);
+			shifts[i].set(wholeShift[i]).mul(share);
+		}
+	}
+
+	/**
+	 * The turn that brings the middle of the forearm onto the line from the eye to its spot, half way to the lower edge and so
+	 * far beside the middle; an arm too short to reach that line far enough from the eye moves there as well.
+	 */
+	private void toItsSpot(Arm arm, float beside, Quaternionf turn, Vector3f shift) {
+		Vector3f middle = new Vector3f();
+		for (Vector3f corner : arm.forearm) middle.add(corner);
+		Vector3f reach = middle.div(arm.forearm.length).sub(arm.joint);
+		float length = reach.length();
+		Vector3f eye = place.fromView(new Vector3f());
+		// a model's x is to its left, a view's too (ArmsModePlace#inView)
+		Vector3f line = place.fromView(new Vector3f(Math.signum(arm.joint.x) * beside, SEEN, 1)).sub(eye);
+		// the further point of the line at that length from the joint
+		Vector3f fromJoint = new Vector3f(eye).sub(arm.joint);
+		float a = line.lengthSquared();
+		float b = fromJoint.dot(line);
+		float root = b * b - a * (fromJoint.lengthSquared() - length * length);
+		float blocks = Math.max(root > 0 ? (-b + Mth.sqrt(root)) / a : 0, NEAREST_BLOCKS);
+		Vector3f towards = fromJoint.fma(blocks, line);
+		shift.set(towards).normalize(-length).add(towards);
+		turn.rotationTo(reach, towards);
+	}
+
+	private boolean offTheCrosshair() {
+		int most = MOST_DEGREES_DOWN + Mth.ceil(Math.abs(place.lookXRot()));
+		for (int degrees = 1; degrees <= most; degrees++) {
+			sink(degrees, 0);
+			if (onCrosshair()) continue;
+			float free = degrees;
+			float covered = degrees - 1;
+			for (int i = 0; i < REFINEMENTS; i++) {
+				float middle = (free + covered) / 2;
+				sink(middle, 0);
+				if (onCrosshair()) covered = middle;
+				else free = middle;
+			}
+			sink(free, 0);
+			return true;
 		}
 		// an arm so near the eye that no turn takes it off
-		for (int step = 1; step <= MOST_STEPS_DOWN; step++) {
-			lowered = step * STEP_DOWN_BLOCKS;
-			if (!onCrosshair(0)) {
-				return new Fit(0, -lowered);
+		for (int steps = 1; steps <= MOST_STEPS_DOWN; steps++) {
+			sink(0, steps * STEP_DOWN_BLOCKS);
+			if (!onCrosshair()) {
+				return true;
 			}
 		}
-		return Fit.NONE;
+		return false;
 	}
 
-	/** How far below {@link #SEEN} the highest corner of the forearms lies, in blocks; infinite with none before the eye. */
-	private float missing(float degreesUp) {
-		float least = Float.POSITIVE_INFINITY;
-		for (Arm arm : arms) {
-			if (arm.forearm == null) continue;
-			for (Vector3f at : arm.forearm) {
-				see(at, arm.joint, degreesUp, corner);
-				if (corner.z > NEAR_PLANE) {
-					least = Math.min(least, SEEN * corner.z - corner.y);
+	private void sink(float degrees, float blocks) {
+		for (int i = 0; i < turns.length; i++) {
+			turns[i].rotationX(degrees * Mth.DEG_TO_RAD);
+			place.upInView(-blocks, shifts[i]);
+		}
+	}
+
+	/** Whether a forearm reaches up to {@link #SEEN} within {@link #SIDE}. */
+	private boolean isSeen() {
+		Vector3f[] box = newBox();
+		for (int i = 0; i < turns.length; i++) {
+			if (arms.get(i).forearm == null) continue;
+			see(arms.get(i).forearm, i, box);
+			for (Vector3f corner : box) {
+				if (corner.z > NEAR_PLANE && Math.abs(corner.x) <= SIDE * corner.z && corner.y >= SEEN * corner.z) {
+					return true;
+				}
+			}
+			// and where its edges leave that part of the view
+			for (int from = 0; from < box.length; from++) {
+				for (int axis = 1; axis < box.length; axis <<= 1) {
+					int to = from ^ axis;
+					if (to < from) continue;
+					for (int side = -1; side <= 1; side += 2) {
+						float a = box[from].x - side * SIDE * box[from].z;
+						float b = box[to].x - side * SIDE * box[to].z;
+						if (a > 0 == b > 0) continue;
+						float share = a / (a - b);
+						float ahead = Mth.lerp(share, box[from].z, box[to].z);
+						if (ahead > NEAR_PLANE && Mth.lerp(share, box[from].y, box[to].y) >= SEEN * ahead) {
+							return true;
+						}
+					}
 				}
 			}
 		}
-		return least;
+		return false;
 	}
 
-	private boolean onCrosshair(float degreesUp) {
-		Vector3f[] box = new Vector3f[8];
-		for (int i = 0; i < box.length; i++) box[i] = new Vector3f();
-		for (Arm arm : arms) {
-			for (Vector3f[] at : arm.boxes) {
-				for (int i = 0; i < box.length; i++) see(at[i], arm.joint, degreesUp, box[i]);
+	private boolean onCrosshair() {
+		Vector3f[] box = newBox();
+		for (int i = 0; i < turns.length; i++) {
+			for (Vector3f[] at : arms.get(i).boxes) {
+				see(at, i, box);
 				for (int side = -1; side <= 1; side++) {
 					if (covers(box, side * CROSSHAIR)) return true;
 				}
@@ -177,10 +279,17 @@ public final class GuardInView {
 		return highest > -CROSSHAIR && lowest < CROSSHAIR;
 	}
 
-	/** A corner as its user sees it once the arm is turned up about its joint, and {@link #lowered}. */
-	private void see(Vector3f at, Vector3f joint, float degreesUp, Vector3f dest) {
-		dest.set(at).sub(joint).rotateX(-degreesUp * Mth.DEG_TO_RAD).add(joint);
-		place.inView(dest, dest);
-		dest.y -= lowered;
+	private static Vector3f[] newBox() {
+		Vector3f[] box = new Vector3f[8];
+		for (int i = 0; i < box.length; i++) box[i] = new Vector3f();
+		return box;
+	}
+
+	/** The corners as its user sees them once the arm is turned and moved. */
+	private void see(Vector3f[] corners, int arm, Vector3f[] dest) {
+		Vector3f joint = arms.get(arm).joint;
+		for (int i = 0; i < dest.length; i++) {
+			place.inView(step.set(corners[i]).sub(joint).rotate(turns[arm]).add(joint).add(shifts[arm]), dest[i]);
+		}
 	}
 }

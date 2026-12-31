@@ -27,7 +27,9 @@ import rotp.core.client.shader.StandSurfaceDraw;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility.StandEntityBarrage;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
+import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.standpower.client_screens.StandInfoScreen;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
@@ -136,6 +138,8 @@ public class StandEntityRenderer<
 		renderState.extractHolds(entity);
 		renderState.doScalingFromStandSkin = true;
 		renderState.armsPlace = armsPlace(entity, renderState, partialTick);
+		renderState.armsRestFromBarrage = renderState.armsPlace != null && entity.clientStuff.armsModePose.isBarrage()
+				&& !(entity.getCurStandAction() instanceof StandEntityBarrage barrage && barrage.getPhase() != ActionPhase.RECOVERY);
 
 		StandVisualContext context = renderState.visualContext;
 		applyUsersView(entity, renderState, partialTick);
@@ -155,7 +159,8 @@ public class StandEntityRenderer<
 		boolean scaled = renderState.skin != null && renderState.skin.hasModelScale();
 		float[] scale = scaled ? renderState.skin.getModelScale() : new float[] { 1, 1 };
 		double eyeHeight = user.getEyePosition(partialTick).y - entity.getPosition(partialTick).y;
-		return new ArmsModePlace(scale[0], scale[1], entity.offsetFromUser.armsOnlyIdleOffset,
+		float own = ownModelScale();
+		return new ArmsModePlace(scale[0] * own, scale[1] * own, entity.offsetFromUser.armsOnlyIdleOffset,
 				(float) eyeHeight / entity.getScale(), user.getViewXRot(partialTick), entity.clientStuff.armsModePose.isGuard(),
 				ClassicStandObstruction.seenThroughItsUsersEyes(entity));
 	}
@@ -777,6 +782,11 @@ public class StandEntityRenderer<
 		silverChariotRapierFlameLayer.renderClassicOutline(poseStack, bufferSource, renderState);
 	}
 	
+	/** What an override of {@link #scale} adds to the skin's size, always: the arms of the arms' mode are placed by it. */
+	protected float ownModelScale() {
+		return 1;
+	}
+
 	@Override
 	protected void scale(T entity, PoseStack poseStack, float partialTick) {
 		if (RenderStateCrutches.currentEntityRenderState instanceof StandEntityRenderState renderState
