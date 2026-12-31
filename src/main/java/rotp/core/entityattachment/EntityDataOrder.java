@@ -10,6 +10,7 @@ import rotp.core.entityattachment.custom_effect.EntityCustomEffectsMap;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonHypnosisState;
 import rotp.core.impl.powers.hamon.ProjectileHamonChargeState;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.impl.stands.goldexperience.GELifeshotState;
 import rotp.core.impl.stands.goldexperience.GEStuckObjectsState;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
@@ -65,7 +66,9 @@ final class EntityDataOrder {
 			// GameplayEventHandler.onWorldTick END
 			KnockbackCollisionImpact.class,
 			ProjectileHamonChargeState.class,
-			EntityHamonChargeState.class);
+			EntityHamonChargeState.class,
+			// not in 1.16: takes the breath that this tick's actions and powers drew, so after all of them
+			SunburstState.class);
 
 	static final Comparator<Class<?>> TICK_ORDER = order(TICK);
 	/** ForgeBusEventSubscriber synced and cloned the non-Stand power, the Stand power, then the utility data. */

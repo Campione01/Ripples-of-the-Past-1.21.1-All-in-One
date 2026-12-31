@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
@@ -868,27 +867,6 @@ public final class StandAfterimageRuleSmokeTest {
 			return new Above(share(hit), (float) highest / UP);
 		}
 
-		/**
-		 * The share of the skill bar's ground that the arms cover on a screen of that size.
-		 */
-		static float beforeTheSkillBar(ArmsModePlace place, List<GuardInView.Arm> arms, Screen screen) {
-			float beside = GuardInView.SIDE * screen.width / screen.height;
-			boolean[][] hit = hit(place, arms, beside, -GuardInView.SIDE);
-			int all = 0;
-			int covered = 0;
-			for (int x = 0; x < ACROSS; x++) {
-				for (int y = 0; y < UP; y++) {
-					// to the left is positive in the view, and the rows go up
-					float right = screen.width / 2F * (2 - (x + 0.5F) / ACROSS * 2);
-					float down = screen.height - (y + 0.5F) / UP * screen.height;
-					if (Arrays.stream(SKILL_BAR).noneMatch(row -> right >= row[0] && down >= row[1] && right <= row[2] && down <= row[3])) continue;
-					all++;
-					if (hit[x][y]) covered++;
-				}
-			}
-			return (float) covered / all;
-		}
-
 		static float share(boolean[][] hit) {
 			int covered = 0;
 			for (boolean[] column : hit) for (boolean at : column) if (at) covered++;
@@ -927,43 +905,6 @@ public final class StandAfterimageRuleSmokeTest {
 		}
 	}
 
-	/** The bar's rows at its default place as photographed with six skills: the mouse rows and its own; left, top, right, bottom. */
-	private static final int[][] SKILL_BAR = { { 0, 68, 83, 155 }, { 0, 168, 178, 198 } };
-
-	/** A window in GUI pixels. */
-	private record Screen(int width, int height) {
-		List<GuardInView.Part> skillBar() {
-			return Arrays.stream(SKILL_BAR).map(row -> GuardInView.Part.behind(row[0], row[1], row[2], row[3], width, height)).toList();
-		}
-	}
-
-	/** An arm that covers less of the picture than this. */
-	private static final float NOT_SEEN = 0.005F;
-
-	/** 1920 by 1200 at GUI scale 3. */
-	private static final Screen USUAL_SCREEN = new Screen(640, 400);
-
-	/** On another screen as well an arm looking up leaves the bar free and is seen, or stays where it is without a bar. */
-	private static void verifyTheBarOnOtherScreens(String what, RigAndClip rig, HumanoidArm striking, float seconds, ArmsModePlace place,
-			Map<String, Integer> counts, List<String> errors) {
-		for (Screen screen : new Screen[] { new Screen(427, 240), new Screen(960, 540) }) {
-			AfterimageArm arm = AfterimageArm.of(rig.root, armOf(rig.root, striking), null);
-			poseAsDrawn(rig.root, arm, rig.clip, AnimMolangVariables.set(place.lookXRot(), 0, 0), seconds, place, false);
-			List<GuardInView.Arm> drawn = List.of(arm.drawn());
-			List<GuardInView.Move> withoutBar = GuardInView.ofBlow(place, drawn, true, List.of());
-			List<GuardInView.Move> moves = GuardInView.ofBlow(place, drawn, true, screen.skillBar());
-			for (GuardInView.Move move : moves) arm.bringIntoView(move, 1);
-			List<GuardInView.Arm> now = List.of(arm.drawn());
-			boolean covered = Above.beforeTheSkillBar(place, now, screen) > 0;
-			boolean stays = moves.equals(withoutBar);
-			String at = what + " on " + screen + ", " + moves;
-			if (covered && !stays) errors.add("moved and still before the skill bar, " + at);
-			float seen = Above.share(Above.hit(place, now, GuardInView.SIDE, -GuardInView.SIDE));
-			if (!stays && seen < NOT_SEEN) errors.add("pushed out of the view, " + at + ", covers " + seen);
-			counts.merge(screen + (covered ? " stays before the bar" : stays ? " never before it" : " moved off it"), 1, Integer::sum);
-		}
-	}
-
 	private static final Set<String> BLOWS = Set.of("punch", "punch2", "punch3", "punch4", "punch_right", "punch_left", "attack1", "attack2",
 			"light_attack", "heavy_punch", "heavy_charged", "finisher");
 
@@ -972,7 +913,6 @@ public final class StandAfterimageRuleSmokeTest {
 		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
 				.getAsJsonObject("animations");
 		List<String> errors = new ArrayList<>();
-		Map<String, Integer> otherScreens = new TreeMap<>();
 		List<Row> rows = new ArrayList<>(List.of(SKINS));
 		rows.add(row(null, "jojo_ripples:magicians_red", "jojo_ripples:magicians_red", null));
 		rows.add(row("rotp-echoes", "rotp_echoes:echoes_act1", "rotp_echoes:echoes_act1", null));
@@ -1005,40 +945,25 @@ public final class StandAfterimageRuleSmokeTest {
 								now == 1 && needsLook);
 						poseAsDrawn(rig.root, arm, rig.clip, AnimMolangVariables.set(pitch, 0, 0), seconds, place, false);
 						if (now == 1) {
-							float overTheBar = Above.beforeTheSkillBar(place, List.of(arm.drawn()), USUAL_SCREEN);
-							for (GuardInView.Move move : GuardInView.ofBlow(place, List.of(arm.drawn()), true, USUAL_SCREEN.skillBar())) {
+							for (GuardInView.Move move : GuardInView.ofBlow(place, List.of(arm.drawn()))) {
 								arm.bringIntoView(move, 1);
 								brought++;
-								if (overTheBar > 0) {
-									float left = Above.beforeTheSkillBar(place, List.of(arm.drawn()), USUAL_SCREEN);
-									String at = row.skin + " " + name + " " + striking + " pitch " + pitch + ": covered " + overTheBar + " of the skill bar's ground, now "
-											+ left + ", " + move;
-									System.out.println("BAR " + at);
-									if (pitch <= -20 && left > 0) errors.add("before the skill bar, " + at);
-								}
-							}
-							if (pitch < 0 && Above.beforeTheSkillBar(place, List.of(arm.drawn()), USUAL_SCREEN) > 0) {
-								System.out.println("BAR " + row.skin + " " + name + " " + striking + " pitch " + pitch + ": stays before the skill bar");
 							}
 						}
 						share[now] = Above.share(Above.hit(place, List.of(arm.drawn()), GuardInView.SIDE, -GuardInView.SIDE));
-						if (now == 1 && pitch <= -20) {
-							verifyTheBarOnOtherScreens(row.skin + " " + name + " pitch " + pitch, rig, striking, seconds, place, otherScreens, errors);
-						}
 					}
 					shares.append(String.format(java.util.Locale.ROOT, " %.0f:%.1f/%.1f", pitch, share[0] * 100, share[1] * 100));
 					if (pitch == 0) level = share[1];
 					String at = row.skin + " " + name + " pitch " + pitch + ": " + share[0] + ", now " + share[1];
 					if (pitch == 0 && share[0] > 0.01F && share[1] != share[0]) errors.add("moved though it is seen, " + at);
 					// heavy ones of some rigs strike short or low, and steeply up the shoulder is behind the eye
-					if (level > 0.05F && Math.abs(pitch) <= 40 && !name.contains("heavy") && !name.equals("finisher") && share[1] < NOT_SEEN) {
+					if (level > 0.05F && Math.abs(pitch) <= 40 && !name.contains("heavy") && !name.equals("finisher") && share[1] < 0.005F) {
 						errors.add("not seen, " + at);
 					}
 				}
 				System.out.println("LOOK " + row.skin + " " + name + (needsLook ? " turned" : " itself") + shares + " brought " + brought);
 			}
 		}
-		System.out.println("SCREENS " + otherScreens);
 		check(errors.isEmpty(), "Blows out of the view: " + errors.size() + "\n" + String.join("\n", errors));
 	}
 

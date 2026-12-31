@@ -6,6 +6,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.world.FinishedChunks;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,15 +29,19 @@ public final class CreatureAim {
 
     private CreatureAim() {}
 
-    /** The first pickable entity before a block along the look line, otherwise the block or a miss. */
+    /**
+     * The first pickable entity before a block along the look line, otherwise the block or a miss: the user's look, or
+     * that of the Stand they steer ({@link ActionTargetRange#standLooker(LivingEntity)}), here and in the checks below.
+     */
     public static HitResult aim(LivingEntity user) {
-        Vec3 eye = user.getEyePosition(1.0F);
-        Vec3 look = user.getLookAngle();
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 eye = looker.getEyePosition(1.0F);
+        Vec3 look = looker.getLookAngle();
         Vec3 end = eye.add(look.scale(CreatureSquads.REACH));
-        BlockHitResult block = user.level().clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, user));
+        BlockHitResult block = user.level().clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, looker));
         Vec3 until = block.getType() == HitResult.Type.MISS ? end : block.getLocation();
-        EntityHitResult entity = ProjectileUtil.getEntityHitResult(user, eye, until,
-                user.getBoundingBox().expandTowards(look.scale(CreatureSquads.REACH)).inflate(1.0),
+        EntityHitResult entity = ProjectileUtil.getEntityHitResult(looker, eye, until,
+                looker.getBoundingBox().expandTowards(look.scale(CreatureSquads.REACH)).inflate(1.0),
                 other -> other != user && !other.isSpectator() && other.isPickable(), eye.distanceToSqr(until));
         return entity != null ? entity : block;
     }
@@ -58,7 +63,7 @@ public final class CreatureAim {
 
     /** The encoded aim, limited to an entity or a loaded block of the user's level within reach. */
     public static HitResult readAim(FriendlyByteBuf buf, LivingEntity user) {
-        Vec3 eye = user.getEyePosition(1.0F);
+        Vec3 eye = ActionTargetRange.standLooker(user).getEyePosition(1.0F);
         double reach = CHECK_REACH;
         try {
             int kind = buf != null && buf.readableBytes() > 0 ? buf.readByte() : AIM_NONE;
@@ -84,13 +89,16 @@ public final class CreatureAim {
 
     /** Whether the panel may offer this entity on the server. */
     public static boolean isPanelTarget(LivingEntity user, @Nullable Entity target) {
-        return isNearbyTarget(user, target) && user.hasLineOfSight(target);
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        return isNearbyTarget(user, target) && withinReach(target, looker.getEyePosition(1.0F)) && looker.hasLineOfSight(target);
     }
 
+    /** Whether the target is within reach of the user or of the Stand they steer. */
     @ApiStatus.Internal
     public static boolean isNearbyTarget(LivingEntity user, @Nullable Entity target) {
         return target != null && target != user && target.isAlive() && !target.isSpectator()
-                && target.level() == user.level() && withinReach(target, user.getEyePosition(1.0F));
+                && target.level() == user.level() && (withinReach(target, user.getEyePosition(1.0F))
+                        || withinReach(target, ActionTargetRange.standLooker(user).getEyePosition(1.0F)));
     }
 
     /** Recheck the surface captured when the panel opened, even if the player has since turned. */
@@ -101,7 +109,8 @@ public final class CreatureAim {
             return null;
         }
         BlockPos pos = claimed.getBlockPos();
-        Vec3 eye = user.getEyePosition(1.0F);
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 eye = looker.getEyePosition(1.0F);
         Vec3 sight = claimed.getLocation().subtract(eye);
         if (!(sight.lengthSqr() <= CHECK_REACH * CHECK_REACH) || !FinishedChunks.isReady(user.level(), pos)
                 || !user.level().getWorldBorder().isWithinBounds(pos)) {
@@ -110,7 +119,7 @@ public final class CreatureAim {
         // Trace slightly past the reported surface so a hit at a block boundary is included.
         Vec3 end = claimed.getLocation().add(sight.normalize().scale(0.001D));
         BlockHitResult actual = user.level().clip(
-                new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, user));
+                new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, looker));
         return actual.getType() == HitResult.Type.BLOCK && pos.equals(actual.getBlockPos())
                 && claimed.getDirection() == actual.getDirection() ? actual : null;
     }

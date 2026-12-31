@@ -164,8 +164,7 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 		distance += movementSpeed() * speedFactor * ownerTimeStep();
 		Vec3 origin = ownerPosition(1.0F, false);
 		// 1.16 flew beside the crosshair, past a single block under it: a deliberate difference
-		Vec3 direction = isBindEntities() ? Vec3.directionFromRotation(owner.getXRot(), owner.getYRot())
-				: directionToCrosshair(owner, origin, movementSpeed() * speedFactor * ticksLifespan());
+		Vec3 direction = directionToCrosshair(owner, origin, movementSpeed() * speedFactor * ticksLifespan());
 		Vec3 next = origin.add(direction.scale(distance));
 		Vec3 pos = position();
 		setDeltaMovement(next.subtract(pos));

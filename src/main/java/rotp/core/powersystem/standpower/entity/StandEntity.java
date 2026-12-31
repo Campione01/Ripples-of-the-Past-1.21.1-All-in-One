@@ -47,6 +47,7 @@ import rotp.core.client.ClientProxy;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.config.client.StandToggle;
 import rotp.core.core.JojoMod;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.customobjects.DamageSourceModified;
@@ -147,7 +148,6 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
@@ -3085,6 +3085,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			return;
 		}
 
+		LivingEntity looker = ActionTargetRange.standLooker(this, playerUser);
 		int standKnives = Math.min(knivesStack.getCount(), KnifeItem.MAX_KNIVES_THROW);
 		for (int i = 0; i < standKnives; i++) {
 			ItemStack projectileStack = knivesStack.copy();
@@ -3092,7 +3093,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			KnifeEntity knife = new KnifeEntity(level, playerUser, projectileStack);
 			knife.setPos(this.getX(), this.getEyeY() - 0.1, this.getZ());
 			knife.setTimeStopFlightTicks(5);
-			knife.shootFromRotation(playerUser, playerUser.getXRot(), playerUser.getYRot(), 0.0F, 1.5F, i == 0 ? 1.0F : 16.0F);
+			knife.shootFromRotation(looker, looker.getXRot(), looker.getYRot(), 0.0F, 1.5F, i == 0 ? 1.0F : 16.0F);
 			level.addFreshEntity(knife);
 		}
 
@@ -3367,10 +3368,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		LivingEntity user = getUser();
 		if (user == null || user.is(this)) return dmgAmount;
-		MobEffectInstance resistance = user.getEffect(MobEffects.DAMAGE_RESISTANCE);
-		if (resistance == null) return dmgAmount;
+		int resistance = NativeGifts.resistanceLevel(user);
+		if (resistance == 0) return dmgAmount;
 		float before = dmgAmount;
-		dmgAmount = Math.max(dmgAmount * (25 - (resistance.getAmplifier() + 1) * 5) / 25.0F, 0.0F);
+		dmgAmount = Math.max(dmgAmount * (25 - resistance * 5) / 25.0F, 0.0F);
 		float resisted = before - dmgAmount;
 		if (resisted > 0.0F && resisted < 3.4028235E37F) {
 			if (user instanceof ServerPlayer player) {

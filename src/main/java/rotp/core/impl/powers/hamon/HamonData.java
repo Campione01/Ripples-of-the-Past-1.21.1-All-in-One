@@ -23,6 +23,8 @@ import rotp.core.api.hamon.HamonEfficiencyFactors;
 import rotp.core.api.hamon.HamonForm;
 import rotp.core.api.hamon.HamonForms;
 import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.time.DailyClock;
 import rotp.core.JojoModConfig;
 import rotp.core.client.ClientProxy;
@@ -72,6 +74,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerPlayerGameMode;
@@ -86,7 +89,6 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -145,6 +147,9 @@ public class HamonData extends PlayerPowerData {
 			JojoMod.resLoc("hamon_training.movement_speed"), 0.0005D, AttributeModifier.Operation.ADD_VALUE);
 	private static final AttributeModifier BREATHING_TRAINING_SWIMMING_SPEED = new AttributeModifier(
 			JojoMod.resLoc("hamon_training.swimming_speed"), 0.01D, AttributeModifier.Operation.ADD_VALUE);
+	private static final ResourceLocation JOSEPH_RUN_AWAY = JojoMod.resLoc("joseph_run_away");
+	/** His speed outlasts the last step before somebody behind him. */
+	private static final int JOSEPH_RUN_AWAY_TICKS = 100;
 
 	static {
 		int diff = 0;
@@ -1571,9 +1576,7 @@ public class HamonData extends PlayerPowerData {
 			return;
 		}
 
-		MobEffectInstance speed = user.getEffect(MobEffects.MOVEMENT_SPEED);
-		int speedAmplifier = speed != null && speed.getDuration() > 100 ? speed.getAmplifier() + 2 : 1;
-		user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100, speedAmplifier, false, false, true));
+		NativeGifts.lend(user, JOSEPH_RUN_AWAY, NativeGift.SPEED, 2, JOSEPH_RUN_AWAY_TICKS);
 		if (!josephRunAwayActive) {
 			JojoModUtil.sayVoiceLine(user, ModSoundEvents.JOSEPH_RUN_AWAY);
 		}

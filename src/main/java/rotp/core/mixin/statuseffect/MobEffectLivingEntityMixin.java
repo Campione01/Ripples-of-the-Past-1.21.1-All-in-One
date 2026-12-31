@@ -13,6 +13,8 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
+import rotp.core.api.power.NativeGifts;
+import rotp.core.api.power.OldSaveEffects;
 import rotp.core.customobjects.StatusEffectModified;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
@@ -76,6 +78,22 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 			StandStatusOrigins.load(effect, tag);
 		}
 		return effect;
+	}
+
+	@WrapOperation(method = "readAdditionalSaveData",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;setHealth(F)V"))
+	private void jojo_ripples$rememberTheHealthOfAnOldSave(LivingEntity being, float savedHealth, Operation<Void> original) {
+		original.call(being, savedHealth);
+		if (level() != null && !level().isClientSide()) {
+			OldSaveEffects.onHealthLoaded(being, savedHealth);
+		}
+	}
+
+	@Inject(method = "tickEffects", at = @At("HEAD"))
+	private void jojo_ripples$tickNativeGifts(CallbackInfo ci) {
+		if (!level().isClientSide()) {
+			NativeGifts.tick((LivingEntity) (Object) this);
+		}
 	}
 
 	// ffs, why did they have to remove the LivingEntity parameter from MobEffect#addAttributeModifiers

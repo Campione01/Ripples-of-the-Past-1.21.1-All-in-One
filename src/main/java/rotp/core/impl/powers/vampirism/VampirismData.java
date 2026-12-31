@@ -7,6 +7,7 @@ import java.util.Map;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.power.NativeGift;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -49,9 +50,8 @@ public class VampirismData extends PlayerPowerData {
 			new double[] { 0.0D, 0.0D, 1.0D / 2400.0D, 1.0D / 1200.0D, 1.0D / 600.0D };
 	private static final int LAST_BLOOD_LEVEL_UNKNOWN = -999;
 	private static final int READY_TO_CURE_HINT_INTERVAL_TICKS = 600;
+	/** The signs of the cure's last stage. */
 	private static final List<Holder<MobEffect>> PASSIVE_EFFECTS = List.of(
-			MobEffects.HEALTH_BOOST, MobEffects.REGENERATION, MobEffects.DAMAGE_BOOST,
-			MobEffects.MOVEMENT_SPEED, MobEffects.DIG_SPEED, MobEffects.JUMP, MobEffects.NIGHT_VISION,
 			MobEffects.MOVEMENT_SLOWDOWN, MobEffects.DIG_SLOWDOWN, MobEffects.WEAKNESS, MobEffects.BLINDNESS);
 
 	private float bloodLevel;
@@ -617,45 +617,28 @@ public class VampirismData extends PlayerPowerData {
 
 	// by the current blood level and curing stage
 	@Override
-	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
-		int difficultyId = getDifficultyId(user);
-		int bloodLevel = bloodLevel(user);
+	protected int nativeGiftLevel(LivingEntity user, NativeGift gift) {
 		int curingStage = getCuringStage(user);
-		if (curingStage > 0) {
-			if (curingStage >= 3) {
-				bloodLevel = -1;
-			}
-			else {
-				bloodLevel -= curingStage;
-			}
-		}
-		int harmfulAmp = curingStage >= 4 ? 3 - difficultyId : -1;
-		if (effect.is(MobEffects.HEALTH_BOOST)) {
-			return difficultyId * (curingStage > 0 ? 5 - curingStage * 2 : 5) - 1;
-		}
-		if (effect.is(MobEffects.REGENERATION)) {
-			return Math.min(bloodLevel - 2, 4);
-		}
-		if (effect.is(MobEffects.DAMAGE_BOOST)) {
-			return bloodLevel - 5;
-		}
-		if (effect.is(MobEffects.MOVEMENT_SPEED) || effect.is(MobEffects.DIG_SPEED) || effect.is(MobEffects.JUMP)) {
-			return bloodLevel - 4;
-		}
-		if (effect.is(MobEffects.NIGHT_VISION)) {
-			return 0;
-		}
+		int bloodLevel = curingStage >= 3 ? -1 : bloodLevel(user) - curingStage;
+		return switch (gift) {
+			case NIGHT_VISION -> 1;
+			case HEALTH -> getDifficultyId(user) * (curingStage > 0 ? 5 - curingStage * 2 : 5);
+			case HEALING -> Math.min(bloodLevel - 1, 5);
+			case STRENGTH -> bloodLevel - 4;
+			case SPEED, HASTE, JUMP -> bloodLevel - 3;
+			default -> 0;
+		};
+	}
+
+	@Override
+	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
+		int curingStage = getCuringStage(user);
 		if (effect.is(MobEffects.MOVEMENT_SLOWDOWN) || effect.is(MobEffects.DIG_SLOWDOWN) || effect.is(MobEffects.WEAKNESS)) {
-			return harmfulAmp;
+			return curingStage >= 4 ? 3 - getDifficultyId(user) : -1;
 		}
 		if (effect.is(MobEffects.BLINDNESS)) {
 			return curingStage >= 4 ? 0 : -1;
 		}
 		return -1;
-	}
-
-	/** {@link PassiveEffects#isKept}, which answers for every held power. */
-	public static boolean isKeptPassiveEffect(LivingEntity user, MobEffectInstance instance) {
-		return PassiveEffects.isKept(user, instance);
 	}
 }

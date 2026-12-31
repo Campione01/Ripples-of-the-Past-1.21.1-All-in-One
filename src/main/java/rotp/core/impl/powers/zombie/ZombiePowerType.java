@@ -5,6 +5,8 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import static rotp.core.core.JojoRegistries.ABILITY_TYPES;
 import static rotp.core.init.power.ModPlayerPowers.PLAYER_POWERS;
 
+import rotp.core.api.power.NightVisionAbility;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityType;
@@ -38,6 +40,7 @@ public class ZombiePowerType extends PlayerPowerType<ZombieData> {
 					.addAbility("zombie_claw_lacerate", ZOMBIE_CLAW_LACERATE, ZombiePowerType::combat)
 					.addAbility("zombie_devour", ZOMBIE_DEVOUR, ZombiePowerType::combat)
 					.addAbility("zombie_disguise", ZOMBIE_DISGUISE, ZombiePowerType::utility)
+					.addAbility(NightVisionAbility.NAME, ModPlayerPowers.NIGHT_VISION, ZombiePowerType::utility)
 					.makeControlScheme("default")
 						.makeMovesetGroup("moveset_default_group", new InputUseVanillaMapping("jojo_ripples.key.non_stand_mode"))
 							.bind("zombie_claw_lacerate", InputMethod.CLICK, InputKey.LMB)
@@ -47,6 +50,7 @@ public class ZombiePowerType extends PlayerPowerType<ZombieData> {
 							.addToHotbar("zombie_claw_lacerate", 0, InputMethod.CLICK)
 							.addToHotbar("zombie_devour", 0, InputMethod.HOLD)
 							.addToHotbar("zombie_disguise", 0, InputMethod.HOLD)
+							.addToHotbar(NightVisionAbility.NAME, 0, InputMethod.CLICK)
 					.finalizeControlScheme()));
 
 	

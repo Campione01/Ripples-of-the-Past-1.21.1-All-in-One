@@ -2,6 +2,8 @@ package rotp.core.gametest;
 
 import java.util.Optional;
 
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
@@ -25,13 +27,10 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.effect.MobEffect;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
@@ -51,7 +50,7 @@ public final class PlayerPowerPairsGameTests {
 	private PlayerPowerPairsGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
-	public static void ofEachHiddenEffectTheHighestCounts(GameTestHelper helper) {
+	public static void ofEachNativeGiftTheHighestCounts(GameTestHelper helper) {
 		MinecraftServer server = helper.getLevel().getServer();
 		Difficulty before = helper.getLevel().getDifficulty();
 		Player user = user(helper);
@@ -63,33 +62,36 @@ public final class PlayerPowerPairsGameTests {
 			BloodEconomy blood = VampirismState.get(user).blood();
 			blood.setCurrent(blood.max());
 			power.tick();
-			int vampireHealth = level(user, MobEffects.HEALTH_BOOST);
-			int vampireRegeneration = level(user, MobEffects.REGENERATION);
-			helper.assertTrue(vampireHealth == 14 && vampireRegeneration > 1, "a full vampire on hard has health boost "
-					+ vampireHealth + " and regeneration " + vampireRegeneration);
+			float human = 20.0F;
+			int vampireHealing = NativeGifts.level(user, NativeGift.HEALING);
+			helper.assertTrue(user.getMaxHealth() == human + 60.0F && vampireHealing > 2, "a full vampire on hard has "
+					+ user.getMaxHealth() + " health at most and heals at level " + vampireHealing);
 
 			power.givePower(ModPlayerPowers.ZOMBIE.get());
+			helper.assertTrue(user.getMaxHealth() == human + 60.0F, "a zombie's health counts beside the vampire's: " + user.getMaxHealth());
 			power.givePower(ModPlayerPowers.PILLAR_MAN.get());
 			power.tick();
-			helper.assertTrue(level(user, MobEffects.HEALTH_BOOST) == vampireHealth && level(user, MobEffects.NIGHT_VISION) == 0
-					&& level(user, MobEffects.REGENERATION) == vampireRegeneration,
-					"beside the vampire a zombie or a Pillar Man of the first stage took " + user.getActiveEffects());
 			PillarmanData pillarMan = PlayerPower.getPowerData(user, ModPlayerPowers.PILLAR_MAN).orElseThrow();
 			pillarMan.setEvolutionStage(2, user);
 			power.tick();
-			helper.assertTrue(level(user, MobEffects.REGENERATION) == vampireRegeneration, "the Pillar Man's weaker regeneration counts");
+			// the Pillar Man's own health is no such gift and has always come on top
+			helper.assertTrue(user.getMaxHealth() == human + 60.0F + 40.0F, "beside the vampire a Pillar Man has " + user.getMaxHealth());
+			helper.assertTrue(NativeGifts.seesInTheDark(user) && NativeGifts.level(user, NativeGift.HEALING) == vampireHealing,
+					"beside the vampire the Pillar Man heals at level " + NativeGifts.level(user, NativeGift.HEALING));
 
 			power.takePower(ModPlayerPowers.VAMPIRISM.get());
-			helper.assertTrue(level(user, MobEffects.HEALTH_BOOST) == 6 && level(user, MobEffects.NIGHT_VISION) == 0
-					&& level(user, MobEffects.REGENERATION) == 1, "the cured vampire took the others' effects along: " + user.getActiveEffects());
+			helper.assertTrue(user.getMaxHealth() == human + 28.0F + 40.0F && NativeGifts.seesInTheDark(user)
+					&& NativeGifts.level(user, NativeGift.HEALING) == 2, "the cured vampire took the others' gifts along: "
+					+ user.getMaxHealth() + " health, healing " + NativeGifts.level(user, NativeGift.HEALING));
 			user.removeEffectsCuredBy(EffectCures.MILK);
-			helper.assertTrue(level(user, MobEffects.HEALTH_BOOST) == 6 && level(user, MobEffects.REGENERATION) == 1,
-					"milk took " + user.getActiveEffects());
+			helper.assertTrue(user.getMaxHealth() == human + 28.0F + 40.0F && NativeGifts.level(user, NativeGift.HEALING) == 2,
+					"milk left " + user.getMaxHealth() + " health");
 			power.takePower(ModPlayerPowers.ZOMBIE.get());
-			helper.assertTrue(level(user, MobEffects.HEALTH_BOOST) == -1 && level(user, MobEffects.NIGHT_VISION) == 0,
-					"the zombie's effects outlast it: " + user.getActiveEffects());
+			helper.assertTrue(user.getMaxHealth() == human + 40.0F && NativeGifts.seesInTheDark(user),
+					"the zombie's gifts outlast it: " + user.getMaxHealth() + " health");
 			power.setPowerType(null);
-			helper.assertTrue(user.getActiveEffects().isEmpty(), "left after the last power: " + user.getActiveEffects());
+			helper.assertTrue(user.getActiveEffects().isEmpty() && user.getMaxHealth() == human && !NativeGifts.seesInTheDark(user),
+					"left after the last power: " + user.getActiveEffects() + ", " + user.getMaxHealth() + " health");
 			helper.succeed();
 		}
 		finally {
@@ -264,11 +266,6 @@ public final class PlayerPowerPairsGameTests {
 
 	private static PowerCondition condition(PlayerPowerType<?> type) {
 		return new PowerCondition(Optional.empty(), new PowerTypeCondition(false, Optional.of(type.getId())), Optional.empty());
-	}
-
-	private static int level(Player user, Holder<MobEffect> effect) {
-		MobEffectInstance instance = user.getEffect(effect);
-		return instance != null ? instance.getAmplifier() : -1;
 	}
 
 	private static Player user(GameTestHelper helper) {

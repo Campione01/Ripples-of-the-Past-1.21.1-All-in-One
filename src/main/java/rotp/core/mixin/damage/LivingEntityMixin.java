@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import rotp.core.JojoModLivingVariables;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import net.minecraft.core.Holder;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -27,6 +29,9 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -153,6 +158,29 @@ public abstract class LivingEntityMixin extends Entity {
 	}
 	
 	
+	@WrapOperation(method = "hurt", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/LivingEntity;hasEffect(Lnet/minecraft/core/Holder;)Z"))
+	private boolean jojo_ripples$nativeFireProof(LivingEntity entity, Holder<MobEffect> effect, Operation<Boolean> original) {
+		return original.call(entity, effect)
+				|| effect.is(MobEffects.FIRE_RESISTANCE) && NativeGifts.level(entity, NativeGift.FIRE_PROOF) > 0;
+	}
+
+	@WrapOperation(method = "getDamageAfterMagicAbsorb", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/LivingEntity;hasEffect(Lnet/minecraft/core/Holder;)Z"))
+	private boolean jojo_ripples$nativeResistance(LivingEntity entity, Holder<MobEffect> effect, Operation<Boolean> original) {
+		return original.call(entity, effect)
+				|| effect.is(MobEffects.DAMAGE_RESISTANCE) && NativeGifts.level(entity, NativeGift.RESISTANCE) > 0;
+	}
+
+	// of the potion's level and the native one the higher, never both; without a potion there is no instance to ask
+	@WrapOperation(method = "getDamageAfterMagicAbsorb", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/effect/MobEffectInstance;getAmplifier()I"))
+	private int jojo_ripples$strongerResistance(@Nullable MobEffectInstance potion, Operation<Integer> original) {
+		int nativeAmplifier = NativeGifts.level((LivingEntity) (Entity) this, NativeGift.RESISTANCE) - 1;
+		return potion != null ? Math.max(original.call(potion), nativeAmplifier) : nativeAmplifier;
+	}
+
+
 	protected int jojo_ripples$armorBreakCooldown;
 	@WrapWithCondition(method = "getDamageAfterArmorAbsorb", at = @At(
 			value = "INVOKE", 

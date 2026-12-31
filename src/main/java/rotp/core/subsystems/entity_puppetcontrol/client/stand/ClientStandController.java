@@ -14,6 +14,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_externalcontainer._stand.input.ClientStandItemInputs;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringUserBody;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -64,7 +65,11 @@ public class ClientStandController extends ClientEntityController {
 	public void onUnset() {
 		NeoForge.EVENT_BUS.unregister(this);
 		// Do not leave a walking Stand jumping once control ends.
-		((StandEntity) entityAsLiving).manualControlJump(false);
+		StandEntity stand = (StandEntity) entityAsLiving;
+		stand.manualControlJump(false);
+		if (mc.player != null && stand.getUser() == mc.player) {
+			SteeringUserBody.comeBack(mc.player);
+		}
 		publishControllerBinding(false);
 	}
 

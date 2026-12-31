@@ -68,14 +68,9 @@ public final class ArmsModePose {
 		return isGuard() && clip != null && !clip.armFollowsLook(HumanoidArm.LEFT) && !clip.armFollowsLook(HumanoidArm.RIGHT);
 	}
 
-	/** Whether it was another move, a blow or a skill. */
-	public boolean isBlow() {
-		return kept && move == Move.OTHER;
-	}
-
-	/** Whether it was one of those, from the end of its windup on: its arms have to be seen then. */
+	/** Whether it was another move, a blow or a skill, from the end of its windup on: its arms have to be seen then. */
 	public boolean hasStruck() {
-		return isBlow() && hasStruck;
+		return kept && move == Move.OTHER && hasStruck;
 	}
 
 	/** Whether it was a barrage, whose clip turns the arms after the look in its own way. */
