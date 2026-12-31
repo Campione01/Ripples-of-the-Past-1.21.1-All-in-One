@@ -2427,6 +2427,7 @@
   "jojo.config.plantSpreadRate": "Ausbreitungstempo der Pflanzen",
   "jojo.config.bannedStands": "Gesperrte Stands",
   "jojo.config.bannedStands.tooltip": "Liste von Stands, die aus dem Pool von Pfeilen, \"/stand random\" und \"/standdisc random\" ausgeschlossen sind.",
+  "jojo.config.playerArrowPoolBlacklist": "Sperrliste für Spielerpfeile",
   "jojo.config.uniquePlayerStands": "Ein Halter pro Stand",
   "jojo.config.mobsAvoidPlayerStands": "Mobs meiden Spieler-Stands",
   "jojo.config.multiplayerMode": "Mehrspieler für Ein-Halter-Regel",

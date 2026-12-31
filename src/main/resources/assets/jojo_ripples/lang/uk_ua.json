@@ -628,6 +628,7 @@
   "jojo.config.arrowDurabilityBeetle.tooltip": "Міцність Стріл-жуків, що трапляються в пустельних храмах.",
   "jojo.config.bannedStands": "Заборонені Станди",
   "jojo.config.bannedStands.tooltip": "Список Стандів, виключених із пулу, яким користуються Стріли, «/stand random» і «/standdisc random».",
+  "jojo.config.playerArrowPoolBlacklist": "Чорний список Стріл для гравців",
   "jojo.config.uniquePlayerStands": "Один власник на Станд",
   "jojo.config.mobsAvoidPlayerStands": "Моби оминають Станди гравців",
   "jojo.config.multiplayerMode": "Коли гра мережева",

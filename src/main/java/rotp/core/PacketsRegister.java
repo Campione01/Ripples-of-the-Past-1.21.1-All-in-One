@@ -198,7 +198,7 @@ public class PacketsRegister {
 	// 41: a steered creature's keys come with every step and its buttons are commands of their own; serverbound
 	// steered_player_keys and held_player_keys, clientbound steered_body_rest and the held_player_state attachment (a mind
 	// in a player's body); Hierophant Green's puppet effect syncs how firmly it holds on.
-	// 42: the synced common config carries soulAscensionSkip; clsoulskip lets a dead player go on before their soul's end,
+	// 42: the synced common config carries soulAscensionSkip and playerArrowPoolBlacklist; clsoulskip lets a dead player go on before their soul's end,
 	// and a soul let go spawns with its player's profile and size. Serverbound cl_hamon_bar (the Hamon bar is open); the Hamon
 	// tracking sync carries it with the ticks left of the aura after a technique, a Hamon charge its spark.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
