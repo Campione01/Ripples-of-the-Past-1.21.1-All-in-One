@@ -291,6 +291,8 @@ public class VanillaKeybinds {
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 		boolean hasBody = hasPower(PowerClass.STAND) && !(standPower.getPowerType() instanceof NoSummonStandType);
 		if (withVariation && hasBody) {
+			// the Stand's bar may stay the shown one, with other rows
+			SkillBarHiding.show();
 			if (!inputHandler.switchArmsMode()) {
 				return;
 			}

@@ -234,6 +234,7 @@ public final class BarSelectionWheelGameTests {
 						&& (field.getOpcode() == Opcodes.PUTFIELD || field.getOpcode() == Opcodes.PUTSTATIC)),
 				"Hiding the bar changes which bar is open or what the keys do");
 		helper.assertTrue(calls(CHOICES, "choose", call -> is(call, HIDING, "show")), "A choice on the wheel leaves the bar hidden");
+		helper.assertTrue(calls(KEYBINDS, "onSummonKey", call -> is(call, HIDING, "show")), "The arms' mode leaves the bar hidden");
 		helper.succeed();
 	}
 
