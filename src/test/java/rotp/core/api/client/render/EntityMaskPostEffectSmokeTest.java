@@ -632,6 +632,25 @@ public final class EntityMaskPostEffectSmokeTest {
 						+ ":mask.getColorTextureId());")
 						&& source.contains("ROUGH_OUTLINE_FIELD.release();OUTLINE_FIELD.release();maskTargetWidth=-1;"),
 				"the composite does not get the outline, or its textures outlive the other targets");
+		check(source.contains("RenderTargetpicture=context.sceneColour()!=null?context.sceneColour():mask;"
+						+ "shader.setSampler(\"uSceneColorTex\",picture.getColorTextureId());")
+						&& source.contains("pack!=null?pack.framebuffer():main.frameBufferId")
+						&& source.contains("sceneColour.destroyBuffers();sceneColour=null;"),
+				"the composite does not get the picture so far, not the pack's, or it is never given back");
+		check(source.contains("if(compositeIntoWorld!=null&&compositeIntoWorld.entityLayer()){"
+						+ "layOverScene(context,main,compositeIntoWorld.target());}")
+						&& source.contains("RenderTargetscene=layerInPicture?context.sceneColour():context.sceneTarget();"),
+				"under Fabulous the picture so far has no Stands, or its depth none: an effect would be drawn over them");
+		// Under a pack a Stand is not in the picture before its own late composite, and the frame's last one must not stay queued.
+		check(source.contains("(standsComeLater&&request.overStands()?later:now).add(request);")
+						&& source.contains("FrameOverStandsframe=frameOverStands;frameOverStands=null;if(frame!=null){")
+						&& compact(read(root.resolve("src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java")))
+								.contains("publicvoidcompositeIfPending(){if(usedThisFrame){compositeAndReset(null);}"
+										+ "EntityMaskPostEffect.afterStands();}"),
+				"an effect that draws a Stand anew comes before the Stand is in the picture");
+		check(source.contains("restingAuraTarget=auraTarget;")
+						&& source.contains("restingAuraTarget.destroyBuffers();restingAuraTarget=null;"),
+				"two effects of different scales have the aura target made anew in every frame, or one of the two is never given back");
 		String shaders = compact(read(root.resolve("src/main/java/rotp/core/client/shader/ModShaders.java")));
 		check(shaders.contains("loadPrivateTargetCoreShader(event,JojoMod.resLoc(\"mask_outline\"),"
 						+ "DefaultVertexFormat.POSITION_TEX,"),
@@ -759,7 +778,7 @@ public final class EntityMaskPostEffectSmokeTest {
 				&& compactSource.contains("renderGroupMaskGeometry(minecraft,event,requests);}")
 				&& compactSource.contains("finally{try{RenderSystem.setProjectionMatrix(projection,sorting);}")
 				&& compactSource.contains("finally{modelView.popMatrix();RenderSystem.applyModelViewMatrix();}")
-				&& compactSource.contains("projectEntityScale(prepared,event,maskModelView,")
+				&& compactSource.contains("box=drawnBox(prepared);}ProjectedScaleprojected=projectScale(box,event,maskModelView,")
 				&& compactSource.contains("MASK_EXTENT.begin(maskModelView,event.getProjectionMatrix());renderGroupMask(")
 				&& compactSource.contains("publicvoiddraw(MeshDatamesh){MASK_EXTENT.add(mesh);super.draw(mesh);}")
 				&& compactSource.contains("returnnewMaskRedirectRenderType(RenderType.create(")

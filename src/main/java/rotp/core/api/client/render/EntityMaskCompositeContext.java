@@ -3,9 +3,12 @@ package rotp.core.api.client.render;
 import java.util.List;
 import java.util.Objects;
 
+import javax.annotation.Nullable;
+
 import com.mojang.blaze3d.pipeline.RenderTarget;
 
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -39,6 +42,7 @@ public final class EntityMaskCompositeContext {
 	private final EntityMaskPostEffect.DepthRange depthRange;
 	private final float reach;
 	private int outlineTexture;
+	@Nullable private RenderTarget sceneColour;
 	private boolean drewComposite;
 
 	EntityMaskCompositeContext(
@@ -88,10 +92,12 @@ public final class EntityMaskCompositeContext {
 		return groupKey;
 	}
 
+	/** Empty for a group of {@link MaskSubject}s alone. */
 	public List<Entity> entities() {
 		return entities;
 	}
 
+	/** The first of {@link #entities}, of which there must be one. */
 	public Entity primaryEntity() {
 		return entities.get(0);
 	}
@@ -193,6 +199,50 @@ public final class EntityMaskCompositeContext {
 	 */
 	public boolean roughOutlinePays(int readsSaved) {
 		return EntityMaskPostEffect.roughOutlinePays(this, readsSaved);
+	}
+
+	/**
+	 * Copies the picture as it is before this effect, for a shader that draws the entities anew out of it: without a shader pack
+	 * the world up to its translucent terrain, with the Stands in it; with one the pack's finished image, over which the Stands
+	 * are drawn later (see {@link EntityMaskPostEffect#queueOverStands}). The shader that {@link #draw} draws after it reads it
+	 * from {@code uSceneColorTex}, which is filtered and whose pixels are the mask's, and in {@code uSceneDepthTex} the depth of
+	 * the same picture; only the group's part of the screen, with its reach, holds this frame. Another group's effect is not in
+	 * it. Client, render thread, in the compositor.
+	 */
+	public void copyScene() {
+		sceneColour = EntityMaskPostEffect.copyScene(this);
+	}
+
+	/**
+	 * What a group is drawn anew from, for small passes of a module's own before its {@link #draw}. The textures are the core's:
+	 * only to be read, and only until the compositor returns.
+	 *
+	 * @param groupDepth   the depth of the group alone, 1 where it is not
+	 * @param sceneDepth   the depth of the picture, the group in it
+	 * @param sceneColor   {@link #copyScene}'s picture
+	 * @param width        of the three, in pixels, as {@code height}
+	 * @param left         with {@code bottom}, the first pixel of the group's part of the screen, its reach in it
+	 * @param right        with {@code top}, the pixel after its last
+	 * @param near         a depth d lies near / ((1 - d) + d x nearOverFar) blocks before the eye
+	 */
+	public record Sources(int groupDepth, int sceneDepth, int sceneColor, int width, int height,
+			int left, int bottom, int right, int top, float near, float nearOverFar) {}
+
+	/** After {@link #copyScene}. The caller gives back the drawing state its passes change. Client, render thread, in the compositor. */
+	public Sources sources() {
+		RenderTarget picture = Objects.requireNonNull(sceneColour, "copyScene comes first");
+		int width = maskTarget.viewWidth;
+		int height = maskTarget.viewHeight;
+		return new Sources(maskTarget.getDepthTextureId(), EntityMaskPostEffect.sceneDepthTexture(this),
+				picture.getColorTextureId(), width, height,
+				Mth.floor(minU * width), Mth.floor(minV * height), Mth.ceil(maxU * width), Mth.ceil(maxV * height),
+				depthRange.near(), depthRange.nearOverFar());
+	}
+
+	/** Null where {@link #copyScene} was not called. */
+	@Nullable
+	RenderTarget sceneColour() {
+		return sceneColour;
 	}
 
 	/** 0 where neither {@link #findOutline} nor {@link #findRoughOutline} was called. */
