@@ -917,9 +917,12 @@ public class PowerHud {
 		@Override
 		public void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			if (standPower == null || !standPower.usesResolve()) {
+				return;
+			}
 			float partialTick = ClientUtil.partialTick(deltaTracker, false);
 			Minecraft mc = Minecraft.getInstance();
-			
+
 			int x = getX();
 			int y = getY();
 			int width = getWidth();
@@ -1069,7 +1072,10 @@ public class PowerHud {
 		@Override
 		protected void checkTooltip(double mouseX, double mouseY, DeltaTracker deltaTracker) {
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-			
+			if (standPower == null || !standPower.usesResolve()) {
+				return;
+			}
+
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
 			if (playerPower != null && playerPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
 				this.tooltip.set(this.tooltipVampire);
@@ -1260,7 +1266,10 @@ public class PowerHud {
 				renderClassic(guiGraphics, deltaTracker);
 				return;
 			}
-			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			StandPower standPower = drawnPower();
+			if (standPower == null) {
+				return;
+			}
 			if (!flow.started()) {
 				// a Stand of this very frame
 				tickMotion();
@@ -1276,9 +1285,19 @@ public class PowerHud {
 					standPower.getStamina(), standPower.getMaxStamina(), numberAlpha);
 		}
 
+		/** The power whose stamina is drawn; null once its Stand is gone, which a tick since shouldRender can have done. */
+		@Nullable
+		static StandPower drawnPower() {
+			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			return standPower != null && standPower.usesStamina() ? standPower : null;
+		}
+
 		// ROTP's bar: dimmed in resolve mode, the low stamina flash a red box over the fill under the scale
 		private void renderClassic(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
-			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			StandPower standPower = drawnPower();
+			if (standPower == null) {
+				return;
+			}
 			float staminaRatio = standPower.getStaminaRatio(ClientUtil.partialTick(deltaTracker, false));
 			int x = getX() + 8;
 			int y = getY();
@@ -1301,8 +1320,11 @@ public class PowerHud {
 
 		@Override
 		protected void checkTooltip(double mouseX, double mouseY, DeltaTracker deltaTracker) {
-			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-			
+			StandPower standPower = drawnPower();
+			if (standPower == null) {
+				return;
+			}
+
 			if (ResolveModeEffect.getResolveEffectLvl(Minecraft.getInstance().player) >= 0) {
 				this.tooltip.set(this.tooltipResolve);
 			}
@@ -1917,6 +1939,9 @@ public class PowerHud {
 		public void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			Minecraft mc = Minecraft.getInstance();
 			StandEntity stand = ClientGlobals.playerStandEntity;
+			if (stand == null) {
+				return;
+			}
 			float partialTick = ClientUtil.partialTick(deltaTracker, false);
 			float finisher = stand.getFinisherMeter(partialTick);
 			
@@ -2173,8 +2198,12 @@ public class PowerHud {
 		@Override
 		public void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			StandEntity stand = ClientGlobals.playerStandEntity;
+			LivingEntity user = stand != null ? stand.getUser() : null;
+			if (user == null) {
+				return;
+			}
 			// 1.16 ActionsOverlayGui: stand.distanceTo(player), the measure the strength decay takes
-			double distance = stand.distanceTo(stand.getUser());
+			double distance = stand.distanceTo(user);
 			double damageFactor = stand.rangeEfficiency;
 			Font font = Minecraft.getInstance().font;
 
