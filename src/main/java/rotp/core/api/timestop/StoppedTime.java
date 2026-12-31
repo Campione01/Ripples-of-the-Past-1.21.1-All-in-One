@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ChunkPos;
 
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.timestop.TimeStopState;
@@ -34,6 +35,12 @@ public final class StoppedTime {
 		return state != null && state.isTimeStopped(entity);
 	}
 
+	/** The same of a place, for blocks that act out of a tick of the whole level. */
+	public static boolean isStillAt(ServerLevel level, ChunkPos chunk) {
+		TimeStopState state = running(level);
+		return state != null && state.isTimeStopped(chunk);
+	}
+
 	/**
 	 * Whether a stop holds this user. What their power does by itself as something happens to them or to a trap of theirs
 	 * (an answer to a blow, harm passed on, a trap sprung) rests until time resumes; false for no user.
@@ -45,9 +52,11 @@ public final class StoppedTime {
 
 	@Nullable
 	private static TimeStopState running(Entity entity) {
-		if (!(entity.level() instanceof ServerLevel level)) {
-			return null;
-		}
+		return entity.level() instanceof ServerLevel level ? running(level) : null;
+	}
+
+	@Nullable
+	private static TimeStopState running(ServerLevel level) {
 		var key = ModDataAttachmentTypes.TIME_STOP.get();
 		if (!level.hasData(key)) {
 			return null;

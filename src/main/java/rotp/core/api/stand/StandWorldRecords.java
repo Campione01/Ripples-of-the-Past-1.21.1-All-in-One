@@ -24,6 +24,7 @@ import rotp.core.config.editor.ConfigChoices;
 import rotp.core.config.editor.ConfigEditResult;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.uniqueness.AppearedStandsData;
 
 /**
  * Views of world data in the server settings editor. Each insertion has its own stable stand#UUID, so that a page opened
@@ -32,6 +33,8 @@ import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
  */
 public final class StandWorldRecords {
 	public static final String DISCS = "Stand settings.Stand uniqueness.discRecords";
+	/** The list of {@link AppearedStands}. */
+	public static final String APPEARED = "Stand settings.Stand uniqueness.appearedStands";
 	private static final String REMOVE = "-";
 	private static final String ADD = "+";
 	private record Source(String label, Function<MinecraftServer, List<String>> read, BiConsumer<MinecraftServer, String> remove,
@@ -41,6 +44,9 @@ public final class StandWorldRecords {
 	static {
 		register(DISCS, "jojo.config.discRecords", server -> StandHolders.get(server).discRecords(),
 				(server, record) -> StandHolders.get(server).removeDiscRecord(record));
+		register(APPEARED, "jojo.config.appearedStands", server -> AppearedStandsData.get(server).records(),
+				(server, record) -> AppearedStandsData.get(server).removeRecord(record), ConfigChoices.allStands(),
+				(server, stand) -> AppearedStands.add(server, ResourceLocation.parse(stand)));
 	}
 
 	private StandWorldRecords() {}

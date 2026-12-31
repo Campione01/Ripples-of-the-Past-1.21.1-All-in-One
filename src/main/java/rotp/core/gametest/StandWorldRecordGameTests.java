@@ -1,16 +1,21 @@
 package rotp.core.gametest;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import com.google.gson.JsonArray;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandWorldRecords;
+import rotp.core.config.editor.ConfigChoices;
 import rotp.core.config.editor.ConfigEditResult;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.client.ClassicConfigLayout;
@@ -18,6 +23,7 @@ import rotp.core.config.editor.client.ConfigChecklist;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.uniqueness.AppearedStandsData;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -66,5 +72,68 @@ public final class StandWorldRecordGameTests {
 			holders.takeFromDisc(later, stand);
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "appeared_stand_settings")
+	public static void theListOfAppearedStandsIsAddedToAndShortenedByHand(GameTestHelper helper) {
+		var server = helper.getLevel().getServer();
+		var storage = server.overworld().getDataStorage();
+		var before = AppearedStandsData.get(server);
+		var stand = JojoMod.resLoc("crazy_diamond");
+		try {
+			storage.set(AppearedStandsData.FILE_NAME, new AppearedStandsData());
+			ConfigEntry empty = appeared(server);
+			ConfigChoices.Choice offered = empty.listChoices().stream().filter(choice -> choice.id().equals(stand.toString()))
+					.findFirst().orElseThrow();
+			helper.assertTrue(ConfigWidgetRules.sections(ConfigEntry.Side.SERVER, List.of(empty)).getFirst().id().equals("uniqueness")
+					&& empty.value().getAsJsonArray().isEmpty() && offered.icon() == ConfigChoices.IconKind.STAND
+					&& "stand.jojo_ripples.crazy_diamond".equals(offered.translationKey()),
+					"The empty list does not offer the Stands by name and look: " + offered);
+			JsonArray adding = toggled(empty, stand.toString());
+			helper.assertTrue(StandWorldRecords.edit(server, empty.key(), adding).status() == ConfigEditResult.Status.OK
+					&& AppearedStands.listed(server).equals(Set.of(stand)), "The Stand ticked on the page is not listed");
+			ConfigEntry first = appeared(server);
+			String row = first.value().getAsJsonArray().get(0).getAsString();
+			helper.assertTrue(StandWorldRecords.edit(server, empty.key(), adding).status() == ConfigEditResult.Status.OK
+					&& appeared(server).value().equals(first.value()), "A page from before the Stand was added has written over its row");
+
+			var page = new ConfigChecklist(StandWorldRecords.withRows(empty, first.value().getAsJsonArray()));
+			var shown = page.items().getFirst();
+			helper.assertTrue(page.items().size() == empty.listChoices().size() && page.isTicked(row) && shown.id().equals(row)
+					&& page.shownId(shown).equals(stand.toString()) && offered.translationKey().equals(shown.translationKey()),
+					"After an edit the page does not show the row by its Stand, ticked and once: " + shown);
+			JsonArray nonsense = toggled(first, row);
+			nonsense.add("+no_such_mod:no_such_stand");
+			helper.assertTrue(StandWorldRecords.edit(server, empty.key(), nonsense).status() == ConfigEditResult.Status.INVALID_VALUE
+					&& appeared(server).value().equals(first.value()), "Half of a refused change was made");
+
+			helper.assertTrue(!AppearedStands.isNeverAgain(server, stand) && AppearedStands.neverAgain(server, stand)
+					&& !AppearedStands.neverAgain(server, stand), "It is not told once that the Stand never comes again");
+			StandWorldRecords.edit(server, first.key(), toggled(first, row));
+			var registries = helper.getLevel().registryAccess();
+			storage.set(AppearedStandsData.FILE_NAME,
+					AppearedStandsData.load(AppearedStandsData.get(server).save(new CompoundTag(), registries), registries));
+			helper.assertTrue(AppearedStands.isNeverAgain(server, stand), "A page from before it was erased, or a save, took it off");
+			ConfigEntry now = appeared(server);
+			StandWorldRecords.edit(server, now.key(), toggled(now, now.value().getAsJsonArray().get(0).getAsString()));
+			helper.assertTrue(AppearedStands.listed(server).isEmpty() && !AppearedStands.isNeverAgain(server, stand),
+					"The operator cannot take it off");
+		}
+		finally {
+			storage.set(AppearedStandsData.FILE_NAME, before);
+		}
+		helper.succeed();
+	}
+
+	private static ConfigEntry appeared(MinecraftServer server) {
+		return StandWorldRecords.entries(server).stream().filter(entry -> entry.key().equals(StandWorldRecords.APPEARED))
+				.findFirst().orElseThrow();
+	}
+
+	/** What the settings page sends when this item of the page is ticked or unticked. */
+	private static JsonArray toggled(ConfigEntry page, String item) {
+		var checklist = new ConfigChecklist(page);
+		checklist.toggle(item);
+		return StandWorldRecords.edits(page, checklist.value());
 	}
 }

@@ -2,142 +2,114 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
 
-import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.GameType;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.core.JojoMod;
-import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
-import rotp.core.impl.powers.vampirism.VampirismData;
-import rotp.core.impl.powers.vampirism.VampirismPowerType;
-import rotp.core.impl.powers.vampirism.abilities.VampirismHamonSuicideAbility;
+import rotp.core.impl.powers.hamon.sunburst.SunburstBody;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState.Course;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
-import rotp.core.init.power.ModPlayerPowers;
-import rotp.core.powersystem.PowerClass;
-import rotp.core.powersystem.ability.Ability;
-import rotp.core.powersystem.ability.condition.AvailableAbilities;
-import rotp.core.powersystem.ability.controls.InputMethod;
-import rotp.core.powersystem.ability.input.AbilityInput;
-import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
-import rotp.core.powersystem.entityaction.ActionPhase;
-import rotp.core.powersystem.entityaction.EntityActionInputState.HeldInputEntry;
-import rotp.core.powersystem.entityaction.EntityActionInstance;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
-import rotp.core.powersystem.entityaction.netcode.SyncType;
-import rotp.core.powersystem.playerpower.PlayerPower;
 
 /**
- * 1.16 VampirismHamonSuicide (holdToFire 100) under PowerBaseImpl.tickHeldAction: holdTick runs with the one-based
- * ticksHeld 1..99 (self damage on ticksHeld % 10 == 5, Hamon Spread on 30) and the action fires inside the 100th tick.
+ * The Hamon breath a vampire holds on purpose, by the held key and the world's own ticks: it burns shares of the maximum
+ * health, bursts the body once held to the end, and runs back when it is let go.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class VampirismHamonSuicideTimingGameTests {
-    private static final short KEY = 72;
+	private static final int HOLD_TICKS = SunburstBody.VAMPIRE.breathTicks();
+	private static final float EPSILON = 0.01F;
 
-    private VampirismHamonSuicideTimingGameTests() {}
+	private VampirismHamonSuicideTimingGameTests() {}
 
-    private record Hit(int heldTick, float amount) {}
+	@GameTest(template = "empty", batch = "vampire_hamon_suicide_timing", timeoutTicks = 160)
+	public static void heldBreathBurnsBySharesAndBursts(GameTestHelper helper) {
+		SunburstTestVampire vampire = new SunburstTestVampire(helper);
+		List<Integer> burns = new ArrayList<>();
+		float[] healthBefore = { 0.0F };
+		int[] ticks = { 0, -1, -1 };	// since the press; of the lock; of Hamon Spread
+		vampire.onStart(() -> {
+			vampire.press();
+			healthBefore[0] = vampire.user.getHealth();
+		});
+		vampire.onEachTick(() -> {
+			int tick = ++ticks[0];
+			SunburstState state = SunburstState.get(vampire.user);
+			float health = vampire.user.getHealth();
+			if (health < healthBefore[0] && vampire.user.isAlive()) {
+				burns.add(tick);
+				healthBefore[0] = health;
+			}
+			if (ticks[2] < 0 && vampire.user.hasEffect(ModStatusEffects.HAMON_SPREAD)) {
+				ticks[2] = tick;
+			}
+			vampire.check(vampire.user.hurtTime == 0 || vampire.death != null, "the burn hurt like a blow in tick " + tick);
+			if (tick < HOLD_TICKS) {
+				vampire.check(state.course() == Course.OPENING && Math.abs(state.openness() - tick / (float) HOLD_TICKS) < EPSILON,
+						"tick " + tick + ": " + state.course() + " " + state.openness());
+			}
+			if (state.isLocked()) {
+				if (ticks[1] < 0) {
+					ticks[1] = tick;
+				}
+				vampire.check(!vampire.isActing(), "the breath went on in a burst body");
+				vampire.check(ModStatusEffects.isStunned(vampire.user), "a burst body still moves");
+				vampire.check(!vampire.user.hurt(vampire.user.damageSources().generic(), 1000.0F), "a burst body took a blow");
+			}
+			if (tick < HOLD_TICKS + SunburstState.LOCKED_TICKS + 4) {
+				return;
+			}
+			vampire.check(burns.equals(List.of(5, 10, 15, 20, 25, 30, 35)), "burns in ticks " + burns);
+			vampire.near(1.0F - healthBefore[0] / vampire.user.getMaxHealth(), SunburstBody.VAMPIRE.breathLoss(35.0F / HOLD_TICKS),
+					"share burnt before the burst");
+			vampire.check(ticks[1] == HOLD_TICKS && ticks[2] == 12, "locked in tick " + ticks[1] + ", Hamon Spread in " + ticks[2]);
+			vampire.check(vampire.death != null && vampire.death.is(ModDamageTypes.HAMON_SUNBURST)
+					&& "hamon".equals(vampire.death.getMsgId())
+					&& vampire.deathTick == vampire.startTick + HOLD_TICKS + SunburstState.LOCKED_TICKS,
+					"death by " + vampire.death + " " + (vampire.deathTick - vampire.startTick) + " ticks after the press");
+			vampire.check(state.course() == Course.GONE && !vampire.isActing(),
+					"the dead body: " + state.course() + ", acting " + vampire.isActing());
+			vampire.succeed();
+		});
+	}
 
-    @GameTest(template = "empty", batch = "vampire_hamon_suicide_timing")
-    public static void suicidePulsesSpreadsAndFiresOnDonorHeldTicks(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        BlockPos template = helper.absolutePos(BlockPos.ZERO);
-        ChunkPos chunk = new ChunkPos(template);
-        Vec3 origin = new Vec3(chunk.getMinBlockX() + 8.5D, template.getY() + 40.0D, chunk.getMinBlockZ() + 8.5D);
-        helper.assertTrue(level.getEntities((Entity) null, new AABB(origin, origin).inflate(8.0D)).isEmpty(),
-                "SUICIDE-TIMING premise: scene contains a foreign entity");
-
-        Player user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
-        List<Hit> hits = new ArrayList<>();
-        int[] heldTick = { 0 };
-        Consumer<LivingIncomingDamageEvent> incoming = event -> {
-            if (event.getEntity() == user && event.getSource().is(ModDamageTypes.HAMON)
-                    && event.getSource().getEntity() == user) {
-                hits.add(new Hit(heldTick[0], event.getOriginalAmount()));
-            }
-        };
-        boolean pressed = false;
-        try {
-            user.setNoGravity(true);
-            user.moveTo(origin.x, origin.y, origin.z, 0.0F, 0.0F);
-            helper.assertTrue(level.addFreshEntity(user), "SUICIDE-TIMING premise: user was not added");
-            // Enough health to live through the ten pulses, so the hold reaches its 100th tick.
-            user.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1024.0D);
-            user.setHealth(user.getMaxHealth());
-            PlayerPower power = PowerClass.PLAYER_POWER.attachGet(user);
-            power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
-            VampirismData data = PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElseThrow();
-            // No kept Hamon strength: the action fires without its explosion.
-            data.setVampireHamonUser(true, null);
-            Ability ability = power.getAbility("vampirism_hamon_suicide");
-            helper.assertTrue(ability instanceof VampirismHamonSuicideAbility
-                            && ability.abilityType == VampirismPowerType.VAMPIRE_HAMON_SUICIDE.get()
-                            && data.isVampireHamonUser() && data.getHamonStrengthLevel() == 0
-                            && user.getHealth() >= 1000.0F && HamonAbilityHelpers.hamonDamageAmount(user, 4.0F) > 0.0F,
-                    "SUICIDE-TIMING premise: not a healthy former Hamon user with the registered Suicide");
-
-            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, LivingIncomingDamageEvent.class, incoming);
-            LivingComponentAction component = LivingComponentAction.getComponent(user);
-            AvailableAbilities available = new AvailableAbilities();
-            available.update(power, power.getMoveset());
-            helper.assertTrue(AbilityInput.withConditionCheck(available.getContextVariationContainer(ability), user,
-                    InputMethod.HOLD), "SUICIDE-TIMING premise: registered HOLD was not admitted");
-            HeldInputEntry held = AbilityInput.keyPress(KEY, ability, user, null, InputMethod.HOLD,
-                    0.0F, BufferingState.clickOnly(), ability.getAbilityId());
-            pressed = true;
-            EntityActionInstance action = component.getAction();
-            helper.assertTrue(held != null && action != null && held.action == action
-                            && action.getPhase() == ActionPhase.WINDUP && action.getCurPhaseLength() == 100.0F
-                            && action.getPhaseTick() == 0.0F && hits.isEmpty(),
-                    "SUICIDE-TIMING premise: registered HOLD did not install a fresh 100 tick WINDUP");
-
-            int spreadTick = -1;
-            int overTick = -1;
-            for (int tick = 1; tick <= 104; tick++) {
-                heldTick[0] = tick;
-                // A naturally ticking player has shed its hurt cooldown between two pulses.
-                user.invulnerableTime = 0;
-                component.tick();
-                if (spreadTick < 0 && user.hasEffect(ModStatusEffects.HAMON_SPREAD)) spreadTick = tick;
-                if (overTick < 0 && component.getAction() == null) overTick = tick;
-            }
-            helper.assertTrue(!hits.isEmpty(), "SUICIDE-TIMING: the held Suicide never hurt its user");
-            float pulseAmount = hits.stream().map(Hit::amount).min(Float::compare).orElseThrow();
-            List<Integer> pulses = hits.stream().filter(hit -> hit.amount < pulseAmount * 25.0F).map(Hit::heldTick).toList();
-            List<Integer> fires = hits.stream().filter(hit -> hit.amount >= pulseAmount * 25.0F).map(Hit::heldTick).toList();
-            String observed = "pulses=" + pulses + " spread=" + spreadTick + " fire=" + fires + " over=" + overTick
-                    + " pulseAmount=" + pulseAmount;
-            JojoMod.LOGGER.info("SUICIDE-TIMING {}", observed);
-            helper.assertTrue(pulses.equals(List.of(5, 15, 25, 35, 45, 55, 65, 75, 85, 95)) && spreadTick == 30
-                            && fires.equals(List.of(100)) && overTick == 100,
-                    "Suicide held ticks differ from 1.16 (pulses 5..95, spread 30, fire and end 100): " + observed);
-        }
-        finally {
-            NeoForge.EVENT_BUS.unregister(incoming);
-            try {
-                if (pressed) AbilityInput.keyRelease(KEY, user);
-                LivingComponentAction.getComponent(user).setAction(null, user, SyncType.NO_SYNC);
-            }
-            finally {
-                user.discard();
-            }
-        }
-        helper.succeed();
-    }
+	// a batch of its own, as every test with a bursting vampire: the wave reaches the vampires of the tests beside it
+	@GameTest(template = "empty", batch = "vampire_hamon_suicide_letting_go", timeoutTicks = 160)
+	public static void lettingGoRunsBackAndDoesNotReset(GameTestHelper helper) {
+		SunburstTestVampire vampire = new SunburstTestVampire(helper);
+		int heldTicks = 24;
+		int openTicks = 10;
+		float opennessLeft = heldTicks / (float) HOLD_TICKS - openTicks / (float) SunburstState.RUN_BACK_TICKS;
+		int secondHold = (int) Math.ceil((1.0F - opennessLeft) * HOLD_TICKS);
+		int[] ticks = { 0 };
+		vampire.onStart(vampire::press);
+		vampire.onEachTick(() -> {
+			int tick = ++ticks[0];
+			SunburstState state = SunburstState.get(vampire.user);
+			if (tick == heldTicks) {
+				vampire.release();
+			}
+			else if (tick == heldTicks + 1) {
+				vampire.near(1.0F - vampire.user.getHealth() / vampire.user.getMaxHealth(),
+						SunburstBody.VAMPIRE.breathLoss(heldTicks / (float) HOLD_TICKS), "share burnt by the breath let go");
+				vampire.check(state.course() == Course.CLOSING, "let go, but " + state.course());
+			}
+			else if (tick == heldTicks + openTicks) {
+				vampire.near(state.openness(), opennessLeft, "openness " + openTicks + " ticks after letting go");
+				vampire.press();
+			}
+			else if (tick == heldTicks + openTicks + secondHold - 1) {
+				vampire.check(state.course() == Course.OPENING, "burst too early on the second breath: " + state.course() + " for "
+						+ state.lockedTicks() + " ticks, health " + vampire.user.getHealth() + "/" + vampire.user.getMaxHealth());
+			}
+			else if (tick == heldTicks + openTicks + secondHold) {
+				vampire.check(state.isLocked(), "the second breath began anew: " + state.course() + " " + state.openness());
+				vampire.succeed();
+			}
+		});
+	}
 }

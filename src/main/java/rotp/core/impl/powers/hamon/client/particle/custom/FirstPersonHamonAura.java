@@ -39,6 +39,7 @@ import rotp.core.impl.powers.hamon.abilities.HamonCutterAbility;
 import rotp.core.impl.powers.hamon.abilities.HamonLifeMagnetismAbility;
 import rotp.core.impl.powers.hamon.client.EnergyRippleLayer;
 import rotp.core.impl.powers.hamon.client.EnergyRippleLayer.HamonEnergyRippleHandler;
+import rotp.core.impl.powers.hamon.sunburst.client.SunburstClientEvents;
 import com.google.common.collect.EvictingQueue;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Queues;
@@ -136,6 +137,7 @@ public class FirstPersonHamonAura {
 				|| player == null
 				|| mc.getCameraEntity() != player
 				|| player.isInvisible()
+				|| SunburstClientEvents.drawsOffHand()
 				|| FirstPersonRender.vanillaRendersBothMapArms(event)) {
 			return;
 		}

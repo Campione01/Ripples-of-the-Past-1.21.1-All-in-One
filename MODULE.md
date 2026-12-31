@@ -45,6 +45,7 @@ Packages below "src/main/java/rotp/core":
 - **A death is settled at `EventPriority.LOWEST` of `LivingDeathEvent`.** Whatever takes a death back listens at LOW or higher. `EventHandler.settleDeath`, which `JojoMod` registers before every other listener, comes first at LOWEST: it asks the Saint's Corpse, the last rescue of all, then ends the Stand's effects, drops its disc and lets the soul go. Every listener of ours that only cleans up, counts or drops something at a death listens at LOWEST too, so a death taken back never reaches it. Another mod's rescue at LOWEST comes before or after the Corpse by the order in which the mods are loaded.
 - `SaintCorpseHolders` lets a player or creature with any part lose one instead of dying, even without a Stand. `SaintCorpseRescue` restores the health and absorption from before the blow. The add-on says how often, and excludes users of The World Over Heaven. Protection against Stand theft, nullification, overwriting and return to zero requires a Stand and all ten parts.
 - `PerceptionBlockers`, `TimeEraseWitnesses`, `PowerEffectImmunity`: who is not seen, not erased, not affected.
+- `OutsideForces`: players whom commands sent by others and kills by another mod's code do not reach. `OutsideCommands` notes each plain command where the game runs it (`ExecuteCommand`) and leaves such a player, and their Stand, out where it looks up its targets; its table says what counts as harm. The sender counts, not `/execute as`. `OutsideKills` is for the kill command's damage, health set to 0 and `die()` outside a blow, `ForeignCode` for whose code did it. All commands of ours pass: `/jojo_ripples stand remove` is the operator's way out.
 - `AddonSettingsPages`, `SettingEditors`: an add-on's own page and controls in the settings.
 
 Pitfalls:
@@ -52,6 +53,7 @@ Pitfalls:
 - `RollbackTransactions` refuses every commit: "ROLLBACK_TRANSACTION_ABI.md" describes a negotiation without a rewind behind it, and its feature is not advertised. What really rewinds is `WorldHistory` and `AreaHistory`. `AtomicRollbackJournal` works, but it only undoes a list of steps its caller prepared.
 - A simulation may share its entity id with the real one. State keyed by entity id has to ask `EntitySimulations` first.
 - `OverwriteProvider` gets a request and a context for one call; it must not keep them.
+- A test that sends a command through `getDispatcher().execute` goes past the game's own execution, and `OutsideCommands` never hears of it. Send it with `Commands.performPrefixedCommand`. Coordinates of ten million print as 1.0E7, which no command reads.
 
 ## Stands and powers ("powersystem", "impl/stands")
 - `Power` with `PowerClass`: what `StandPower` and `PlayerPower` share. `PowerType`: a kind of power and its moveset (`MovesetBuilder`).
@@ -106,10 +108,12 @@ Pitfalls:
 - `HamonPowerType`, `HamonData`: the power, and energy, breathing, strength, control, technique and training of one user.
 - `ModHamonSkills`, `HamonSkill`, `HamonTechnique`: skills and the characters' techniques. `HamonUtil`: teachers, charged projectiles and items, what counts as living.
 - `HamonMasterEntity`: the teacher in the temple. `HamonStatsScreen`, `HamonWindow`: the window.
+- "sunburst": what a zombie's, vampire's or Pillar Man's own Hamon does to them. `SunburstBody`: whom it burns and what it costs, by share of the maximum health. `SunburstState`: how far the body is burnt open, and its burst. `UndeadHamonBurn` ("api/hamon") says that Hamon was used: `HamonActionRuntimeAbility` calls it for every technique that is registered with a price, `HamonData.tickHamonBreath` for the breath; a technique, item or add-on that pays in another way calls it itself.
 
-Saved: in "player_power", below "powersData", under the id of the power; charges of beings and projectiles in "hamon_charge" and "projectile_hamon_charge".
+Saved: in "player_power", below "powersData", under the id of the power; charges of beings and projectiles in "hamon_charge" and "projectile_hamon_charge". "sunburst" is not saved.
 
 Pitfalls:
+- The burn of an undead user's own Hamon lowers the health without `hurt`: no damage event, no tint. Only the end of the burst is damage, of the type "hamon_sunburst".
 - Training goes by days. It asks `DailyClock`, not the day time: accelerated time crosses many days, and all of them count as one at most.
 
 ## Vampires, zombies and Pillar Men ("impl/powers/vampirism", "zombie", "pillarman")
@@ -177,6 +181,7 @@ Pitfalls:
 ## Creatures, steering and souls ("subsystems", "api/creature", "api/control", "api/soul")
 - `CreatureBonds`: whose creature it is and whom it leaves alone. `CreatureOrders`, `CommanderProfile`, `CoreOrders`: orders. `FollowerMenu`, `FollowerSettings`, `CreatureBackpack`: the follower's panel.
 - `CreatureTurning`: a creature that turns into another kind hands its Stand over, by `Mob.convertTo` or by the event of those that make the new body by hand. `CreatureTurnedEvent` ("api/creature") comes once after it, also where a mod posts no event of the game's: whatever an add-on keeps by a creature's UUID follows there. A `MutationVeto` for `StandPowerTransitions.TURNING_SOURCE` says no for a body.
+- `AppearedStands` ("api/stand"): this world's list of the Stands that have appeared by nature, and the Stands of creatures nobody has met yet. The core only keeps it and shows it on the settings screen (`StandWorldRecords`); what is done about a Stand on it says the rule that asks. The list is saved with the world, the unmet creatures are not: whoever keeps them says so again as each one is loaded.
 - `MobControl`: one controller at a time for target, movement and look of a mob.
 - `PlayerSteering`, `SteeredPlayer`, `SteeredMob`: another mind in a body. `PlayerVessels`, `PlayerForms`: a player bound to another body, or looking like one.
 - `PlayerDataCarryOver`: keys in a player's persistent data that go over to the new player the game makes without a death (leaving the End for the first time). Each module names its own; an entity's UUID or a speed kept to be put back does not belong there.

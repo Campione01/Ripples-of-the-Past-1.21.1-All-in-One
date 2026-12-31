@@ -707,6 +707,10 @@ public final class RotpAddonApi {
 	public static final String FEATURE_SAINT_CORPSE_HOLDERS_V1 =
 			"saint_corpse_holders_v1";
 
+	/** {@link rotp.core.api.power.OutsideForces} */
+	public static final String FEATURE_OUTSIDE_FORCES_V1 =
+			"outside_forces_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -857,7 +861,8 @@ public final class RotpAddonApi {
 			FEATURE_STRUCTURE_SPREAD_SETTINGS_V1,
 			FEATURE_LOOT_CHANCE_SETTINGS_V1,
 			FEATURE_STAND_WEAPON_PROFILES_V1,
-			FEATURE_SAINT_CORPSE_HOLDERS_V1);
+			FEATURE_SAINT_CORPSE_HOLDERS_V1,
+			FEATURE_OUTSIDE_FORCES_V1);
 
 	private RotpAddonApi() {}
 

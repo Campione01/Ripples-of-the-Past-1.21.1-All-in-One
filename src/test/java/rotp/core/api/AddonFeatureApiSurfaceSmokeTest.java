@@ -207,6 +207,10 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(uniqueness, "release", server, java.util.UUID.class, String.class);
 		requirePublic(uniqueness, "isHeldByAPlayer", server, standId);
 		requirePublic(uniqueness, "resyncFromPlayerData", server);
+		String appeared = "rotp.core.api.stand.AppearedStands";
+		requirePublic(appeared, "isListed", server, standId);
+		requirePublic(appeared, "neverAgain", server, standId);
+		requirePublic(appeared, "isNeverAgain", server, standId);
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_DAILY_CLOCK_V1),
 				"the daily clock is not advertised");
 		String clock = "rotp.core.api.time.DailyClock";
@@ -264,6 +268,13 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				java.util.UUID.class);
 		requirePublic(corpseHolders + "$Corpse", "isWholeWith", living);
 		requirePublic(corpseHolders + "$Corpse", "dropOnePart", living);
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_OUTSIDE_FORCES_V1),
+				"the shelter from outside forces is not advertised");
+		String outsideForces = "rotp.core.api.power.OutsideForces";
+		requirePublicStatic(outsideForces, "register", resourceLocation, outsideForces + "$Provider");
+		requirePublic(outsideForces + "$Provider", "shelter", "net.minecraft.server.level.ServerPlayer");
+		requirePublic(outsideForces + "$Provider", "show", "net.minecraft.server.level.ServerPlayer");
 
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PHANTOM_MOMENTS_V1),
 				"the phantom moments are not advertised");

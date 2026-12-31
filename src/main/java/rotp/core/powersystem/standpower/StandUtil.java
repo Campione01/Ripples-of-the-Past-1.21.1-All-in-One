@@ -80,7 +80,8 @@ public class StandUtil {
 				.filter(ModStands.PLAYER_CAN_GET_FROM_ARROW::contains)
 				.filter(stand -> !StandArrowPoolOverrides
 						.isExcluded(stand.getId()))
-				.filter(stand -> !isStandBanned(stand, clientSide));
+				.filter(stand -> !isStandBanned(stand, clientSide))
+				.filter(stand -> !JojoModConfig.getCommonConfigInstance(clientSide).isOnPlayerArrowPoolBlacklist(stand.getId()));
 	}
 
 	// 1.16 bannedStands config: out of arrows, random rolls, discs and the creative tab

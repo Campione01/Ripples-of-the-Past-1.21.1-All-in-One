@@ -12,8 +12,11 @@ import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModItems;
 import rotp.core.mechanics.standarrow.StandArrowItem;
+import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.StandUtil.StandRandomPoolFilter;
@@ -32,6 +35,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -130,6 +136,58 @@ public final class StandPoolFilterGameTests {
 			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
 			exclusion.set(previousExclusion);
 			mode.set(previousMode);
+			player.discard();
+		}
+		helper.succeed();
+	}
+
+	// The owner, room #889: a Stand that only harms its bearer is kept from the players' draw, and from nothing else.
+	@GameTest(template = "empty")
+	public static void theArrowBlacklistKeepsAStandFromThePlayersDrawOnly(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ModConfigSpec.ConfigValue<List<? extends String>> blacklist = specValue("playerArrowPoolBlacklist");
+		ModConfigSpec.ConfigValue<StandRandomPoolFilter> mode = specValue("standArrowMode");
+		List<? extends String> previous = blacklist.get();
+		StandRandomPoolFilter previousMode = mode.get();
+		StandType chosen = freeChoices(StandHolders.get(level.getServer())).getFirst();
+		FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "ArrowBlacklist"));
+		helper.assertTrue(Set.copyOf(blacklist.getDefault()).equals(Set.of("cheaptrickaddon:cheap_trick", "survivor:survivor")),
+				"By default Cheap Trick and Survivor are kept out, and nothing else: " + blacklist.getDefault());
+		try {
+			mode.set(StandRandomPoolFilter.NONE);
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), chosen.getId());
+			blacklist.set(List.of(chosen.getId().toString()));
+			helper.assertTrue(StandUtil.standsForPlayerArrow().noneMatch(stand -> stand == chosen)
+					&& StandUtil.randomStandOrError(player, player.getRandom()).right().isPresent()
+					&& StandUtil.unadjustedRandomStandOrError(player, player.getRandom()).right().isPresent(),
+					"A player still draws a blacklisted Stand");
+
+			RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+			new JojoModConfig.Common.SyncedValues(JojoModConfig.getCommonConfigInstance(false)).writeToBuf(buf);
+			JojoModConfig.applySyncedConfig(new JojoModConfig.Common.SyncedValues(buf));
+			helper.assertTrue(!buf.isReadable() && StandUtil.standsForPlayerArrow(true).noneMatch(stand -> stand == chosen),
+					"The Arrow's tooltip on a client counts a blacklisted Stand");
+
+			CreativeModeTab tab = ModItems.MAIN_TAB.get();
+			tab.buildContents(new CreativeModeTab.ItemDisplayParameters(level.enabledFeatures(), false, level.registryAccess()));
+			helper.assertTrue(tab.getDisplayItems().stream().map(StandDiscItem::getStandInstance)
+					.anyMatch(stand -> stand != null && stand.getStandType() == chosen), "Its disc has left the Creative tab");
+			ItemStack disc = StandDiscItem.withStand(new StandInstance(chosen));
+			player.setItemInHand(InteractionHand.MAIN_HAND, disc);
+			disc.use(level, player, InteractionHand.MAIN_HAND);
+			helper.assertTrue(power(player).getPowerType() == chosen, "Its disc no longer gives it");
+			power(player).setStand(null);
+
+			blacklist.set(List.of());
+			helper.assertTrue(StandUtil.randomStandOrError(player, player.getRandom()).left().orElse(null) == chosen,
+					"Taken off the blacklist, it is not drawn again");
+		}
+		finally {
+			blacklist.set(previous);
+			mode.set(previousMode);
+			JojoModConfig.resetSyncedConfig();
+			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
+			power(player).setStand(null);
 			player.discard();
 		}
 		helper.succeed();

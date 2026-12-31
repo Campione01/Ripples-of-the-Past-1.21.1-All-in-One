@@ -133,9 +133,9 @@ public final class ConfigWidgetRules {
 					"powerAbilityGuards"),
 			section("keep_on_death", "keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc",
 					"playersCanEjectStandDisc"),
-			section("arrows", "standArrowMode", "bannedStands", "standXpCostInitial", "standXpCostIncrease",
+			section("arrows", "standArrowMode", "bannedStands", "playerArrowPoolBlacklist", "standXpCostInitial", "standXpCostIncrease",
 					"arrowDurability", "arrowDurabilityBeetle"),
-			section("uniqueness", "uniquePlayerStands", "mobsAvoidPlayerStands", "excludeDiscStands", "discRecords",
+			section("uniqueness", "uniquePlayerStands", "mobsAvoidPlayerStands", "excludeDiscStands", "discRecords", "appearedStands",
 					"multiplayerMode", "standIdentity",
 					"offlinePlayersHold", "offlineHoldExpiryDays", "reservationsCountAsHeld", "mobRuleScope",
 					"fixedStandMobsWhenBlocked", "revealHolderToPlayers", "operatorOverride", "refundArrowLevelsOnRefusal"),
@@ -180,6 +180,7 @@ public final class ConfigWidgetRules {
 			section("spin"),
 			section("sbr_world"));
 
+	private static final Set<String> LISTS_OF_IDS = Set.of("bannedStands", "playerArrowPoolBlacklist");
 	// One value per difficulty, in the order the game reads them: VampirismUtil.difficultyValue.
 	private static final Set<String> BY_DIFFICULTY = Set.of("maxBloodMultiplier", "bloodDrainMultiplier", "bloodTickDown", "bloodHealCost");
 	private static final List<String> DIFFICULTY_LABELS = List.of("options.difficulty.peaceful", "options.difficulty.easy",
@@ -1020,7 +1021,7 @@ public final class ConfigWidgetRules {
 	}
 
 	public static boolean listItemsAreIds(ConfigEntry entry) {
-		return !isAddon(entry) && "bannedStands".equals(leaf(entry.key()));
+		return !isAddon(entry) && LISTS_OF_IDS.contains(leaf(entry.key()));
 	}
 
 	public static @Nullable String listRowLabel(ConfigEntry entry, int index) {

@@ -3,6 +3,7 @@ package rotp.core.impl.powers.hamon.abilities;
 import java.util.List;
 import java.util.OptionalInt;
 
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
@@ -34,6 +35,11 @@ public class HamonDetectorAbility extends HamonActionRuntimeAbility {
 		// 1.16 holdType: the detection grows from the first held tick after the press, no windup; the release ends the
 		// hold, no recovery.
 		setButtonHoldPhase(ActionPhase.PERFORM);
+	}
+
+	@Override
+	protected Limb usedLimb() {
+		return Limb.BODY;
 	}
 
 	public static class DetectorInstance extends HamonActionRuntimeAbility.HamonHeldActionInstance {

@@ -9,6 +9,7 @@ import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.sunburst.client.WornCracks;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
@@ -104,6 +105,7 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 			VertexConsumer ivertexbuilder = bufferSource.getBuffer(ClothesRenderType.get(texturePath));
 			UglyCrutchesClient.adjustClothesInROTPAnim(clothesModel, wearer);
 			clothesModel.renderToBuffer(poseStack, ivertexbuilder, packedLight, overlay);
+			WornCracks.onClothes(wearer, clothesModel, texturePath, poseStack, bufferSource, packedLight);
 		}
 	}
 	
@@ -191,6 +193,7 @@ public class HumanoidClothesLayer<T extends LivingEntity, M extends HumanoidMode
 				armSlim.xRot = 0.0F;
 			}
 			armSlim.render(poseStack, vertexBuilder, light, OverlayTexture.NO_OVERLAY);
+			WornCracks.onSleeve(entity, clothesModel, texturePath, poseStack, buffer, light, arm, armSlim);
 		}
 		ExtractRSExtensionManually.resetClothes();
 	}
