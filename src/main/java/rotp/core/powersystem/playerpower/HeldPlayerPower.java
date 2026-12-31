@@ -84,6 +84,11 @@ final class HeldPlayerPower extends PlayerPower {
 	@Override public void applyTrackedHeld(HeldPowers next) { root.applyTrackedHeld(next); }
 
 	@Override
+	public void heldNamedByServer(HeldPowers named, int choicesHeard, boolean barOpen) {
+		root.heldNamedByServer(named, choicesHeard, barOpen);
+	}
+
+	@Override
 	public Optional<SlotSnapshot> exchangeReversibleSlot(@Nullable ResourceLocation expectedCurrent,
 			@Nullable PlayerPowerType<?> replacementType, @Nullable CompoundTag archivedData) {
 		return root.exchangeReversibleSlot(expectedCurrent, replacementType, archivedData);

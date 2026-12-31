@@ -375,10 +375,12 @@ public final class SeveralPlayerPowersGameTests {
 			}
 
 			HeldPowers held = new HeldPowers(List.of(hamon(), zombie(), vampirism()), zombie(), zombie(), hamon(), List.of());
-			TrPowerTypePacket.Handler.STREAM_CODEC.encode(buf, new TrPowerTypePacket(user.getId(), held));
-			TrPowerTypePacket.Handler.STREAM_CODEC.encode(buf, new TrPowerTypePacket(user.getId(), HeldPowers.NONE));
-			helper.assertTrue(TrPowerTypePacket.Handler.STREAM_CODEC.decode(buf).held().equals(held)
-					&& TrPowerTypePacket.Handler.STREAM_CODEC.decode(buf).held().equals(HeldPowers.NONE) && !buf.isReadable(),
+			TrPowerTypePacket named = new TrPowerTypePacket(user.getId(), held, 200);
+			TrPowerTypePacket none = new TrPowerTypePacket(user.getId(), HeldPowers.NONE, 0);
+			TrPowerTypePacket.Handler.STREAM_CODEC.encode(buf, named);
+			TrPowerTypePacket.Handler.STREAM_CODEC.encode(buf, none);
+			helper.assertTrue(TrPowerTypePacket.Handler.STREAM_CODEC.decode(buf).equals(named)
+					&& TrPowerTypePacket.Handler.STREAM_CODEC.decode(buf).equals(none) && !buf.isReadable(),
 					"what is held arrives changed");
 			helper.succeed();
 		}
