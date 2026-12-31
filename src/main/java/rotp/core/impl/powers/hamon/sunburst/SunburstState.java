@@ -83,6 +83,7 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 
 	private boolean ticking;
 	private boolean breathed;
+	private int rememberedStrengthLevel;
 	private int breathTicks;
 	private float owedLoss;
 	private long lastBeatTime = Long.MIN_VALUE;
@@ -154,9 +155,12 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 		return flashLimb;
 	}
 
-	/** Server: the entity breathed Hamon in this tick. */
-	public void breathe() {
+	/** Server: the entity breathed Hamon in this tick; by a Hamon it only remembers, with that one's Strength level. */
+	public void breathe(int rememberedStrengthLevel) {
 		breathed = canBurn();
+		if (breathed) {
+			this.rememberedStrengthLevel = rememberedStrengthLevel;
+		}
 		// an entity ticks the data made during its tick only from the next one on, which would be a breath for nothing
 		if (breathed && !ticking) {
 			tick();
@@ -255,7 +259,8 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 			return;
 		}
 		if (before < SPREAD_OPENNESS && openness >= SPREAD_OPENNESS) {
-			entity.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SPREAD, SPREAD_TICKS, SPREAD_AMPLIFIER, false, true));
+			// the icon alone: no swirls of a potion round a body that burns like this
+			entity.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SPREAD, SPREAD_TICKS, SPREAD_AMPLIFIER, false, false, true));
 		}
 		if (course != Course.OPENING) {
 			turn(Course.OPENING);
@@ -354,8 +359,8 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 
 	private int hamonStrengthLevel() {
 		return PlayerPower.getPowerData(entity, ModPlayerPowers.HAMON).map(HamonData::getHamonStrengthLevel)
-				.or(() -> PlayerPower.getPowerData(entity, ModPlayerPowers.VAMPIRISM).map(VampirismData::getHamonStrengthLevel))
-				.orElse(0);
+				.orElseGet(() -> Math.max(rememberedStrengthLevel, PlayerPower.getPowerData(entity, ModPlayerPowers.VAMPIRISM)
+						.map(VampirismData::getHamonStrengthLevel).orElse(0)));
 	}
 
 	/**
@@ -386,6 +391,7 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 		owedLoss = 0.0F;
 		breathTicks = 0;
 		breathed = false;
+		rememberedStrengthLevel = 0;
 		flashTicks = FLASH_TICKS;
 		if (lockedTicks != NOT_LOCKED) {
 			lockedTicks = NOT_LOCKED;

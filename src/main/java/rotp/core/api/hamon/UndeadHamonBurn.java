@@ -77,8 +77,19 @@ public final class UndeadHamonBurn {
 
 	/** One tick of Hamon breathing. Whoever fills a Hamon bar by breathing calls it every tick; HamonData does it itself. */
 	public static void breathe(@Nullable LivingEntity user) {
+		breathe(user, 0);
+	}
+
+	/**
+	 * The same for a body that breathes Hamon without holding it as a power any more, and whose power does not remember it as
+	 * a vampire's does.
+	 *
+	 * @param rememberedStrengthLevel the Strength level of the Hamon it once had: the wave of its burst is that strong. Not
+	 *        asked for while the user holds Hamon.
+	 */
+	public static void breathe(@Nullable LivingEntity user, int rememberedStrengthLevel) {
 		if (body(user) != null) {
-			SunburstState.get(user).breathe();
+			SunburstState.get(user).breathe(rememberedStrengthLevel);
 		}
 	}
 
