@@ -149,24 +149,29 @@ public final class CreatureStands {
 		return released;
 	}
 
-	/** Records the creature's Stands as they are now. Nothing for one that is not in the world yet: its join does it. */
+	/** Records the creature's Stands as they are now. Nothing for one that is not in the world yet: {@link #record} follows. */
 	public static void sync(Mob creature) {
-		if (creature.isAddedToLevel()) {
+		// in a chunk that is shown again it is in the world without having been added to it anew
+		if (creature.isAddedToLevel()
+				|| creature.level() instanceof ServerLevel level && level.getEntity(creature.getUUID()) == creature) {
 			record(creature);
 		}
 	}
 
-	private static void record(Mob creature) {
+	/** As {@link #sync}, for one that has been added to its level just now. */
+	@ApiStatus.Internal
+	public static void record(Mob creature) {
 		// a creature's copy outside the world has its UUID: its row is not the copy's to change
 		if (!(creature.level() instanceof ServerLevel level) || EntitySimulations.isSimulated(creature)) {
 			return;
 		}
-		Set<ResourceLocation> stands = creature.isAlive() && isCounted(creature) && !AppearedStands.isUnmet(creature)
-				? standsOf(creature) : Set.of();
-		if (!stands.isEmpty()) {
-			creature.getPersistentData().putBoolean(RECORDED_KEY, true);
+		Set<ResourceLocation> stands = standsOf(creature);
+		if (stands.isEmpty() || !creature.isAlive() || !isCounted(creature) || AppearedStands.isUnmet(creature)) {
+			CreatureStandRegistry.get(level.getServer()).put(creature.getUUID(), null);
+			return;
 		}
-		CreatureStandRegistry.get(level.getServer()).put(creature.getUUID(), stands.isEmpty() ? null : Row.of(creature, stands));
+		creature.getPersistentData().putBoolean(RECORDED_KEY, true);
+		CreatureStandRegistry.get(level.getServer()).put(creature.getUUID(), Row.of(creature, stands));
 		unmetGiveWay(creature, stands);
 	}
 
@@ -196,17 +201,14 @@ public final class CreatureStands {
 		if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof Mob creature)) {
 			return;
 		}
-		boolean known = CreatureStandRegistry.get(level.getServer()).row(creature.getUUID()) != null;
-		if (!known && (standsOf(creature).isEmpty() || !isCounted(creature) || AppearedStands.isUnmet(creature))) {
+		if (!count() || standsOf(creature).isEmpty() || !isCounted(creature) || AppearedStands.isUnmet(creature)
+				|| CreatureStandRegistry.get(level.getServer()).row(creature.getUUID()) != null) {
 			return;
 		}
 		// one of before the rule that belongs to somebody keeps its Stand, as players do who share one
-		boolean keepsIt = known || event.loadedFromDisk() && CreatureBonds.isBonded(creature)
-				&& !creature.getPersistentData().getBoolean(RECORDED_KEY);
-		if (!keepsIt && count()) {
+		if (!event.loadedFromDisk() || !CreatureBonds.isBonded(creature) || creature.getPersistentData().getBoolean(RECORDED_KEY)) {
 			leaveWhatIsTaken(creature, event.loadedFromDisk());
 		}
-		record(creature);
 	}
 
 	/** A creature that is loaded when the server stops is told of by nobody: the record always knows its chunk. */

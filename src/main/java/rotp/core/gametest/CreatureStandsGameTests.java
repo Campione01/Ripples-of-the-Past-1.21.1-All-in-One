@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import net.minecraft.core.BlockPos;
@@ -25,6 +26,9 @@ import net.minecraft.world.entity.monster.ZombifiedPiglin;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.ServerSavedData;
@@ -123,6 +127,30 @@ public final class CreatureStandsGameTests {
 					"A tamed creature of an old world has lost its Stand to a wild one");
 			tamed.putUUID("UUID", UUID.randomUUID());
 			helper.assertTrue(standOf(scene.saved(tamed)) == null, "A tamed one out of an item brings the Stand once more");
+		}
+		helper.succeed();
+	}
+
+	// As the module does that gives creatures their Stands: its listener comes after the core's.
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void aStandGivenWhileTheCreatureComesCounts(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			StandType diamond = scene.players.type("crazy_diamond");
+			Mob user = scene.make(EntityType.ZOMBIE);
+			Consumer<EntityJoinLevelEvent> giver = event -> {
+				if (event.getEntity() == user) {
+					power(user).setStand(diamond);
+				}
+			};
+			NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, EntityJoinLevelEvent.class, giver);
+			try {
+				helper.assertTrue(scene.level.addFreshEntity(user) && standOf(user) == diamond, "Setup: no zombie with a Stand");
+			}
+			finally {
+				NeoForge.EVENT_BUS.unregister(giver);
+			}
+			helper.assertTrue(!StandUniquenessApi.canGain(scene.creature(EntityType.HUSK), diamond.getId()),
+					"A Stand given as the zombie came into the world is free for others");
 		}
 		helper.succeed();
 	}
