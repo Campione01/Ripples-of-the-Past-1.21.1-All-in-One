@@ -47,7 +47,7 @@ public class StandAimMarker extends MarkerRenderer {
 			case BLOCK -> list.add(new MarkerInstance(Vec3.atCenterOf(target.getBlockPos())));
 			case ENTITY -> {
 				Entity entity = target.getEntity();
-				list.add(new MarkerInstance(entity.getPosition(partialTick).add(0, entity.getBbHeight() / 2, 0)));
+				list.add(new MarkerInstance(drawnPosition(entity).add(0, entity.getBbHeight() / 2, 0)));
 			}
 			default -> {}
 		}

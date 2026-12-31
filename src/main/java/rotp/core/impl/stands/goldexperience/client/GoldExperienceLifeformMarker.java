@@ -9,6 +9,7 @@ import rotp.core.client.creature.ClientCreatureSquad;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.ui.marker.MarkerRenderer;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
@@ -51,7 +52,7 @@ public class GoldExperienceLifeformMarker extends MarkerRenderer {
             if (target instanceof GETransformationEntity transformation) {
                 Entity transformationTarget = transformation.getTransformationTarget();
                 if (transformationTarget != null) {
-                    renderTransformationProgress(poseStack, transformation, partialTick);
+                    renderTransformationProgress(poseStack, transformation, ClientUtil.partialTick(transformation));
                     EntityTypeIcon.renderIcon(transformationTarget.getType(), poseStack, 0, 0);
                 }
             }
@@ -90,7 +91,7 @@ public class GoldExperienceLifeformMarker extends MarkerRenderer {
                 if (target instanceof GETransformationEntity transformation) {
                     Entity transformationTarget = transformation.getTransformationTarget();
                     if (transformationTarget != null) {
-                        setMarkerPos(marker, transformation.getPosition(partialTick)
+                        setMarkerPos(marker, drawnPosition(transformation)
                                 .add(0, transformationTarget.getBbHeight() * 1.1, 0));
                     }
                 }

@@ -24,9 +24,11 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryStack;
 
 import rotp.core.client.cosmos.CosmosRenderExtent;
+import rotp.core.client.hitfeel.HitStop;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.shader.core.RenderTargetState;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -45,7 +47,6 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -612,7 +613,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				continue;
 			}
 			PreparedRequest prepared = prepareRequest(
-					dispatcher, request, partialTick(event, request.entity()));
+					dispatcher, request, ClientUtil.partialTick(event.getPartialTick(), request.entity()));
 			ProjectedScale projected = projectEntityScale(
 					prepared,
 					event,
@@ -799,7 +800,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			renderer.render(
 					entity,
 					yaw,
-					partialTick,
+					HitStop.partialTick(entity.getId(), entity.tickCount, partialTick),
 					poseStack,
 					forcedMask,
 					LightTexture.FULL_BRIGHT);
@@ -1204,16 +1205,6 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				8.0F / Math.max((float) distance, 0.25F),
 				0.18F,
 				2.6F);
-	}
-
-	private static float partialTick(
-			RenderLevelStageEvent event, Entity entity) {
-		return capturePartialTick(event.getPartialTick(),
-				entity.level().tickRateManager().isEntityFrozen(entity));
-	}
-
-	static float capturePartialTick(DeltaTracker tracker, boolean entityFrozen) {
-		return tracker.getGameTimeDeltaPartialTick(!entityFrozen);
 	}
 
 	private static void ensureMaskTarget(int width, int height) {
