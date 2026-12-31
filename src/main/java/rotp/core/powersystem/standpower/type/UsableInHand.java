@@ -42,7 +42,9 @@ import net.minecraft.world.phys.HitResult;
 /**
  * The right clicks the arms' mode leaves to the player: with an item in either hand that has a use of its own (owner, R778
  * #808: food, a shield, a bow, a potion, a block), and at a block that answers a hand (#819: a door, a chest, a button, a
- * lever), whatever mod they are from; likewise at a trader, a mount, a boat, an armour stand or the user's own pet. No client class here, so server gametests can run it.
+ * lever), whatever mod they are from; likewise at a trader, a mount, a boat, an armour stand or the user's own pet.
+ * With any bar open, a move that is refused says nothing over a click such an item takes (InputHandler#isLeftToItemInHand).
+ * No client class here, so server gametests can run it.
  */
 public final class UsableInHand {
 	private static final ClassValue<Boolean> USED_IN_THE_AIR = itemOverrides("use", Level.class, Player.class, InteractionHand.class);
