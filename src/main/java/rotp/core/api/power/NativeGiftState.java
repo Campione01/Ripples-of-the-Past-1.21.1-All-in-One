@@ -53,6 +53,27 @@ public final class NativeGiftState {
 		return before == null || before.level != level;
 	}
 
+	/** Takes over what another being is lent, for the time that is left there; names the modifiers to be put on, with their level. */
+	Map<ModifierLoan, Integer> copyLoans(NativeGiftState other) {
+		other.loans.forEach((loan, lent) -> loans.put(loan, new Lent(lent.level, lent.ticksLeft)));
+		Map<ModifierLoan, Integer> levels = new HashMap<>();
+		other.modifierLoans.forEach((loan, lent) -> {
+			modifierLoans.put(loan, new Lent(lent.level, lent.ticksLeft));
+			levels.put(loan, lent.level);
+		});
+		return levels;
+	}
+
+	int lentLevel(Holder<MobEffect> effect) {
+		int highest = 0;
+		for (Map.Entry<ModifierLoan, Lent> loan : modifierLoans.entrySet()) {
+			if (loan.getKey().effect().value() == effect.value()) {
+				highest = Math.max(highest, loan.getValue().level);
+			}
+		}
+		return highest;
+	}
+
 	/** Forgets the modifiers this source has lent and names them, to be taken off. */
 	List<ModifierLoan> takeBackModifiers(ResourceLocation source) {
 		List<ModifierLoan> taken = modifierLoans.keySet().stream().filter(loan -> loan.source().equals(source)).toList();

@@ -262,16 +262,31 @@ public final class NativeGiftsGameTests {
 			NativeGifts.lendModifiers(user, WEAK_LENDER, MobEffects.MOVEMENT_SPEED, 1, 3);
 			same(helper, "speed with an effect's numbers beside a gift", user.getAttributeValue(Attributes.MOVEMENT_SPEED), plain * 1.4D * 1.2D);
 			helper.assertTrue(user.getActiveEffects().isEmpty(), "the numbers came with the effect: " + user.getActiveEffects());
+			NativeGifts.lendModifiers(user, STRONG_LENDER, MobEffects.LUCK, 3, 2);
+			helper.assertTrue(NativeGifts.lentLevel(user, MobEffects.LUCK) == 3 && NativeGifts.lentLevel(user, MobEffects.UNLUCK) == 0,
+					"the level lent is " + NativeGifts.lentLevel(user, MobEffects.LUCK));
 			// the same effect, drunk and over, has an own modifier and leaves the lent one alone
 			user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200));
 			user.removeEffect(MobEffects.MOVEMENT_SPEED);
 			user.baseTick();
 			NativeGifts.lendModifiers(user, WEAK_LENDER, MobEffects.MOVEMENT_SPEED, 2, 2);
 			same(helper, "speed at the loan's new level", user.getAttributeValue(Attributes.MOVEMENT_SPEED), plain * 1.4D * 1.4D);
+			Player likeness = player(helper);
+			try {
+				NativeGifts.copyLoans(user, likeness);
+				same(helper, "speed of a likeness", likeness.getAttributeValue(Attributes.MOVEMENT_SPEED), plain * 1.4D * 1.4D);
+				likeness.baseTick();
+				likeness.baseTick();
+				same(helper, "speed of a likeness once the loan is over", likeness.getAttributeValue(Attributes.MOVEMENT_SPEED), plain * 1.4D);
+			}
+			finally {
+				likeness.discard();
+			}
 			user.baseTick();
 			same(helper, "speed in the loan's last tick", user.getAttributeValue(Attributes.MOVEMENT_SPEED), plain * 1.4D * 1.4D);
 			user.baseTick();
 			same(helper, "speed once the loan is over", user.getAttributeValue(Attributes.MOVEMENT_SPEED), plain * 1.4D);
+			helper.assertTrue(NativeGifts.lentLevel(user, MobEffects.LUCK) == 0, "a loan that is over still counts");
 			NativeGifts.lendModifiers(user, STRONG_LENDER, MobEffects.MOVEMENT_SPEED, 1, 40);
 			helper.assertTrue(NativeGifts.takeBack(user, STRONG_LENDER), "what was lent could not be taken back");
 			same(helper, "speed at the end", user.getAttributeValue(Attributes.MOVEMENT_SPEED), plain);

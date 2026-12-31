@@ -68,13 +68,39 @@ public final class NativeGifts {
 		}
 		ModifierLoan loan = new ModifierLoan(source, effect);
 		if (user.getData(ModDataAttachmentTypes.NATIVE_GIFTS.get()).lendModifiers(loan, level, ticks)) {
-			effect.value().createModifiers(level - 1, (attribute, modifier) -> {
-				AttributeInstance instance = user.getAttribute(attribute);
-				if (instance != null) {
-					instance.addOrUpdateTransientModifier(new AttributeModifier(modifierId(loan), modifier.amount(), modifier.operation()));
-				}
-			});
+			putOn(user, loan, level);
 		}
+	}
+
+	/**
+	 * Lends a likeness of a being, made from its saved data, what is lent to the being itself at this moment, for the time that
+	 * is left: saved data does not hold that. What powers give, the likeness has by its own. Server; does nothing on a client.
+	 */
+	public static void copyLoans(LivingEntity original, LivingEntity likeness) {
+		NativeGiftState lent = existing(original);
+		if (lent != null && !likeness.level().isClientSide()) {
+			likeness.getData(ModDataAttachmentTypes.NATIVE_GIFTS.get()).copyLoans(lent)
+					.forEach((loan, level) -> putOn(likeness, loan, level));
+			refresh(likeness);
+		}
+	}
+
+	private static void putOn(LivingEntity user, ModifierLoan loan, int level) {
+		loan.effect().value().createModifiers(level - 1, (attribute, modifier) -> {
+			AttributeInstance instance = user.getAttribute(attribute);
+			if (instance != null) {
+				instance.addOrUpdateTransientModifier(new AttributeModifier(modifierId(loan), modifier.amount(), modifier.operation()));
+			}
+		});
+	}
+
+	/**
+	 * The highest level at which this effect's modifiers are lent to the being at this moment, 0 for none. It also answers for an
+	 * effect that has no modifiers and only means something to its own add-on. The effect itself is not asked. Server.
+	 */
+	public static int lentLevel(LivingEntity user, Holder<MobEffect> effect) {
+		NativeGiftState state = existing(user);
+		return state != null ? state.lentLevel(effect) : 0;
 	}
 
 	private static void checkLoan(ResourceLocation source, Object what, int level, int ticks) {
