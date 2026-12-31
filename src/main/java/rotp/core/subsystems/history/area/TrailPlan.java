@@ -422,16 +422,14 @@ final class TrailPlan {
 						|| since.containsKey(uuid) && since.get(uuid).last().what() == ComingsAndGoings.What.LEFT;
 	}
 
-	/** The players who go back, and every disc that is in or with something that goes back or goes. */
+	/** Who goes back or goes, and every disc that is in or with them. */
 	private Set<UUID> leaving() {
 		Set<UUID> leaving = new HashSet<>();
 		now.forEach((uuid, entity) -> {
 			CompoundTag saved = fates.get(uuid) != Fate.STAYS ? AreaCopies.takeData(entity) : null;
 			if (saved != null) {
 				leaving.addAll(SingleStacks.discs(saved, registries).keySet());
-				if (entity instanceof ServerPlayer) {
-					leaving.add(uuid);
-				}
+				leaving.add(uuid);
 			}
 		});
 		for (Trail.Past part : past) {

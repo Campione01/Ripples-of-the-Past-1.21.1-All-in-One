@@ -322,6 +322,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		giveBack.placesLeft().forEach(kept::stays);
 		live.values().stream().filter(entity -> request.untouched().contains(entity.getUUID())
 				|| EntityWork.isHeld(held, entity)).forEach(kept::stays);
+		kept.othersStay(live);
 		live.values().forEach(kept::liesThere);
 		for (ServerLevel level : server.getAllLevels()) {
 			LevelImage image = session.levels.get(level.dimension());
@@ -1120,7 +1121,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		// world's saved data, or stayed where a server leaves that data alone. Either way they must say what each
 		// player's data says now: a player the rewind left alone holds what he holds, online or not, and any other who
 		// is offline gets the mark's data with the world's next save.
-		safely("recording the players' Stands", () -> {
+		safely("recording who has which Stand", () -> {
 			server.getPlayerList().getPlayers().forEach(PlayerWork::recordStand);
 			for (Map.Entry<UUID, EntityImage> player : offline) {
 				CompoundTag saved = player.getValue().data().decode();
@@ -1130,6 +1131,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				}
 			}
 			kept.recordThoseAway(request.untouched());
+			kept.recordCreatures(request.untouched());
 		});
 		if (worldData.changesTime()) {
 			safely("sending the time", server::forceTimeSynchronization);

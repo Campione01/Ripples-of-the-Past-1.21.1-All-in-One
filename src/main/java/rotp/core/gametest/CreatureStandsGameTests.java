@@ -32,6 +32,8 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.ServerSavedData;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandUniquenessApi;
@@ -191,6 +193,35 @@ public final class CreatureStandsGameTests {
 			helper.assertTrue(standOf(player) == diamond && standOf(unmet) == null && player.heldMessages.isEmpty()
 							&& !AppearedStands.isPlaceTaken(scene.players.server, diamond.getId()),
 					"The player has " + standOf(player) + " and the creature nobody has met " + standOf(unmet));
+		}
+		helper.succeed();
+	}
+
+	// As Requiem's Return to Zero and King Crimson's Epitaph put a player back, who hear of no other player's Stand.
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void aPlayerPutBackGoesWithoutTheStandSomebodyElseHas(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			StandType diamond = scene.players.type("crazy_diamond");
+			TestPlayer player = scene.players.join("CreatureStandG");
+			TestPlayer other = scene.players.join("CreatureStandH");
+			Mob user = scene.creature(EntityType.ZOMBIE);
+			var without = EntityStateRestore.capture(player);
+			power(player).setStand(diamond);
+			var with = EntityStateRestore.capture(player);
+			// the other way leaves a player what came to them since
+			EntityStateRestore.restore(player, without, ProofItems.GO_BACK);
+			CreatureStands.settleThoseBack(scene.players.server);
+			helper.assertTrue(standOf(player) == null && isFreeFor(other, diamond), "The player has the Stand no more, and it is still kept from others");
+
+			EntityStateRestore.restore(player, with);
+			CreatureStands.settleThoseBack(scene.players.server);
+			helper.assertTrue(standOf(player) == diamond && !isFreeFor(other, diamond), "The player has the Stand again, and it is free for others");
+
+			power(player).setStand(null);
+			power(user).setStand(diamond);
+			EntityStateRestore.restore(player, with);
+			CreatureStands.settleThoseBack(scene.players.server);
+			helper.assertTrue(standOf(player) == null && standOf(user) == diamond, "The player is back with the zombie's Stand");
 		}
 		helper.succeed();
 	}

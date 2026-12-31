@@ -105,6 +105,15 @@ public final class StandUniquenessApi {
 		StandUniqueness.registerOutsideHolder(standId, holder);
 	}
 
+	/**
+	 * For a rewind of one's own: called right before a player or creature gets the state of another moment. At the end of the
+	 * tick the rules know what Stand they have again, and whoever has got one so that somebody else has by now, who was not
+	 * told of here, goes without it. Whom the core puts back (WorldHistory, WorldCopies, EntityStateRestore) it tells itself.
+	 */
+	public static void comesBack(LivingEntity being) {
+		CreatureStands.comesBack(being);
+	}
+
 	/** Whether a creature's Stand is kept from others, and theirs from it: the server's setting. */
 	public static boolean creaturesCount() {
 		return CreatureStands.count();

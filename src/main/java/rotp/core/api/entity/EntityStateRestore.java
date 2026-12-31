@@ -19,6 +19,7 @@ import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.uniqueness.CreatureStands;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -158,6 +159,7 @@ public final class EntityStateRestore {
 	}
 
 	private static void load(Player player, CompoundTag tag, Set<Holder<MobEffect>> oldEffects) {
+		CreatureStands.comesBack(player);
 		oldEffects.forEach(player::removeEffect);
 		tag.putUUID(Entity.UUID_TAG, player.getUUID());
 		tag.remove("id");

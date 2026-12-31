@@ -1,9 +1,13 @@
 package rotp.core.subsystems.uniqueness;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -13,6 +17,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -24,6 +29,8 @@ import net.neoforged.neoforge.event.entity.EntityEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import rotp.core.JojoModConfig;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.LifeformCopies;
@@ -39,6 +46,7 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.uniqueness.CreatureStandRegistry.Row;
+import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Holding;
 
 /**
  * The creatures' side of {@link StandUniqueness}: which of them are Stand users as a player is one, and where they stand in
@@ -51,6 +59,11 @@ public final class CreatureStands {
 	/** In a creature's own data: it has been on record. One without it comes from a world of before the rule. */
 	private static final String RECORDED_KEY = "jojo_ripples:stand_recorded";
 	private static boolean countInTests = true;
+	/** Whoever gets the state of another moment just now, until the end of the tick. */
+	private static final Map<UUID, LivingEntity> COMING_BACK = new LinkedHashMap<>();
+	/** Both records as they were at the end of the last tick. */
+	private static Map<UUID, Row> creaturesBefore = Map.of();
+	private static Map<UUID, Holding> playersBefore = Map.of();
 
 	private CreatureStands() {}
 
@@ -151,11 +164,15 @@ public final class CreatureStands {
 
 	/** Records the creature's Stands as they are now. Nothing for one that is not in the world yet: {@link #record} follows. */
 	public static void sync(Mob creature) {
-		// in a chunk that is shown again it is in the world without having been added to it anew
-		if (creature.isAddedToLevel()
-				|| creature.level() instanceof ServerLevel level && level.getEntity(creature.getUUID()) == creature) {
+		if (isInTheWorld(creature)) {
 			record(creature);
 		}
+	}
+
+	private static boolean isInTheWorld(Mob creature) {
+		// in a chunk that is shown again it is there without having been added anew
+		return creature.isAddedToLevel()
+				|| creature.level() instanceof ServerLevel level && level.getEntity(creature.getUUID()) == creature;
 	}
 
 	/** As {@link #sync}, for one that has been added to its level just now. */
@@ -182,17 +199,97 @@ public final class CreatureStands {
 		}
 	}
 
-	/** Its Stand is on no record, by a command, another mod or an operator's word: if somebody has it, it goes without. */
-	private static void leaveWhatIsTaken(Mob creature, boolean fromItsChunk) {
-		MinecraftServer server = creature.getServer();
-		for (StandPower power : StandSlots.powers(creature)) {
+	private static void goWithout(LivingEntity user, Predicate<ResourceLocation> taken) {
+		for (StandPower power : StandSlots.powers(user)) {
 			ResourceLocation stand = power.getStandInstance().map(StandInstance::getStandId).orElse(null);
-			// a refusal (the Saint's Corpse) leaves it the Stand, and both have it
-			if (stand != null && !StandFamilies.isExempt(stand) && (StandUniqueness.otherHolder(creature, stand, false) != null
-					|| fromItsChunk && AppearedStandsData.isPlaceTaken(server, stand))) {
+			// a refusal (the Saint's Corpse) leaves them the Stand, and both have it
+			if (stand != null && !StandFamilies.isExempt(stand) && taken.test(stand)) {
 				StandPowerTransitions.clear(power, TAKEN);
 			}
 		}
+	}
+
+	/**
+	 * To be told before somebody gets the state of another moment, in the world or before they are put into it again. What
+	 * they have then is looked at once all are back ({@link #settleThoseBack}): one may have the Stand again that another of
+	 * them had until then.
+	 */
+	public static void comesBack(LivingEntity being) {
+		if (being.level() instanceof ServerLevel && (being instanceof ServerPlayer ? StandUniqueness.isCounted(being) : isCounted(being))) {
+			COMING_BACK.put(being.getUUID(), being);
+		}
+	}
+
+	/** {@link #comesBack} for one that is in the world; nothing for an object that is only made for a look. */
+	public static void changesInPlace(Entity being) {
+		if (being instanceof Mob creature && isInTheWorld(creature)) {
+			comesBack(creature);
+		}
+	}
+
+	/** Those told by {@link #comesBack} go without a Stand that they had not before and that somebody else has. */
+	public static void settleThoseBack(MinecraftServer server) {
+		if (COMING_BACK.isEmpty()) {
+			return;
+		}
+		Map<UUID, LivingEntity> back = new LinkedHashMap<>(COMING_BACK);
+		COMING_BACK.clear();
+		back.values().removeIf(being -> being instanceof ServerPlayer ? !StandUniqueness.isCounted(being) : find(server, being.getUUID()) != being);
+		for (LivingEntity being : back.values()) {
+			if (being instanceof ServerPlayer player) {
+				StandUniqueness.sync(player);
+			}
+			else {
+				record((Mob) being);
+			}
+		}
+		for (LivingEntity being : back.values()) {
+			if (being instanceof Mob creature && AppearedStands.isUnmet(creature)) {
+				continue;
+			}
+			Set<ResourceLocation> had = being instanceof ServerPlayer ? StandUniqueness.heldBefore(playersBefore.get(being.getUUID()))
+					: creaturesBefore.containsKey(being.getUUID()) ? creaturesBefore.get(being.getUUID()).stands() : Set.of();
+			goWithout(being, stand -> !isAmong(had, stand, false)
+					&& StandUniqueness.otherHolder(being, stand, back.keySet(), false) != null);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onTickEnd(ServerTickEvent.Post event) {
+		settleThoseBack(event.getServer());
+		creaturesBefore = CreatureStandRegistry.get(event.getServer()).rows();
+		playersBefore = PlayerStandRegistry.get(event.getServer()).snapshot().holdings();
+	}
+
+	@SubscribeEvent
+	public static void onServerStopped(ServerStoppedEvent event) {
+		COMING_BACK.clear();
+		creaturesBefore = Map.of();
+		playersBefore = Map.of();
+	}
+
+	/**
+	 * The record went back with the world's saved data: it says again what those in the world have, and what those have whom
+	 * the rewind leaves alone in places that are not loaded.
+	 *
+	 * @param before the record right before the rewind
+	 */
+	public static void recordAnew(MinecraftServer server, Map<UUID, Row> before, Set<UUID> leftAlone) {
+		List<Mob> creatures = new ArrayList<>();
+		for (ServerLevel level : server.getAllLevels()) {
+			for (Entity entity : level.getAllEntities()) {
+				if (entity instanceof Mob creature) {
+					creatures.add(creature);
+				}
+			}
+		}
+		// one that gives way takes its Stand out of the world
+		creatures.forEach(CreatureStands::record);
+		before.forEach((creature, row) -> {
+			if (leftAlone.contains(creature) && find(server, creature) == null) {
+				CreatureStandRegistry.get(server).put(creature, row);
+			}
+		});
 	}
 
 	// last: a creature another listener stops does not come
@@ -202,12 +299,15 @@ public final class CreatureStands {
 			return;
 		}
 		if (!count() || standsOf(creature).isEmpty() || !isCounted(creature) || AppearedStands.isUnmet(creature)
-				|| CreatureStandRegistry.get(level.getServer()).row(creature.getUUID()) != null) {
+				|| CreatureStandRegistry.get(level.getServer()).row(creature.getUUID()) != null
+				|| COMING_BACK.get(creature.getUUID()) == creature) {
 			return;
 		}
-		// one of before the rule that belongs to somebody keeps its Stand, as players do who share one
+		// Its Stand is on no record: a command, another mod, an operator's word, or a world from before the rule. Of the last
+		// one that belongs to somebody keeps it, as players do who share one.
 		if (!event.loadedFromDisk() || !CreatureBonds.isBonded(creature) || creature.getPersistentData().getBoolean(RECORDED_KEY)) {
-			leaveWhatIsTaken(creature, event.loadedFromDisk());
+			goWithout(creature, stand -> StandUniqueness.otherHolder(creature, stand, false) != null
+					|| event.loadedFromDisk() && AppearedStandsData.isPlaceTaken(level.getServer(), stand));
 		}
 	}
 

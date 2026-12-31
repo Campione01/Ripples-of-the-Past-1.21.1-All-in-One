@@ -48,6 +48,7 @@ import rotp.core.subsystems.history.journal.SavedDataJournal;
 import rotp.core.subsystems.history.pending.ChunkPatch;
 import rotp.core.subsystems.history.world.InMemoryEntities;
 import rotp.core.subsystems.history.world.LoadedChunks;
+import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -94,6 +95,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	private final Set<UUID> inSquare = new HashSet<>();
 	/** The record of all discs and of who holds which Stand, as saved at the mark. Only under a square, which samples no saved data. */
 	@Nullable private TagBytes standHolders;
+	/** The record of the creatures' Stands at the mark; it is never changed, only replaced. */
+	private Map<UUID, CreatureStandRegistry.Row> creatureStands = Map.of();
 	/** Users, players and others, whose Stand was out at the mark. */
 	public final Set<UUID> standsOut = new HashSet<>();
 	/** What the Stands of users who are no players held, if anything. The image of a player says that itself. */
@@ -225,6 +228,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		return standHolders;
 	}
 
+	/** By the creature; not to be changed. */
+	public Map<UUID, CreatureStandRegistry.Row> creatureStandsAtMark() {
+		return creatureStands;
+	}
+
 	@Override
 	public boolean reaches(ResourceKey<Level> dimension, ChunkPos chunk) {
 		return reaches(dimension, chunk.toLong());
@@ -274,6 +282,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		carriedDiscs.clear();
 		inSquare.clear();
 		standHolders = null;
+		creatureStands = Map.of();
 		standsOut.clear();
 		heldByStands.clear();
 		participantData.clear();
@@ -297,6 +306,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		HolderLookup.Provider registries = server.registryAccess();
 		boolean worldData = HistorySettings.rewindSavedData() && !ofSquare();
 		boolean ranged = ranged();
+		creatureStands = CreatureStandRegistry.get(server).rows();
 		if (request.square() != null) {
 			sampleSquare(server, request.square(), registries);
 		}
