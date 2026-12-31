@@ -9,11 +9,13 @@ import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
 
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -21,6 +23,7 @@ public class EntityHamonChargeState implements TickingEntityData, Synchronizable
 	private final Entity entity;
 	@Nullable private HamonCharge charge;
 	private boolean clientHasCharge;
+	@Nullable private SimpleParticleType clientSpark;
 
 	public EntityHamonChargeState(Entity entity) {
 		this.entity = entity;
@@ -81,24 +84,25 @@ public class EntityHamonChargeState implements TickingEntityData, Synchronizable
 	private void tickClientChargeEffects() {
 		HamonSparksLoopSound.playSparkSound(entity, entity.getBoundingBox().getCenter(), 1.0F, true);
 		CustomParticlesHelper.createHamonSparkParticles(entity,
-				entity.getRandomX(0.5D), entity.getRandomY(), entity.getRandomZ(0.5D), 1);
+				new Vec3(entity.getRandomX(0.5D), entity.getRandomY(), entity.getRandomZ(0.5D)), 1, clientSpark);
 	}
 
-	public void setClientHasCharge(boolean hasCharge) {
+	void setClientCharge(boolean hasCharge, @Nullable SimpleParticleType spark) {
 		this.clientHasCharge = hasCharge;
+		this.clientSpark = spark;
 	}
 
 	@Override
 	public void syncToTracking(ServerPlayer trackingPlayer) {
 		if (hasHamonCharge()) {
-			PacketDistributor.sendToPlayer(trackingPlayer, TrHamonEntityChargePacket.entityCharge(entity.getId(), true));
+			PacketDistributor.sendToPlayer(trackingPlayer, TrHamonEntityChargePacket.entityCharge(entity.getId(), true, charge.getSpark()));
 		}
 	}
 
 	private void syncChargeToTrackingAndSelf() {
 		if (!entity.level().isClientSide()) {
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(entity,
-					TrHamonEntityChargePacket.entityCharge(entity.getId(), hasHamonCharge()));
+					TrHamonEntityChargePacket.entityCharge(entity.getId(), hasHamonCharge(), charge != null ? charge.getSpark() : null));
 		}
 	}
 

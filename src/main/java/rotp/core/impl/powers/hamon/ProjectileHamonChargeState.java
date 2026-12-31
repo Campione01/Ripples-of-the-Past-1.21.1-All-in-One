@@ -1,5 +1,7 @@
 package rotp.core.impl.powers.hamon;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
@@ -20,6 +22,7 @@ import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers.HamonAttackProperties;
 
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -50,11 +53,17 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 	private boolean multiplyWithUserStrength;
 	private float spentEnergy;
 	private boolean plainHamonSource;
+	@Nullable private SimpleParticleType spark;
 
 	public ProjectileHamonChargeState(Projectile projectile) {
 		this.projectile = projectile;
 		addTicking(projectile);
 		addSynchronization(projectile);
+	}
+
+	/** null for the ordinary spark; set before {@link #setBaseDmg}, which tells the clients of the charge */
+	void setSpark(@Nullable SimpleParticleType spark) {
+		this.spark = spark;
 	}
 
 	public void setBaseDmg(float damage) {
@@ -126,7 +135,7 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 		Vec3 pos = projectile.position();
 		HamonSparksLoopSound.playSparkSound(projectile, pos, chargeWearOff, true);
 		if (chargeWearOff >= 1.0F || projectile.level().random.nextFloat() < chargeWearOff) {
-			CustomParticlesHelper.createHamonSparkParticles(projectile, pos.x, pos.y, pos.z, 1);
+			CustomParticlesHelper.createHamonSparkParticles(projectile, pos, 1, spark);
 		}
 	}
 
@@ -171,7 +180,7 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 				level.playSound(null, pos.x, pos.y, pos.z, ModSoundEvents.HAMON_SPARK.get(),
 						SoundSource.AMBIENT, 0.1F, 1.0F + (level.random.nextFloat() - 0.5F) * 0.15F);
 				if (level instanceof ServerLevel serverLevel) {
-					serverLevel.sendParticles(ModParticles.HAMON_SPARK.get(), pos.x, pos.y, pos.z,
+					serverLevel.sendParticles(spark != null ? spark : ModParticles.HAMON_SPARK.get(), pos.x, pos.y, pos.z,
 							32, 0.75D * size.fxScale(), 0.05D * size.fxScale(), 0.75D * size.fxScale(), 0.25D);
 				}
 			}
@@ -208,7 +217,7 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 		boolean hurt = multiplyWithUserStrength
 				? HamonAbilityHelpers.hamonHurtWithAmount(livingTarget, damageAmount, source)
 				: HamonAbilityHelpers.hamonHurtWithAmount(livingTarget, damageAmount, source,
-						HamonAttackProperties.NO_SOURCE_ENTITY_HAMON_MULTIPLIER);
+						HamonAttackProperties.NO_SOURCE_ENTITY_HAMON_MULTIPLIER.withSpark(spark));
 		if (hurt && multiplyWithUserStrength && owner instanceof LivingEntity hamonUser) {
 			PlayerPower.getPowerData(hamonUser, ModPlayerPowers.HAMON).ifPresent(hamon -> {
 				hamon.hamonPointsFromAction(HamonData.HamonStat.STRENGTH, spentEnergy);
@@ -222,13 +231,14 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 		this.hasCharge = msg.hasCharge();
 		this.tickCount = msg.tickCount();
 		this.maxChargeTicks = msg.maxTicks();
+		this.spark = msg.spark();
 	}
 
 	@Override
 	public void syncToTracking(ServerPlayer trackingPlayer) {
 		if (hasCharge) {
 			PacketDistributor.sendToPlayer(trackingPlayer,
-					TrHamonEntityChargePacket.projectileCharge(projectile.getId(), true, tickCount, maxChargeTicks));
+					TrHamonEntityChargePacket.projectileCharge(projectile.getId(), true, tickCount, maxChargeTicks, spark));
 		}
 	}
 
@@ -243,7 +253,7 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 	private void syncToTrackingAndSelf() {
 		if (!projectile.level().isClientSide()) {
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(projectile,
-					TrHamonEntityChargePacket.projectileCharge(projectile.getId(), hasCharge, tickCount, maxChargeTicks));
+					TrHamonEntityChargePacket.projectileCharge(projectile.getId(), hasCharge, tickCount, maxChargeTicks, spark));
 		}
 	}
 
@@ -260,6 +270,7 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 			if (plainHamonSource) {
 				tag.putBoolean("PlainHamonSource", true);
 			}
+			HamonCharge.writeSpark(tag, spark);
 		}
 		return tag;
 	}
@@ -272,6 +283,7 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 		this.spentEnergy = tag.getFloat("SpentEnergy");
 		this.multiplyWithUserStrength = tag.getBoolean("MultiplyWithUserStrength");
 		this.plainHamonSource = tag.getBoolean("PlainHamonSource");
+		this.spark = HamonCharge.readSpark(tag);
 		this.hasCharge = tag.getBoolean("HasCharge")
 				|| hamonBaseDmg > 0.0F && (!chargeWearsOff() || tickCount <= maxChargeTicks);
 	}

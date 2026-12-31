@@ -54,7 +54,7 @@ public final class HamonHypnosisClientFeedbackSmokeTest {
 
 		String sparks = body(code, "privatestaticvoidhypnosisClientFeedback(LivingEntityuser,LivingEntitylivingTarget)");
 		check(sparks.contains(squash("HamonSparksLoopSound.playSparkSound(user, particlesPos, 1.0F, true);"))
-				&& sparks.contains(squash("CustomParticlesHelper.createHamonSparkParticles(null, particlesPos, 1, StandUserSize.power(user).fxScale());")),
+				&& sparks.contains(squash("CustomParticlesHelper.createHamonSparkParticlesOf(user, particlesPos, 1, StandUserSize.power(user).fxScale());")),
 				"the feedback must play the spark sound and draw the sparks");
 	}
 

@@ -98,10 +98,10 @@ public class HamonTurquoiseBlueOverdriveAbility extends HamonActionRuntimeAbilit
 			float pointsEnergy = capturedPreRuntimeState ? preRuntimeEnergy : hamon.getEnergy();
 			user.swing(InteractionHand.MAIN_HAND, true);
 			HamonTurquoiseBlueOverdriveEntity overdriveWave = new HamonTurquoiseBlueOverdriveEntity(level, user)
-					.setRadius((1.0F + 2.5F * controlRatio * efficiency) * StandUserSize.power(user).moveSizeScale())
+					.setRadius(hamon.getForm().turquoiseRadius(1.0F + 2.5F * controlRatio * efficiency) * StandUserSize.power(user).moveSizeScale())
 					.setDamage(1.0F * efficiency)
 					.setPoints(Math.min(ENERGY_COST, pointsEnergy) * efficiency)
-					.setDuration(30 + (int) (70.0F * controlRatio));
+					.setDuration(hamon.getForm().turquoiseTicks(30 + (int) (70.0F * controlRatio)));
 			overdriveWave.shootFromRotation(user, 1.5F, 0.0F);
 			level.addFreshEntity(overdriveWave);
 		}

@@ -17,7 +17,6 @@ import rotp.core.client.ClientProxy;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.ModEntityTypes;
-import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -223,7 +222,8 @@ public class HamonSendoOverdriveEntity extends Entity implements IEntityWithComp
 			case Z -> new Vec3(Math.sin(angle), Math.cos(angle), 0.0D);
 			};
 			Vec3 motion = particleVec.scale(radius / WAVE_TICK_LENGTH);
-			CustomParticlesHelper.addSendoHamonOverdriveParticle(level(), ModParticles.HAMON_SPARK.get(), axis,
+			CustomParticlesHelper.addSendoHamonOverdriveParticle(level(),
+					HamonData.sparkOf(getUser() instanceof LivingEntity living ? living : null), axis,
 					center.x, center.y, center.z, motion.x, motion.y, motion.z, WAVE_TICK_LENGTH, fxScale);
 		}
 	}

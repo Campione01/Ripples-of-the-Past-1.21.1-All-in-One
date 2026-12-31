@@ -10,7 +10,6 @@ import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.abilities.HamonProjectileShieldAbility;
 import rotp.core.impl.powers.hamon.client.particle.HamonSparkParticle;
 import rotp.core.init.ModEntityTypes;
-import rotp.core.init.ModParticles;
 import rotp.core.util.functions.MathUtil;
 
 import net.minecraft.core.particles.ParticleOptions;
@@ -120,7 +119,7 @@ public class HamonProjectileShieldEntity extends Entity implements IEntityWithCo
 		}
 		else {
 			// 1.16: sparks over the whole plane and a crackle at its center
-			ParticleOptions spark = HamonSparkParticle.scaled(ModParticles.HAMON_SPARK.get(), StandUserSize.power(owner).fxScale());
+			ParticleOptions spark = HamonSparkParticle.scaled(HamonData.sparkOf(owner), StandUserSize.power(owner).fxScale());
 			for (int i = sparkParticleCount(); i > 0; i--) {
 				Vec3 pos = randomPlanePoint(random);
 				level().addParticle(spark, pos.x, pos.y, pos.z, 0.0D, 0.0D, 0.0D);

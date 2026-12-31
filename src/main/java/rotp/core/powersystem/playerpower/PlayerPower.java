@@ -61,6 +61,8 @@ public class PlayerPower extends Power<PlayerPower> {
 	private int leapCooldown;
 	private boolean reversibleExchangeInProgress;
 	private boolean clientsToldInExchange;
+	/** On the server how many choices of the user's client ({@link #choosePower}) it has heard, on that client how many it made. */
+	private int choices;
 
 	public PlayerPower(LivingEntity user) {
 		super(user);
@@ -169,7 +171,7 @@ public class PlayerPower extends Power<PlayerPower> {
 
 	private void sendHeld() {
 		clientsToldInExchange |= reversibleExchangeInProgress;
-		PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrPowerTypePacket(user.getId(), held));
+		PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrPowerTypePacket(user.getId(), held, choices));
 	}
 
 	private void sendData(PlayerPowerData data) {
@@ -282,7 +284,7 @@ public class PlayerPower extends Power<PlayerPower> {
 				sendHeld();
 			}
 			else if (user == ClientProxy.getClientPlayer()) {
-				PacketDistributor.sendToServer(new ClChoosePlayerPowerPacket(before.getId(), type.getId()));
+				tellChoice(before);
 			}
 		}
 		return true;
@@ -294,13 +296,14 @@ public class PlayerPower extends Power<PlayerPower> {
 	 */
 	@ApiStatus.Internal
 	public void chosenByClient(ResourceLocation before, ResourceLocation chosen) {
+		choices++;
 		PlayerPowerType<?> type = heldType(chosen);
 		boolean inStep = type != null && held.main().getId().equals(before);
 		if (type != null) {
 			setHeld(held.choosing(type));
 		}
 		if (inStep) {
-			PacketDistributor.sendToPlayersTrackingEntity(user, new TrPowerTypePacket(user.getId(), held));
+			PacketDistributor.sendToPlayersTrackingEntity(user, new TrPowerTypePacket(user.getId(), held, choices));
 		}
 		else {
 			sendHeld();
@@ -364,6 +367,34 @@ public class PlayerPower extends Power<PlayerPower> {
 				}
 			}
 		});
+	}
+
+	/**
+	 * The server has named what is held, on a client. The user's own client may keep another main one and tells the server
+	 * then ({@link HeldPowers#named}).
+	 *
+	 * @param choicesHeard how many choices of the user's client the server had heard by then
+	 * @param barOpen      this client is the user's, with the bar of the main one open
+	 */
+	@ApiStatus.Internal
+	public void heldNamedByServer(HeldPowers named, int choicesHeard, boolean barOpen) {
+		boolean outdated = choicesHeard < choices;
+		choices = Math.max(choices, choicesHeard);
+		HeldPowers next = held.named(named, outdated, barOpen);
+		applyTrackedHeld(next);
+		if (!outdated && next.main() != named.main()) {
+			tellChoice(named.main());
+		}
+	}
+
+	private void tellChoice(PlayerPowerType<?> before) {
+		choices++;
+		tellServer(new ClChoosePlayerPowerPacket(before.getId(), held.main().getId()));
+	}
+
+	/** From the user's own client. */
+	protected void tellServer(ClChoosePlayerPowerPacket choice) {
+		PacketDistributor.sendToServer(choice);
 	}
 
 	/** What the server says is held; also a client's own guess. */
@@ -1075,7 +1106,7 @@ public class PlayerPower extends Power<PlayerPower> {
 
 	@Override
 	public void syncToPlayer(ServerPlayer player) {
-		PacketDistributor.sendToPlayer(player, new TrPowerTypePacket(user.getId(), held));
+		PacketDistributor.sendToPlayer(player, new TrPowerTypePacket(user.getId(), held, choices));
 		heldTypes().forEach(type -> dataOf(type).syncToPlayer(player));
 		PacketDistributor.sendToPlayer(player,
 				new TrPlayerPowerLeapCooldownPacket(user.getId(), leapCooldown));
@@ -1083,7 +1114,7 @@ public class PlayerPower extends Power<PlayerPower> {
 
 	@Override
 	public void syncToTracking(ServerPlayer player) {
-		PacketDistributor.sendToPlayer(player, new TrPowerTypePacket(user.getId(), held));
+		PacketDistributor.sendToPlayer(player, new TrPowerTypePacket(user.getId(), held, choices));
 		heldTypes().forEach(type -> dataOf(type).syncToTracking(user, player));
 	}
 
