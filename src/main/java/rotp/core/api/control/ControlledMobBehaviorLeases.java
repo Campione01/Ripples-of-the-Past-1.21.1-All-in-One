@@ -576,7 +576,8 @@ public final class ControlledMobBehaviorLeases {
 					&& mob.getTarget() == claimed) {
 				beginInternalTargetChange(mob);
 				try {
-					mob.setTarget(null);
+					// The lease lets go of the target it gave, which is no hold on whoever has become proof meanwhile.
+					PowerEffectImmunity.runAfterPass(mob, Kind.CONTROL, () -> mob.setTarget(null));
 				}
 				finally {
 					endInternalTargetChange(mob);

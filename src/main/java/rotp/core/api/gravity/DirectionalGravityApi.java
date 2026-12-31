@@ -138,8 +138,17 @@ public final class DirectionalGravityApi {
 			// Keep the requested providers intact; the existing tick reconciliation retries.
 			return;
 		}
+		if (direction == Direction.DOWN) {
+			// The ordinary gravity is given back also to whoever has become proof against the power that turned it.
+			PowerEffectImmunity.runAfterPass(entity, Kind.DISPLACEMENT, () -> turn(entity, data, direction, position.get()));
+		}
+		else {
+			turn(entity, data, direction, position.get());
+		}
+	}
+
+	private static void turn(Entity entity, DirectionalGravityData data, Direction direction, Vec3 anchor) {
 		Vec3 velocity = entity.getDeltaMovement();
-		Vec3 anchor = position.get();
 		data.updateAppliedDirection(direction);
 		entity.refreshDimensions();
 		// Commit placement independently of transports whose teleport hook may be a no-op.
