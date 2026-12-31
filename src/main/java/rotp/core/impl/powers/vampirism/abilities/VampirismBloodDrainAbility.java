@@ -44,8 +44,6 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.monster.AbstractIllager;
-import net.minecraft.world.entity.npc.Npc;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
@@ -244,7 +242,7 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 			if (target.isDeadOrDying() && level instanceof ServerLevel serverLevel) {
 				boolean zombieCreated = HungryZombieEntity.createZombie(serverLevel, user, target, false);
 				if (user instanceof ServerPlayer player) {
-					player.awardStat(Stats.CUSTOM.get(isHuman(target)
+					player.awardStat(Stats.CUSTOM.get(JojoDefinitions.isPerson(target)
 							? ModCustomStats.VAMPIRE_PEOPLE_DRAINED
 							: ModCustomStats.VAMPIRE_ANIMALS_DRAINED));
 					if (zombieCreated) {
@@ -267,16 +265,12 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 		return DamageUtil.make(user.level(), ModDamageTypes.CURED_VAMPIRE_BLOOD);
 	}
 
-	private static boolean isHuman(LivingEntity target) {
-		return target instanceof Player || target instanceof Npc || target instanceof AbstractIllager;
-	}
-
 	private static float getBloodAndHealModifier(LivingEntity user, LivingEntity target) {
 		float modifier = bloodDrainMultiplier(user.level());
 		if (target instanceof Player) {
 			modifier *= 5.0F;
 		}
-		else if (target instanceof Npc || target instanceof AbstractIllager) {
+		else if (JojoDefinitions.isPerson(target)) {
 			modifier *= 4.0F;
 		}
 		if (PlayerPower.getPowerData(target, ModPlayerPowers.HAMON).isPresent()) {

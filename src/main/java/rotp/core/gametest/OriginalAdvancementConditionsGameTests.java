@@ -1,6 +1,9 @@
 package rotp.core.gametest;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import rotp.core.ServerSavedData;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -23,16 +26,21 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
 
+import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.advancements.AdvancementType;
+import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
@@ -166,6 +174,50 @@ public final class OriginalAdvancementConditionsGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aRecipeIsUnlockedByItsOwnIngredient(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		Map<String, Item> ingredients = new LinkedHashMap<>();
+		for (String recipe : List.of("combat/blade_hat", "combat/clackers", "combat/knife", "combat/sledgehammer",
+				"misc/breath_control_mask")) {
+			ingredients.put(recipe, Items.IRON_INGOT);
+		}
+		ingredients.put("misc/gloves", Items.LEATHER);
+		ingredients.put("misc/oil", Items.WHEAT_SEEDS);
+		ingredients.put("misc/polaroid", Items.GLOWSTONE_DUST);
+		ingredients.put("misc/meteoric_scrap_from_blasting", ModItems.METEORITE_CORE.get());
+		for (Map.Entry<String, Item> entry : ingredients.entrySet()) {
+			ServerPlayer player = scene.player(1.5, 2.0, 1.5);
+			picksUp(player, Items.DIRT);
+			helper.assertTrue(!done(player, "recipes/" + entry.getKey()), "Dirt unlocked the recipe " + entry.getKey());
+			picksUp(player, entry.getValue());
+			helper.assertTrue(done(player, "recipes/" + entry.getKey()),
+					entry.getValue() + " did not unlock the recipe " + entry.getKey());
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void sevenAdvancementsStandWhereTheyStoodInTheTab(GameTestHelper helper) {
+		Map<String, String> parents = Map.of("get_hamon", "hamon_temple", "get_stand", "stand_arrow", "get_vampirism", "stone_mask",
+				"stand_arrow", "meteorite", "stand_arrow_shot", "stand_arrow", "soul", "resolve", "stand_kill_stand", "summon_stand");
+		parents.forEach((name, parent) -> {
+			Advancement advancement = helper.getLevel().getServer().getAdvancements().get(JojoMod.resLoc("jojo/" + name)).value();
+			helper.assertTrue(advancement.parent().equals(Optional.of(JojoMod.resLoc("jojo/" + parent))),
+					"jojo/" + name + " stands under " + advancement.parent() + ", in 1.16.5 under " + parent);
+			DisplayInfo display = advancement.display().orElseThrow();
+			helper.assertTrue(display.isHidden() == name.equals("soul")
+							&& display.getType() == (name.equals("stand_kill_stand") ? AdvancementType.GOAL : AdvancementType.TASK),
+					"jojo/" + name + " is a " + display.getType() + ", hidden " + display.isHidden());
+		});
+		helper.succeed();
+	}
+
+	private static void picksUp(ServerPlayer player, Item item) {
+		player.getInventory().add(new ItemStack(item));
+		player.inventoryMenu.broadcastChanges();
+	}
+
 	private static ServerPlayer breaksMask(GameTestHelper helper, WorldHistoryScene scene, Block mask, ItemStack tool) {
 		ServerPlayer player = scene.player(1.5, 2.0, 0.5);
 		player.setGameMode(GameType.SURVIVAL);
@@ -215,9 +267,13 @@ public final class OriginalAdvancementConditionsGameTests {
 	}
 
 	private static boolean has(ServerPlayer player, String name) {
-		AdvancementHolder advancement = player.server.getAdvancements().get(JojoMod.resLoc("jojo/" + name));
+		return done(player, "jojo/" + name);
+	}
+
+	private static boolean done(ServerPlayer player, String path) {
+		AdvancementHolder advancement = player.server.getAdvancements().get(JojoMod.resLoc(path));
 		if (advancement == null) {
-			throw new IllegalStateException("Missing advancement jojo/" + name);
+			throw new GameTestAssertException("Missing advancement " + path);
 		}
 		return player.getAdvancements().getOrStartProgress(advancement).isDone();
 	}

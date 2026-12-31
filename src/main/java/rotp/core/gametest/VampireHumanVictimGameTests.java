@@ -27,7 +27,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/** The kid was a villager in 1.16.5: it bleeds, and a vampire who drains it has drained a person. */
+/** Who bleeds, and whom a vampire has drained as a person. The kid was a villager in 1.16.5. */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class VampireHumanVictimGameTests {
@@ -48,6 +48,18 @@ public final class VampireHumanVictimGameTests {
 		drainOnce(helper, vampire, kid);
 		helper.assertTrue(kid.isDeadOrDying(), "The vampire's drain took no blood from the kid, health " + kid.getHealth());
 		helper.assertTrue(people(vampire) == 1, "The drained kid counted as " + people(vampire) + " people");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aDrainedCharacterIsADrainedPerson(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		LivingEntity character = helper.spawnWithNoFreeWill(ModEntityTypes.CHARACTER.get(), new BlockPos(1, 2, 2));
+		character.setHealth(1.0F);
+		ServerPlayer vampire = scene.player(1.5, 2.0, 1.0);
+		drainOnce(helper, vampire, character);
+		helper.assertTrue(character.isDeadOrDying() && people(vampire) == 1,
+				"The drained character, health " + character.getHealth() + ", counted as " + people(vampire) + " people");
 		helper.succeed();
 	}
 

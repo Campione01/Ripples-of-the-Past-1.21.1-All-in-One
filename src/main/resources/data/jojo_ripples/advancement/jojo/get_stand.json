@@ -1,5 +1,5 @@
 {
-  "parent": "jojo_ripples:jojo/root",
+  "parent": "jojo_ripples:jojo/stand_arrow",
   "display": {
     "icon": {
       "id": "jojo_ripples:meteoric_scrap",

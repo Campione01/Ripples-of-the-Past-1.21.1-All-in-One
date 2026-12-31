@@ -1,5 +1,5 @@
 {
-  "parent": "jojo_ripples:jojo/get_stand",
+  "parent": "jojo_ripples:jojo/resolve",
   "display": {
     "icon": {
       "id": "jojo_ripples:meteoric_scrap",
@@ -16,7 +16,7 @@
     "frame": "task",
     "show_toast": true,
     "announce_to_chat": true,
-    "hidden": false
+    "hidden": true
   },
   "criteria": {
     "soul": {
