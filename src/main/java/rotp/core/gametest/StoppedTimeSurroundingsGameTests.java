@@ -7,8 +7,10 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -16,6 +18,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.util.functions.DamageUtil;
 
 /**
  * Owner, 2026-12-31: in stopped time fire and the frost of powder snow rest for whoever moves in it, and go on as time
@@ -99,6 +102,29 @@ public final class StoppedTimeSurroundingsGameTests {
 			mover.setTicksFrozen(full);
 			scene.tick(mover, 80);
 			helper.assertTrue(mover.getHealth() < mover.getMaxHealth(), "Frostbite did not hurt as time resumed");
+		}
+		helper.succeed();
+	}
+
+	// What rests is the snow around, not the cold somebody deals: a vampire's or White Album's hand still freezes.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void coldBySomebodysHandReachesWhoeverMoves(GameTestHelper helper) {
+		try (StoppedTimeScene scene = new StoppedTimeScene(helper)) {
+			ServerPlayer caster = scene.survivor(scene.high);
+			Pig mover = scene.stillPig(scene.high.add(1.5, 0, 0));
+			Zombie dealer = EntityType.ZOMBIE.create(scene.level);
+			scene.enter(dealer, scene.high.add(3, 0, 0));
+			for (LivingEntity body : List.of(mover, dealer)) {
+				body.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 1000));
+			}
+			scene.stopTimeOf(caster);
+			helper.assertTrue(scene.moves(mover) && scene.moves(dealer), "Fixture: the creatures do not move in the stop");
+			boolean hurt = DamageUtil.dealColdDamage(mover, 1.0F, dealer, dealer);
+			boolean frozen = mover.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, 100));
+			scene.tick(mover, 5);
+			helper.assertTrue(hurt && frozen && mover.hasEffect(ModStatusEffects.FREEZE) && mover.getTicksFrozen() > 0,
+					"In the stop cold by hand did not reach whoever moves: hurt " + hurt + ", frozen " + frozen + ", frost "
+							+ mover.getTicksFrozen());
 		}
 		helper.succeed();
 	}

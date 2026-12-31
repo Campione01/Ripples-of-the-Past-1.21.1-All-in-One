@@ -2,9 +2,10 @@ package rotp.core.subsystems.timestop;
 
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 
 import rotp.core.api.timestop.StoppedTime;
 import rotp.core.core.JojoMod;
@@ -18,14 +19,15 @@ import rotp.core.core.JojoMod;
 public final class TimeStopSurroundings {
 	private TimeStopSurroundings() {}
 
-	// before the damage events: no hurt sound, no flash, no worn armour
-	@SubscribeEvent
-	public static void onInvulnerabilityCheck(EntityInvulnerabilityCheckEvent event) {
+	// Only the harm rests. The body is not invulnerable to it: that question also decides whether cold can be put on it by
+	// somebody's hand (DamageUtil#isImmuneToCold), and that goes on. Cancelled here, the hurt has no sound and no flash.
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void onIncomingDamage(LivingIncomingDamageEvent event) {
 		DamageSource source = event.getSource();
 		if (source.getEntity() == null && source.getDirectEntity() == null
 				&& (source.is(DamageTypeTags.IS_FIRE) || source.is(DamageTypeTags.IS_FREEZING))
 				&& StoppedTime.movesIn(event.getEntity())) {
-			event.setInvulnerable(true);
+			event.setCanceled(true);
 		}
 	}
 }
