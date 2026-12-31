@@ -29,7 +29,6 @@ public final class SteeredStandLookRuleSmokeTest {
 	private static final String FOLLOWS = "only while the Stand follows its user";
 	private static final String USERS_BODY = "the user's own body, not the Stand";
 	private static final Map<String, Allowed> ALLOWED = Map.ofEntries(
-			Map.entry("api/stand/BlinkLanding.java", new Allowed(2, USERS_BODY)),
 			Map.entry("impl/stands/_entitybase/StandEntityBarrageAbility.java", new Allowed(4, FOLLOWS)),
 			Map.entry("impl/stands/_entitybase/StandEntityGrabAbility.java", new Allowed(1, FOLLOWS)),
 			Map.entry("impl/stands/_entitybase/StandEntityPunchAbility.java", new Allowed(3, "asked only when the user aims")),

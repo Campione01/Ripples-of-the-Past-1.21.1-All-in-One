@@ -14,6 +14,7 @@ import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.core.JojoMod;
 import rotp.core.mixin.entity_like_player.puppetcontrol.client.GuiAccessor;
 import rotp.core.subsystems.entity_puppetcontrol.SteeringRange;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringUserBody;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.subsystems.entity_puppetcontrol.client.ItemNameAboveHotbarTimer;
 import rotp.core.subsystems.entity_puppetcontrol.client.LeftOverKeys;
@@ -74,6 +75,9 @@ public class ClientMobController extends ClientEntityController {
 	public void onUnset() {
 		NeoForge.EVENT_BUS.unregister(this);
 		LeftOverKeys.takeNote(mc.options);
+		if (mc.player != null) {
+			SteeringUserBody.comeBack(mc.player);
+		}
 	}
 
 	private final SteeringKeyReader keyReader = new SteeringKeyReader();

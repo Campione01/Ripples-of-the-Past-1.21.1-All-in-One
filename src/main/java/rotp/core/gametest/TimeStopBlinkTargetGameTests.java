@@ -29,6 +29,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
@@ -171,6 +172,38 @@ public final class TimeStopBlinkTargetGameTests {
 					"a player who cannot see in stopped time sees the blink as a jump: " + blind.directPositions);
 			helper.assertTrue(seer.directPositions == 0,
 					"1.16 left the short slide to a player who sees in stopped time: " + seer.directPositions);
+		}
+		helper.succeed();
+	}
+
+	// The owner's side, 2026-12-31: whoever steers the Stand sees through its eyes, so the blink goes by its look. The user
+	// looks south, the Stand west, four blocks above them.
+	@GameTest(template = "empty", timeoutTicks = 20, batch = "time_stop_blink_steered")
+	public static void whileTheStandIsSteeredTheBlinkGoesByItsLook(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, 0)) {
+			scene.summonStand();
+			StandEntity stand = scene.power.getSummonedStandEntity();
+			StandEntityManualControlToggle.on(scene.level, stand);
+			stand.moveTo(scene.start.x - 1, scene.start.y + 4, scene.start.z, 90, 0);
+			helper.assertTrue(stand.isManuallyControlled(), "fixture: the Stand is not steered");
+			// nothing before the Stand: its user goes its way from where they stand, up to this stone on it
+			BlockPos stone = BlockPos.containing(scene.user.getEyePosition()).west(5);
+			scene.block(stone, Blocks.STONE.defaultBlockState());
+			scene.blink();
+			Vec3 onTheStone = Vec3.atBottomCenterOf(stone.above());
+			helper.assertTrue(scene.user.position().distanceTo(onTheStone) < 0.01, "with nothing before the steered Stand its user must"
+					+ " go west, where it looks, onto the stone at " + onTheStone + "; landed at " + scene.user.position());
+		}
+		try (Scene scene = new Scene(helper, 0)) {
+			scene.summonStand();
+			StandEntity stand = scene.power.getSummonedStandEntity();
+			StandEntityManualControlToggle.on(scene.level, stand);
+			stand.moveTo(scene.start.x - 1, scene.start.y + 4, scene.start.z, 90, 0);
+			Zombie zombie = scene.add(EntityType.ZOMBIE.create(scene.level), stand.position().add(-3, 0, 0));
+			Vec3 before = zombie.position().add(zombie.getBbWidth() + scene.user.getBbWidth(), 0, 0);
+			scene.blink();
+			helper.assertTrue(scene.user.position().distanceTo(before) < 0.01, "the zombie before the steered Stand is the target, met"
+					+ " from the Stand's side at " + before + "; landed at " + scene.user.position());
 		}
 		helper.succeed();
 	}

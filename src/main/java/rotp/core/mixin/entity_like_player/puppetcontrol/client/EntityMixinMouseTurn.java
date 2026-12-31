@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.client.ClientProxy;
+import rotp.core.impl.stands.goldexperience.client.ControllerConsciousness;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 
 import net.minecraft.world.entity.Entity;
@@ -18,6 +19,10 @@ public class EntityMixinMouseTurn {
 	@Inject(method = "turn", at = @At("HEAD"), cancellable = true)
 	public void jojo_ripples$turnRemoteStand(double yRot, double xRot, CallbackInfo ci) {
 		if ((Object) this == ClientProxy.getClientPlayer()) {
+			if (ControllerConsciousness.turn(yRot, xRot)) {
+				ci.cancel();
+				return;
+			}
 			var controller = ClientEntityController.getInstance();
 			if (controller != null && controller.turn(yRot, xRot)) {
 				ci.cancel();
