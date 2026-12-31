@@ -16,23 +16,28 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * How a body moves, as its aura takes it: its way through the world, smoothed. At full speed the band is 40 % longer behind
- * the body (STRENGTH) and 24 % shorter ahead of it (TRAIL_FRONT of that, in stand_aura_composite.fsh). It goes by the body's
- * own ticks, as the aura's patterns do, so it is the same at any frame rate and stands still with the body in a pause or in
- * stopped time. Client, render thread.
+ * How a body moves, as its aura takes it: its way through the world, smoothed. The band is longer behind the body by 22 % at a
+ * walk, 37 % at a sprint and 42 % at full speed (STRENGTH), and shorter ahead of it by TRAIL_FRONT of that
+ * (stand_aura_composite.fsh). It goes by the body's own ticks, as the aura's patterns do, so it is the same at any frame rate
+ * and stands still with the body in a pause or in stopped time. Client, render thread.
  */
 final class StandAuraMotion {
     /** At rest, always: no uniform differs from an aura that knows nothing of movement. */
     static final StandAuraMotion REST = new StandAuraMotion();
 
     /** How much longer the band is behind the movement at full speed, as a share of its width. */
-    static final float STRENGTH = 0.4F;
+    static final float STRENGTH = 0.42F;
     /** How much stronger the band's edge is at full speed. */
     static final float EDGE_GAIN = 0.2F;
     /** How much faster the patterns flow at full speed. */
     static final float FLOW_GAIN = 0.4F;
-    /** Faster than this it grows no more: sprinting with Speed II comes to 0.39. */
-    static final double FULL_BLOCKS_PER_TICK = 0.4D;
+    /**
+     * Up to the first speed nothing answers, from the second on it grows no more, with a smooth curve between them. Sneaking is
+     * 0.065, walking 0.216, sprinting 0.281, sprinting with Speed II 0.393. That sprinting is told from standing at a glance and
+     * walking stays slight, both have to lie on its steep part.
+     */
+    private static final double REST_BLOCKS_PER_TICK = 0.09D;
+    private static final double FULL_BLOCKS_PER_TICK = 0.33D;
     /** Farther in one tick than a run, a flight, a dash or the longest fall (3.92) takes a body: a teleport or a rewind. */
     static final double JUMP_BLOCKS_PER_TICK = 5.0D;
     /** What is left of the way to the goal after a tick, in each of two steps: 0.1 s to answer, 0.2 s to settle. */
@@ -125,7 +130,7 @@ final class StandAuraMotion {
             rest();
             return;
         }
-        double speed = Mth.clamp(blocks / FULL_BLOCKS_PER_TICK, 0.0D, 1.0D);
+        double speed = Mth.clamp((blocks - REST_BLOCKS_PER_TICK) / (FULL_BLOCKS_PER_TICK - REST_BLOCKS_PER_TICK), 0.0D, 1.0D);
         Vec3 goal = way.normalize().scale(speed * speed * (3.0D - 2.0D * speed));
         for (int i = 0; i < ticks; i++) {
             before = now;
