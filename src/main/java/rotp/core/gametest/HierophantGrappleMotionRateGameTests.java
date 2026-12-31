@@ -115,6 +115,27 @@ public final class HierophantGrappleMotionRateGameTests {
 		helper.succeed();
 	}
 
+	/** A client takes the string out of its level without a call of remove; in 1.16 whoever it had pulled stood still then. */
+	@GameTest(template = "empty", batch = "hierophant_grapple_motion_rate")
+	public static void whoeverTheGrappleLetsGoOfStandsStillOnTheirClientToo(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			HGGrappleEntity grapple = scene.start("grapple_entity");
+			Vec3 start = scene.stand.position().add(6.0, 0.0, 0.0);
+			Pig target = scene.spawnPig(start);
+			try {
+				grapple.attachToEntity(target);
+				assertTargetPull(scene, grapple, target, start, 1.0, 0.0, "target");
+				grapple.setRemoved(Entity.RemovalReason.DISCARDED);
+				helper.assertTrue(target.getDeltaMovement().equals(Vec3.ZERO),
+						"The string is gone and its target flies on by " + target.getDeltaMovement());
+			}
+			finally {
+				target.discard();
+			}
+		}
+		helper.succeed();
+	}
+
 	private static void assertBlockPull(Scene scene, HGGrappleEntity grapple, Entity moved, Vec3 expected, String what) {
 		moved.setDeltaMovement(Vec3.ZERO);
 		moved.hurtMarked = false;
