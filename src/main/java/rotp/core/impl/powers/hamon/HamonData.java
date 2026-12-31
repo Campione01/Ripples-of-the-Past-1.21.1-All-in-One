@@ -58,6 +58,7 @@ import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.hamon.abilities.HamonSunlightYellowOverdriveAbility.SYOverdrive;
 import rotp.core.impl.powers.hamon.client.HamonTrainingHudFeedback;
 import rotp.core.impl.powers.hamon.client.OpenHamonBar;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockPos;
@@ -518,6 +519,9 @@ public class HamonData extends PlayerPowerData {
 			if (isFormAuraShown()) {
 				form.tickAura(user, Mth.clamp(getEnergy() / Math.max(getMaxEnergy(), 1.0F), 0.0F, 1.0F));
 			}
+			return;
+		}
+		if (SunburstState.isBurntOpen(user)) {
 			return;
 		}
 

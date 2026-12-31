@@ -4,6 +4,7 @@ import org.joml.Vector3f;
 
 import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.impl.powers.hamon.sunburst.client.LightBrush.Cell;
+import rotp.core.impl.powers.hamon.sunburst.client.LightBrush.Ends;
 import rotp.core.impl.powers.hamon.sunburst.client.SunburstPlan.Corner;
 import rotp.core.impl.powers.hamon.sunburst.client.SunburstPlan.Face;
 import rotp.core.impl.powers.hamon.sunburst.client.SunburstPlan.Part;
@@ -119,8 +120,9 @@ final class SunburstLights {
 		return new Vector3f(Mth.cos(GOLDEN_ANGLE * k + turn) * r, y, Mth.sin(GOLDEN_ANGLE * k + turn) * r);
 	}
 
-	void draw(Beam beam, float until) {
-		brush.beam(beam.from, beam.direction, beam.length, beam.startWidth, beam.endWidth, beam.look, beam.wedge, beam.strength, until);
+	void draw(Beam beam, Ends ends) {
+		brush.beam(beam.from, beam.direction, beam.length, beam.startWidth, beam.endWidth, beam.look, beam.wedge, beam.strength, ends);
+		float until = ends.middle();
 		if (until < 0.75F) {
 			// the light lying where the beam ends
 			float radius = Mth.lerp(until, beam.startWidth, beam.endWidth) * 3.2F;
@@ -160,7 +162,7 @@ final class SunburstLights {
 			for (int k = 0; k < 13; k++) {
 				Vector3f d = around(k, 13, 0.3F);
 				float length = 0.11F * Mth.lerp(chance(k, 5), 3.0F, 11.0F);
-				brush.beam(new Vector3f(at).fma(0.02F, d), d, length, 0.010F, SURGE_WIDTHS[k % 5] * 0.45F * length / 6.0F, k, true, star, 1.0F);
+				brush.beam(new Vector3f(at).fma(0.02F, d), d, length, 0.010F, SURGE_WIDTHS[k % 5] * 0.45F * length / 6.0F, k, true, star, Ends.FREE);
 			}
 			brush.glow(Cell.GLARE, at, 0.35F, star, star, star, 0.10F);
 		}
@@ -223,7 +225,7 @@ final class SunburstLights {
 			Vector3f under = under(corner);
 			Vector3f from = limbs.place(corner.part(), under);
 			brush.beam(from, direction(limbs, corner.part(), under, corner.face(), chance(k, 9) * 1.4F - 0.7F, chance(k, 10) * 1.4F - 0.7F),
-					length, width, width * 2.0F, k, false, 0.95F, 1.0F);
+					length, width, width * 2.0F, k, false, 0.95F, Ends.FREE);
 			brush.glow(Cell.GLARE, from, width * 4.4F, 0.8F * life, 0.8F * life, 0.8F * life, 0.02F);
 			found++;
 		}
@@ -250,7 +252,7 @@ final class SunburstLights {
 			float length = FLASH_BLOCKS * Mth.lerp(chance(k, 17), 0.75F, 1.3F) * scale;
 			float width = FLASH_RAY_WIDTHS[(int) (chance(k, 18) * (FLASH_RAY_WIDTHS.length - 1.0E-3F))] * length / 5.0F;
 			brush.beam(new Vector3f(middle).fma(0.10F, d), d, length, 0.022F * scale, width, k, true,
-					strength * Mth.lerp(chance(k, 19), 0.75F, 1.0F), 1.0F);
+					strength * Mth.lerp(chance(k, 19), 0.75F, 1.0F), Ends.FREE);
 		}
 	}
 
@@ -274,7 +276,7 @@ final class SunburstLights {
 				Vector3f d = around(k, 6, 0.4F);
 				float width = Mth.lerp(chance(k, 11), 0.020F, 0.036F) * needles * scale;
 				brush.beam(new Vector3f(middle).fma(0.05F, d), d, Mth.lerp(chance(k, 12), 0.95F, 1.75F) * drawnIn * scale, width, width * 0.25F,
-						k, false, 0.95F, 1.0F);
+						k, false, 0.95F, Ends.FREE);
 			}
 			brush.glow(Cell.GLARE, middle, 0.40F * scale, needles, needles, needles, 0.10F);
 		}

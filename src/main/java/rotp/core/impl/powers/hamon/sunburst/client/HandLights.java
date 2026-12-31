@@ -38,7 +38,7 @@ final class HandLights {
 			if (openness > beam.opensAt) {
 				float grown = 1.0F - (float) Math.exp(-(openness - beam.opensAt) / 0.06F);
 				brush.beam(view.transformPosition(new Vector3f(beam.from)), view.transformDirection(new Vector3f(beam.direction)),
-						0.2F + 13.0F * grown * grown, beam.startWidth, beam.endWidth, k, false, 0.95F, 1.0F);
+						0.2F + 13.0F * grown * grown, beam.startWidth, beam.endWidth, k, false, 0.95F, LightBrush.Ends.FREE);
 			}
 		}
 		for (int q = 0; q < plan.sites.length; q++) {
@@ -51,7 +51,7 @@ final class HandLights {
 			float grown = 1.0F - (float) Math.exp(-(openness - site.opensAt()) / 0.06F);
 			Vector3f from = arms.place(site.part(), new Vector3f(site.place()).fma(-0.2F, face.normal()));
 			brush.beam(from, SunburstLights.direction(arms, site.part(), site.place(), face, site.aside(), site.up()),
-					0.1F + 11.0F * (float) Math.pow(grown, 2.3), 0.016F * site.thickness(), 0.30F, q, false, 0.95F, 1.0F);
+					0.1F + 11.0F * (float) Math.pow(grown, 2.3), 0.016F * site.thickness(), 0.30F, q, false, 0.95F, LightBrush.Ends.FREE);
 			float radius = 0.07F * site.thickness() * (1.0F + CrackPainter.smooth(0.7F, 1.0F, openness));
 			brush.glow(Cell.GLARE, from, radius, 0.9F, 0.9F, 0.9F, 0.02F);
 		}

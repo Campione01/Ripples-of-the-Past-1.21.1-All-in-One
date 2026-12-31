@@ -180,10 +180,7 @@ public final class SunburstClientEvents {
 		return ownHands() != null && Minecraft.getInstance().player.getOffhandItem().isEmpty();
 	}
 
-	/**
-	 * Both hands crack while the user burns by breathing, whatever he holds, and break with him; while a move flashes, those that
-	 * hold nothing.
-	 */
+	/** Both hands crack, but what one holds stays in it as in every Hamon breath, until the body breaks and nothing is left. */
 	@SubscribeEvent(priority = EventPriority.LOW)
 	public static void onRenderHand(RenderHandEvent event) {
 		SunburstVisual own = ownHands();
@@ -191,16 +188,18 @@ public final class SunburstClientEvents {
 			return;
 		}
 		LocalPlayer player = Minecraft.getInstance().player;
-		boolean mainHand = own.isOpen() || player.getMainHandItem().isEmpty();
-		boolean offHand = own.isOpen() || player.getOffhandItem().isEmpty();
+		float partialTick = own.steady(event.getPartialTick());
+		boolean broken = own.isBroken(partialTick);
+		boolean mainHand = broken || player.getMainHandItem().isEmpty();
+		// a map that takes both hands is drawn with both by the game
+		boolean offHand = broken || player.getOffhandItem().isEmpty() && !FirstPersonRender.vanillaRendersBothMapArms(event);
 		if (event.getHand() == InteractionHand.OFF_HAND) {
 			event.setCanceled(offHand);
 			return;
 		}
 		event.setCanceled(mainHand);
-		float partialTick = own.steady(event.getPartialTick());
 		Matrix4f view = new Matrix4f(event.getPoseStack().last().pose());
-		if (!own.isBroken(partialTick)) {
+		if (!broken) {
 			own.forgetHands();
 			outOfHandSpace = new Matrix4f(view).invert();
 			try {

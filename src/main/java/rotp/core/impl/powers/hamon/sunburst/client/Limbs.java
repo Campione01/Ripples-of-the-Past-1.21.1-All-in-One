@@ -67,6 +67,15 @@ final class Limbs {
 		return new Limbs(arms, arms);
 	}
 
+	/** Where the game draws a bare hand at rest in the user's own view (ItemInHandRenderer.renderPlayerArm). */
+	static Matrix4f restingHand(HumanoidArm side) {
+		float f = side == HumanoidArm.RIGHT ? 1.0F : -1.0F;
+		return new Matrix4f().translate(f * 0.64F, -0.6F, -0.72F).rotate(Axis.YP.rotationDegrees(f * 45.0F))
+				.translate(-f, 3.6F, 3.5F).rotate(Axis.ZP.rotationDegrees(f * 120.0F)).rotate(Axis.XP.rotationDegrees(200.0F))
+				.rotate(Axis.YP.rotationDegrees(f * -135.0F)).translate(f * 5.6F, 0.0F, 0.0F)
+				.translate(SunburstPlan.onModel(Part.HEAD, SunburstPlan.pivot(side == HumanoidArm.RIGHT ? Part.RIGHT_ARM : Part.LEFT_ARM)));
+	}
+
 	/** A body that stands upright with its feet at the origin, as the game draws one without a pose. */
 	static Limbs standing(float scale, float bodyYawDegrees) {
 		Matrix4f toSpace = new Matrix4f().scale(scale).rotate(Axis.YP.rotationDegrees(180.0F - bodyYawDegrees))
