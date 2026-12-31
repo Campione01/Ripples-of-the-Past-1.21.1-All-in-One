@@ -146,6 +146,7 @@ import rotp.core.impl.powers.hamon.TrHamonSyncPlayerLearnerPacket;
 import rotp.core.impl.powers.hamon.TrHamonTeacherScreenPacket;
 import rotp.core.impl.powers.hamon.TrHamonWallClimbingPacket;
 import rotp.core.impl.powers.hamon.TrHamonWallClimbMovementPacket;
+import rotp.core.impl.powers.hamon.sunburst.TrSunburstPacket;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -197,7 +198,8 @@ public class PacketsRegister {
 	// steered_player_keys and held_player_keys, clientbound steered_body_rest and the held_player_state attachment (a mind
 	// in a player's body); Hierophant Green's puppet effect syncs how firmly it holds on.
 	// 42: the synced common config carries soulAscensionSkip; clsoulskip lets a dead player go on before their soul's end,
-	// and a soul let go spawns with its player's profile and size.
+	// and a soul let go spawns with its player's profile and size; clientbound tr_sunburst (an undead body burnt open by its
+	// own Hamon).
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
 	public static final String NETWORK_PROTOCOL_VERSION = "42";
 
@@ -285,6 +287,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrPlayerCoffinSleepPacket.Handler(JojoMod.resLoc("coffinsleep")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrHamonLiquidWalkingPacket.Handler(JojoMod.resLoc("tr_hamon_liquid_walking")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrHamonEntityChargePacket.Handler(JojoMod.resLoc("tr_hamon_entity_charge")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new TrSunburstPacket.Handler(JojoMod.resLoc("tr_sunburst")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrHamonMeditationPacket.Handler(JojoMod.resLoc("tr_hamon_meditation")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrHamonWallClimbingPacket.Handler(JojoMod.resLoc("tr_hamon_wall_climbing")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrHamonWallClimbMovementPacket.Handler(JojoMod.resLoc("tr_hamon_wall_climb_moving")));

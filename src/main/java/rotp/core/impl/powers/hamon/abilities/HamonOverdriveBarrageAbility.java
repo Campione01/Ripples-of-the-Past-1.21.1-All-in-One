@@ -1,6 +1,7 @@
 package rotp.core.impl.powers.hamon.abilities;
 
 import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -33,6 +34,11 @@ public class HamonOverdriveBarrageAbility extends HamonActionRuntimeAbility {
 		setDefaultPhaseLength(ActionPhase.PERFORM, 20);
 		setButtonHoldPhase(ActionPhase.PERFORM);
 		setDefaultPhaseLength(ActionPhase.RECOVERY, 0);
+	}
+
+	@Override
+	protected Limb usedLimb() {
+		return Limb.BOTH_ARMS;
 	}
 
 	// 1.16 HamonOverdriveBarrage.checkHeldItems: MCUtil.areHandsFree (gloves count as free hands), on the press

@@ -104,10 +104,12 @@ Pitfalls:
 - `HamonPowerType`, `HamonData`: the power, and energy, breathing, strength, control, technique and training of one user.
 - `ModHamonSkills`, `HamonSkill`, `HamonTechnique`: skills and the characters' techniques. `HamonUtil`: teachers, charged projectiles and items, what counts as living.
 - `HamonMasterEntity`: the teacher in the temple. `HamonStatsScreen`, `HamonWindow`: the window.
+- "sunburst": what a zombie's, vampire's or Pillar Man's own Hamon does to them. `SunburstBody`: whom it burns and what it costs, by share of the maximum health. `SunburstState`: how far the body is burnt open, and its burst. `UndeadHamonBurn` ("api/hamon") says that Hamon was used: `HamonActionRuntimeAbility` calls it for every technique that is registered with a price, `HamonData.tickHamonBreath` for the breath; a technique, item or add-on that pays in another way calls it itself.
 
-Saved: in "player_power", below "powersData", under the id of the power; charges of beings and projectiles in "hamon_charge" and "projectile_hamon_charge".
+Saved: in "player_power", below "powersData", under the id of the power; charges of beings and projectiles in "hamon_charge" and "projectile_hamon_charge". "sunburst" is not saved.
 
 Pitfalls:
+- The burn of an undead user's own Hamon lowers the health without `hurt`: no damage event, no tint. Only the end of the burst is damage, of the type "hamon_sunburst".
 - Training goes by days. It asks `DailyClock`, not the day time: accelerated time crosses many days, and all of them count as one at most.
 
 ## Vampires, zombies and Pillar Men ("impl/powers/vampirism", "zombie", "pillarman")

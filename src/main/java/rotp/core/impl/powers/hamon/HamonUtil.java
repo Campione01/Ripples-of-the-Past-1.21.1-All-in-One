@@ -7,6 +7,8 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModCriteriaTriggers;
@@ -246,6 +248,7 @@ public final class HamonUtil {
 					creative ? 0.0F : Math.min(preEnergy, hamonChargeProperties.energyRequired));
 			projectileCharge.setMultiplyWithUserStrength(true);
 			hamon.syncOnUpdate(shooter);
+			UndeadHamonBurn.carriedBy(shooter, Limb.BOTH_ARMS);
 		});
 	}
 

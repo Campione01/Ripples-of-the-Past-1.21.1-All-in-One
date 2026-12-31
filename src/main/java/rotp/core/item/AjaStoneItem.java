@@ -1,5 +1,8 @@
 package rotp.core.item;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.customobjects.entity_projectile.LightBeamEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
@@ -49,6 +52,7 @@ public class AjaStoneItem extends Item {
 				hamon.syncOnUpdate(player);
 				JojoModUtil.sayVoiceLine(player, getHamonChargeVoiceLine());
 				emitHamonSparkParticles(level, player, hamon.getHamonDamageMultiplier() / HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 1.5F);
+				UndeadHamonBurn.move(player, Weight.MIDDLE, Limb.of(hand));
 				return InteractionResultHolder.sidedSuccess(stack, false);
 			}
 		}

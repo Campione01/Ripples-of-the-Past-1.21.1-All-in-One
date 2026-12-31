@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.abilities;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -24,6 +25,11 @@ public class HamonProjectileShieldAbility extends HamonActionRuntimeAbility {
 		super(abilityType, abilityId, ProjectileShieldInstance::new);
 		// 1.16 holdType: startedHolding raised the shield on the press, no windup; the release ends the hold, no recovery.
 		setButtonHoldPhase(ActionPhase.PERFORM);
+	}
+
+	@Override
+	protected Limb usedLimb() {
+		return Limb.BOTH_ARMS;
 	}
 
 	@Override

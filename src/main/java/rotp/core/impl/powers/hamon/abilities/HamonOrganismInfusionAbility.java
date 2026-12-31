@@ -1,6 +1,9 @@
 package rotp.core.impl.powers.hamon.abilities;
 
 import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -195,6 +198,7 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 					if (chargeEntity(user, livingTarget, hamon, efficiency, ENTITY_ENERGY_COST)) {
 						user.swing(InteractionHand.MAIN_HAND, true);
 					}
+					UndeadHamonBurn.move(user, Weight.ofEnergy(ENTITY_ENERGY_COST), Limb.MAIN_ARM);
 				}
 			}
 			else if (target.getType() == TargetType.BLOCK) {
@@ -207,6 +211,7 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 							chargeBlock(level, target.getBlockPos().relative(direction), user, hamon, efficiency, PLANT_ENERGY_COST);
 						}
 					}
+					UndeadHamonBurn.move(user, Weight.ofEnergy(PLANT_ENERGY_COST), Limb.MAIN_ARM);
 				}
 			}
 		}

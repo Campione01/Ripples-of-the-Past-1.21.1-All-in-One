@@ -1,5 +1,8 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -90,6 +93,7 @@ public class HamonPlantInfusionAbility extends HamonActionRuntimeAbility {
 					HamonOrganismInfusionAbility.chargeBlock(level, target.getBlockPos().relative(direction), user, hamon, efficiency, ENERGY_COST);
 				}
 			}
+			UndeadHamonBurn.move(user, Weight.ofEnergy(ENERGY_COST), Limb.MAIN_ARM);
 		}
 	}
 }
