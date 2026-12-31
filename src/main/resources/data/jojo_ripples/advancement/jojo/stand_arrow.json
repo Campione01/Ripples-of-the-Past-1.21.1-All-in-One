@@ -1,5 +1,5 @@
 {
-  "parent": "jojo_ripples:jojo/root",
+  "parent": "jojo_ripples:jojo/meteorite",
   "display": {
     "icon": {
       "id": "jojo_ripples:stand_arrow"

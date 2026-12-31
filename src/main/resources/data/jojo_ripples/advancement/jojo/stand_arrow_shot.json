@@ -1,5 +1,5 @@
 {
-  "parent": "jojo_ripples:jojo/get_stand",
+  "parent": "jojo_ripples:jojo/stand_arrow",
   "display": {
     "icon": {
       "id": "minecraft:bow"

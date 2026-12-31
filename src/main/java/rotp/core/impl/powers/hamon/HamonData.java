@@ -1320,6 +1320,10 @@ public class HamonData extends PlayerPowerData {
 					user.getId(), getBreathingLevel(), pendingBreathingIncrease));
 			pendingBreathingSync = false;
 			pendingBreathingIncrease = false;
+			// 1.16 setBreathingLevel: hamon_max_training is due with the level, whatever raised it
+			if (user instanceof ServerPlayer player) {
+				ModCriteriaTriggers.triggerHamonStats(player, this);
+			}
 		}
 		if (pendingHamonMasteryCheck) {
 			if (user instanceof ServerPlayer player) {

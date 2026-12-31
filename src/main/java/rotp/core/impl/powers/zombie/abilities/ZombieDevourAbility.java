@@ -40,8 +40,6 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.monster.AbstractIllager;
-import net.minecraft.world.entity.npc.Npc;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
@@ -216,7 +214,7 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 			return;
 		}
 		float bloodAndHealModifier = getBloodAndHealModifier(user, target);
-		boolean humanTarget = isHuman(target);
+		boolean humanTarget = JojoDefinitions.isPerson(target);
 		if (VampirismBloodDrainAbility.drainBlood(user, target, 2.0F)) {
 			ZombieData zombie = PlayerPower.getPowerData(user, ModPlayerPowers.ZOMBIE).orElse(null);
 			if (zombie != null) {
@@ -248,16 +246,12 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 		}
 	}
 
-	private static boolean isHuman(LivingEntity target) {
-		return target instanceof Player || target instanceof Npc || target instanceof AbstractIllager;
-	}
-
 	private static float getBloodAndHealModifier(LivingEntity user, LivingEntity target) {
 		float modifier = VampirismBloodDrainAbility.bloodDrainMultiplier(user.level());
 		if (target instanceof Player) {
 			modifier *= 5.0F;
 		}
-		else if (target instanceof Npc || target instanceof AbstractIllager) {
+		else if (JojoDefinitions.isPerson(target)) {
 			modifier *= 4.0F;
 		}
 		if (PlayerPower.getPowerData(target, ModPlayerPowers.HAMON).isPresent()) {

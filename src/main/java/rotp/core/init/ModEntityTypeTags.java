@@ -9,6 +9,9 @@ import net.minecraft.world.entity.EntityType;
 public class ModEntityTypeTags {
 	public static final TagKey<EntityType<?>> VAMPIRE_CAN_DRAIN = create("vampire_can_drain");
 	public static final TagKey<EntityType<?>> VAMPIRE_CANNOT_DRAIN = create("vampire_cannot_drain");
+	// JojoDefinitions: beside its classes, who bleeds, and who is a person for whoever drinks blood (a person bleeds too)
+	public static final TagKey<EntityType<?>> CAN_BLEED = create("can_bleed");
+	public static final TagKey<EntityType<?>> PEOPLE = create("people");
 	// 1.16 ModTags: datapack overrides for JojoDefinitions.isAffectedByHamon
 	public static final TagKey<EntityType<?>> HAMON_DAMAGE = create("hamon_damage");
 	public static final TagKey<EntityType<?>> NO_HAMON_DAMAGE = create("no_hamon_damage");

@@ -343,7 +343,8 @@ public final class ContextualVillagerTrades {
 				DataComponents.CUSTOM_DATA,
 				CustomData.EMPTY);
 		String value = data.copyTag().getString(key);
-		return ResourceLocation.tryParse(value);
+		// an empty string parses to the id "minecraft:"
+		return value.isEmpty() ? null : ResourceLocation.tryParse(value);
 	}
 
 	private record Binding(
