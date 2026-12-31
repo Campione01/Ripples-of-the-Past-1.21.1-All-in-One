@@ -269,6 +269,7 @@ public final class StandAwayMouseButtonsSmokeTest {
 		bodyCame.invoke(input);
 		require(!input.getStandHud().armsMode(), "a skill that has called the body leaves the arms' mode on");
 		requireClicks(input, true, true, "with the whole Stand out after the arms' mode");
+		verifyRefusedMoveUnderAnItem(input, player, group, wholeTap, available);
 		power.summoned = false;
 
 		// a skill that is refused for want of its Stand alone calls it: drawn usable, and still the server's to do
@@ -293,6 +294,47 @@ public final class StandAwayMouseButtonsSmokeTest {
 		require(!input.standTakesMouseButtons(), "the HUD shows mouse rows for a Stand whose arms can do nothing");
 		requireClicks(input, false, false, "in the bar of a Stand whose arms can do nothing");
 		input.setStandHud(none);
+	}
+
+	/** A bow is drawn without the refusal of the move on the same button; with nothing to use in the hand the refusal is told. */
+	private static void verifyRefusedMoveUnderAnItem(InputHandler input, FixturePlayer player, ClientControlScheme.MoveGroup group,
+			FixtureMove move, AvailableAbilities available) {
+		List<ClientControlScheme.Bind> all = List.copyOf(group.binds);
+		group.binds.removeIf(bind -> bind.inputMethod == InputMethod.HOLD);
+		AbilityConditionCheck condition = available._inMoveset.get(move.name());
+		condition.conditionCheck = ConditionCheck.createNegative("hand");
+		player.held = new ItemStack(Items.BOW);
+		require(!isPressSent(input, InputHandler.RMB), "the server is asked to refuse a move under a drawn bow");
+		player.held = new ItemStack(Items.DIAMOND_SWORD);
+		require(isPressSent(input, InputHandler.RMB), "a refused move is not told of with a sword in the hand");
+		player.held = null;
+		require(isPressSent(input, InputHandler.RMB), "a refused move is not told of with an empty hand");
+		condition.conditionCheck = ConditionCheck.POSITIVE;
+		player.held = new ItemStack(Items.BOW);
+		require(isPressSent(input, InputHandler.RMB), "a bow takes the button from a move that can be done");
+		player.held = null;
+		group.binds.clear();
+		group.binds.addAll(all);
+	}
+
+	/**
+	 * This client has neither attachments nor a connection: a press that is not left to the item fails in doClickInput on
+	 * its way to the server, and one that is left to it returns.
+	 */
+	private static boolean isPressSent(InputHandler input, ClientKey button) {
+		try {
+			input.input(button, InputConstants.PRESS, 0);
+			return false;
+		}
+		catch (NullPointerException | IllegalStateException e) {
+			for (StackTraceElement call : e.getStackTrace()) {
+				if (call.getMethodName().equals("doClickInput")) return true;
+			}
+			throw e;
+		}
+		finally {
+			input.removeHeldKeyTimer(button);
+		}
 	}
 
 	/** Agy, R778 #877: a row of what the Stand uses up stands through the arms' mode, between its blows as in them. */

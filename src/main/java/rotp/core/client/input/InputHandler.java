@@ -1393,6 +1393,9 @@ public class InputHandler {
 		}
 		ConditionCheck conditionCheck = abilityResolved.conditionCheck;
 		InputMethod inputMethod = type.inputMethod;
+		if (!abilityPressGoesOff(conditionCheck, inputMethod) && isLeftToItemInHand(key)) {
+			return;
+		}
 		// the server would only tell the user why the skill is refused, and the click was never meant for it
 		if (baseAbility.abilityId.powerClass() == PowerClass.STAND && !abilityPressGoesOff(conditionCheck, inputMethod)
 				&& goesToSteeredPuppet(key)) {
@@ -1419,6 +1422,16 @@ public class InputHandler {
 		PacketDistributor.sendToServer(ClAbilityInputPacket.keyPress(keyId, inputGeneration, player, baseAbility, abilityResolved.ability, type, clickHoldResolveTime,
 				ClientsideAim.playerAim.getTarget(), ClientsideAim.standAim.getTarget(),
 				isPressByArms(key, abilityResolved.ability)));
+	}
+
+	/**
+	 * Whether vanilla has this press of the use key, for an item in a hand with a use of its own: a bow is drawn, whatever
+	 * the bar's move on the same button would refuse it for. (1.16 drew it too, and told the refusal over it.)
+	 */
+	private boolean isLeftToItemInHand(ClientKey key) {
+		HeldKeyTimer timer = getHeldKeyTimer(key);
+		return isVanillaUseKey(key) && !(timer != null && timer.cancelVanilla) && mc.player != null
+				&& UsableInHand.hasUse(mc.player, mc.hitResult != null ? mc.hitResult.getType() : HitResult.Type.MISS);
 	}
 
 	/**
