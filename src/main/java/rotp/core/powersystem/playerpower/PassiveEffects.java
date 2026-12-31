@@ -12,9 +12,10 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
- * The hidden vanilla effects that powers give whoever holds them (1.16 passive effects of a non-Stand power). A body has
- * each effect once, so all held powers share it: the highest level any of them gives counts. It lies among the layers of
- * potions, beacons and commands and never ends. Server.
+ * The hidden vanilla effects that powers give whoever holds them (1.16 passive effects of a non-Stand power). Since R778 what
+ * helps the holder is none of them ({@link NativeGifts}); the signs of a vampire's cure in its last stage are what is left. A
+ * body has each effect once, so all held powers share it: the highest level any of them gives counts. It lies among the
+ * layers of potions, beacons and commands and never ends. Server.
  */
 public final class PassiveEffects {
 	/** Without an end (it runs down for years of play), yet unlike the Integer.MAX_VALUE that others give for the same. */

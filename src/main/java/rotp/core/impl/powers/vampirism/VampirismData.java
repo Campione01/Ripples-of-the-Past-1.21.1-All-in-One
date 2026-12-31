@@ -641,9 +641,4 @@ public class VampirismData extends PlayerPowerData {
 		}
 		return -1;
 	}
-
-	/** {@link PassiveEffects#isKept}, which answers for every held power. */
-	public static boolean isKeptPassiveEffect(LivingEntity user, MobEffectInstance instance) {
-		return PassiveEffects.isKept(user, instance);
-	}
 }

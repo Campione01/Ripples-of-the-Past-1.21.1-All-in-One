@@ -135,6 +135,11 @@ public final class ModDataAttachmentTypes {
 	public static final Supplier<AttachmentType<Byte>> NATIVE_GIFTS_SEEN = ATTACHMENT_TYPES.register("native_gifts_seen",
 			() -> AttachmentType.builder(() -> (byte) 0).sync(ByteBufCodecs.BYTE).build());
 
+	/** The being has been through OldSaveEffects, or was made after R777. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Boolean>> OLD_EFFECTS_TAKEN_OVER = ATTACHMENT_TYPES.register("old_effects_taken_over",
+			() -> AttachmentType.builder(() -> false).serialize(Codec.BOOL).copyOnDeath().build());
+
 	/** A player's choice to be without the night vision of their own nature (NativeGifts.setNightVisionOn); told to them alone. */
 	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<Boolean>> NIGHT_VISION_OFF = ATTACHMENT_TYPES.register("night_vision_off",

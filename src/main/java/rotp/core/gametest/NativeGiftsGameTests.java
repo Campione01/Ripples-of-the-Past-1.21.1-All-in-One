@@ -2,6 +2,8 @@ package rotp.core.gametest;
 
 import java.util.function.Consumer;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.power.NativeGift;
 import rotp.core.api.power.NativeGifts;
 import rotp.core.core.JojoMod;
@@ -12,6 +14,7 @@ import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.vampirism.BloodEconomy;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismState;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -20,13 +23,17 @@ import rotp.core.util.functions.DamageUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -38,9 +45,11 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.attachment.AttachmentHolder;
 import net.neoforged.neoforge.common.EffectCures;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 /** R778, the owner on 2026-12-31: what a power gives its holder all the time are attributes and nature, no potion effects. */
 @GameTestHolder(JojoMod.MOD_ID)
@@ -163,6 +172,81 @@ public final class NativeGiftsGameTests {
 		finally {
 			after.discard();
 		}
+	}
+
+	/** Of the player as R777 saved them: the vampire's strength as endless hidden effects, a Pillar Man's most health not at all. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void anOldSavesEffectsGoOnceAndItsHealthStays(GameTestHelper helper) {
+		onHard(helper, () -> {
+			Player vampire = player(helper);
+			becomeFullVampire(helper, vampire);
+			addAsR777(vampire, MobEffects.DAMAGE_BOOST, 2, new MobEffectInstance(MobEffects.DAMAGE_BOOST, 600, 1));
+			addAsR777(vampire, MobEffects.HEALTH_BOOST, 14, null);
+			addAsR777(vampire, MobEffects.REGENERATION, 4, null);
+			addAsR777(vampire, MobEffects.NIGHT_VISION, 0, null);
+			addAsR777(vampire, MobEffects.MOVEMENT_SPEED, 3, null);
+			addAsR777(vampire, MobEffects.DIG_SPEED, 3, null);
+			addAsR777(vampire, MobEffects.JUMP, 3, null);
+			Player updated = loggedIn(helper, savedByR777(vampire, JojoMod.resLoc("native_health")));
+			helper.assertTrue(updated.getActiveEffects().size() == 1
+							&& updated.getEffect(MobEffects.DAMAGE_BOOST) instanceof MobEffectInstance potion
+							&& potion.getAmplifier() == 1 && potion.getDuration() <= 600 && potion.isVisible(),
+					"the first login after the update leaves the vampire " + updated.getActiveEffects());
+			helper.assertTrue(updated.getMaxHealth() == 80.0F && updated.getHealth() == 75.0F, "the vampire saved with 75 of 80 has "
+					+ updated.getHealth() + " of " + updated.getMaxHealth());
+
+			// what somebody else gives from now on is theirs, however it looks
+			updated.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Integer.MAX_VALUE, 0, false, false, false));
+			CompoundTag savedAgain = updated.saveWithoutId(new CompoundTag());
+			updated.discard();
+			Player later = loggedIn(helper, savedAgain);
+			helper.assertTrue(later.hasEffect(MobEffects.MOVEMENT_SPEED), "the second login takes another's endless speed: "
+					+ later.getActiveEffects());
+			later.discard();
+
+			Player pillarMan = player(helper);
+			becomePillarMan(pillarMan);
+			Player pillarManUpdated = loggedIn(helper, savedByR777(pillarMan, JojoMod.resLoc("pillar_man_max_health")));
+			helper.assertTrue(pillarManUpdated.getMaxHealth() == 80.0F && pillarManUpdated.getHealth() == 75.0F,
+					"the Pillar Man saved with 75 of 80 has " + pillarManUpdated.getHealth() + " of " + pillarManUpdated.getMaxHealth());
+			pillarManUpdated.discard();
+		});
+	}
+
+	private static void addAsR777(Player user, Holder<MobEffect> effect, int amplifier, @Nullable MobEffectInstance potionBeneath) {
+		MobEffectInstance own = new MobEffectInstance(effect, 1 << 30, amplifier, false, false, false);
+		own.hiddenEffect = potionBeneath;
+		user.addEffect(own);
+	}
+
+	/** Its save without what came with R778; the player goes. */
+	private static CompoundTag savedByR777(Player user, ResourceLocation healthModifierSinceR778) {
+		user.setHealth(75.0F);
+		CompoundTag saved = user.saveWithoutId(new CompoundTag());
+		user.discard();
+		ResourceLocation mark = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.OLD_EFFECTS_TAKEN_OVER.get());
+		CompoundTag attachments = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY);
+		boolean fixtureHolds = attachments.contains(mark.toString());
+		attachments.remove(mark.toString());
+		int taken = 0;
+		for (Tag attribute : saved.getList("attributes", Tag.TAG_COMPOUND)) {
+			ListTag modifiers = ((CompoundTag) attribute).getList("modifiers", Tag.TAG_COMPOUND);
+			int before = modifiers.size();
+			modifiers.removeIf(modifier -> ((CompoundTag) modifier).getString("id").equals(healthModifierSinceR778.toString()));
+			taken += before - modifiers.size();
+		}
+		if (!fixtureHolds || taken != 1) {
+			throw new GameTestAssertException("fixture: the save has " + taken + " modifiers " + healthModifierSinceR778
+					+ " and of attachments " + attachments.getAllKeys());
+		}
+		return saved;
+	}
+
+	private static Player loggedIn(GameTestHelper helper, CompoundTag saved) {
+		Player user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		user.load(saved);
+		helper.assertTrue(helper.getLevel().addFreshEntity(user), "Could not add the loaded player");
+		return user;
 	}
 
 	// a batch of its own: real players, whom the other scenes' creatures would see

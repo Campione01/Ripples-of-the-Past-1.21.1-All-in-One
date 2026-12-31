@@ -17,7 +17,6 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
@@ -227,10 +226,5 @@ public class ZombieData extends PlayerPowerData {
 			case STRENGTH, SPEED, HASTE, JUMP -> disguised ? 0 : bloodLevel(user) - 4;
 			default -> 0;
 		};
-	}
-
-	/** {@link PassiveEffects#isKept}, which answers for every held power. */
-	public static boolean isKeptPassiveEffect(LivingEntity user, MobEffectInstance instance) {
-		return PassiveEffects.isKept(user, instance);
 	}
 }

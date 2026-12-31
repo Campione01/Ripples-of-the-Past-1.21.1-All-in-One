@@ -21,6 +21,8 @@ public final class NativeGiftState {
 	final int[] applied = new int[NativeGift.values().length];
 	private final int[] withheldTicks = new int[NativeGift.values().length];
 	int healingTicks;
+	/** 0 when it was not cut ({@link OldSaveEffects}). */
+	float healthBeforeLoadingCutIt;
 	private final Map<Loan, Lent> loans = new HashMap<>();
 	private final Map<ModifierLoan, Lent> modifierLoans = new HashMap<>();
 

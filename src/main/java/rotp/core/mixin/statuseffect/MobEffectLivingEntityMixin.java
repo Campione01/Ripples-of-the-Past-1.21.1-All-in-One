@@ -14,6 +14,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import rotp.core.api.power.NativeGifts;
+import rotp.core.api.power.OldSaveEffects;
 import rotp.core.customobjects.StatusEffectModified;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
@@ -77,6 +78,13 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 			StandStatusOrigins.load(effect, tag);
 		}
 		return effect;
+	}
+
+	@Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
+	private void jojo_ripples$rememberTheHealthOfAnOldSave(CompoundTag tag, CallbackInfo ci) {
+		if (level() != null && !level().isClientSide() && tag.contains("Health", Tag.TAG_ANY_NUMERIC)) {
+			OldSaveEffects.onHealthLoaded((LivingEntity) (Object) this, tag.getFloat("Health"));
+		}
 	}
 
 	@Inject(method = "tickEffects", at = @At("HEAD"))

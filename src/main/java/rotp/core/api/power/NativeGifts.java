@@ -252,10 +252,12 @@ public final class NativeGifts {
 	/** A being comes into the world: its saved health modifier may be of a power that is gone. Server. */
 	@ApiStatus.Internal
 	public static void onJoin(LivingEntity user) {
-		if (existing(user) == null && hasSavedHealth(user)) {
+		NativeGiftState before = existing(user);
+		if ((before == null || before.applied[NativeGift.HEALTH.ordinal()] == 0) && hasSavedHealth(user)) {
 			user.getData(ModDataAttachmentTypes.NATIVE_GIFTS.get()).applied[NativeGift.HEALTH.ordinal()] = NativeGiftState.UNKNOWN;
 		}
 		refresh(user);
+		OldSaveEffects.takeOver(user);
 		NativeGiftState state = existing(user);
 		if (state != null) {
 			tellClients(user, state);
