@@ -20,6 +20,7 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.client.input.clickhold.TapOrHold;
 import rotp.core.client.input.clickhold.TapOrHold.Result;
 import rotp.core.client.input.controlscheme.BarWheelRules;
+import rotp.core.client.input.controlscheme.BarWheelRules.Choice;
 import rotp.core.client.input.controlscheme.HiddenBar;
 import rotp.core.client.input.controlscheme.WheelRingRules;
 import rotp.core.core.JojoMod;
@@ -27,6 +28,7 @@ import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.controls.ControlSchemeTemplate;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -112,13 +114,71 @@ public final class BarSelectionWheelGameTests {
 
 	/** The dedicated server reads the client's classes without loading them. */
 	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void theWheelOnlyShowsTheBarAndTellsTheServerNothing(GameTestHelper helper) {
+	public static void theWheelSendsNothingOfItsOwnAndChoosesThePower(GameTestHelper helper) {
 		helper.assertTrue(calls(CHOICES, "choose", call -> is(call, RULES, "hudAfterChoice")) && calls(CHOICES, "choose", call -> is(call, INPUT, "setStandHud")),
 				"The choice does not reach the bars");
+		helper.assertTrue(calls(CHOICES, "choose", call -> call.name.equals("choosePower")) && calls(CHOICES, "all", call -> is(call, RULES, "choices"))
+				&& calls(CHOICES, "shown", call -> is(call, RULES, "shown")), "The wheel does not go by what the player holds");
 		helper.assertTrue(calls(WHEEL, "takeLit", call -> is(call, CHOICES, "choose")) && calls(WHEEL, "mouseClicked", call -> is(call, WHEEL, "takeLit")),
 				"The entry taken is not chosen");
 		for (String type : List.of(CHOICES, WHEEL, RULES)) {
 			helper.assertTrue(!calls(type, null, call -> call.owner.endsWith("/PacketDistributor")), type + " sends the server a packet: the Stand would come or go");
+		}
+		helper.succeed();
+	}
+
+	/** Every power held has its bar, in the order they were got; the one chosen last is the one the key opens. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void everyPowerHeldHasItsBar(GameTestHelper helper) {
+		Player player = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
+		player.moveTo(at.x, at.y, at.z, 0, 0);
+		helper.assertTrue(helper.getLevel().addFreshEntity(player), "Could not add the player");
+		StandPower stand = PowerClass.STAND.attachGet(player);
+		PlayerPower others = PowerClass.PLAYER_POWER.attachGet(player);
+		try {
+			helper.assertTrue(BarWheelRules.choices(null, null).equals(List.of(BarWheelRules.NONE))
+					&& BarWheelRules.choices(stand, others).equals(List.of(BarWheelRules.NONE)), "Nothing held and yet a bar to choose");
+			helper.assertTrue(StandPowerTransitions.insert(stand, new StandInstance(ModStands.STAR_PLATINUM.get())).status()
+					== StandPowerTransitions.Status.APPLIED, "Could not give Star Platinum");
+			others.setPowerType(ModPlayerPowers.HAMON.get());
+			others.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+			others.givePower(ModPlayerPowers.PILLAR_MAN.get());
+			Choice standBar = new Choice(PowerClass.STAND, ModStands.STAR_PLATINUM.get().getId());
+			Choice hamon = new Choice(PowerClass.PLAYER_POWER, ModPlayerPowers.HAMON.get().getId());
+			Choice vampire = new Choice(PowerClass.PLAYER_POWER, ModPlayerPowers.VAMPIRISM.get().getId());
+			Choice pillarMan = new Choice(PowerClass.PLAYER_POWER, ModPlayerPowers.PILLAR_MAN.get().getId());
+			List<Choice> all = List.of(standBar, hamon, vampire, pillarMan, BarWheelRules.NONE);
+			helper.assertTrue(BarWheelRules.choices(stand, others).equals(all), "The wheel lists " + BarWheelRules.choices(stand, others));
+			for (Choice choice : all.subList(0, 4)) {
+				Power<?> power = BarWheelRules.power(choice, stand, others);
+				helper.assertTrue(power != null && power.getPowerClass() == choice.powerClass() && power.getPowerType().getId().equals(choice.powerType()),
+						"The entry of " + choice.powerType() + " has the name and picture of " + (power != null ? power.getPowerType() : null));
+			}
+			helper.assertTrue(BarWheelRules.power(BarWheelRules.NONE, stand, others) == null, "None is a power");
+
+			StandHud open = BarWheelRules.hudAfterChoice(StandHud.NONE, PowerClass.PLAYER_POWER, false);
+			helper.assertTrue(BarWheelRules.shown(open, false, stand, others).equals(vampire), "The bar open is not that of the power got last");
+			PlayerPower chosen = (PlayerPower) BarWheelRules.power(hamon, stand, others);
+			helper.assertTrue(chosen.choosePower(chosen.getPowerType()) && BarWheelRules.shown(open, false, stand, others).equals(hamon)
+					&& BarWheelRules.choices(stand, others).equals(all), "The power chosen has not its bar open, or has moved on the wheel");
+			StandHud standOpen = BarWheelRules.hudAfterChoice(open, PowerClass.STAND, false);
+			helper.assertTrue(BarWheelRules.shown(standOpen, false, stand, others).equals(standBar)
+					&& BarWheelRules.shown(BarWheelRules.hudAfterChoice(standOpen, null, true), true, stand, others).equals(BarWheelRules.NONE)
+					&& BarWheelRules.shown(BarWheelRules.hudAfterChoice(standOpen, PowerClass.PLAYER_POWER, false), false, stand, others).equals(hamon),
+					"The key does not come back to the power chosen last");
+
+			others.takePower(ModPlayerPowers.VAMPIRISM.get());
+			helper.assertTrue(BarWheelRules.shown(open, false, stand, others).equals(hamon) && BarWheelRules.power(vampire, stand, others) == null
+					&& BarWheelRules.choices(stand, others).equals(List.of(standBar, hamon, pillarMan, BarWheelRules.NONE)),
+					"Another power lost changes the open bar, or keeps its entry");
+			others.takePower(ModPlayerPowers.HAMON.get());
+			helper.assertTrue(BarWheelRules.shown(open, false, stand, others).equals(pillarMan), "The power lost is still the one chosen last");
+			others.setPowerType(null);
+			helper.assertTrue(BarWheelRules.shown(open, false, stand, others).equals(BarWheelRules.NONE), "A bar is shown with no power left");
+		}
+		finally {
+			GameTestPlayers.discardAfterFailedSetup(player);
 		}
 		helper.succeed();
 	}

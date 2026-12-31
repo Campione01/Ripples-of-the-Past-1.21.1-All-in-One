@@ -317,9 +317,9 @@ public class VanillaKeybinds {
 	}
 
 	/**
-	 * The bars' key tapped: the bar of the power beside the Stand, its further groups of skills one after another, then what
-	 * was there without it, the Stand's bar while the Stand is out or none. For a player with a Stand alone its bar, open and
-	 * closed.
+	 * The bars' key tapped: the bar of the power beside the Stand that was chosen last, its further groups of skills one after
+	 * another, then what was there without it, the Stand's bar while the Stand is out or none. For a player with a Stand alone
+	 * its bar, open and closed.
 	 */
 	public void cyclePlayerPowerHud() {
 		InputHandler inputHandler = InputHandler.getInstance();

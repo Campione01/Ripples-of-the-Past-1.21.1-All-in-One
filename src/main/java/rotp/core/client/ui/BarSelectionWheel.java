@@ -10,8 +10,8 @@ import rotp.core.api.client.hud.HotbarLine;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.SkillBarChoices;
-import rotp.core.client.input.SkillBarChoices.Choice;
 import rotp.core.client.input.controlscheme.BarWheelRules;
+import rotp.core.client.input.controlscheme.BarWheelRules.Choice;
 import rotp.core.client.input.controlscheme.WheelPlacementRules;
 import rotp.core.client.input.controlscheme.WheelRingRules;
 import rotp.core.client.standskin.StandSkin;
@@ -46,7 +46,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
 /**
- * The wheel that chooses which bar of skills is shown: the Stand's, another power's, none. It is the skill wheel
+ * The wheel that chooses which bar of skills is shown: the Stand's, that of any other power held, none. It is the skill wheel
  * ({@link AbilitySelectionWheel}) with other contents: the same ring, places, numbers and name in either look, and the player
  * walks on meanwhile. One entry is always lit, the one that is taken: what the pointer, a number key or a scroll step is on,
  * else the bar that is open now, so that letting go in the middle changes nothing.

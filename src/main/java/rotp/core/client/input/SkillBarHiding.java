@@ -2,7 +2,8 @@ package rotp.core.client.input;
 
 import javax.annotation.Nullable;
 
-import rotp.core.client.input.SkillBarChoices.Choice;
+import rotp.core.client.input.controlscheme.BarWheelRules;
+import rotp.core.client.input.controlscheme.BarWheelRules.Choice;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
 import rotp.core.client.input.controlscheme.HiddenBar;
 import rotp.core.core.JojoMod;
@@ -16,7 +17,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 /**
  * The skill bar put out of sight (owner 12-31): for the eye alone. The bar stays the chosen one, and its skills, their keys and
  * the mouse buttons act as if it were drawn; so nothing but its drawing may ask this class. It is neither no bar
- * ({@link SkillBarChoices#NONE}) nor the hotkeys switched off ({@link InputHandler#inputsDisabled}). Client side.
+ * ({@link BarWheelRules#NONE}) nor the hotkeys switched off ({@link InputHandler#inputsDisabled}). Client side.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class SkillBarHiding {
