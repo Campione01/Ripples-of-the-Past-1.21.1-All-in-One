@@ -207,6 +207,7 @@ public class InputHandler {
 		tickOwnStandRecall();
 		tickStandLeavingForArms();
 		tickWholeStandInArmsMode();
+		tickEndOfArmsMode();
 		discardBlockedPresses();
 		tickReleaseEventQueue();
 		tickPendingReleaseUse();
@@ -580,6 +581,23 @@ public class InputHandler {
 		if (standArmsMode && isWholeOwnStandOut()) {
 			setStandHud(NoSummonStandType.standHudAfterBodyCame(getStandHud()));
 		}
+	}
+
+	private boolean armsModeWasOn;
+
+	// whatever ended it; the server keeps no mode, only what the arms leave behind for the next blow
+	private void tickEndOfArmsMode() {
+		boolean on = getStandHud().armsMode();
+		if (armsModeWasOn && !on) {
+			StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
+			if (power != null) {
+				power.onArmsModeEnded();
+			}
+			if (mc.getConnection() != null) {
+				PacketDistributor.sendToServer(ClNoParamsPacket.of(ClNoParamsPacket.PacketType.ARMS_MODE_ENDED));
+			}
+		}
+		armsModeWasOn = on;
 	}
 
 	/** How long the client waits for the server to begin the recall of a Stand that leaves for the arms' mode. */

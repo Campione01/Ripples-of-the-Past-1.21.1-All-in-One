@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -17,6 +18,7 @@ import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.network.c2s.ClAbilityInputPacket;
+import rotp.core.network.c2s.ClNoParamsPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -453,6 +455,50 @@ public final class ArmsModeGameTests {
 					helper.assertTrue(scene.stand() == stand && !stand.isArmsOnlyMode() && scene.does("take_off_armor"),
 							"The press did not call the whole Stand and do it");
 				}).thenSucceed();
+	}
+
+	/**
+	 * Agy, R778 #921: the finisher meter outlives the arms. Beside a whole Stand that is given the same at the same ticks it
+	 * reads the same, with the arms out and away, and it ends with the mode.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void theFinisherMeterGoesOnAsBesideTheWholeStand(GameTestHelper helper) {
+		Scene arms = new Scene(helper, 459);
+		Scene whole = new Scene(helper, 460);
+		for (Scene scene : List.of(arms, whole)) {
+			scene.power.setResolveLevel(1);
+		}
+		helper.assertTrue(whole.power.getPowerType().summon(whole.user, whole.power), "Setup: no whole Stand");
+		Runnable blow = () -> {
+			for (Scene scene : List.of(arms, whole)) {
+				scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, scene == arms);
+				scene.release(LEFT);
+				// beside what the punch itself adds
+				scene.stand().addFinisherMeter(0.3F);
+			}
+		};
+		Supplier<Float> meter = () -> arms.stand() != null ? arms.stand().getFinisherMeter() : arms.power.getKeptFinisherMeter();
+		List<String> apart = new ArrayList<>();
+		helper.onEachTick(() -> {
+			// a tick of the fall between the two, by who ticks first and in the tick the arms change hands
+			if (Math.abs(meter.get() - whole.stand().getFinisherMeter()) > 0.026F && apart.size() < 5) {
+				apart.add(helper.getTick() + ": " + meter.get() + " beside " + whole.stand().getFinisherMeter());
+			}
+		});
+		float[] before = new float[1];
+		helper.startSequence().thenExecute(blow).thenIdle(20).thenExecute(() -> {
+			before[0] = arms.power.getKeptFinisherMeter();
+			helper.assertTrue(arms.stand() == null && before[0] >= 0.3F, "Between two blows the meter is " + before[0] + ", " + arms.stand());
+			blow.run();
+			helper.assertTrue(arms.stand().getFinisherMeter() == before[0] + 0.3F, "Two blows add up to " + arms.stand().getFinisherMeter());
+		}).thenIdle(60).thenExecute(() -> {
+			float added = before[0] * 2;
+			before[0] = arms.power.getKeptFinisherMeter();
+			helper.assertTrue(arms.stand() == null && before[0] > 0 && before[0] < added && apart.isEmpty(),
+					"After 60 idle ticks " + before[0] + ", apart at " + apart);
+			SummonKeyWithoutStandGameTests.press(arms.user, ClNoParamsPacket.PacketType.ARMS_MODE_ENDED);
+			helper.assertTrue(arms.power.getKeptFinisherMeter() == 0, "The meter outlives the mode");
+		}).thenSucceed();
 	}
 
 	/** Agy, R778 #917: whoever has let go of a guard does not look guarded on. */
