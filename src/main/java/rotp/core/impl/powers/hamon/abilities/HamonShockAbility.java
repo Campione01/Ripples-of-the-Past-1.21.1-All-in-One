@@ -116,7 +116,7 @@ public class HamonShockAbility extends EntityActionAbility {
 			}
 			if (shockedTarget != null && getPhase() == ActionPhase.PERFORM) {
 				HamonUtil.emitHamonSparkParticles(level(), null, shockedTarget.getBoundingBox().getCenter(), 1.0F,
-						ModSoundEvents.HAMON_SPARK.get(), StandUserSize.power(getPowerUser()).fxScale());
+						ModSoundEvents.HAMON_SPARK.get(), StandUserSize.power(getPowerUser()).fxScale(), HamonData.sparkOf(getPowerUser()));
 			}
 		}
 
@@ -143,8 +143,8 @@ public class HamonShockAbility extends EntityActionAbility {
 			float energy = hamon.getEnergy();
 			float energyRatio = hamon.getMaxEnergy() > 0.0F ? energy / hamon.getMaxEnergy() : 0.0F;
 			float efficiency = hamon.getActionEfficiency(0.0F, false, ModHamonSkills.HAMON_SHOCK.get(), user);
-			int duration = (int) (20 + (80 * controlRatio + 60 * energyRatio) * efficiency);
-			int amplifier = (int) (strengthRatio * 0.05F * efficiency);
+			int duration = hamon.getForm().shockTicks((int) (20 + (80 * controlRatio + 60 * energyRatio) * efficiency));
+			int amplifier = hamon.getForm().shockAmplifier((int) (strengthRatio * 0.05F * efficiency));
 			hamon.hamonPointsFromAction(HamonData.HamonStat.CONTROL, energy * efficiency);
 			hamon.setEnergy(0.0F);
 			hamon.syncOnUpdate(user);

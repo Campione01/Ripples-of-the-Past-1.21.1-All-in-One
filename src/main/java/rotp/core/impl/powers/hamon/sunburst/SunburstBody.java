@@ -3,9 +3,8 @@ package rotp.core.impl.powers.hamon.sunburst;
 import javax.annotation.Nullable;
 
 import rotp.core.api.hamon.UndeadHamonBurn.Weight;
-import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.CoreWeaknesses;
-import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.mechanics.UndeadBody;
 
 import net.minecraft.world.entity.LivingEntity;
 
@@ -60,20 +59,17 @@ public enum SunburstBody {
 	}
 
 	/**
-	 * The hardiest of the entity's bodies that its own Hamon burns; null for none, and for one whose weakness to Hamon has
-	 * been taken away. The one place that asks this.
+	 * What its own Hamon does to the entity's body ({@link UndeadBody#of}); null for one it does not burn, also by a weakness
+	 * to Hamon that has been taken away. The one place that asks this.
 	 */
 	@Nullable
 	public static SunburstBody of(@Nullable LivingEntity entity) {
-		if (entity == null || CoreWeaknesses.isRemoved(entity, CoreWeaknesses.HAMON)) {
-			return null;
-		}
-		if (PlayerPower.getPowerData(entity, ModPlayerPowers.PILLAR_MAN).isPresent()) {
-			return PILLAR_MAN;
-		}
-		if (PlayerPower.getPowerData(entity, ModPlayerPowers.VAMPIRISM).isPresent()) {
-			return VAMPIRE;
-		}
-		return PlayerPower.getPowerData(entity, ModPlayerPowers.ZOMBIE).isPresent() ? ZOMBIE : null;
+		UndeadBody body = entity != null && !CoreWeaknesses.isRemoved(entity, CoreWeaknesses.HAMON) ? UndeadBody.of(entity) : null;
+		return switch (body) {
+			case null -> null;
+			case ZOMBIE -> ZOMBIE;
+			case VAMPIRE -> VAMPIRE;
+			case PILLAR_MAN -> PILLAR_MAN;
+		};
 	}
 }

@@ -3,9 +3,7 @@ package rotp.core.mechanics;
 import rotp.core.JojoModLivingVariables;
 import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.init.ModEntityTypeTags;
-import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.modcompat.OptionalDependencyHelper;
-import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 
 import net.minecraft.tags.EntityTypeTags;
@@ -46,18 +44,7 @@ public class JojoDefinitions {
 
 	/** Core vampiric races use the same power data on players and on other living entities. */
 	public static boolean isJojoVampiric(LivingEntity entity) {
-		PlayerPower power = PlayerPower.get(entity);
-		if (power != null) {
-			return power.getCurTypeData(
-					ModPlayerPowers.VAMPIRISM).isPresent()
-					|| power.getCurTypeData(
-							ModPlayerPowers.PILLAR_MAN)
-							.isPresent()
-					|| power.getCurTypeData(
-							ModPlayerPowers.ZOMBIE)
-							.isPresent();
-		}
-		return false;
+		return UndeadBody.of(entity) != null;
 	}
 
 	public static boolean isAffectedByHamon(LivingEntity entity) {

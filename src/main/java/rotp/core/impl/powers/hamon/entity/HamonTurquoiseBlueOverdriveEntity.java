@@ -83,7 +83,8 @@ public class HamonTurquoiseBlueOverdriveEntity extends ModdedProjectileEntity {
 		if (level().isClientSide()) {
 			Vec3 center = getBoundingBox().getCenter();
 			int sparks = Math.max((int) (sparksCount * damageWearOffMultiplier()), 1);
-			ParticleOptions spark = HamonSparkParticle.scaled(ModParticles.HAMON_SPARK_BLUE.get(), getFxScale());
+			ParticleOptions spark = HamonSparkParticle.scaled(
+					HamonData.sparkOf(getOwner(), ModParticles.HAMON_SPARK_BLUE.get()), getFxScale());
 			for (int i = 0; i < sparks; i++) {
 				Vec3 sparkVec = center.add(new Vec3(
 						random.nextDouble() - 0.5D,

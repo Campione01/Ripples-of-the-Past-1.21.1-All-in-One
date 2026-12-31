@@ -24,6 +24,7 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityId.AbilityInputNetwork;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
@@ -31,7 +32,9 @@ import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.EntityActionInputState;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.StandCalledByPress;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
@@ -66,6 +69,7 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 	private final LivingEntity clUser;
 	@Nullable private final byte[] extraData;
 	@Nullable private final TemporalPress temporalPress;
+	private final boolean byArms;
 
 	private record TemporalPress(AbilityId abilityId, Action action, long sessionId, int revision) {
 		private void write(RegistryFriendlyByteBuf buf) {
@@ -102,28 +106,37 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 			short key, long inputGeneration, LivingEntity user,
 			Ability baseAbility, Ability activeAbility, InputEventType inputEvent, float timeTookToResolve, 
 			ActionTarget playerAimTarget, ActionTarget standAimTarget) {
+		return keyPress(key, inputGeneration, user, baseAbility, activeAbility, inputEvent, timeTookToResolve,
+				playerAimTarget, standAimTarget, false);
+	}
+
+	/** @param byArms a click of the arms' mode: the Stand does it with its arms alone (StandEntityAbility#armsForm) */
+	public static ClAbilityInputPacket keyPress(
+			short key, long inputGeneration, LivingEntity user,
+			Ability baseAbility, Ability activeAbility, InputEventType inputEvent, float timeTookToResolve,
+			ActionTarget playerAimTarget, ActionTarget standAimTarget, boolean byArms) {
 		return new ClAbilityInputPacket(key, inputGeneration, inputEvent, user, baseAbility, activeAbility, null, null, timeTookToResolve,
 				playerAimTarget, standAimTarget,
-				AbilityInputNetwork.extraInput(activeAbility != null ? activeAbility : baseAbility, user, true), null);
+				AbilityInputNetwork.extraInput(activeAbility != null ? activeAbility : baseAbility, user, true), null, byArms);
 	}
 
 	public static ClAbilityInputPacket temporalPress(short key, long inputGeneration,
 			AbilityId abilityId, Action action, long sessionId, int revision) {
 		return new ClAbilityInputPacket(key, inputGeneration, InputEventType.PRESS_CLICK, null, null, null, null, null, 0,
-				ActionTarget.EMPTY, ActionTarget.EMPTY, null, new TemporalPress(abilityId, action, sessionId, revision));
+				ActionTarget.EMPTY, ActionTarget.EMPTY, null, new TemporalPress(abilityId, action, sessionId, revision), false);
 	}
 	
 	public static ClAbilityInputPacket releaseHold(
 			short key, long inputGeneration) {
 		return new ClAbilityInputPacket(key, inputGeneration, InputEventType.RELEASE, null, null, null, null, null, 0,
-				ActionTarget.EMPTY, ActionTarget.EMPTY, null, null);
+				ActionTarget.EMPTY, ActionTarget.EMPTY, null, null, false);
 	}
 	
 	private ClAbilityInputPacket(short key, long inputGeneration, InputEventType inputEvent, LivingEntity user,
 			@Nullable Ability baseAbilityEncode, @Nullable Ability activeAbilityEncode, 
 			@Nullable AbilityInputNetwork baseAbilityDecoded, @Nullable AbilityInputNetwork activeAbilityDecoded, 
 			float timeTookToResolve, @Nullable ActionTarget playerAimTarget,
-			@Nullable ActionTarget standAimTarget, @Nullable byte[] extraData, @Nullable TemporalPress temporalPress) {
+			@Nullable ActionTarget standAimTarget, @Nullable byte[] extraData, @Nullable TemporalPress temporalPress, boolean byArms) {
 		this.key = key;
 		this.inputGeneration = inputGeneration;
 		this.inputEvent = inputEvent;
@@ -137,6 +150,7 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 		this.standAimTarget = copyTargetOrEmpty(standAimTarget);
 		this.extraData = extraData;
 		this.temporalPress = temporalPress;
+		this.byArms = byArms;
 	}
 
 	private static ActionTarget copyTargetOrEmpty(@Nullable ActionTarget target) {
@@ -180,6 +194,7 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 				buf.writeFloat(packet.timeTookToResolve);
 				ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buf, packet.playerAimTarget);
 				ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buf, packet.standAimTarget);
+				buf.writeBoolean(packet.byArms);
 				if (packet.extraData != null) {
 					buf.writeBytes(packet.extraData);
 				}
@@ -205,6 +220,7 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 					float timeTookToResolve = buf.readFloat();
 					ActionTarget playerAimTarget = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.decode(buf);
 					ActionTarget standAimTarget = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.decode(buf);
+					boolean byArms = buf.readBoolean();
 					
 					byte[] extraData = NetworkUtil.extraPacketDataBytes(
 							buf,
@@ -213,7 +229,7 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 					yield new ClAbilityInputPacket(
 							key, inputGeneration, inputEvent, null, null, null,
 							baseAbility, activeAbility, timeTookToResolve,
-							playerAimTarget, standAimTarget, extraData, null);
+							playerAimTarget, standAimTarget, extraData, null, byArms);
 				}
 			};
 		}
@@ -276,7 +292,7 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 			}
 			TemporalPress press = payload.temporalPress;
 			AbilityId id = press.abilityId();
-			Power<?> power = id.powerClass().get(player);
+			Power<?> power = id.userPower(player);
 			Ability ability = power != null ? power.getAbility(id.nameInMoveset()) : null;
 			if (!(ability instanceof TemporalSuspensionInput temporal) || !id.equals(ability.abilityId)) {
 				return;
@@ -408,24 +424,39 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 
 			RuntimeException failure = null;
 			boolean committed = false;
+			StandCalledByPress called = null;
 			try {
 				targets.apply();
 				AbilityConditionCheck ability = resolveServerInputAbility(
 						payload, player, power, senderAbility,
 						requestedActiveAbility);
+				if (ability != null && callsItsStand(payload, ability, power)) {
+					called = StandCalledByPress.call(player, (StandPower) power, ability.ability);
+					if (called != null) {
+						ability = resolveServerInputAbility(payload, player, power, senderAbility, requestedActiveAbility);
+					}
+				}
 				if (ability != null && AbilityInput.withConditionCheck(
 						ability, player, payload.inputEvent.inputMethod)) {
+					if (called != null) {
+						called.allowed(ability.ability);
+					}
 					BufferingState bufferingState = BufferingState.clickCanBuffer();
-					AbilityInput.keyPress(
-							payload.key,
-							payload.inputGeneration,
-							ability.ability,
-							player,
-							extraInput,
-							payload.inputEvent.inputMethod,
-							payload.timeTookToResolve,
-							bufferingState,
-							senderAbility.abilityId);
+					try (var arms = inputState.pressByArms(payload.byArms)) {
+						AbilityInput.keyPress(
+								payload.key,
+								payload.inputGeneration,
+								ability.ability,
+								player,
+								extraInput,
+								payload.inputEvent.inputMethod,
+								payload.timeTookToResolve,
+								bufferingState,
+								senderAbility.abilityId);
+					}
+					if (called != null) {
+						called.pressed(bufferingState.isActionSuccess);
+					}
 					committed = true;
 					ServerAbilityNetworkDiagnostics.recordAbility(
 							Stage.SERVER_INPUT_APPLIED,
@@ -445,6 +476,19 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 				failure = error;
 			}
 			finally {
+				if (called != null) {
+					try {
+						called.close();
+					}
+					catch (RuntimeException closeError) {
+						if (failure != null) {
+							failure.addSuppressed(closeError);
+						}
+						else {
+							failure = closeError;
+						}
+					}
+				}
 				if (!committed) {
 					try {
 						targets.rollback();
@@ -464,6 +508,14 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 						payload, player, requestedActiveAbility, extraInput,
 						"execution", failure);
 			}
+		}
+
+		/** Not for a move of the Stand that came by its arms: what refuses it with them is no want of the body. */
+		private static boolean callsItsStand(ClAbilityInputPacket payload, AbilityConditionCheck ability, Power<?> power) {
+			boolean refused = !ability.conditionCheck.isPositive()
+					&& !(payload.inputEvent.inputMethod == InputMethod.HOLD && ability.conditionCheck.shouldContinueHold());
+			return refused && !(payload.byArms && ability.ability instanceof StandEntityAbility)
+					&& StandCalledByPress.isRefusedForIt(ability.ability, ability.conditionCheck, power);
 		}
 
 		private static void containInputFailure(

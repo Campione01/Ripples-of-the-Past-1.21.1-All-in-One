@@ -1,0 +1,568 @@
+package rotp.core.gametest;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import javax.annotation.Nullable;
+
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
+import rotp.core.client.firstperson.FirstPersonRender.HandVisibility;
+import rotp.core.core.JojoMod;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModSpecialActions;
+import rotp.core.network.c2s.ClAbilityInputPacket;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
+import rotp.core.powersystem.ability.input.InputKeyId;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.ArmsModeMotion;
+import rotp.core.powersystem.standpower.entity.StandCalledByPress;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
+import rotp.core.powersystem.standpower.type.NoSummonStandType;
+import rotp.core.powersystem.standpower.type.NoSummonStandType.StandHud;
+import rotp.core.powersystem.standpower.type.StandAwayMouseButtons;
+import rotp.core.powersystem.standpower.type.UsableInHand;
+import rotp.core.subsystems.target.ActionTarget;
+
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.HitResult;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * The arms' mode (owner, R778 #802 and #812): the summon key with the variation key gives the mouse buttons to the Stand's
+ * arms, which come out for a blow, rest for a moment and go back, the Stand's bar staying up. What the user's client sends
+ * for a click there is sent here through the press packet; the client's routing is in StandAwayMouseButtonsSmokeTest.
+ */
+@GameTestHolder(JojoMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class ArmsModeGameTests {
+	private static final int MOUSE_TYPE_ORDINAL = 2;
+	private static final short LEFT = InputKeyId.keyboardMouse(MOUSE_TYPE_ORDINAL, 0);
+	private static final short RIGHT = InputKeyId.keyboardMouse(MOUSE_TYPE_ORDINAL, 1);
+	private static final short BAR = 88;
+
+	private ArmsModeGameTests() {}
+
+	/** A user, of Star Platinum unless named, whose Stand is away, and what came out of their clicks. */
+	private static final class Scene {
+		final GameTestHelper helper;
+		final CreatureScene ground;
+		final CreatureScene.TestPlayer user;
+		final StandPower power;
+		private long inputGeneration;
+		private final Map<Short, Long> pressOfKey = new TreeMap<>();
+		boolean bodySeen;
+		int restTicks;
+		int backTicks;
+
+		Scene(GameTestHelper helper, int lane) {
+			this(helper, lane, "star_platinum");
+		}
+
+		Scene(GameTestHelper helper, int lane, String standName) {
+			this.helper = helper;
+			ground = CreatureScene.open(helper, lane);
+			user = ground.player("Arms", ground.at(0, 0));
+			power = ground.stand(user, JojoMod.resLoc(standName), false);
+			power.setStamina(power.getMaxStamina());
+			helper.onEachTick(this::watch);
+		}
+
+		@Nullable
+		StandEntity stand() {
+			return power.getSummonedStandEntity();
+		}
+
+		void press(short key, String move, InputEventType type, boolean byArms) {
+			press(key, move, type, byArms, ActionTarget.EMPTY);
+		}
+
+		void press(short key, String move, InputEventType type, boolean byArms, ActionTarget aim) {
+			Ability ability = power.getAbility(move);
+			helper.assertTrue(ability != null, "Setup: no move " + move);
+			pressOfKey.put(key, ++inputGeneration);
+			PuppetScene.send(user, ClAbilityInputPacket.keyPress(key, inputGeneration, user, ability, ability, type, 0.0F,
+					aim, ActionTarget.EMPTY, byArms), ClAbilityInputPacket.Handler::new);
+		}
+
+		void release(short key) {
+			PuppetScene.send(user, ClAbilityInputPacket.releaseHold(key, pressOfKey.get(key)), ClAbilityInputPacket.Handler::new);
+		}
+
+		private void watch() {
+			StandEntity stand = stand();
+			if (stand == null) {
+				return;
+			}
+			bodySeen |= !stand.isArmsOnlyMode();
+			if (goesBack()) {
+				backTicks++;
+			}
+			else if (stand.isAddedToLevel() && stand.getCurStandAction() == null) {
+				restTicks++;
+			}
+		}
+
+		boolean goesBack() {
+			StandEntity stand = stand();
+			EntityActionInstance action = stand != null ? stand.getCurStandAction() : null;
+			return action != null && action.ability == ModSpecialActions.STAND_UNSUMMON.get();
+		}
+
+		boolean does(String move) {
+			StandEntity stand = stand();
+			EntityActionInstance action = stand != null ? stand.getCurStandAction() : null;
+			return action != null && action.ability == power.getAbility(move);
+		}
+
+		void assertArmsOut(String move, boolean both) {
+			StandEntity stand = stand();
+			helper.assertTrue(stand != null && does(move), move + " did not start: " + stand);
+			helper.assertTrue(stand.isArmsOnlyMode() && stand.isArmsOfMode() && stand.showArm(InteractionHand.MAIN_HAND)
+					&& (!both || stand.showArm(InteractionHand.OFF_HAND)), move + " did not come by the arms alone");
+		}
+
+		void assertGoneAsAsked(String move) {
+			helper.assertTrue(stand() == null, "The arms of " + move + " have not gone");
+			helper.assertTrue(!bodySeen, move + " in the arms' mode showed the Stand's body");
+			helper.assertTrue(Math.abs(restTicks - ArmsModeMotion.REST_TICKS) <= 1 && Math.abs(backTicks - ArmsModeMotion.BACK_TICKS) <= 1,
+					"The arms of " + move + " rested " + restTicks + " ticks and went back in " + backTicks);
+		}
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void aLeftClickStrikesWithOneArmThatRestsAndGoesBack(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 436);
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		scene.assertArmsOut("punch", false);
+		helper.assertTrue(!scene.stand().showArm(InteractionHand.OFF_HAND), "The first punch brought both arms out");
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
+				.thenExecute(() -> scene.assertGoneAsAsked("a punch")).thenSucceed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void aRightClickStrikesWithTheArmsAloneOnlyInTheMode(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 437);
+		scene.press(RIGHT, "heavy_punch", InputEventType.PRESS_CLICK, true);
+		scene.release(RIGHT);
+		scene.assertArmsOut("heavy_punch", true);
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arms are still out"))
+				.thenExecute(() -> {
+					scene.assertGoneAsAsked("a heavy punch");
+					// the same press by a key of the bar, as before: 1.16's whole Stand
+					scene.press(RIGHT, "heavy_punch", InputEventType.PRESS_CLICK, false);
+					helper.assertTrue(scene.stand() != null && !scene.stand().isArmsOnlyMode() && scene.does("heavy_punch"),
+							"Outside the arms' mode a heavy punch no longer calls the whole Stand and starts in one press");
+				}).thenSucceed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void aHeldLeftButtonBarragesWithTheArmsAlone(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 438);
+		Cow cow = scene.ground.mob(EntityType.COW, scene.ground.at(0, 2), false);
+		float health = cow.getHealth();
+		// a barrage strikes along its user's look, which passes over a cow
+		scene.user.setXRot(20.0F);
+		scene.press(LEFT, "barrage", InputEventType.PRESS_HOLD, true, new ActionTarget(cow));
+		scene.assertArmsOut("barrage", true);
+		helper.startSequence().thenIdle(20).thenExecute(() -> {
+			scene.assertArmsOut("barrage", true);
+			helper.assertTrue(cow.getHealth() < health || !cow.isAlive(), "The arms' barrage did not hurt the cow before the user");
+			scene.release(LEFT);
+		}).thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arms are still out"))
+				.thenExecute(() -> scene.assertGoneAsAsked("a barrage")).thenSucceed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 300)
+	public static void aClickWhileTheArmsRestOrGoBackTakesTheSameArmsOutAgain(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 439);
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		StandEntity arms = scene.stand();
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "The arm does not rest"))
+				.thenExecute(() -> {
+					scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+					scene.release(LEFT);
+					helper.assertTrue(scene.stand() == arms && scene.does("punch"), "A click while the arm rests did not strike with it");
+				}).thenWaitUntil(() -> helper.assertTrue(scene.goesBack(), "The arm does not go back"))
+				.thenExecute(() -> {
+					scene.press(RIGHT, "heavy_punch", InputEventType.PRESS_CLICK, true);
+					scene.release(RIGHT);
+					helper.assertTrue(scene.stand() == arms && scene.does("heavy_punch") && !scene.goesBack(),
+							"A click while the arm goes back did not strike with it");
+					scene.assertArmsOut("heavy_punch", true);
+				}).thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arms are still out"))
+				.thenExecute(() -> helper.assertTrue(!scene.bodySeen, "The body came out")).thenSucceed();
+	}
+
+	/** A heavy punch lets none of its Stand's moves through before it is over: the press waits and stays one of the arms. */
+	@GameTest(template = "empty", timeoutTicks = 300)
+	public static void aClickThatWaitsForTheBlowBeforeItStaysWithTheArms(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 440);
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		scene.press(RIGHT, "heavy_punch", InputEventType.PRESS_CLICK, true);
+		scene.release(RIGHT);
+		helper.assertTrue(scene.does("punch"), "Setup: the heavy punch did not wait for the punch");
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.does("heavy_punch"), "The waiting heavy punch did not come"))
+				.thenExecute(() -> scene.assertArmsOut("heavy_punch", true))
+				.thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arms are still out"))
+				.thenExecute(() -> helper.assertTrue(!scene.bodySeen, "The body came out")).thenSucceed();
+	}
+
+	/** The summon key with the arms out calls the rest of the Stand, which then stays as it does after any summon. */
+	@GameTest(template = "empty", timeoutTicks = 100)
+	public static void theSummonKeyMakesTheArmsTheWholeStand(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 441);
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		StandEntity stand = scene.stand();
+		scene.power.getPowerType().onUserSummonCommand(scene.user, scene.power);
+		helper.assertTrue(scene.stand() == stand && !stand.isArmsOnlyMode() && !stand.isArmsOfMode(),
+				"The summon key left the arms alone");
+		helper.startSequence().thenIdle(60).thenExecute(() -> helper.assertTrue(scene.stand() == stand && !scene.goesBack(),
+				"The whole Stand went away as its arms do")).thenSucceed();
+	}
+
+	/** The keys with the whole Stand out send its recall; a click while the body is still on its way is the arms' at once. */
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void aClickWhileTheBodyLeavesForTheArmsComesByThem(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 448);
+		helper.assertTrue(scene.power.getPowerType().summon(scene.user, scene.power), "Setup: no Stand");
+		StandEntity body = scene.stand();
+		helper.startSequence().thenIdle(20).thenExecute(() -> {
+			scene.power.getPowerType().onUserSummonCommand(scene.user, scene.power);
+			helper.assertTrue(scene.goesBack() && scene.stand() == body, "Setup: the Stand is not on its way back");
+			scene.bodySeen = false;
+		}).thenIdle(2).thenExecute(() -> {
+			scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+			scene.release(LEFT);
+			helper.assertTrue(body.isRemoved() && scene.stand() != body, "The body is still there");
+			scene.assertArmsOut("punch", false);
+			scene.bodySeen = false;
+		}).thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
+				.thenExecute(() -> helper.assertTrue(!scene.bodySeen, "The body came back")).thenSucceed();
+	}
+
+	/** What an add-on writes with the arms is no action: they are kept out for as long as it says so, then rest and go. */
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void armsKeptOutWithoutAnActionRestAndGoBack(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 450);
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "Setup: the arm does not rest"))
+				.thenExecuteFor(20, () -> {
+					helper.assertTrue(scene.stand() != null && !scene.goesBack(), "The arm went back while it was kept out");
+					scene.stand().keepArmsOfMode();
+					scene.restTicks = 0;
+				}).thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
+				.thenExecute(() -> scene.assertGoneAsAsked("a kept arm")).thenSucceed();
+	}
+
+	/** From Resolve 3 on The World's time stop needs no Stand, and asks for none: an arm that is out must not refuse it. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aTimeStopThatNeedsNoStandStartsWithAnArmOut(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 451, "the_world");
+		scene.power.setResolveLevel(3);
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "Setup: the arm does not rest"))
+				.thenExecute(() -> {
+					scene.press(BAR, "time_stop", InputEventType.PRESS_HOLD, false);
+					helper.assertTrue(AbilityInput.getHeldAction(scene.user, PowerClass.STAND) != null, "The time stop does not charge");
+					// let go long before its least charge: no time stops here
+					scene.release(BAR);
+				}).thenSucceed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void anItemWithAUseOfItsOwnKeepsTheRightClick(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 449);
+		List<String> wrong = new ArrayList<>();
+		for (HitResult.Type aim : HitResult.Type.values()) {
+			for (Item item : List.of(Items.BREAD, Items.SHIELD, Items.BOW, Items.POTION, Items.ENDER_PEARL, Items.BUCKET)) {
+				check(scene, item, aim, true, wrong);
+			}
+			check(scene, Items.STONE, aim, aim == HitResult.Type.BLOCK, wrong);
+			check(scene, Items.NAME_TAG, aim, aim == HitResult.Type.ENTITY, wrong);
+			for (Item item : List.of(Items.AIR, Items.DIAMOND_SWORD, Items.DIAMOND_PICKAXE, Items.STICK)) {
+				check(scene, item, aim, false, wrong);
+			}
+		}
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aBlockThatAnswersAHandKeepsTheRightClick(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 452);
+		List<String> wrong = new ArrayList<>();
+		for (Block block : List.of(Blocks.OAK_DOOR, Blocks.OAK_TRAPDOOR, Blocks.OAK_FENCE_GATE, Blocks.CHEST, Blocks.STONE_BUTTON,
+				Blocks.LEVER, Blocks.CRAFTING_TABLE, Blocks.FURNACE, Blocks.RED_BED)) {
+			if (!UsableInHand.answersAHand(scene.user, block.defaultBlockState())) {
+				wrong.add(block + ": the arms'");
+			}
+		}
+		for (Block block : List.of(Blocks.STONE, Blocks.DIRT, Blocks.OAK_LOG, Blocks.OAK_FENCE, Blocks.IRON_DOOR, Blocks.TORCH)) {
+			if (UsableInHand.answersAHand(scene.user, block.defaultBlockState())) {
+				wrong.add(block + ": the block's");
+			}
+		}
+		scene.user.setShiftKeyDown(true);
+		if (!UsableInHand.answersAHand(scene.user, Blocks.CHEST.defaultBlockState())) {
+			wrong.add("a chest, sneaking with empty hands: the arms'");
+		}
+		scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD));
+		if (UsableInHand.answersAHand(scene.user, Blocks.CHEST.defaultBlockState())) {
+			wrong.add("a chest, sneaking with a sword: the block's");
+		}
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	/** Silver Chariot sheds its armour as a whole: with its arm alone out it refuses, and the press calls the rest of it. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aSkillOfTheBodyCallsItToTheArmsInOnePress(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 453, "silver_chariot");
+		scene.power.setResolveLevel(scene.power.getMaxResolveLevel());
+		scene.press(LEFT, "light_attack", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		StandEntity stand = scene.stand();
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "Setup: the arm does not rest"))
+				.thenExecute(() -> {
+					helper.assertTrue(stand.isArmsOfMode() && stand.isArmsOnlyMode(), "Setup: no arm of the mode is out");
+					scene.press(BAR, "take_off_armor", InputEventType.PRESS_CLICK, false);
+					helper.assertTrue(scene.stand() == stand && !stand.isArmsOnlyMode() && scene.does("take_off_armor"),
+							"The press did not call the whole Stand and do it");
+				}).thenSucceed();
+	}
+
+	/** Refused with the Stand there as well: nobody sees the body that was made for the question, and the arms stay arms. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aRefusedSkillLeavesNoStandBehind(GameTestHelper helper) {
+		// a barrier needs a block to hang on, and there is none in the sky
+		Scene scene = new Scene(helper, 454, "hierophant_green");
+		scene.power.setResolveLevel(scene.power.getMaxResolveLevel());
+		scene.user.setXRot(-90.0F);
+		int before = helper.getLevel().getEntitiesOfClass(StandEntity.class, scene.user.getBoundingBox().inflate(4)).size();
+		scene.press(BAR, "barrier", InputEventType.PRESS_CLICK, false);
+		helper.assertTrue(scene.stand() == null &&helper.getLevel().getEntitiesOfClass(StandEntity.class,
+				scene.user.getBoundingBox().inflate(4)).size() == before, "A refused skill left its Stand there");
+
+		scene.press(RIGHT, "guard", InputEventType.PRESS_HOLD, true);
+		StandEntity arms = scene.stand();
+		scene.assertArmsOut("guard", true);
+		scene.press(BAR, "barrier", InputEventType.PRESS_CLICK, false);
+		helper.assertTrue(scene.stand() == arms, "A refused skill took the arms away");
+		scene.assertArmsOut("guard", true);
+		scene.release(RIGHT);
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
+				.thenExecute(() -> helper.assertTrue(!scene.bodySeen, "The body was seen")).thenSucceed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aSkillThatWantsItsStandIsDrawnUsable(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 455);
+		Ability move = scene.power.getAbility("barrage");
+		helper.assertTrue(StandCalledByPress.isDrawnUsable(move, ConditionCheck.NEGATIVE, scene.power)
+				&& StandCalledByPress.isDrawnUsable(move, ConditionCheck.createNegative("some_stand_not_summoned"), scene.power),
+				"A skill that only wants its Stand is drawn unusable");
+		helper.assertTrue(!StandCalledByPress.isDrawnUsable(move, ConditionCheck.createNegative("not_enough_stamina"), scene.power),
+				"A skill without its stamina is drawn usable");
+		helper.assertTrue(scene.power.getPowerType().summon(scene.user, scene.power)
+				&& !StandCalledByPress.isDrawnUsable(move, ConditionCheck.NEGATIVE, scene.power),
+				"A skill refused with its Stand out is drawn usable");
+		helper.succeed();
+	}
+
+	private static void check(Scene scene, Item item, HitResult.Type aim, boolean use, List<String> wrong) {
+		for (InteractionHand hand : InteractionHand.values()) {
+			scene.user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+			scene.user.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+			scene.user.setItemInHand(hand, new ItemStack(item));
+			if (UsableInHand.hasUse(scene.user, aim) != use) {
+				wrong.add(item + " in the " + hand + ", aimed at " + aim + (use ? ": the arms'" : ": the item's"));
+			}
+		}
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 100)
+	public static void aLostStandOrADeathInTheMiddleLeavesNoArms(GameTestHelper helper) {
+		Scene robbed = new Scene(helper, 442);
+		Scene killed = new Scene(helper, 443);
+		for (Scene scene : List.of(robbed, killed)) {
+			scene.press(RIGHT, "guard", InputEventType.PRESS_HOLD, true);
+			scene.assertArmsOut("guard", true);
+		}
+		StandEntity robbedArms = robbed.stand();
+		StandEntity killedArms = killed.stand();
+		helper.startSequence().thenIdle(5).thenExecute(() -> {
+			helper.assertTrue(StandPowerTransitions.clear(robbed.power,
+					new TransitionContext(JojoMod.resLoc("gametest_arms_mode"), null)).applied(), "Setup: the Stand was not taken");
+			killed.user.kill();
+		}).thenWaitUntil(() -> helper.assertTrue(robbedArms.isRemoved(), "The arms of a Stand that is gone are still there"))
+				.thenWaitUntil(() -> helper.assertTrue(killedArms.isRemoved() || !killedArms.isAlive(), "A dead player's arms still guard"))
+				.thenExecute(() -> {
+					for (Scene scene : List.of(robbed, killed)) {
+						helper.assertTrue(!scene.user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).isPressByArms(),
+								"The mode stuck to the server's player");
+					}
+				}).thenSucceed();
+	}
+
+	/** Which of the core's mouse moves the arms can do; a click on any other stays the player's own. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void theArmsDoWhatAStandCanDoWithoutItsBody(GameTestHelper helper) {
+		Map<String, Map<String, AutoSummonMode>> expected = new TreeMap<>();
+		AutoSummonMode one = AutoSummonMode.MAIN_ARM;
+		AutoSummonMode both = AutoSummonMode.ARMS;
+		Map<String, AutoSummonMode> humanoid = Map.of("punch", one, "barrage", both, "heavy_punch", both, "guard", both);
+		expected.put("star_platinum", humanoid);
+		expected.put("the_world", humanoid);
+		expected.put("crazy_diamond", humanoid);
+		expected.put("gold_experience", humanoid);
+		expected.put("magicians_red", Map.of("punch", one, "heavy_punch", both, "guard", both));
+		expected.put("silver_chariot", Map.of("light_attack", one, "melee_barrage", both, "guard", both));
+		expected.put("hierophant_green", Map.of("guard", both));
+		Map<String, List<String>> none = Map.of("star_platinum", List.of("grab"), "the_world", List.of("grab", "kick"),
+				"crazy_diamond", List.of("grab"), "magicians_red", List.of("kick"), "silver_chariot", List.of("dash_attack"),
+				"hierophant_green", List.of("string_attack", "emerald_splash"));
+		CreatureScene ground = CreatureScene.open(helper, 444);
+		List<String> wrong = new ArrayList<>();
+		expected.forEach((stand, moves) -> {
+			StandPower power = ground.stand(ground.player(stand, ground.at(0, 0)), JojoMod.resLoc(stand), false);
+			moves.forEach((move, arms) -> compare(power, stand, move, arms, wrong));
+			none.getOrDefault(stand, List.of()).forEach(move -> compare(power, stand, move, null, wrong));
+		});
+		helper.assertTrue(wrong.isEmpty(), "By the arms alone:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	private static void compare(StandPower power, String stand, String move, @Nullable AutoSummonMode expected, List<String> wrong) {
+		if (!(power.getAbility(move) instanceof StandEntityAbility ability)) {
+			wrong.add(stand + " has no move " + move);
+		}
+		else if (ability.armsForm(power, power.getUser()) != expected) {
+			wrong.add(stand + " " + move + ": " + ability.armsForm(power, power.getUser()) + ", not " + expected);
+		}
+	}
+
+	/** Variation key and summon key: into the mode from anywhere, out of it from the mode; every other way is no mode. */
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void onlyTheSummonKeyWithTheVariationKeyOpensTheMode(GameTestHelper helper) {
+		StandHud mode = NoSummonStandType.standHudAfterArmsKey(StandHud.NONE, false, false);
+		helper.assertTrue(mode.armsMode() && NoSummonStandType.standBarUp(mode, false), "The keys do not open the arms' mode");
+		StandHud barAlone = NoSummonStandType.standHudAfterModeKey(StandHud.NONE, false);
+		helper.assertTrue(NoSummonStandType.standHudAfterArmsKey(barAlone, false, false).equals(mode),
+				"The keys do not go over into the mode from the Stand's open bar");
+		helper.assertTrue(NoSummonStandType.standHudAfterArmsKey(StandHud.NONE, true, true).equals(mode)
+				&& NoSummonStandType.standHudAfterArmsKey(mode, true, true).equals(mode),
+				"The keys with the whole Stand out do not go over into the mode");
+		helper.assertTrue(NoSummonStandType.standHudAfterArmsKey(mode, false, false).equals(StandHud.NONE),
+				"The keys pressed again do not close the bar and end the mode");
+		StandHud closedOverArms = NoSummonStandType.standHudAfterArmsKey(mode, true, false);
+		helper.assertTrue(!closedOverArms.armsMode() && !NoSummonStandType.standBarUp(closedOverArms, true),
+				"The keys pressed again while the arms are out do not end the mode");
+		helper.assertTrue(NoSummonStandType.standHudAfterClone(mode).equals(mode), "A respawn or another dimension ended the mode");
+
+		Map<String, StandHud> noMode = new TreeMap<>();
+		noMode.put("a bar a skill's own key opened", barAlone);
+		noMode.put("the summon key", NoSummonStandType.standHudAfterSummonKey(null, StandHud.NONE));
+		noMode.put("the summon key in the mode", NoSummonStandType.standHudAfterSummonKey(null, mode));
+		noMode.put("the body called by a skill in the mode", NoSummonStandType.standHudAfterBodyCame(mode));
+		noMode.put("the whole Stand's recall", NoSummonStandType.standHudAfterOwnRecall(mode));
+		noMode.put("a Stand taken away by a skill", NoSummonStandType.standHudAfterForcedUnsummon(StandHud.NONE, true));
+		noMode.put("one taken away in the mode", NoSummonStandType.standHudAfterForcedUnsummon(mode, true));
+		noMode.put("a lost Stand", NoSummonStandType.standHudAfterPowerLost(PowerClass.STAND, mode));
+		List<String> wrong = noMode.entrySet().stream().filter(way -> way.getValue().armsMode()).map(Map.Entry::getKey).toList();
+		helper.assertTrue(wrong.isEmpty(), "The arms keep the mouse after: " + wrong);
+
+		helper.assertTrue(StandAwayMouseButtons.armsTake(true, false, true) && !StandAwayMouseButtons.armsTake(true, true, true)
+				&& !StandAwayMouseButtons.armsTake(true, false, false) && !StandAwayMouseButtons.armsTake(false, false, true),
+				"The arms take the clicks in the mode alone, without the body, and only of a Stand whose arms can do one");
+		helper.succeed();
+	}
+
+	/** The summon key in the mode, with the Stand away: its bar goes over to the Stand that comes, and the mode is over. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void summoningTheStandEndsTheMode(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 445);
+		StandHud mode = NoSummonStandType.standHudAfterArmsKey(StandHud.NONE, false, false);
+		StandHud summoned = NoSummonStandType.standHudAfterSummonKey(scene.power, mode);
+		helper.assertTrue(!summoned.armsMode() && NoSummonStandType.standBarUp(summoned, true),
+				"The summon key left the mode on or closed the Stand's bar: " + summoned);
+		helper.assertTrue(!NoSummonStandType.standBarUp(NoSummonStandType.standHudAfterOwnRecall(summoned), false),
+				"The bar is still up once the Stand is back");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void theOwnHandsGiveWayOnlyWhileTheArmsAreOut(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 446);
+		helper.assertTrue(!HandVisibility.hidesHandsForStandArms(scene.user, scene.stand()), "The hands are gone with no arms out");
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		helper.assertTrue(HandVisibility.hidesHandsForStandArms(scene.user, scene.stand()), "The own hands stay beside the Stand's arm");
+		scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.SHIELD));
+		scene.user.startUsingItem(InteractionHand.MAIN_HAND);
+		helper.assertTrue(!HandVisibility.hidesHandsForStandArms(scene.user, scene.stand()), "The hand that uses an item is gone");
+		scene.user.stopUsingItem();
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.goesBack(), "The arm does not go back"))
+				.thenExecute(() -> helper.assertTrue(!HandVisibility.hidesHandsForStandArms(scene.user, scene.stand()),
+						"The own hands wait until the arm is gone")).thenSucceed();
+	}
+
+	/** Another arm, a skill's: 1.16's own times, and the player's hands stay. */
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void theArmsASkillBringsGoAsBefore(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 447);
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, false);
+		scene.release(LEFT);
+		StandEntity stand = scene.stand();
+		helper.assertTrue(stand != null && stand.isArmsOnlyMode() && !stand.isArmsOfMode()
+				&& !HandVisibility.hidesHandsForStandArms(scene.user, stand), "Setup: the arm did not come as a skill's");
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
+				.thenExecute(() -> helper.assertTrue(scene.restTicks == 0 && Math.abs(scene.backTicks - 7) <= 1,
+						"A skill's arm rested " + scene.restTicks + " ticks and went back in " + scene.backTicks + ", not at once in 7"))
+				.thenSucceed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void theArmsComeInThreeTicksAndGoInSix(GameTestHelper helper) {
+		float extent = 0.0F;
+		for (int tick = 1; tick <= ArmsModeMotion.OUT_TICKS; tick++) {
+			helper.assertTrue(extent < 0.999F, "All out before tick " + tick);
+			extent = ArmsModeMotion.next(extent, false);
+		}
+		helper.assertTrue(extent > 0.999F && ArmsModeMotion.next(extent, false) <= 1.0F && ArmsModeMotion.scale(1.0F) == 1.0F,
+				"The arms are not all out after " + ArmsModeMotion.OUT_TICKS + " ticks: " + extent);
+		for (int tick = 1; tick <= ArmsModeMotion.BACK_TICKS; tick++) {
+			float before = extent;
+			extent = ArmsModeMotion.next(extent, true);
+			helper.assertTrue(extent < before && ArmsModeMotion.scale(extent) < ArmsModeMotion.scale(before),
+					"The arms do not go on fading and shrinking in tick " + tick);
+		}
+		helper.assertTrue(extent < 0.001F && ArmsModeMotion.scale(0.0F) == ArmsModeMotion.SCALE_AT_SHOULDER, "Still seen: " + extent);
+		helper.succeed();
+	}
+}

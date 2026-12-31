@@ -1,6 +1,7 @@
 package rotp.core.impl.powers.hamon.abilities;
 
 import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.hamon.HamonForm;
 import rotp.core.api.hamon.UndeadHamonBurn;
 import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.hamon.UndeadHamonBurn.Weight;
@@ -89,7 +90,7 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 			return HamonUtil.isLiving(living) ? hasEnergy(context, ENTITY_ENERGY_COST) : ConditionCheck.createNegative("living_mob");
 		}
 		if (target.getType() == TargetType.BLOCK) {
-			ConditionCheck plant = canChargeBlock(user.level(), target.getBlockPos());
+			ConditionCheck plant = canChargeBlock(user.level(), target.getBlockPos(), HamonData.formOf(user));
 			return plant.isPositive() ? hasEnergy(context, PLANT_ENERGY_COST) : plant;
 		}
 		return ConditionCheck.NEGATIVE;
@@ -101,9 +102,12 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 				? ConditionCheck.POSITIVE : ConditionCheck.createNegative("no_energy_hamon");
 	}
 
-	public static ConditionCheck canChargeBlock(Level level, BlockPos blockPos) {
+	public static ConditionCheck canChargeBlock(Level level, BlockPos blockPos, HamonForm form) {
 		BlockState blockState = level.getBlockState(blockPos);
 		Block block = blockState.getBlock();
+		if (form.infuses(blockState)) {
+			return ConditionCheck.POSITIVE;
+		}
 		if (block instanceof TurtleEggBlock) {
 			return ConditionCheck.createNegative("living_plant");
 		}
@@ -115,8 +119,8 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 	}
 
 	public static int chargeTicks(HamonData hamon, float efficiency) {
-		return 100 + Mth.floor(1100.0F * hamon.getHamonStrengthLevel() / (float) HamonData.MAX_STAT_LEVEL
-				* efficiency * efficiency);
+		return hamon.getForm().infusionTicks(100 + Mth.floor(1100.0F * hamon.getHamonStrengthLevel() / (float) HamonData.MAX_STAT_LEVEL
+				* efficiency * efficiency));
 	}
 
 	public static float consumeForEfficiency(Power<?> context, HamonData hamon, LivingEntity user, float energyCost, rotp.core.impl.powers.hamon.HamonSkill skill) {
@@ -142,11 +146,11 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 
 	// Stored charges can outlast the user and skip the source multiplier when they discharge.
 	static float chargeDamage(LivingEntity user, HamonData hamon, float efficiency) {
-		return hamon.getHamonDamageMultiplier() * efficiency * StandUserSize.power(user).statScale();
+		return hamon.getForm().infusionDamage(hamon.getHamonDamageMultiplier() * efficiency) * StandUserSize.power(user).statScale();
 	}
 
 	public static void chargeBlock(Level level, BlockPos blockPos, LivingEntity user, HamonData hamon, float efficiency, float energySpent) {
-		if (!canChargeBlock(level, blockPos).isPositive()) {
+		if (!canChargeBlock(level, blockPos, hamon.getForm()).isPositive()) {
 			return;
 		}
 		level.getEntitiesOfClass(HamonBlockChargeEntity.class, new AABB(blockPos), Entity::isAlive)

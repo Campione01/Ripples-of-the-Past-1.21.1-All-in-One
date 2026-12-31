@@ -7,6 +7,8 @@ import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.core.JojoMod;
 
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -90,8 +92,9 @@ final class StandAuraMaskCompositor {
             context.findRoughOutline();
         }
         float raysReach = mist ? 0.0F : raysReach(context, group.drawing());
+        float[] trail = trail(context, group.drawing());
         if (!mist && raysReach <= 0.0F) {
-            context.findOutline();
+            context.findOutline(trail[0], trail[1]);
         }
         context.draw(
                 shader,
@@ -111,9 +114,16 @@ final class StandAuraMaskCompositor {
                                 group.drawing(),
                                 group.color(),
                                 group.alpha(),
-                                raysReach);
+                                raysReach,
+                                trail);
                     }
                 });
+    }
+
+    static float[] trail(EntityMaskCompositeContext context, StandAuraDrawing drawing) {
+        Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        return drawing.motion().trail(
+                context.partialTick(), camera.getLeftVector(), camera.getUpVector(), context.blockScale());
     }
 
     /**

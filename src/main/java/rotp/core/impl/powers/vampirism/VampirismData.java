@@ -11,10 +11,12 @@ import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.mechanics.UndeadBody;
 import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.PowerType;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
@@ -60,7 +62,6 @@ public class VampirismData extends PlayerPowerData {
 	/** Server, ticks until the ready-to-cure line may cover the action bar again. */
 	private int readyToCureHintDelay;
 	private boolean curingStageChanged;
-	private boolean removingPassiveEffects;
 	private boolean vampireHamonUser;
 	private int hamonStrengthLevel;
 	private String prevHamonCharacter = "";
@@ -75,14 +76,16 @@ public class VampirismData extends PlayerPowerData {
 	public void onPowerGiven(Power<?> userPower, @Nullable PowerType oldType, @Nullable PowerData oldData) {
 		LivingEntity user = userPower.getUser();
 		if (!user.level().isClientSide()) {
-			if (oldType == ModPlayerPowers.HAMON.get() && oldData instanceof HamonData hamon) {
+			HamonData hamon = oldData instanceof HamonData replaced ? replaced
+					: PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).orElse(null);
+			if (hamon != null) {
 				setVampireHamonUser(true, hamon);
 			}
 			BloodEconomy blood = VampirismState.get(user).blood();
 			blood.setMax(getMaxBlood(user), true);
 			blood.replenish(300.0F);
 			setBloodLevel(blood.current());
-			updateVampirePassiveEffects(user);
+			PassiveEffects.refresh(this, user);
 			syncOnUpdate(user);
 		}
 		super.onPowerGiven(userPower, oldType, oldData);
@@ -90,7 +93,7 @@ public class VampirismData extends PlayerPowerData {
 
 	@Override
 	public void onPowerCleared(Power<?> userPower, @Nullable PowerType newType) {
-		removeVampirePassiveEffects(userPower.getUser());
+		PassiveEffects.withdraw(this, userPower.getUser());
 		super.onPowerCleared(userPower, newType);
 	}
 
@@ -98,7 +101,7 @@ public class VampirismData extends PlayerPowerData {
 	public void onTemporaryPowerSuspended(
 			PlayerPower power,
 			PlayerPowerType<?> temporaryType) {
-		removeVampirePassiveEffects(power.getUser());
+		PassiveEffects.withdraw(this, power.getUser());
 	}
 
 	@Override
@@ -112,7 +115,7 @@ public class VampirismData extends PlayerPowerData {
 	public void onTemporaryPowerRestored(
 			PlayerPower power,
 			PlayerPowerType<?> temporaryType) {
-		updateVampirePassiveEffects(power.getUser());
+		PassiveEffects.refresh(this, power.getUser());
 	}
 
 	@Override
@@ -120,9 +123,9 @@ public class VampirismData extends PlayerPowerData {
 			PlayerPower temporaryPower,
 			PlayerPower restoredPower,
 			PlayerPowerType<?> restoredType) {
-		removeVampirePassiveEffects(temporaryPower.getUser());
+		PassiveEffects.withdraw(this, temporaryPower.getUser());
 		if (restoredPower.getUser() != temporaryPower.getUser()) {
-			removeVampirePassiveEffects(restoredPower.getUser());
+			PassiveEffects.withdraw(this, restoredPower.getUser());
 		}
 	}
 
@@ -138,14 +141,12 @@ public class VampirismData extends PlayerPowerData {
 
 		backboneTicks++;
 		tickBlood(user);
-		if (user instanceof Player player) {
-			player.getFoodData().setFoodLevel(17);
-		}
+		UndeadBody.keepFed(user);
 		user.setAirSupply(user.getMaxAirSupply());
 		tickCuring(user);
 		int bloodLevel = bloodLevel(user);
 		if (refreshBloodLevel(bloodLevel) || curingStageChanged) {
-			updateVampirePassiveEffects(user);
+			PassiveEffects.refresh(this, user);
 			curingStageChanged = false;
 		}
 		setBloodLevel(VampirismState.get(user).blood().current());
@@ -212,7 +213,7 @@ public class VampirismData extends PlayerPowerData {
 			vampireFullPower = fullPower;
 			lastBloodLevel = LAST_BLOOD_LEVEL_UNKNOWN;
 			if (user != null && !user.level().isClientSide()) {
-				updateVampirePassiveEffects(user);
+				PassiveEffects.refresh(this, user);
 				syncOnUpdate(user);
 			}
 		}
@@ -253,7 +254,7 @@ public class VampirismData extends PlayerPowerData {
 	public void setCuringTicks(LivingEntity user, int curingTicks) {
 		if (setCuringTicks(curingTicks, getMaxCuringTicks(user)) && !user.level().isClientSide()) {
 			if (curingStageChanged) {
-				updateVampirePassiveEffects(user);
+				PassiveEffects.refresh(this, user);
 				curingStageChanged = false;
 			}
 			syncOnUpdate(user);
@@ -458,7 +459,7 @@ public class VampirismData extends PlayerPowerData {
 		}
 		PlayerPower power = PlayerPower.get(user);
 		if (power != null) {
-			power.setPowerType(null);
+			power.takePower(ModPlayerPowers.VAMPIRISM.get());
 		}
 		if (user instanceof Player player) {
 			player.getFoodData().setFoodLevel(1);
@@ -588,12 +589,6 @@ public class VampirismData extends PlayerPowerData {
 	}
 
 	@Override
-	public void tickWhileTemporarilySuspended(
-			PlayerPower power) {
-		tickAbilityCooldowns(power.getCooldownSteps());
-	}
-
-	@Override
 	public void syncCooldownsAtRate(ServerPlayer user) {
 		if (!abilityCooldowns.isEmpty()) {
 			syncToPlayer(user);
@@ -615,14 +610,14 @@ public class VampirismData extends PlayerPowerData {
 				.vampirismCuringDuration.get());
 	}
 
-	private void updateVampirePassiveEffects(LivingEntity user) {
-		for (Holder<MobEffect> effect : PASSIVE_EFFECTS) {
-			refreshHiddenEffect(user, effect, getPassiveEffectLevel(user, effect));
-		}
+	@Override
+	protected List<Holder<MobEffect>> passiveEffects() {
+		return PASSIVE_EFFECTS;
 	}
 
-	// Amplifier of the hidden passive effect for the current blood level and curing stage; -1 means none.
-	private int getPassiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
+	// by the current blood level and curing stage
+	@Override
+	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
 		int difficultyId = getDifficultyId(user);
 		int bloodLevel = bloodLevel(user);
 		int curingStage = getCuringStage(user);
@@ -659,49 +654,8 @@ public class VampirismData extends PlayerPowerData {
 		return -1;
 	}
 
-	/**
-	 * 1.16 GameplayEventHandler.cancelPotionRemoval: milk, totems and effect clearing do not remove
-	 * a hidden passive effect the vampire power grants at its current level.
-	 */
+	/** {@link PassiveEffects#isKept}, which answers for every held power. */
 	public static boolean isKeptPassiveEffect(LivingEntity user, MobEffectInstance instance) {
-		if (instance.isVisible() || instance.showIcon()) {
-			return false;
-		}
-		VampirismData data = PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElse(null);
-		return data != null && !data.removingPassiveEffects
-				&& data.getPassiveEffectLevel(user, instance.getEffect()) == instance.getAmplifier();
-	}
-
-	private void removeVampirePassiveEffects(LivingEntity user) {
-		// Suspension still runs while this power is current, so let the removal through.
-		removingPassiveEffects = true;
-		try {
-			for (Holder<MobEffect> effect : PASSIVE_EFFECTS) {
-				removeHiddenPassiveEffect(user, effect);
-			}
-		}
-		finally {
-			removingPassiveEffects = false;
-		}
-	}
-
-	private static void refreshHiddenEffect(LivingEntity user, Holder<MobEffect> effect, int amplifier) {
-		if (amplifier < 0) {
-			removeHiddenPassiveEffect(user, effect);
-			return;
-		}
-		MobEffectInstance current = user.getEffect(effect);
-		boolean currentHidden = current != null && !current.isVisible() && !current.showIcon();
-		if (current == null || currentHidden && current.getAmplifier() != amplifier || !currentHidden && current.getAmplifier() < amplifier) {
-			user.removeEffectNoUpdate(effect);
-			user.addEffect(new MobEffectInstance(effect, Integer.MAX_VALUE, amplifier, false, false, false));
-		}
-	}
-
-	private static void removeHiddenPassiveEffect(LivingEntity user, Holder<MobEffect> effect) {
-		MobEffectInstance current = user.getEffect(effect);
-		if (current != null && !current.isVisible() && !current.showIcon()) {
-			user.removeEffect(effect);
-		}
+		return PassiveEffects.isKept(user, instance);
 	}
 }

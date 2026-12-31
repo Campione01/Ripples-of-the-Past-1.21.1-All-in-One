@@ -70,7 +70,10 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		return true;
 	}
 
-	/** The same for the player power, checked on the ground where the client leapt: the vehicle when riding. */
+	/**
+	 * The same for the powers beside the Stand, of which the one leaps, pays and cools down that the client leapt with
+	 * ({@link PlayerPower#leapingPower}); checked on the ground where the client leapt: the vehicle when riding.
+	 */
 	@ApiStatus.Internal
 	public static boolean onPlayerPowerLeap(Player player) {
 		PlayerPower playerPower = PlayerPower.get(player);
@@ -84,12 +87,13 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 				: player.onGround();
 		boolean validLeapState = player.isAlive() && !player.isSpectator() && !TimeStopRestrictions.isHeldByAbsoluteStop(player)
 				&& !player.isFallFlying() && onGround;
-		if (validLeapState && playerPower != null && playerPower.canLeap()) {
-			float leapStrength = playerPower.leapStrength();
+		PlayerPower leapingPower = playerPower != null ? playerPower.leapingPower() : null;
+		if (validLeapState && leapingPower != null && leapingPower.canLeap()) {
+			float leapStrength = leapingPower.leapStrength();
 			if (leapStrength > 0) {
 				player.setShiftKeyDown(false);
 				player.hasImpulse = true;
-				playerPower.onLeap();
+				leapingPower.onLeap();
 				IPlayerLeap.onLeapFixWrongMovement(player);
 				takeOffEffects(player, leapStrength);
 				leapUndrivenVehicle(player, leapStrength);

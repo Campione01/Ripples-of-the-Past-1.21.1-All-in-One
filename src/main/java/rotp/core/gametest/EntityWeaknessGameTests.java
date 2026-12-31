@@ -70,7 +70,8 @@ public final class EntityWeaknessGameTests {
 		helper.assertTrue(second.equals(EntityWeaknesses.activeGrade(loaded, testId)),
 				"The registered grade must survive entity save and load");
 		var loadedPower = PowerClass.PLAYER_POWER.attachGet(loaded);
-		loadedPower.setPowerType(ModPlayerPowers.PILLAR_MAN.get());
+		helper.assertTrue(loadedPower.replacePower(ModPlayerPowers.VAMPIRISM.get(), ModPlayerPowers.PILLAR_MAN.get()),
+				"The vampire did not become a Pillar Man");
 		helper.assertTrue(EntityWeaknesses.activeGrade(loaded, testId) == null
 				&& second.equals(EntityWeaknesses.recorded(loaded).get(testId)),
 				"A race without the weakness should leave the saved grade dormant");

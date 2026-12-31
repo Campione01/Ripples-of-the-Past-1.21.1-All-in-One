@@ -46,7 +46,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * back); Stands that never come out keep their bar's left button. Pass 4g saw a left click with the bar opened by Ctrl+R
  * summon King Crimson and punch. The client's routing is read from StandAwayMouseButtons, which InputHandler calls
  * (checked in its bytecode, as the dedicated server loads no client class); what the server does with a press the client
- * would still send is played on a real Stand user.
+ * would still send is played on a real Stand user. The one exception, the arms' mode of R778, is in ArmsModeGameTests.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -87,8 +87,8 @@ public final class LeftButtonStandAwayGameTests {
 				new State("its recall under way", barOpenedWithStandOut, true, true),
 				new State("recalled with R", NoSummonStandType.standHudAfterOwnRecall(barOpenedWithStandOut), false, false),
 				new State("recalled with R, bar opened while away", NoSummonStandType.standHudAfterOwnRecall(chosenAway), false, false),
-				// pass 4g: Ctrl+R with King Crimson away, then a left click
-				new State("no-summon bar (Ctrl+R, Stand away)", chosenAway, false, false),
+				// pass 4g: the bar open with King Crimson away, then a left click (the arms' mode is ArmsModeGameTests')
+				new State("no-summon bar (opened by a skill's own key, Stand away)", chosenAway, false, false),
 				new State("forced unsummon that keeps the bar", NoSummonStandType.standHudAfterForcedUnsummon(StandHud.NONE, true),
 						false, false),
 				new State("never summoned (its bar opened)", chosenAway, false, false, true));
@@ -122,9 +122,9 @@ public final class LeftButtonStandAwayGameTests {
 			}
 		}
 		helper.assertTrue(wrong.isEmpty(), "A click went the wrong way:\n  " + String.join("\n  ", wrong));
-		StandHud ctrlR = NoSummonStandType.standHudAfterModeKey(StandHud.NONE, false);
-		helper.assertTrue(NoSummonStandType.standBarUp(ctrlR, false),
-				"Setup: Ctrl+R with the Stand away no longer opens its bar, which pass 4g's left click went through");
+		StandHud openedAway = NoSummonStandType.standHudAfterModeKey(StandHud.NONE, false);
+		helper.assertTrue(NoSummonStandType.standBarUp(openedAway, false),
+				"Setup: the bar no longer opens with the Stand away, which pass 4g's left click went through");
 		helper.assertTrue(StandAwayMouseButtons.isMouseButton(true, false) && StandAwayMouseButtons.isMouseButton(false, true)
 				&& !StandAwayMouseButtons.isMouseButton(false, false),
 				"The rulings no longer cover exactly the two mouse buttons");

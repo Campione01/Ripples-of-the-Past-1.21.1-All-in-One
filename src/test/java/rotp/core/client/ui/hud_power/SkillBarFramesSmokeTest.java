@@ -35,6 +35,20 @@ public final class SkillBarFramesSmokeTest {
 		System.out.println("Skill bar frames smoke test passed (" + checks + " checks)");
 	}
 
+	/** The red button and the black outline of the mouse are told from the Stand's colour, whatever it is; others keep theirs. */
+	private static void verifyArmsModeMouse() {
+		for (int color : new int[] { 0x000000, 0x200810, 0x101840, 0xFF0000, 0xC01020, 0xFF5010, 0x600000, 0x8E45FF, 0x40A060, 0xFFFFFF }) {
+			int tint = ArmsModeMouse.tint(color);
+			int red = tint >> 16 & 0xFF;
+			int green = tint >> 8 & 0xFF;
+			int blue = tint & 0xFF;
+			String shown = Integer.toHexString(color) + " is shown as " + Integer.toHexString(tint);
+			require(tint >>> 24 == 0 && 0.2126F * red + 0.7152F * green + 0.0722F * blue >= 0.44F * 255.0F, "too dark: " + shown);
+			require(red < 200 || Math.max(green, blue) >= 150, "as red as the button: " + shown);
+		}
+		require(ArmsModeMouse.tint(0x80E0FF) == 0x80E0FF && ArmsModeMouse.tint(0xFFE040) == 0xFFE040, "a clear colour is changed");
+	}
+
 	public static void run() {
 		verifyRims();
 		verifyPulses();
@@ -44,6 +58,7 @@ public final class SkillBarFramesSmokeTest {
 		verifyLayoutByLook();
 		verifyBarDrawsBothLooks();
 		verifyWarnings();
+		verifyArmsModeMouse();
 		RunningRimSmokeTest.run();
 		ClassicHotbarSmokeTest.run();
 		SkillFramesSmokeTest.run();

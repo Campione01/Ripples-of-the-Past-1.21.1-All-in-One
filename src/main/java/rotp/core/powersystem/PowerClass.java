@@ -39,6 +39,13 @@ public abstract class PowerClass<P extends Power<P>> {
 			return JojoRegistries.PLAYER_POWER_TYPES_REG.get(powerTypeId);
 		}
 
+		@Override
+		@Nullable
+		public PlayerPower of(LivingEntity entity, @Nullable ResourceLocation powerTypeId) {
+			PlayerPower power = get(entity);
+			return power != null ? power.ofType(powerTypeId) : null;
+		}
+
 	};
 	public static final PowerClass<?>[] VALUES = { STAND, PLAYER_POWER };
 
@@ -59,6 +66,15 @@ public abstract class PowerClass<P extends Power<P>> {
 			return scoped;
 		}
 		return entity != null && entity.hasData(dataAttachment) ? entity.getData(dataAttachment) : null;
+	}
+
+	/**
+	 * The entity's power of this class as the abilities of one power type use it: {@link #get}, for a PlayerPower its view of
+	 * that type while the type is held ({@link PlayerPower#heldPower}). Null when the entity has no power of this class.
+	 */
+	@Nullable
+	public P of(LivingEntity entity, @Nullable ResourceLocation powerTypeId) {
+		return get(entity);
 	}
 
 	public P attachGet(LivingEntity entity) {

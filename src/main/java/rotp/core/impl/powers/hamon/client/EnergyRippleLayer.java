@@ -164,7 +164,7 @@ public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T
 		String actionName = currentActionName(entity);
 		ParticleType<?> particle = null;
 		if (hamon.isHamonWallClimbing() || HAMON_SHOCK.equals(actionName)) {
-			particle = ModParticles.HAMON_SPARK.get();
+			particle = HamonData.sparkOf(entity).getType();
 		}
 		if (particle != null) {
 			for (HumanoidArm hand : HumanoidArm.values()) {
@@ -189,7 +189,7 @@ public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T
 							(RANDOM.nextDouble() - 0.5D) * 0.4D,
 							RANDOM.nextDouble() * 0.5D - 0.45D,
 							(RANDOM.nextDouble() - 0.5D) * 0.4D);
-					sparks.addSpark(HamonEnergyRippleHandler.SparkPseudoParticle.armSpark(model, hand == HumanoidArm.RIGHT, ModParticles.HAMON_SPARK.get(), offset));
+					sparks.addSpark(HamonEnergyRippleHandler.SparkPseudoParticle.armSpark(model, hand == HumanoidArm.RIGHT, HamonData.sparkOf(entity).getType(), offset));
 				}
 			}
 		}
@@ -200,7 +200,7 @@ public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T
 						(RANDOM.nextDouble() - 0.5D) * 0.4D,
 						(RANDOM.nextDouble() - 0.5D) * (0.3D - 0.2D * controlRatio) - 0.375D,
 						RANDOM.nextDouble() * 0.2D);
-				sparks.addSpark(HamonEnergyRippleHandler.SparkPseudoParticle.legSpark(model, true, ModParticles.HAMON_SPARK.get(), offset));
+				sparks.addSpark(HamonEnergyRippleHandler.SparkPseudoParticle.legSpark(model, true, HamonData.sparkOf(entity).getType(), offset));
 			}
 		}
 	}

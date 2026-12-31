@@ -890,16 +890,12 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 
 	private float getPlayerPowerStandMaxStaminaFactor() {
 		PlayerPower playerPower = PlayerPower.get(getUser());
-		return playerPower != null && playerPower.hasPower()
-				? playerPower.getPowerType().getStandMaxStaminaFactor(playerPower, this)
-				: 1.0F;
+		return playerPower != null ? playerPower.getStandMaxStaminaFactor(this) : 1.0F;
 	}
 
 	private float getPlayerPowerStandStaminaRegenFactor() {
 		PlayerPower playerPower = PlayerPower.get(getUser());
-		return playerPower != null && playerPower.hasPower()
-				? playerPower.getPowerType().getStandStaminaRegenFactor(playerPower, this)
-				: 1.0F;
+		return playerPower != null ? playerPower.getStandStaminaRegenFactor(this) : 1.0F;
 	}
 
 	@Nullable private RateStepper cooldownClock;

@@ -40,7 +40,7 @@ public class HamonPlantInfusionAbility extends HamonActionRuntimeAbility {
 		if (target.getType() != TargetType.BLOCK) {
 			return ConditionCheck.createNegative("block_target");
 		}
-		ConditionCheck block = HamonOrganismInfusionAbility.canChargeBlock(user.level(), target.getBlockPos());
+		ConditionCheck block = HamonOrganismInfusionAbility.canChargeBlock(user.level(), target.getBlockPos(), HamonData.formOf(user));
 		if (!block.isPositive()) {
 			return block;
 		}

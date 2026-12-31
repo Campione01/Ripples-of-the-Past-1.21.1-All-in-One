@@ -43,6 +43,7 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.StandCalledByPress;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopClientAwareness;
 import rotp.core.subsystems.timestop.TimeStopStands;
@@ -145,7 +146,7 @@ public class Ability {
 	}
 	
 	public Power<?> getUserPower(LivingEntity user) {
-		return this.abilityId.powerClass().get(user);
+		return abilityId.userPower(user);
 	}
 	
 	public boolean addToControlSchemeEditing() {
@@ -546,6 +547,9 @@ public class Ability {
 			thisAbility.clientInputState = cl_abilityInputState(context)._value;
 			if (!check.isPositive() && refusedByCooldown && isUsableButForCooldown(context)) {
 				thisAbility.conditionCheck = check.asCooldownOnly();
+			}
+			else if (StandCalledByPress.isDrawnUsable(this, check, context)) {
+				thisAbility.conditionCheck = check.asCallingStand();
 			}
 		}
 	}

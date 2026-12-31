@@ -546,6 +546,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				entityData.set(NO_BLOCKING_TICKS, noBlockingTicks - 1);
 			}
 			barrageParryAccumulating = false;
+			tickArmsRest();
 			// standBodyThroughWalls can change while the server runs
 			if (isManuallyControlled() && getCurStandAction() == null) {
 				updateNoPhysics();
@@ -587,6 +588,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		tickSummonAlpha();
 		if (level.isClientSide()) {
 			pushOutOfViewBlockingBlock(user);
+			tickArmsExtent();
 			++overlayTickCount;
 			if (user != null) {
 				hurtTime = hurtTimeWithUser(hurtTime, user.hurtTime);
@@ -1005,7 +1007,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				}
 				Vec3 pos = offsetFromUser.getPosition(user);
 				// 1.16 StandEntity.taskOffset: a sneaking user's Stand drops its y only while it has no task
-				if (getCurStandAction() == null && user.isShiftKeyDown()) {
+				// (the arms of the arms' mode rest without one between a blow and their way back)
+				if (getCurStandAction() == null && user.isShiftKeyDown() && !isArmsOfMode()) {
 					pos = new Vec3(pos.x, user.getY(), pos.z);
 				}
 				if (!isArmsOnlyMode()) {
@@ -1600,8 +1603,36 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 	}
 
+	// in ARMS_ONLY_MODE beside its other bits: 1 arms alone, 2 came as arms, 4 the main arm, 8 the other
+	private static final int ARMS_OF_MODE_BIT = 16;
+
+	/** The arms alone go by the arms' mode from now on ({@link ArmsModeMotion}), until they become the whole Stand or go. Server side. */
+	public void markArmsOfMode() {
+		if (isArmsOnlyMode()) {
+			entityData.set(ARMS_ONLY_MODE, (byte) (entityData.get(ARMS_ONLY_MODE) | ARMS_OF_MODE_BIT));
+		}
+	}
+
+	/** Whether these are arms alone that a click of the arms' mode brought out. */
+	public boolean isArmsOfMode() {
+		byte b = entityData.get(ARMS_ONLY_MODE);
+		return (b & 1) != 0 && (b & ARMS_OF_MODE_BIT) != 0;
+	}
+
+	/** The arms alone as they are, for {@link #restoreArmsState}; 0 for the whole Stand. */
+	byte armsState() {
+		return isArmsOnlyMode() ? entityData.get(ARMS_ONLY_MODE) : 0;
+	}
+
+	/** Back to the arms alone within the tick in which they became the whole Stand: nobody has seen that. They rest, then go. */
+	void restoreArmsState(byte state) {
+		entityData.set(ARMS_ONLY_MODE, state);
+		setStandFlag(StandFlag.ARMS_ONLY_MODE, true);
+		keepArmsOfMode();
+	}
+
 	public void setArmsOnlyMode(boolean showMainArm, boolean showOffArm) {
-		byte b = 3;
+		byte b = (byte) (3 | entityData.get(ARMS_ONLY_MODE) & ARMS_OF_MODE_BIT);
 		if (showMainArm) {
 			b |= 4;
 		}
@@ -2157,6 +2188,9 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 
 	public int getUnsummonDuration() {
+		if (isArmsOfMode()) {
+			return ArmsModeMotion.BACK_TICKS;
+		}
 		LivingEntity user = getUser();
 		boolean resolve = user != null && ResolveModeEffect.getResolveEffectLvl(user) >= 0;
 		if (resolve) {
@@ -2190,6 +2224,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			// barrage clash is gone, the opponent is not told and the synced id stays (setBarrageClashOpponent)
 			barrageClashOpponent = Optional.empty();
 		}
+		armsRestTicks = 0;
 		if (action != null) {
 			summonPoseEnded = true;
 			setNoPhysics(false);
@@ -2197,11 +2232,14 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		else {
 			if (!level().isClientSide() && actionRetractsStandAfterClear(curAction)) {
-				if (isArmsOnlyMode()) {
+				if (isArmsOfMode()) {
+					armsRestTicks = ArmsModeMotion.REST_TICKS;
+				}
+				else if (isArmsOnlyMode()) {
 					startStandUnsummon();
 					return true;
 				}
-				if (getUser() != null && !isCloseToUser() && isFollowingUserForRetractionDecision()) {
+				else if (getUser() != null && !isCloseToUser() && isFollowingUserForRetractionDecision()) {
 					retract();
 				}
 			}
@@ -2215,6 +2253,44 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			}
 		}
 		return false;
+	}
+
+	/** Whether this Stand is being taken back, near its user or still on the way to them. */
+	public boolean isOnItsWayBack() {
+		EntityActionInstance action = getCurStandAction();
+		return isBeingRetracted() || action != null && action.ability == ModSpecialActions.STAND_UNSUMMON.get();
+	}
+
+	private int armsRestTicks;
+
+	/**
+	 * Lets the arms of the arms' mode rest from now on, for what their user does with them and that is no action of the
+	 * Stand: without an action they would never go back. Nothing for any other Stand, or during an action. Server side.
+	 */
+	public void keepArmsOfMode() {
+		if (!level().isClientSide() && isArmsOfMode() && getCurStandAction() == null) {
+			armsRestTicks = ArmsModeMotion.REST_TICKS;
+		}
+	}
+
+	private void tickArmsRest() {
+		if (armsRestTicks > 0 && --armsRestTicks == 0 && isArmsOfMode() && getCurStandAction() == null) {
+			startStandUnsummon();
+		}
+	}
+
+	private float armsExtent;
+	private float armsExtentO;
+
+	private void tickArmsExtent() {
+		armsExtentO = armsExtent;
+		EntityActionInstance action = getCurStandAction();
+		armsExtent = ArmsModeMotion.next(armsExtent, action != null && action.ability == ModSpecialActions.STAND_UNSUMMON.get());
+	}
+
+	/** Client: how far the arms of the arms' mode are out ({@link ArmsModeMotion}), 1 for every other Stand. */
+	public float getArmsExtent(float partialTick) {
+		return isArmsOfMode() ? Mth.lerp(partialTick, armsExtentO, armsExtent) : 1.0F;
 	}
 
 	private boolean actionRetractsStandAfterClear(@Nullable EntityActionInstance oldAction) {

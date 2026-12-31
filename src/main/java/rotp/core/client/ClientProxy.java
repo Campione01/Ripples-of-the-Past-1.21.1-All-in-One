@@ -3,6 +3,7 @@ package rotp.core.client;
 import javax.annotation.Nullable;
 
 import rotp.core.client.input.InputHandler;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
@@ -60,6 +61,11 @@ public final class ClientProxy {
 		if (user == getClientPlayer()) {
 			InputHandler.getInstance().onOwnPlayerPowerLost();
 		}
+	}
+
+	/** Whether this client is the entity's own and has the skill bar of a power beside the Stand open, hidden from sight or not. */
+	public static boolean hasPlayerPowerBarOpen(LivingEntity user) {
+		return user == getClientPlayer() && InputHandler.getInstance().getStandHud().toggle() == PowerClass.PLAYER_POWER;
 	}
 
 	public static void closeDeathScreenAfterRevive(LivingEntity revived) {

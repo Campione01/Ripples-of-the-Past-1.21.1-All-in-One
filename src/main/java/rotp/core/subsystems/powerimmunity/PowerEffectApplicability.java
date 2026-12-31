@@ -76,7 +76,7 @@ public final class PowerEffectApplicability {
         var stand = user == null ? null : StandPower.get(user);
         var power = user == null ? null : PlayerPower.get(user);
         return (stand == null || !namespaceOf(stand.getPowerType(), namespace))
-                && (power == null || !namespaceOf(power.getPowerType(), namespace));
+                && (power == null || power.heldTypes().stream().noneMatch(type -> namespaceOf(type, namespace)));
     }
 
     private static boolean namespaceOf(@Nullable rotp.core.powersystem.PowerType type, String namespace) {

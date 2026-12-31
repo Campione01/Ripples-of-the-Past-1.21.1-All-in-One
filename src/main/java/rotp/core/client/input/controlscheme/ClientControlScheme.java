@@ -36,6 +36,7 @@ import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerType;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityUsageGroup;
 import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
@@ -49,10 +50,13 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.controls.InputUseVanillaMapping;
 import rotp.core.powersystem.ability.controls.ControlSchemeTemplate.AbilitiesHotbar;
 import rotp.core.powersystem.ability.controls.ControlSchemeTemplate.SeparateBindTemplate;
+import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import com.mojang.datafixers.util.Pair;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.settings.KeyModifier;
 import net.neoforged.neoforge.common.util.TriState;
 
@@ -86,6 +90,13 @@ public class ClientControlScheme {
 			this.toggleHudKey = toggleHudKey;
 		}
 		
+		/** Whether the player has learned any of its moves, usable now or not: a Pillar Man has none of the other flows'. */
+		public boolean hasLearnedMove() {
+			return Stream.concat(binds.stream().map(bind -> bind.ability),
+					hotbars.stream().flatMap(hotbar -> hotbar.layout.stream()).flatMap(slot -> slot.binds.boundAbilities()))
+					.anyMatch(entry -> entry != null && entry.isLearned());
+		}
+
 		/* TODO cache the binds map
 		 *   only clear the cache when any key changes
 		 *   (*including* the vanilla keybinds, on KepMapping#setKey(InputConstants.Key))
@@ -104,10 +115,8 @@ public class ClientControlScheme {
 		/** Other owned powers' custom keys that work with their HUD closed (AllControlSchemes#getCustomKeyScheme). */
 		protected void addOffHudKeys() {
 			List<MoveGroup> earlier = new ArrayList<>();
-			for (PowerClass<?> powerClass : PowerClass.values()) {
-				Power<?> power = ClientPowerCache.getPower(powerClass);
-				ClientControlScheme scheme = power != null && power.hasPower() ? AllControlSchemes.getForPowerType(power.getPowerType()) : null;
-				MoveGroup group = scheme != null && !scheme.moveGroups.containsValue(this) ? scheme.peekCurGroup() : null;
+			for (ClientControlScheme scheme : AllControlSchemes.ofHeldPowers()) {
+				MoveGroup group = !scheme.moveGroups.containsValue(this) ? scheme.peekCurGroup() : null;
 				if (group == null) continue;
 				List<Bind> shown = new ArrayList<>();
 				for (Bind bind : group.binds) {
@@ -155,16 +164,14 @@ public class ClientControlScheme {
 			ClientKey key = bind.input.getKey();
 			if (key != null) {
 				InputModifier modifier = bind.input.getInputModifier();
-				String abilityName = bind.ability.abilityName;
 				InputMethod inputMethod = bind.inputMethod;
-				PowerClass<?> powerClass = bind.ability.powerClass;
 
 				InputsByKeyModifier keyAllBinds = bindsMap.computeIfAbsent(key,
 						__ -> new InputsByKeyModifier());
 				Map<InputMethod, List<AbilityControlsEntry>> modifierKeyBinds = keyAllBinds.editMoves(modifier);
 				List<AbilityControlsEntry> byInputMethod = modifierKeyBinds.computeIfAbsent(inputMethod,
 						__ -> new ArrayList<>());
-				byInputMethod.add(new AbilityControlsEntry(powerClass, abilityName));
+				byInputMethod.add(bind.ability);
 				if (bind.standShiftVariation) {
 					keyAllBinds.markLockedShiftUsesBase(inputMethod);
 				}
@@ -172,13 +179,29 @@ public class ClientControlScheme {
 		}
 	}
 	
-	public static record AbilityControlsEntry(PowerClass<?> powerClass, String abilityName) {
-		
+	/** The entry of a move of the power these controls are for. */
+	AbilityControlsEntry entry(String abilityName) {
+		return new AbilityControlsEntry(powerClassCosmetic,
+				powerType instanceof PlayerPowerType<?> ? powerType.getId() : null, abilityName);
+	}
+
+	/** @param powerTypeId of several powers beside the Stand the one that has the move; null for the chosen one, and for a Stand */
+	public static record AbilityControlsEntry(PowerClass<?> powerClass, @Nullable ResourceLocation powerTypeId, String abilityName) {
+
+		public AbilityControlsEntry(PowerClass<?> powerClass, String abilityName) {
+			this(powerClass, null, abilityName);
+		}
+
+		/** What ClientPowerCache finds the power of the move by. */
+		public AbilityId moveId() {
+			return new AbilityId(this.powerClass, this.powerTypeId, this.abilityName);
+		}
+
 		public AbilityConditionCheck getAbility() {
-			AvailableAbilities allAbilities = ClientPowerCache.getAvailableAbilities(this.powerClass);
+			AvailableAbilities allAbilities = ClientPowerCache.getAvailableAbilities(moveId());
 			AbilityConditionCheck ability = allAbilities.getContextVariationContainer(this.abilityName);
 			if (ability == null && ClientModSettings.getSettingsReadOnly().showLockedSlots) {
-				Power<?> power = ClientPowerCache.getPower(this.powerClass);
+				Power<?> power = ClientPowerCache.getPower(moveId());
 				Ability baseAbility = power != null && power.getMoveset() != null ? power.getMoveset().getAbility(this.abilityName) : null;
 				if (baseAbility != null) {
 					ConditionCheck unlockCheck = baseAbility.getUnlockConditionCheck(power);
@@ -195,14 +218,21 @@ public class ClientControlScheme {
 		
 		/** In the current moveset right now (unlocked and valid in the context), not just shown as locked. */
 		public boolean isAvailable() {
-			AvailableAbilities allAbilities = this.powerClass != null ? ClientPowerCache.getAvailableAbilities(this.powerClass) : null;
+			AvailableAbilities allAbilities = this.powerClass != null ? ClientPowerCache.getAvailableAbilities(moveId()) : null;
 			return allAbilities != null && allAbilities.getContextVariationContainer(this.abilityName) != null;
+		}
+
+		/** The player has unlocked this move, whatever keeps it from being used now. */
+		public boolean isLearned() {
+			Power<?> power = this.powerClass != null ? ClientPowerCache.getPower(moveId()) : null;
+			Ability ability = power != null && power.getMoveset() != null ? power.getMoveset().getAbility(this.abilityName) : null;
+			return ability != null && ability.isAbilityUnlocked(power);
 		}
 
 		/** The player's power has this move at all, usable now or not. An entry that names no power counts as there. */
 		public boolean isInMoveset() {
 			if (this.powerClass == null) return true;
-			Power<?> power = ClientPowerCache.getPower(this.powerClass);
+			Power<?> power = ClientPowerCache.getPower(moveId());
 			return power != null && power.getMoveset() != null && power.getMoveset().getAbility(this.abilityName) != null;
 		}
 	}
@@ -718,19 +748,22 @@ public class ClientControlScheme {
 		}
 	}
 
+	/** To the first group with a move the player has learned; the very first where there is none. */
 	public void resetToFirstGroup() {
-		setCurGroup(moveGroups.values().stream().findFirst().orElse(EMPTY));
+		setCurGroup(moveGroups.values().stream().filter(MoveGroup::hasLearnedMove).findFirst()
+				.orElseGet(() -> moveGroups.values().stream().findFirst().orElse(EMPTY)));
 	}
 
+	/** To the next group with a move the player has learned; false, with nothing changed, after the last one. */
 	public boolean selectNextGroup() {
 		MoveGroup current = getCurGroup();
-		boolean selectNext = false;
+		boolean pastCurrent = false;
 		for (MoveGroup group : moveGroups.values()) {
-			if (selectNext) {
+			if (pastCurrent && group.hasLearnedMove()) {
 				setCurGroup(group);
 				return true;
 			}
-			selectNext = group == current;
+			pastCurrent |= group == current;
 		}
 		return false;
 	}
@@ -766,6 +799,10 @@ public class ClientControlScheme {
 									input.setStandHud(NoSummonStandType.standHudAfterModeKey(input.getStandHud(), input.isOwnStandOut()));
 								}
 								else {
+									if (ClientPowerCache.getPower(powerClassCosmetic) instanceof PlayerPower several
+											&& powerType instanceof PlayerPowerType<?> type && several.choosePower(type)) {
+										ClientPowerCache.refreshPower(several);
+									}
 									input.curPowerClassToggle = powerClassCosmetic;
 								}
 							}
@@ -840,11 +877,10 @@ public class ClientControlScheme {
 		// FIXME shit code
 		Stream<Pair<Ability, AbilityConditionCheck>> stream = abilityNames.stream()
 				.map(abilityName -> {
-					Power<?> power = ClientPowerCache.getPower(abilityName.powerClass);
+					Power<?> power = ClientPowerCache.getPower(abilityName.moveId());
 					if (power == null) {
 						return null;
 					}
-					AvailableAbilities allAbilities = ClientPowerCache.getAvailableAbilities(abilityName.powerClass, power);
 					Ability baseAbility = power.getMoveset().getAbility(abilityName.abilityName);
 					AbilityConditionCheck resolvedAbility = abilityName.getAbility();
 					return baseAbility != null && resolvedAbility != null ? Pair.of(baseAbility, resolvedAbility) : null;
@@ -855,7 +891,7 @@ public class ClientControlScheme {
 		}
 		
 		Pair<Ability, AbilityConditionCheck> ability = stream
-				.sorted(Comparator.comparingInt(a -> abilityPriority(a.getSecond(), ClientPowerCache.getPower(a.getFirst().abilityId.powerClass()))))
+				.sorted(Comparator.comparingInt(a -> abilityPriority(a.getSecond(), ClientPowerCache.getPower(a.getFirst().abilityId))))
 				.findFirst().orElse(null);
 		if (ability != null) {
 			dest.set(ability.getFirst(), ability.getSecond());
@@ -897,7 +933,7 @@ public class ClientControlScheme {
 			InputBindTemplate toggleHudKey = groupTemplate.toggleHudKey;
 			if (toggleHudKey == null) {
 				if (powerClass == PowerClass.STAND) {
-					toggleHudKey = new InputUseVanillaMapping(InputHandler.getInstance().vanillaKeybinds.standArmsOnlyHUD);
+					toggleHudKey = new InputUseVanillaMapping(InputHandler.getInstance().vanillaKeybinds.summonStand);
 				}
 				else {
 					toggleHudKey = new InputUseVanillaMapping(InputHandler.getInstance().vanillaKeybinds.playerPowerHUD);
@@ -917,7 +953,7 @@ public class ClientControlScheme {
 				if (inputBind != null) {
 					InputMethod inputMethod = input.getFirst();
 					String abilityName = bind.getKey();
-					AbilityControlsEntry ability = new AbilityControlsEntry(powerClass, abilityName);
+					AbilityControlsEntry ability = controls.entry(abilityName);
 					Bind templateBind = new Bind(inputBind, inputMethod, ability);
 					templateBind.attackOrUseButton = Bind.isAttackOrUseButton(inputBindTemplate);
 					templateBind.standShiftVariation = isStandShiftVariation(powerClass, inputBindTemplate);
@@ -929,8 +965,7 @@ public class ClientControlScheme {
 				ClientInputBind inputBind =
 						ClientInputBind.toClientInput(bind.input());
 				if (inputBind != null) {
-					AbilityControlsEntry ability = new AbilityControlsEntry(
-							powerClass, bind.ability());
+					AbilityControlsEntry ability = controls.entry(bind.ability());
 					Bind templateBind = new Bind(
 							inputBind, bind.inputMethod(), ability);
 					templateBind.attackOrUseButton = Bind.isAttackOrUseButton(bind.input());
@@ -950,7 +985,7 @@ public class ClientControlScheme {
 					for (var slotVariation : slotTemplate.entrySet()) {
 						InputKey.Modifier modifier = slotVariation.getKey();
 						for (var abilityEntry : slotVariation.getValue().entrySet()) {
-							slot.binds.declare(modifier, abilityEntry.getKey(), new AbilityControlsEntry(powerClass, abilityEntry.getValue()));
+							slot.binds.declare(modifier, abilityEntry.getKey(), controls.entry(abilityEntry.getValue()));
 						}
 					}
 					slot.binds.applyDeclaredMoves();

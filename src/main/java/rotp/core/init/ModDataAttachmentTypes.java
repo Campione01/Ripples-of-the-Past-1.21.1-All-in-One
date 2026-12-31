@@ -200,7 +200,7 @@ public final class ModDataAttachmentTypes {
 	public static final Supplier<AttachmentType<SunburstState>> SUNBURST = ATTACHMENT_TYPES.register("sunburst",
 			() -> AttachmentType.builder(obj -> obj instanceof LivingEntity entity ? new SunburstState(entity) : null).build());
 
-	public static final Supplier<AttachmentType<GELifeshotState>> GE_LIFESHOT_STATE =ATTACHMENT_TYPES.register("ge_lifeshot_state",
+	public static final Supplier<AttachmentType<GELifeshotState>> GE_LIFESHOT_STATE = ATTACHMENT_TYPES.register("ge_lifeshot_state",
 			() -> AttachmentType.serializable(obj -> obj instanceof LivingEntity entity ? new GELifeshotState(entity) : null).build());
 
 	public static final Supplier<AttachmentType<GEStuckObjectsState>> GE_STUCK_OBJECTS_STATE = ATTACHMENT_TYPES.register("ge_stuck_objects_state",

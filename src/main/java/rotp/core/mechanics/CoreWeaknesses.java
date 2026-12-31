@@ -63,6 +63,6 @@ public final class CoreWeaknesses {
 
 	public static boolean hasResolveVulnerability(LivingEntity entity) {
 		PlayerPower playerPower = PlayerPower.get(entity);
-		return playerPower != null && playerPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get();
+		return playerPower != null && playerPower.holds(ModPlayerPowers.VAMPIRISM);
 	}
 }

@@ -70,6 +70,9 @@ public class HamonUnlockableSkill extends UnlockableSkill {
 		if (!ModHamonSkills.isTechniqueSkill(skillName)) {
 			return base;
 		}
+		if (hamon.isTechniqueLimitLifted()) {
+			return base;
+		}
 
 		HamonTechnique technique = hamon.getCharacterTechnique();
 		if (technique == null || !HamonData.mixHamonTechniques() && !technique.isTechniqueSkill(skillName)) {

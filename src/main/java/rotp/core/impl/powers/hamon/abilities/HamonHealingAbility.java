@@ -84,39 +84,42 @@ public class HamonHealingAbility extends HamonActionRuntimeAbility {
 		float ticksIncreaseSpeed = 0.75F + hamonControl * 0.75F;
 		int ticksInc = (int) (ticksIncreaseSpeed * ticksHeld) - (int) (ticksIncreaseSpeed * (ticksHeld - 1));
 
-		MobEffectInstance regenEffect = entityToHeal.getEffect(MobEffects.REGENERATION);
-		int regenAmplifier = -1;
-		int regenDuration = -1;
-		if (regenEffect == null) {
-			regenAmplifier = 0;
-			regenDuration = 51;
-		}
-		else if (regenEffect.getDuration() < maxTicksLeftover || regenEffect.getAmplifier() < maxLevel) {
-			OptionalInt impliedDuration = hamon.getRegenImpliedDuration();
-			if (impliedDuration.isEmpty()) {
-				hamon.setRegenImpliedDuration(regenEffect.getDuration());
-				impliedDuration = hamon.getRegenImpliedDuration();
+		MobEffectInstance regenEffect = entityToHeal != null ? entityToHeal.getEffect(MobEffects.REGENERATION) : null;
+		boolean hadHarmfulEffects = false;
+		if (entityToHeal != null) {
+			int regenAmplifier = -1;
+			int regenDuration = -1;
+			if (regenEffect == null) {
+				regenAmplifier = 0;
+				regenDuration = 51;
 			}
-			regenDuration = Math.min(impliedDuration.getAsInt() + ticksInc, maxTicksLeftover);
-			int giveAmplifier = (int) ((float) regenDuration / maxTicksLeftover * qLevel);
-			regenAmplifier = Mth.clamp(regenEffect.getAmplifier(), giveAmplifier, maxLevel);
-		}
-		if (regenAmplifier >= 0 && regenDuration > 0) {
-			if (regenEffect != null && regenAmplifier > regenEffect.getAmplifier()) {
-				HamonUtil.emitHamonSparkParticles(level, null, entityToHeal.getBoundingBox().getCenter(), 0.1F);
+			else if (regenEffect.getDuration() < maxTicksLeftover || regenEffect.getAmplifier() < maxLevel) {
+				OptionalInt impliedDuration = hamon.getRegenImpliedDuration();
+				if (impliedDuration.isEmpty()) {
+					hamon.setRegenImpliedDuration(regenEffect.getDuration());
+					impliedDuration = hamon.getRegenImpliedDuration();
+				}
+				regenDuration = Math.min(impliedDuration.getAsInt() + ticksInc, maxTicksLeftover);
+				int giveAmplifier = (int) ((float) regenDuration / maxTicksLeftover * qLevel);
+				regenAmplifier = Mth.clamp(regenEffect.getAmplifier(), giveAmplifier, maxLevel);
 			}
-			hamon.setRegenImpliedDuration(regenDuration);
-			regenDuration = updateRegenEffect(entityToHeal, regenDuration, regenAmplifier, MobEffects.REGENERATION);
-			entityToHeal.addEffect(new MobEffectInstance(MobEffects.REGENERATION, regenDuration, regenAmplifier, false, false, true));
-		}
+			if (regenAmplifier >= 0 && regenDuration > 0) {
+				if (regenEffect != null && regenAmplifier > regenEffect.getAmplifier()) {
+					HamonUtil.emitHamonSparkParticles(level, null, entityToHeal.getBoundingBox().getCenter(), 0.1F,
+							ModSoundEvents.HAMON_SPARK.get(), 1.0F, HamonData.sparkOf(user));
+				}
+				hamon.setRegenImpliedDuration(regenDuration);
+				regenDuration = updateRegenEffect(entityToHeal, regenDuration, regenAmplifier, MobEffects.REGENERATION);
+				entityToHeal.addEffect(new MobEffectInstance(MobEffects.REGENERATION, regenDuration, regenAmplifier, false, false, true));
+			}
 
-		int reduceEffectTime = Math.max(1, 3200 / maxTicksLeftover);
-		int durationDecrease = Math.max(ticksInc, 0);
-		boolean healedBleeding = reduceHarmfulEffect(entityToHeal, ModStatusEffects.BLEEDING, ticksHeld, durationDecrease, reduceEffectTime);
-		boolean hadHarmfulEffects = healedBleeding;
-		if (hamon.isSkillLearned(ModHamonSkills.EXPEL_VENOM.get())) {
-			for (Holder<MobEffect> venomEffect : VENOM_EFFECTS_INIT) {
-				hadHarmfulEffects |= reduceHarmfulEffect(entityToHeal, venomEffect, ticksHeld, durationDecrease, reduceEffectTime);
+			int reduceEffectTime = Math.max(1, 3200 / maxTicksLeftover);
+			int durationDecrease = Math.max(ticksInc, 0);
+			hadHarmfulEffects = reduceHarmfulEffect(entityToHeal, ModStatusEffects.BLEEDING, ticksHeld, durationDecrease, reduceEffectTime);
+			if (hamon.isSkillLearned(ModHamonSkills.EXPEL_VENOM.get())) {
+				for (Holder<MobEffect> venomEffect : VENOM_EFFECTS_INIT) {
+					hadHarmfulEffects |= reduceHarmfulEffect(entityToHeal, venomEffect, ticksHeld, durationDecrease, reduceEffectTime);
+				}
 			}
 		}
 
@@ -135,10 +138,10 @@ public class HamonHealingAbility extends HamonActionRuntimeAbility {
 			if (hitLimit) {
 				points *= Math.max(HamonData.ENERGY_TICK_DOWN_AMOUNT / tickEnergyCost, 2.0F);
 			}
-			if (entityToHeal.getHealth() < entityToHeal.getMaxHealth() || hadHarmfulEffects) {
+			if (entityToHeal != null && entityToHeal.getHealth() < entityToHeal.getMaxHealth() || hadHarmfulEffects) {
 				points *= 4.0F;
 			}
-			if (entityToHeal != user) {
+			if (entityToHeal != null && entityToHeal != user) {
 				points *= 2.0F;
 			}
 			hamon.hamonPointsFromAction(HamonData.HamonStat.CONTROL, points);
@@ -154,9 +157,11 @@ public class HamonHealingAbility extends HamonActionRuntimeAbility {
 		return touched != null ? abilityName(context, "_touch", touched.getName()) : super.getName(context);
 	}
 
+	// a vampire's or another undead body is no more healed by its own Hamon than by another's
+	@Nullable
 	private static LivingEntity selectEntityToHeal(LivingEntity user, HamonData hamon) {
 		LivingEntity touched = touchTarget(user, hamon);
-		return touched != null ? touched : user;
+		return touched != null ? touched : canBeHealed(user) ? user : null;
 	}
 
 	// 1.16 Healing Touch: a user who learned it heals the living entity aimed at instead of itself, on the variation key
@@ -246,8 +251,8 @@ public class HamonHealingAbility extends HamonActionRuntimeAbility {
 
 	private static void healingClientFeedback(LivingEntity user) {
 		HamonSparksLoopSound.playSparkSound(user, user.position(), 1.0F);
-		CustomParticlesHelper.createHamonSparkParticles(null,
-				user.getRandomX(1.0D), user.getRandomY(), user.getRandomZ(1.0D), 1);
+		CustomParticlesHelper.createHamonSparkParticlesOf(user,
+				new Vec3(user.getRandomX(1.0D), user.getRandomY(), user.getRandomZ(1.0D)), 1, 1.0F);
 	}
 
 	private static boolean bonemealEffect(Level level, Player applyingPlayer, BlockPos pos, Direction face) {

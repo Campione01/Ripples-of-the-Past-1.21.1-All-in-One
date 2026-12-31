@@ -26,6 +26,7 @@ import rotp.core.client.input.AbilityInputState;
 import rotp.core.client.input.ExtraRowControls;
 import rotp.core.client.input.HeldKeyTimer;
 import rotp.core.client.input.InputHandler;
+import rotp.core.client.input.SkillBarHiding;
 import rotp.core.client.input.TemporalSuspensionClientState;
 import rotp.core.client.input.StandVanillaClickInput;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
@@ -188,8 +189,9 @@ public class PowerHudControlsElement extends HudElement {
 		if (shown.hudOpen()) this.updateWarnings(mc.player);
 		this.placeWarnings(font, guiGraphics.guiWidth());
 		// XXX (controls HUD) update size
-		// under a selection wheel only the drawing stops: the keys' state above and the bar's room in the layout stay
-		if (!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)) {
+		// under a selection wheel or hidden by the player only the drawing stops: the keys' state above and the bar's room in
+		// the layout stay
+		if (!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen) && !SkillBarHiding.isHidden()) {
 			this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
 			int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
 			this.renderWarnings(guiGraphics, font, alpha);
@@ -204,6 +206,9 @@ public class PowerHudControlsElement extends HudElement {
 	
 	@Override
 	protected void checkTooltip(double mouseX, double mouseY, DeltaTracker deltaTracker) {
+		if (SkillBarHiding.isHidden()) {
+			return;
+		}
 		for (var abilitySlot : hoverableAbilities) {
 			BindUI slot = abilitySlot.getFirst();
 			ScreenRectangle rectangle = abilitySlot.getSecond();
@@ -221,7 +226,7 @@ public class PowerHudControlsElement extends HudElement {
 							case HOLD -> Component.translatable("ripples_hud.hold_key", slot.fullKeybind);
 						};
 						Ability ability = bindUI.ability.ability;
-						Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
+						Power<?> power = ClientPowerCache.getPower(ability.abilityId);
 						Component abilityName = bindUI.temporal != null
 								? temporalActionName(bindUI.temporal, bindUI.temporal.action()) : ability.getName(power);
 						Component line = Component.translatable("ripples_hud.key_ability", keyName, abilityName)
@@ -440,6 +445,8 @@ public class PowerHudControlsElement extends HudElement {
 		public Map<InputMethod, AbilityBindUI> abilities = new EnumMap<>(InputMethod.class);
 		/** What the Stand's right click uses, when no ability is left on this button. */
 		public ItemStack standItem = ItemStack.EMPTY;
+		/** What colours the mouse beside a row of the arms' mode ({@link ArmsModeMouse}), null outside it. */
+		@Nullable SkillSprite armsMouse;
 
 		public int y;
 		public int keybindWidth;
@@ -612,6 +619,9 @@ public class PowerHudControlsElement extends HudElement {
 				bindUI.keybindWidth += 4;
 				
 				bindUI.width = bindUI.keybindWidth + bindUI.slotCount() * SLOT_WIDTH + 4;
+				bindUI.armsMouse = InputHandler.isMouseButton(key) && controlScheme.powerClassCosmetic == PowerClass.STAND
+						&& modInput.standArmsTakeMouseButtons()
+								? InputHandler.LMB.equals(key) ? SkillSprite.LEFT_CLICK_ARMS : SkillSprite.RIGHT_CLICK_ARMS : null;
 				this.binds.add(bindUI);
 			}
 		}
@@ -867,7 +877,7 @@ public class PowerHudControlsElement extends HudElement {
 		if (abilityUi == null || !isPrimaryClick(abilityUi.key)) return;
 
 		Ability ability = abilityUi.ability.ability;
-		Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
+		Power<?> power = ClientPowerCache.getPower(ability.abilityId);
 		List<Component> warnings = new ArrayList<>();
 		ability.appendWarnings(warnings, power, player);
 		for (Component warning : warnings) {
@@ -1009,8 +1019,11 @@ public class PowerHudControlsElement extends HudElement {
 		if (boundAbilities.isEmpty()) {
 			return null;
 		}
-		AbilityConditionCheck ability = ClientControlScheme.prioritizedAbility(boundAbilities,
+		InputHandler.BaseAndActiveAbility choice = new InputHandler.BaseAndActiveAbility();
+		ClientControlScheme.setPrioritizedAbility(choice, boundAbilities,
 				state -> AbilityInputState.showAbilityInHUD(state, forContainerMenu));
+		InputHandler.getInstance().keepWhatArmsDo(key, choice);
+		AbilityConditionCheck ability = choice.curActiveAbility;
 		AbilityBindUI bindUI = makeAbilityBindUI(key, KeyModifier.NONE,
 				inputMethod, ability,
 				abilitySprites, standSkin,
@@ -1022,9 +1035,9 @@ public class PowerHudControlsElement extends HudElement {
 					state -> AbilityInputState.showAbilityInHUD(state, forContainerMenu));
 			if (base != null && base.ability != null) {
 				AbilityIconSprites.reportMissingIcon(bindUI.ability.ability.getSpriteId(
-						ClientPowerCache.getPower(bindUI.ability.ability.abilityId.powerClass())));
+						ClientPowerCache.getPower(bindUI.ability.ability.abilityId)));
 				bindUI.sprite = abilitySprites.getAbilityIcon(base.ability,
-						ClientPowerCache.getPower(base.ability.abilityId.powerClass()), standSkin);
+						ClientPowerCache.getPower(base.ability.abilityId), standSkin);
 			}
 		}
 		return bindUI;
@@ -1041,7 +1054,7 @@ public class PowerHudControlsElement extends HudElement {
 			if (showAbility) {
 				Component keyName = getKeyName(key, modifier);
 				Component bindName = inputMethod == InputMethod.HOLD ? Component.translatable("ripples_hud.hold_key", keyName) : keyName;
-				Power<?> abilityCtx = ClientPowerCache.getPower(ability.ability.abilityId.powerClass());
+				Power<?> abilityCtx = ClientPowerCache.getPower(ability.ability.abilityId);
 
 				AbilityBindUI bindUI = new AbilityBindUI();
 
@@ -1060,7 +1073,13 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 
-	public void renderControls(int x, int y, Minecraft mc, GuiGraphics guiGraphics, 
+	/** The arms' mode, in either look: over the mouse drawn as text at (x, textY). */
+	private static void colorArmsMouse(GuiGraphics guiGraphics, SkillSprite grey, int x, int textY, int standColor, int alpha) {
+		SkillBarArt.draw(guiGraphics.pose(), grey, x + ArmsModeMouse.SPRITE_X, textY + ArmsModeMouse.SPRITE_Y,
+				ArmsModeMouse.tint(standColor) | alpha & 0xFF000000);
+	}
+
+	public void renderControls(int x, int y, Minecraft mc, GuiGraphics guiGraphics,
 			DeltaTracker deltaTracker, Font font, int textColor, float partialTick) {
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
@@ -1068,6 +1087,7 @@ public class PowerHudControlsElement extends HudElement {
 		InputHandler modInput = InputHandler.getInstance();
 		boolean controlsEnabled = !InputHandler.inputsDisabled;
 		int alpha = controlsEnabled ? BlitFloat.NO_TINT : 0x40FFFFFF;
+		int standColor = textColor;
 		textColor &= alpha;
 		boolean steel = !UiLook.classic();
 		RunningRims.prepare(this.binds, this.hotbars, mc, partialTick);
@@ -1081,9 +1101,13 @@ public class PowerHudControlsElement extends HudElement {
 				y += bind.y;
 				if (bind.modifierKey == null) {
 					int centered = (bind.keybindWidth - font.width(bind.fullKeybind)) / 2;
-					guiGraphics.drawString(font, bind.fullKeybind, 
-							x + centered, y + (SLOT_HEIGHT - font.lineHeight) / 2 + 2, 
+					int textY = y + (SLOT_HEIGHT - font.lineHeight) / 2 + 2;
+					guiGraphics.drawString(font, bind.fullKeybind,
+							x + centered, textY,
 							textColor);
+					if (bind.armsMouse != null) {
+						colorArmsMouse(guiGraphics, bind.armsMouse, x + centered, textY, standColor, alpha);
+					}
 				}
 				else {
 					int centered = (bind.keybindWidth - font.width(bind.modifierKey)) / 2;
@@ -1131,7 +1155,7 @@ public class PowerHudControlsElement extends HudElement {
 					boolean isClicked = controlsEnabled && isPressed(ability, modInput);
 					AbilityConditionCheck condition = ability.ability;
 					Power<?> power = ClientPowerCache.getPower(
-							condition.ability.abilityId.powerClass());
+							condition.ability.abilityId);
 					OptionalInt selectionTint =
 							AbilitySelectionVisualPolicies
 									.selectionTintOverride(
@@ -1207,7 +1231,7 @@ public class PowerHudControlsElement extends HudElement {
 								AbilityConditionCheck ability =
 										slot.sprite.ability;
 								Power<?> power = ClientPowerCache.getPower(
-										ability.ability.abilityId.powerClass());
+										ability.ability.abilityId);
 								selectionTint =
 										AbilitySelectionVisualPolicies
 												.selectionTint(
@@ -1631,7 +1655,7 @@ public class PowerHudControlsElement extends HudElement {
 	private static void renderSteelIcon(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, boolean locked,
 			float partialTick, int alpha) {
 		Ability ability = abilityUi.ability.ability;
-		Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
+		Power<?> power = ClientPowerCache.getPower(ability.abilityId);
 		int tint = locked ? ARGB32.multiply(alpha, LOCKED_ICON_TINT) : slotColor(alpha, abilityUi);
 		int iconX = x + SkillSprite.ICON_OFFSET;
 		int iconY = iconY(y, abilityUi);
@@ -1723,7 +1747,7 @@ public class PowerHudControlsElement extends HudElement {
 
 	private static OptionalInt selectionTint(AbilityBindUI abilityUi, AbilitySelectionSurface surface, int alpha) {
 		Ability ability = abilityUi.ability.ability;
-		return AbilitySelectionVisualPolicies.selectionTintOverride(ability, ClientPowerCache.getPower(ability.abilityId.powerClass()),
+		return AbilitySelectionVisualPolicies.selectionTintOverride(ability, ClientPowerCache.getPower(ability.abilityId),
 				drawnCondition(abilityUi.ability), surface, alpha);
 	}
 
@@ -1752,7 +1776,7 @@ public class PowerHudControlsElement extends HudElement {
 	public static void renderAbility(GuiGraphics guiGraphics, float x, float y, AbilityBindUI abilityUi, Minecraft mc, float partialTick, int alpha) {
 		AbilityConditionCheck abilityCheck = abilityUi.ability;
 		Ability ability = abilityCheck.ability;
-		Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
+		Power<?> power = ClientPowerCache.getPower(ability.abilityId);
 		ability.renderAbilityIcon(power, guiGraphics, abilityUi.sprite,
 				x + 3, y + 3, slotColor(alpha, abilityUi));
 		renderAbilityCooldownOverlay(guiGraphics, x, y, ability, power, partialTick);

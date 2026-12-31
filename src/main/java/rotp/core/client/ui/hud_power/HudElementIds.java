@@ -26,6 +26,7 @@ final class HudElementIds {
 			Map.entry("energy_vampire", CoreHudLayout.POWER_ENERGY),
 			Map.entry("energy_zombie", CoreHudLayout.POWER_ENERGY),
 			Map.entry("energy_pillarman", CoreHudLayout.POWER_ENERGY),
+			Map.entry("energy_held", CoreHudLayout.POWER_ENERGY),
 			Map.entry("stand_range", CoreHudLayout.STAND_RANGE),
 			Map.entry("stand_finisher", CoreHudLayout.STAND_FINISHER),
 			Map.entry("stand_toggles", CoreHudLayout.STAND_TOGGLES),

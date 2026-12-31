@@ -95,6 +95,7 @@ import rotp.core.powersystem.entityaction.netcode.TrEntityActionPhaseTimePacket;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionTargetPacket;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionWithOBBSyncPacket;
 import rotp.core.powersystem.entityaction.syncdata.TrActionSynchedDataPacket;
+import rotp.core.powersystem.playerpower.packet.ClChoosePlayerPowerPacket;
 import rotp.core.powersystem.playerpower.packet.TrPlayerPowerLeapCooldownPacket;
 import rotp.core.powersystem.standpower.StandAwakeningDataPacket;
 import rotp.core.powersystem.standpower.packet.StandExpPacket;
@@ -126,6 +127,7 @@ import rotp.core.subsystems.itemtracking.TrackedItemPacket;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenChunkBlocksPacket;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.CDBlocksRestoredPacket;
 import rotp.core.impl.powers.hamon.ClHamonAbandonButtonPacket;
+import rotp.core.impl.powers.hamon.ClHamonBarPacket;
 import rotp.core.impl.powers.hamon.ClHamonDoubleShiftPressPacket;
 import rotp.core.impl.powers.hamon.ClHamonInteractAskTeacherPacket;
 import rotp.core.impl.powers.hamon.ClHamonInteractTeachPacket;
@@ -198,8 +200,9 @@ public class PacketsRegister {
 	// steered_player_keys and held_player_keys, clientbound steered_body_rest and the held_player_state attachment (a mind
 	// in a player's body); Hierophant Green's puppet effect syncs how firmly it holds on.
 	// 42: the synced common config carries soulAscensionSkip; clsoulskip lets a dead player go on before their soul's end,
-	// and a soul let go spawns with its player's profile and size; clientbound tr_sunburst (an undead body burnt open by its
-	// own Hamon).
+	// and a soul let go spawns with its player's profile and size. Serverbound cl_hamon_bar (the Hamon bar is open); the Hamon
+	// tracking sync carries it with the ticks left of the aura after a technique, a Hamon charge its spark. Clientbound
+	// tr_sunburst (an undead body burnt open by its own Hamon).
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
 	public static final String NETWORK_PROTOCOL_VERSION = "42";
 
@@ -229,12 +232,14 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClRPSPickThoughtsPacket.Handler(JojoMod.resLoc("cl_rps_pick_thoughts")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClAimTargetPacket.Handler(JojoMod.resLoc("clientaim")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClLearnSkillPacket.Handler(JojoMod.resLoc("cllearnskill")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new ClChoosePlayerPowerPacket.Handler(JojoMod.resLoc("cl_choose_player_power")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonPickTechniquePacket.Handler(JojoMod.resLoc("cl_hamon_pick_technique")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonResetSkillsButtonPacket.Handler(JojoMod.resLoc("cl_hamon_reset_skills")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonWindowOpenedPacket.Handler(JojoMod.resLoc("cl_hamon_window_opened")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonMeditationPacket.Handler(JojoMod.resLoc("cl_hamon_meditation")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonAbandonButtonPacket.Handler(JojoMod.resLoc("cl_hamon_abandon")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonDoubleShiftPressPacket.Handler(JojoMod.resLoc("cl_hamon_double_shift")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonBarPacket.Handler(JojoMod.resLoc("cl_hamon_bar")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonInteractAskTeacherPacket.Handler(JojoMod.resLoc("cl_hamon_interact_ask_teacher")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonInteractTeachPacket.Handler(JojoMod.resLoc("cl_hamon_interact_teach")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonStopWallClimbPacket.Handler(JojoMod.resLoc("cl_hamon_stop_wall_climb")));

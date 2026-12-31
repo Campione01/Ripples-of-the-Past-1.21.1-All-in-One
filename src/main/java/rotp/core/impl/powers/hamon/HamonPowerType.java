@@ -332,7 +332,8 @@ public class HamonPowerType extends PlayerPowerType<HamonData> {
 	// 1.16 HamonPowerType.keepOnDeath
 	@Override
 	public boolean keepOnDeath(PlayerPower power) {
-		return rotp.core.JojoModConfig.getCommonConfigInstance(false).keepHamonOnDeath.get();
+		return rotp.core.JojoModConfig.getCommonConfigInstance(false).keepHamonOnDeath.get()
+				|| HamonData.formOf(power.getUser()).keepsHamonOnDeath(power.getUser());
 	}
 
 	@Override

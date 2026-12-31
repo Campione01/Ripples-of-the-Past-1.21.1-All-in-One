@@ -60,7 +60,7 @@ public class HamonTornadoOverdriveAbility extends HamonActionRuntimeAbility {
 			user.setDeltaMovement(0.0D, movement.y < 0.0D ? movement.y * 1.05D : 0.0D, 0.0D);
 		}
 		HamonUtil.emitHamonSparkParticles(user, user.position(),
-				hamon.getHamonDamageMultiplier() / HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 0.25F);
+				hamon.getStrengthLevelFactor() / HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 0.25F);
 	}
 
 	public static class TornadoOverdriveInstance extends HamonActionRuntimeAbility.HamonHeldActionInstance {

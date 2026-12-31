@@ -13,9 +13,9 @@ import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyModifier;
 
 /**
- * OQ-C05, the coordinator's ruling: R (summon) and Ctrl+R (Stand HUD mode), and Ctrl+F (swap with the Stand) and vanilla's F
- * (swap with the offhand), are read apart on every press, so the mod's rows do not mark them; bound alike they are marked
- * again, and other pairs keep NeoForge's in-game rule. Vanilla's own F row still marks Ctrl+F by vanilla's check.
+ * OQ-C05, the coordinator's ruling: Ctrl+F (swap with the Stand) and vanilla's F (swap with the offhand) are read apart on
+ * every press, so the mod's row does not mark them; bound alike they are marked again, and other pairs keep NeoForge's
+ * in-game rule. Vanilla's own F row still marks Ctrl+F by vanilla's check.
  */
 public final class KeyPairsToldApartSmokeTest {
 	private static final String CATEGORY = "key.categories.rotp_test";
@@ -28,10 +28,6 @@ public final class KeyPairsToldApartSmokeTest {
 
 	public static void run() {
 		KeyMapping summon = ours("jojo_ripples.key.toggle_stand", KeyModifier.NONE, GLFW.GLFW_KEY_R);
-		KeyMapping standMode = ours("jojo_ripples.key.stand_mode", KeyModifier.CONTROL, GLFW.GLFW_KEY_R);
-		require(!summon.same(standMode) && !standMode.same(summon) && !summon.hasKeyModifierConflict(standMode)
-				&& !standMode.hasKeyModifierConflict(summon), "R and Ctrl+R are marked as sharing a key");
-
 		KeyMapping swapItems = ours("jojo_ripples.key.swap_items", KeyModifier.CONTROL, GLFW.GLFW_KEY_F);
 		KeyMapping offhand = new KeyMapping("key.swapOffhand", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM,
 				GLFW.GLFW_KEY_F, "key.categories.inventory");
@@ -39,16 +35,13 @@ public final class KeyPairsToldApartSmokeTest {
 				"the swap's row marks vanilla's F");
 		require(offhand.same(swapItems), "vanilla's own F row no longer marks Ctrl+F: the rule reached beyond the mod's mappings");
 
-		KeyMapping plainStandMode = ours("jojo_ripples.key.stand_mode", KeyModifier.NONE, GLFW.GLFW_KEY_R);
-		require(summon.same(plainStandMode), "R and a Stand HUD mode rebound to plain R are not marked");
+		KeyMapping plainSwap = ours("jojo_ripples.key.swap_items", KeyModifier.NONE, GLFW.GLFW_KEY_F);
+		require(plainSwap.same(offhand), "a swap rebound to plain F is not marked against vanilla's F");
 		KeyMapping otherCtrlR = new KeyMapping("key.rotp_test.other_ctrl_r", KeyConflictContext.IN_GAME, KeyModifier.CONTROL,
 				InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, CATEGORY);
 		require(summon.same(otherCtrlR), "another mapping on Ctrl+R lost NeoForge's in-game rule against R");
 
 		// what reads the keys apart: consumeClick through NeoForge's lookup, and a scheme bind that needs its modifier
-		String keybinds = compact(source("client/input/VanillaKeybinds.java"));
-		require(keybinds.contains("if(standArmsOnlyHUD.consumeClick()){") && keybinds.contains("if(summonStand.consumeClick()){"),
-				"the summon and the Stand HUD mode are no longer read by consumeClick: check that a press still fires only one");
 		require(compact(source("subsystems/entity_externalcontainer/_stand/input/ClientStandItemInputs.java"))
 				.contains("while(input.vanillaKeybinds.swapItems.consumeClick()){"), "the swap is no longer read by consumeClick");
 		require(compact(source("client/input/controlscheme/ClientInputBind.java"))

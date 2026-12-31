@@ -133,9 +133,10 @@ public final class StandHudRecallGameTests {
 				&& calls(INPUT, "onOwnPlayerPowerLost", STAND_TYPE, "standHudAfterPowerLost")
 				&& calls(INPUT, "onOwnPlayerPowerLost", INPUT, "setStandHud"),
 				"The client no longer ends the bar of a power that is not a Stand when the server takes it away");
-		helper.assertTrue(calls(KEYBINDS, "handleTick", KEYBINDS, "hasPower") && calls(KEYBINDS, "cyclePlayerPowerHud", KEYBINDS, "hasPower"),
+		helper.assertTrue(calls(KEYBINDS, "onSummonKey", KEYBINDS, "hasPower") && calls(KEYBINDS, "cyclePlayerPowerHud", KEYBINDS, "hasPower"),
 				"A HUD key opens the bar of a power its player does not have, which waits for the next one");
-		helper.assertTrue(calls(INPUT, "onPlayerClone", STAND_TYPE, "standHudAfterOwnRecall")
+		helper.assertTrue(calls(INPUT, "onPlayerClone", STAND_TYPE, "standHudAfterClone")
+				&& calls(STAND_TYPE, "standHudAfterClone", STAND_TYPE, "standHudAfterOwnRecall")
 				&& calls(INPUT, "onPlayerClone", INPUT, "setStandHud"),
 				"A respawn or another dimension leaves up a bar that was opened with the Stand out");
 

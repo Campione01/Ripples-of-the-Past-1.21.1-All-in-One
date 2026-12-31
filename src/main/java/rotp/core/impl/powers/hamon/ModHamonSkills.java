@@ -5,6 +5,8 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import javax.annotation.Nullable;
+
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
@@ -175,6 +177,13 @@ public class ModHamonSkills {
 
 	public static boolean isTechniqueSkill(String skillName) {
 		return TECHNIQUE_DEFINITIONS.stream().anyMatch(technique -> technique.isTechniqueSkill(skillName));
+	}
+
+	/** The character this technique or perk belongs to; null for a base skill. */
+	@Nullable
+	public static HamonTechnique techniqueOf(String skillName) {
+		return TECHNIQUE_DEFINITIONS.stream().filter(technique -> technique.isTechniqueSkill(skillName)).findFirst()
+				.map(technique -> techniqueByName(technique.name())).orElse(null);
 	}
 
 	public static HamonSkill skillByName(String name) {

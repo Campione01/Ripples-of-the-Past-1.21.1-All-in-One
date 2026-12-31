@@ -486,6 +486,22 @@ public class EntityStandType extends StandType {
 		}
 	}
 
+	/**
+	 * Ends the recall of a Stand on its way back at once, as if it had come to its end: for a press of the arms' mode, whose
+	 * arms cannot come while the body leaves. Server side.
+	 */
+	public void finishRecall(LivingEntity user, StandPower standPower, StandEntity standEntity) {
+		boolean wasByUser = standPower.isUnsummonedByItsUser();
+		standPower.setUnsummonedByItsUser(true);
+		try {
+			standEntity.stopRetraction();
+			forceUnsummon(user, standPower);
+		}
+		finally {
+			standPower.setUnsummonedByItsUser(wasByUser);
+		}
+	}
+
 	/*
 	 * Every unsummon of a whole Stand in its user's level but the one its unsummon action ends with (the summon key, the
 	 * retraction after an auto-summon), as 1.16's StandEntityUnsummon.onTaskSet alone closed the HUD; a Stand that a press

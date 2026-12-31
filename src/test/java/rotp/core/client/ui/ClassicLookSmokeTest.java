@@ -359,8 +359,14 @@ public final class ClassicLookSmokeTest {
 				&& sewing.contains("},credits,clothes);"),
 				"the classic sewing machine does not credit a set's authors over its button");
 		String item = compact(source("mechanics/clothes/ClothesItem.java"));
-		require(item.contains("if(!FMLEnvironment.dist.isClient()||!ClassicLook.on()){clothesSet.getAuthors().ifPresent("),
-				"the classic clothes item still credits the set's authors in its hover");
+		int notClassic = item.indexOf("if(!FMLEnvironment.dist.isClient()||!ClassicLook.on()){");
+		int next = item.indexOf("varsplitPieces=", notClassic);
+		require(notClassic >= 0 && next > notClassic, "the clothes item does not ask for the classic look before its hover's own lines");
+		for (String line : new String[] {"tooltipComponents.add(clothesSet.getName()", "clothesSet.getAuthors().ifPresent("}) {
+			int at = item.indexOf(line);
+			require(at > notClassic && at < next && item.indexOf(line, at + 1) < 0,
+					"the classic clothes item shows more in its hover than the official one: " + line);
+		}
 		String screen = compact(source("mechanics/clothes/client/ui/PlayerClothesScreen.java"));
 		require(screen.contains("super.init();if(ClassicLook.on()){this.topPos=(this.height-(this.imageHeight-PlayerClothesMenu.TOP_MARGIN))/2"
 				+ "-PlayerClothesMenu.TOP_MARGIN;}"), "the classic clothes screen does not sit where the official one does");

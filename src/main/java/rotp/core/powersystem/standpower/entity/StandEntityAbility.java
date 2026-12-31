@@ -1,5 +1,6 @@
 package rotp.core.powersystem.standpower.entity;
 
+import java.util.Objects;
 import java.util.function.Function;
 
 import javax.annotation.Nullable;
@@ -7,6 +8,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.api.world.FinishedChunks;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
@@ -21,6 +23,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.type.StandAwayMouseButtons;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
 import rotp.core.subsystems.target.ActionTargetRange;
@@ -67,6 +70,12 @@ public class StandEntityAbility extends EntityActionAbility {
 		StandPower power = PowerClass.STAND.get(user);
 		if (power == null || !power.canUsePower(this)) return null;
 		StandEntity standEntity = power.getSummonedStandEntity();
+		// the body leaves for the arms' mode: a click in it neither calls the body back nor waits for it to be gone
+		if (standEntity != null && !standEntity.isArmsOnlyMode() && standEntity.isOnItsWayBack()
+				&& armsFormOfThisPress(power, user) != null && power.getPowerType() instanceof EntityStandType entityStandType) {
+			entityStandType.finishRecall(user, power, standEntity);
+			standEntity = power.getSummonedStandEntity();
+		}
 		boolean autoSummoned = false;
 		if (standEntity == null) {
 			standEntity = tryAutoSummonStand(power, user);
@@ -103,7 +112,12 @@ public class StandEntityAbility extends EntityActionAbility {
 			return null;
 		}
 		
-		switch (getAutoSummonMode(power, user)) {
+		AutoSummonMode armsForm = armsFormOfThisPress(power, user);
+		AutoSummonMode mode = armsForm != null ? armsForm : getAutoSummonMode(power, user);
+		if (mode == AutoSummonMode.DISABLED && isCalledByItsKey(user)) {
+			mode = AutoSummonMode.FULL;
+		}
+		switch (mode) {
 		case FULL:
 			entityStandType.summon(user, power, entity -> {}, false, this);
 			break;
@@ -119,7 +133,50 @@ public class StandEntityAbility extends EntityActionAbility {
 		case DISABLED:
 			return null;
 		}
-		return power.getSummonedStandEntity();
+		StandEntity summoned = power.getSummonedStandEntity();
+		if (summoned != null && armsForm != null) {
+			summoned.markArmsOfMode();
+		}
+		return summoned;
+	}
+
+	/**
+	 * A player's press of a skill that no longer waits for its Stand calls the whole of it (owner, R778 #819,
+	 * 「全面一併打通「未召喚按招式鍵瞬間召喚並施放」」): with the Stand away only the bar's own keys press its skills, never a mouse button.
+	 */
+	private static boolean isCalledByItsKey(LivingEntity user) {
+		return user instanceof Player && !user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).isPressByArms();
+	}
+
+	@Nullable
+	private AutoSummonMode armsFormOfThisPress(StandPower power, LivingEntity user) {
+		return user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).isPressByArms() ? armsForm(power, user) : null;
+	}
+
+	/**
+	 * Which arms do this move by themselves in the arms' mode ({@link StandAwayMouseButtons}), where a click must not bring
+	 * the Stand's body out: those it comes with anyway when its Stand is away, and none for a move that needs the whole
+	 * Stand or is refused without it. Such a click stays the player's own. On either side.
+	 *
+	 * @return ARMS, MAIN_ARM or OFF_ARM, or null for none
+	 */
+	@Nullable
+	public AutoSummonMode armsForm(StandPower standPower, LivingEntity user) {
+		AutoSummonMode mode = standArmsForm != null ? standArmsForm : getAutoSummonMode(standPower, user);
+		return mode == AutoSummonMode.FULL || mode == AutoSummonMode.DISABLED ? null : mode;
+	}
+
+	@Nullable private AutoSummonMode standArmsForm;
+
+	/**
+	 * Names the arms that do this move in the arms' mode ({@link #armsForm}) apart from how it comes otherwise: for a move
+	 * that is refused while its Stand is away or calls the whole of it, and that its arms can do all the same.
+	 *
+	 * @param arms ARMS, MAIN_ARM or OFF_ARM; FULL or DISABLED for a move the arms cannot do
+	 */
+	public StandEntityAbility standArmsForm(AutoSummonMode arms) {
+		this.standArmsForm = Objects.requireNonNull(arms);
+		return this;
 	}
 
 	/*
@@ -129,7 +186,7 @@ public class StandEntityAbility extends EntityActionAbility {
 	 * takes its user's, an entity the server could not find included. Not sent: the Stand is not in the level yet, and
 	 * the next aim packet carries it.
 	 */
-	private static void takeUsersPressAim(LivingEntity user, StandEntity standEntity) {
+	static void takeUsersPressAim(LivingEntity user, StandEntity standEntity) {
 		ActionTargetAim userAim = LivingComponentAction.getAim(user);
 		if (userAim != null) {
 			LivingComponentAction.getComponent(standEntity).entityAim.restore(userAim.snapshot());
@@ -137,7 +194,17 @@ public class StandEntityAbility extends EntityActionAbility {
 	}
 
 	private void updateArmsOnlyStandForAction(StandPower power, LivingEntity user, StandEntity standEntity) {
-		switch (getAutoSummonMode(power, user)) {
+		AutoSummonMode armsForm = armsFormOfThisPress(power, user);
+		if (armsForm != null) {
+			standEntity.markArmsOfMode();
+		}
+		AutoSummonMode mode = armsForm != null ? armsForm : getAutoSummonMode(power, user);
+		// one that only for now needs no Stand (getAutoSummonMode of a time stop from Resolve 3 on) leaves the arms as they are
+		if (mode == AutoSummonMode.DISABLED && autoSummonMode == AutoSummonMode.DISABLED && standEntity.isArmsOfMode()
+				&& isCalledByItsKey(user)) {
+			mode = AutoSummonMode.FULL;
+		}
+		switch (mode) {
 		case ARMS:
 			standEntity.setArmsOnlyMode();
 			break;

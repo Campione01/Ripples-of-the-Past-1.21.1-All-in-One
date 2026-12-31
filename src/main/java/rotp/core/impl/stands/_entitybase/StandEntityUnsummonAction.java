@@ -58,7 +58,8 @@ public class StandEntityUnsummonAction extends SpecialEntityActionType {
 		public void actionTick() {
 			if (performer instanceof StandEntity standEntity && beginOrContinueUnsummoning(standEntity)) {
 				applyUnsummonOffset(standEntity);
-				if (standEntity.level().isClientSide()) {
+				// the arms of the arms' mode fade by how far they are out (StandEntity#getArmsExtent)
+				if (standEntity.level().isClientSide() && !standEntity.isArmsOfMode()) {
 					applyUnsummonTranslucency(standEntity);
 				}
 			}
@@ -164,7 +165,7 @@ public class StandEntityUnsummonAction extends SpecialEntityActionType {
 		@Override
 		public boolean canBeCancelledInto(EntityActionType cancellingAbility) {
 			if (performer instanceof StandEntity standEntity) {
-				return !standEntity.isArmsOnlyMode() && cancellingAbility != this.ability;
+				return (!standEntity.isArmsOnlyMode() || standEntity.isArmsOfMode()) && cancellingAbility != this.ability;
 			}
 			return true;
 		}

@@ -15,6 +15,7 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.subsystems.target.ActionTarget;
@@ -155,7 +156,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 		Vec3 targetPos = userPos.add(user.getLookAngle().scale(distanceToTarget));
 		Vec3 particlesPos = userPos.add(targetPos.subtract(userPos).scale(0.5D));
 		HamonSparksLoopSound.playSparkSound(user, particlesPos, 1.0F, true);
-		CustomParticlesHelper.createHamonSparkParticles(null, particlesPos, 1, StandUserSize.power(user).fxScale());
+		CustomParticlesHelper.createHamonSparkParticlesOf(user, particlesPos, 1, StandUserSize.power(user).fxScale());
 	}
 
 	// 1.16 JojoModUtil.getDistance: from the eyes to where a line towards the box's eye-level centre enters it.
@@ -183,6 +184,23 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 			}
 		}
 
+		// a form that skips the holding still pays for the whole of it
+		@Override
+		protected void _onTick() {
+			LivingEntity user = getPowerUser();
+			if (getPhase() == ActionPhase.WINDUP && !level().isClientSide() && HamonData.formOf(user).skipsHolding()) {
+				HamonActionRuntimeAbility hypnosis = hamonAbility();
+				HamonData hamon = hypnosis != null ? hypnosis.getHamonData(hypnosis.getUserPower(user)) : null;
+				if (hamon != null) {
+					hamon.consumeEnergy(hypnosis.getConfiguredHeldTickEnergyCost() * hypnosis.getHamonHoldToFireTicks(), user);
+					hamon.syncOnUpdate(user);
+				}
+				setPhaseStart(ActionPhase.PERFORM);
+				syncPhaseChanges();
+			}
+			super._onTick();
+		}
+
 		ActionTarget getHypnosisTarget(Level level) {
 			return getActionTargetSnapshot(level);
 		}
@@ -207,7 +225,7 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 			HamonData hamon = hamonAbility != null ? hamonAbility.getHamonData(context) : null;
 			if (hamon != null) {
 				float controlLvl = hamon.getHamonControlLevel() / (float) HamonData.MAX_STAT_LEVEL;
-				int duration = (int) (controlLvl * controlLvl * 24000);
+				int duration = hamon.getForm().hypnosisTicks((int) (controlLvl * controlLvl * 24000));
 				if (duration > 0) {
 					HypnosisEffect.hypnotizeEntity(livingTarget, user, duration);
 				}
