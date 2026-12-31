@@ -11,12 +11,15 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.core.api.entity.EntityWeaknesses;
@@ -47,6 +50,8 @@ final class SunburstTestVampire implements GameTestListener {
 	final Player user;
 	@Nullable DamageSource death;
 	int deathTick;
+	/** How often the game's own cry of a hurt or a dying player was heard from him. */
+	int cries;
 	int startTick = Integer.MIN_VALUE;
 
 	private final GameTestHelper helper;
@@ -76,7 +81,8 @@ final class SunburstTestVampire implements GameTestListener {
 		power.setPowerType(ModPlayerPowers.HAMON.get());
 		PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).orElseThrow()
 				.setHamonStatPoints(HamonData.HamonStat.STRENGTH, HamonData.pointsAtLevel(10), true, true);
-		power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+		// the vampire of a save of before R778: the mask took the Hamon away, only the memory of it is left
+		check(power.replacePower(ModPlayerPowers.HAMON.get(), ModPlayerPowers.VAMPIRISM.get()), "Hamon did not become vampirism");
 		check(PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElseThrow().isVampireHamonUser(),
 				"the vampire forgot his Hamon");
 		EntityWeaknesses.setSuppression(user, CoreWeaknesses.SUNLIGHT, CoreWeaknesses.FULL);
@@ -97,10 +103,19 @@ final class SunburstTestVampire implements GameTestListener {
 				deathTick = user.tickCount;
 			}
 		};
+		Consumer<PlayLevelSoundEvent.AtPosition> cry = event -> {
+			SoundEvent sound = event.getSound() != null ? event.getSound().value() : null;
+			if (event.getLevel() == user.level() && (sound == SoundEvents.PLAYER_DEATH || sound == SoundEvents.PLAYER_HURT)
+					&& event.getPosition().distanceToSqr(user.position()) < 0.01D) {
+				cries++;
+			}
+		};
 		listeners.add(tick);
 		listeners.add(dies);
+		listeners.add(cry);
 		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, EntityTickEvent.Post.class, tick);
 		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LivingDeathEvent.class, dies);
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, PlayLevelSoundEvent.AtPosition.class, cry);
 		helper.onEachTick(this::report);
 	}
 

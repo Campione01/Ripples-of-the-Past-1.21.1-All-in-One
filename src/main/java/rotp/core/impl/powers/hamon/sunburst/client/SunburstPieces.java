@@ -5,6 +5,7 @@ import java.util.function.Predicate;
 
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import com.mojang.blaze3d.platform.NativeImage;
@@ -19,17 +20,26 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 
 /**
- * What an undead body breaks into: the plates its cracks have shown, some joined into large pieces. A piece is a cut stone: the
- * bleached skin outside, a white-hot rim along its own outline, molten walls that run together behind it. They drift apart,
- * hang and sink, and shrink away to embers.
+ * What an undead body breaks into: the plates its cracks have shown. The large pieces, many plates joined, are broken shells:
+ * bleached skin outside, a thin white-hot line along the cut, a break from salmon to deep dark red; most drift round until
+ * their outside is seen. The crumbs are small cut stones. They drift apart, hang and sink, and shrink away to embers.
  */
 final class SunburstPieces {
 	/** Seconds after which nothing of them is left. */
 	static final float LIFE = 0.95F;
 	private static final float DRAG = 4.5F;
 	/** How far the walls go towards the piece's point, and how deep the inside's middle lies on the way there. */
-	private static final float WALL = 0.42F;
-	private static final float HEART = 0.62F;
+	private static final float SHELL_WALL = 0.16F;
+	private static final float SHELL_HEART = 0.13F;
+	private static final float CRUMB_WALL = 0.42F;
+	private static final float CRUMB_HEART = 0.62F;
+	private static final float SHELL_RIM_TEXELS = 0.145F;
+	private static final float CRUMB_RIM_TEXELS = 0.095F;
+	/** A large piece turns its outside to the viewer in this time, but not altogether, and not every one from the far side. */
+	private static final float TURNING_SECONDS = 0.22F;
+	private static final float TURNED = 0.85F;
+	private static final float FAR_SIDE = -0.2F;
+	private static final float FAR_SIDE_STAYS_BELOW = 0.1F;
 
 	// free corner of the skin's layout: four columns two texels wide, 16 texels high
 	private static final int INSIDE_U = 56;
@@ -37,10 +47,10 @@ final class SunburstPieces {
 	private static final int INSIDE_ROWS = 16;
 
 	private enum Inside {
-		HOT_WALL(new float[][] { rgb(0xFFF0C0), rgb(0xFFC050), rgb(0xFF7A2C), rgb(0xE84820), rgb(0xC23218) }, 0.0F, 0.10F, 0.30F, 0.62F, 1.0F),
-		COLD_WALL(new float[][] { rgb(0xD0AA67), rgb(0xD0AA67) }, 0.0F, 1.0F),
-		HOT_BACK(new float[][] { rgb(0xD8401C), rgb(0xB02A14), rgb(0x7A1A10) }, 0.0F, 0.45F, 1.0F),
-		COLD_BACK(new float[][] { rgb(0xBD9A5E), rgb(0xBD9A5E) }, 0.0F, 1.0F);
+		HOT_WALL(new float[][] { rgb(0xFFF2D8), rgb(0xF6B89A), rgb(0xE07A62), rgb(0xB5382C), rgb(0x6E1612) }, 0.0F, 0.06F, 0.22F, 0.55F, 1.0F),
+		COLD_WALL(new float[][] { rgb(0xC9B896), rgb(0xC9B896) }, 0.0F, 1.0F),
+		HOT_BACK(new float[][] { rgb(0xC4584A), rgb(0x962A20), rgb(0x6A1511), rgb(0x430C0B) }, 0.0F, 0.25F, 0.60F, 1.0F),
+		COLD_BACK(new float[][] { rgb(0xB7A788), rgb(0xB7A788) }, 0.0F, 1.0F);
 
 		private final float[][] colours;
 		private final float[] at;
@@ -88,8 +98,13 @@ final class SunburstPieces {
 		}
 	}
 
-	/** Where the flight takes place: the limbs' own spaces as they were, and what the pieces fly from and fall on. */
-	record Flight(Limbs limbs, Vector3f middle, float floor, Vector3f push) {}
+	/**
+	 * Where the flight takes place: the limbs' own spaces as they were, what the pieces fly from and fall on, and where the
+	 * viewer was when it began.
+	 *
+	 * @param ownHands whether the viewer sees his own hands fly: none of their large pieces shows only the break
+	 */
+	record Flight(Limbs limbs, Vector3f middle, float floor, Vector3f push, Vector3f viewer, boolean ownHands) {}
 
 	/**
 	 * @param seconds since the body broke
@@ -116,26 +131,43 @@ final class SunburstPieces {
 			if (away.lengthSquared() > 1.0E-8F) {
 				away.normalize();
 			}
-			turn.transform(SunburstPlan.directionOnModel(piece.normal()), out).normalize().mul(0.75F).fma(0.70F, away)
-					.add(chance[0] * 0.40F, chance[1] * 0.40F, chance[2] * 0.40F);
+			turn.transform(SunburstPlan.directionOnModel(piece.normal()), out).normalize();
+			Matrix3f turned = piece.large() ? towardsViewer(out, new Vector3f(flight.viewer).sub(at), chance, flight.ownHands, seconds)
+					: new Matrix3f();
+			out.mul(0.75F).fma(0.70F, away).add(chance[0] * 0.40F, chance[1] * 0.40F, chance[2] * 0.40F);
 			float speed = (piece.large() ? 1.65F : 1.55F + 0.75F / (0.5F + piece.area() / 8.0F)) * (1.0F + 0.30F * chance[3]);
 			float flown = speed * (1.0F - (float) Math.exp(-DRAG * seconds)) / DRAG * 1.7F;
 			float pushed = 1.0F - (float) Math.exp(-3.0F * seconds);
 			at.fma(flown, out).fma(pushed, flight.push);
 			at.y = Math.max(at.y - (piece.large() ? 1.05F : 1.5F) * seconds * seconds * 0.5F, flight.floor);
-			float degrees = seconds * (piece.large() ? 95.0F : 190.0F);
+			float degrees = seconds * (piece.large() ? 45.0F : 190.0F);
 			Matrix3f spin = new Matrix3f().rotateZYX((float) Math.toRadians(chance[6] * degrees), (float) Math.toRadians(chance[5] * degrees),
-					(float) Math.toRadians(chance[4] * degrees));
+					(float) Math.toRadians(chance[4] * degrees)).mul(turned);
 			float hot = piece.large() ? 1.0F - 0.25F * CrackPainter.smooth(0.3F, 0.8F, seconds) : chance[8] > 0.55F ? 0.75F : 0.0F;
 			hot = Math.max(hot, CrackPainter.smooth(0.75F, 0.25F, size));
 			Matrix3f shape = new Matrix3f(limb).mulLocal(spin).scale(size);
 			new Stone(piece, shape, spin.mul(turn), at, hot > 0.4F, own, fine, vertices).draw();
 			if (hot > 0.5F) {
-				float glow = 0.34F * Math.min(hot, 1.0F) * (piece.large() ? 1.0F : 0.6F);
+				float glow = 0.26F * Math.min(hot, 1.0F) * (piece.large() ? 1.0F : 0.6F);
 				brush.glow(LightBrush.Cell.SOFT, at, (0.022F + 0.0085F * (float) Math.sqrt(piece.area()) * size) * 2.6F,
-						glow, glow * 0.235F, glow * 0.08F, -0.06F);
+						glow, glow * 0.17F, glow * 0.11F, -0.06F);
 			}
 		}
+	}
+
+	/** The turn a large piece has made by now to show its outside, whose direction it was at first. */
+	private static Matrix3f towardsViewer(Vector3f outside, Vector3f viewer, float[] chance, boolean ownHands, float seconds) {
+		if (viewer.lengthSquared() < 1.0E-8F) {
+			return new Matrix3f();
+		}
+		viewer.normalize();
+		if (!ownHands && outside.dot(viewer) <= FAR_SIDE && chance[8] <= FAR_SIDE_STAYS_BELOW) {
+			return new Matrix3f();
+		}
+		float askew = ownHands ? 0.45F : 0.75F;
+		viewer.add(chance[4] * askew, chance[5] * askew, chance[6] * askew);
+		float turned = TURNED * CrackPainter.smooth(0.0F, TURNING_SECONDS, seconds);
+		return new Matrix3f().rotation(new Quaternionf().slerp(new Quaternionf().rotationTo(outside, viewer), turned));
 	}
 
 	private record Stone(Piece piece, Matrix3f shape, Matrix3f normals, Vector3f at, boolean hot, int light, boolean fine, VertexConsumer vertices) {
@@ -144,8 +176,9 @@ final class SunburstPieces {
 		}
 
 		private void draw() {
-			Vector3f heart = put(new Vector3f(piece.centre()).lerp(piece.point(), HEART));
-			float wide = (piece.large() ? 0.26F : 0.15F) * 0.8F;
+			float wallDepth = piece.large() ? SHELL_WALL : CRUMB_WALL;
+			Vector3f heart = put(new Vector3f(piece.centre()).lerp(piece.point(), piece.large() ? SHELL_HEART : CRUMB_HEART));
+			float wide = piece.large() ? SHELL_RIM_TEXELS : CRUMB_RIM_TEXELS;
 			for (Sheet sheet : piece.sheets()) {
 				Face face = sheet.face();
 				float[] corners = sheet.corners();
@@ -169,8 +202,8 @@ final class SunburstPieces {
 						continue;
 					}
 					int next = (k + 1) % count;
-					Vector3f deep = put(face.point(corners[k * 2], corners[k * 2 + 1]).lerp(piece.point(), WALL));
-					Vector3f nextDeep = put(face.point(corners[next * 2], corners[next * 2 + 1]).lerp(piece.point(), WALL));
+					Vector3f deep = put(face.point(corners[k * 2], corners[k * 2 + 1]).lerp(piece.point(), wallDepth));
+					Vector3f nextDeep = put(face.point(corners[next * 2], corners[next * 2 + 1]).lerp(piece.point(), wallDepth));
 					Vector3f side = new Vector3f(deep).sub(outer[k]).cross(new Vector3f(outer[next]).sub(outer[k]));
 					if (side.lengthSquared() < 1.0E-12F) {
 						continue;

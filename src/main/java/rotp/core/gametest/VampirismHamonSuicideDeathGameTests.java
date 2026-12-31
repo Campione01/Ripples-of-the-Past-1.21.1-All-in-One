@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -48,6 +49,10 @@ public final class VampirismHamonSuicideDeathGameTests {
 			else if (tick == 10 + SunburstState.LOCKED_TICKS) {
 				vampire.check(vampire.death != null && vampire.death.is(ModDamageTypes.HAMON_SUNBURST) && !vampire.user.isAlive()
 						&& state.course() == Course.GONE, "not dead of it: " + vampire.death + " " + state.course());
+				// what every client does with the damage and the death it is told of
+				vampire.user.handleDamageEvent(vampire.death);
+				vampire.user.handleEntityEvent(EntityEvent.DEATH);
+				vampire.check(vampire.cries == 0, "a body that has burst cried out " + vampire.cries + " time(s)");
 				vampire.succeed();
 			}
 		});
@@ -60,7 +65,13 @@ public final class VampirismHamonSuicideDeathGameTests {
 			vampire.user.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
 			vampire.press();
 		});
-		wholeAgainAfterTheBurst(vampire, () -> vampire.check(vampire.user.getOffhandItem().isEmpty(), "the totem was not used"));
+		wholeAgainAfterTheBurst(vampire, () -> {
+			vampire.check(vampire.user.getOffhandItem().isEmpty(), "the totem was not used");
+			vampire.user.invulnerableTime = 0;
+			vampire.user.hurt(vampire.user.damageSources().generic(), 1000.0F);
+			vampire.check(!vampire.user.isAlive() && vampire.cries == 1,
+					"a whole body dying of a blow cried out " + vampire.cries + " time(s)");
+		});
 	}
 
 	@GameTest(template = "empty", batch = "vampire_hamon_suicide_creative", timeoutTicks = 160)

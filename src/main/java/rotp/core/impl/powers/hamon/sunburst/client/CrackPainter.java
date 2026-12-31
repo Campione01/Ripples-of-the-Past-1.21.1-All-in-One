@@ -34,8 +34,8 @@ final class CrackPainter {
 	private static final float[] CREAM_EDGE = rgb(0xFFE9A8);
 	/** The skin the light within is reckoned for. */
 	private static final float[] PALE = rgb(0xD9B99F);
-	private static final float[] BLEACHED = rgb(0xF6DFA4);
-	private static final float[] BLEACHED_CRACK = rgb(0x7A4A28);
+	private static final float[] BLEACHED = rgb(0xF2E2BE);
+	private static final float[] BLEACHED_CRACK = rgb(0x7E3E2C);
 	private static final float[][] HEART = { WHITE, PALE_GOLD, GOLD, MOLTEN };
 	private static final float[] HEART_AT = { 0.0F, 0.45F, 0.72F, 0.98F };
 	private static final float[] BLOW_HEART_AT = { 0.0F, 0.50F, 0.78F, 1.0F };

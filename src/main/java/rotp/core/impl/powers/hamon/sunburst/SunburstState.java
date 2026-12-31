@@ -135,6 +135,11 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 		return course == Course.LOCKED;
 	}
 
+	/** Whether the entity's body has burst, alive in name until {@link #LOCKED_TICKS} or dead of it. Both sides. */
+	public static boolean hasBurst(LivingEntity entity) {
+		return existing(entity).filter(state -> state.isLocked() || state.course == Course.GONE).isPresent();
+	}
+
 	/** Ticks since the last move's flash began; from {@link #FLASH_TICKS} on it is over. */
 	public int flashTicks() {
 		return flashTicks;

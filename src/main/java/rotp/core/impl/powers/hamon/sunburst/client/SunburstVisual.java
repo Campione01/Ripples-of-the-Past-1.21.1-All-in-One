@@ -93,6 +93,9 @@ public final class SunburstVisual {
 	private boolean near = true;
 	private long bodyFrame = -1L;
 	private int burstTicks = -1;
+	/** Where the camera was when the pieces were first drawn: they turn towards that, not after a camera that goes round them. */
+	@Nullable
+	private Vec3 seenFrom;
 	private int idleTicks;
 	private int time;
 	private float opennessHeard;
@@ -294,6 +297,7 @@ public final class SunburstVisual {
 		}
 		else if (burstTicks >= 0) {
 			burstTicks = -1;
+			seenFrom = null;
 			if (sheets != null) {
 				sheets.forgetPieces();
 			}
@@ -569,12 +573,15 @@ public final class SunburstVisual {
 		if (picture == null) {
 			return;
 		}
+		if (seenFrom == null || whole) {
+			seenFrom = eye;
+		}
 		Vec3 at = entity.getPosition(partialTick).subtract(eye);
 		Limbs places = limbs(at);
 		RenderType type = RenderType.entityCutoutNoCull(picture);
 		float floor = entity.onGround() ? (float) at.y + 0.03F : Float.NEGATIVE_INFINITY;
 		SunburstPieces.draw(whole ? plan().firstPieces() : plan().pieces, part -> true,
-				new Flight(places, SunburstLights.middle(places), floor, new Vector3f()), seconds,
+				new Flight(places, SunburstLights.middle(places), floor, new Vector3f(), seenFrom.subtract(eye).toVector3f(), false), seconds,
 				LevelRenderer.getLightColor(entity.level(), BlockPos.containing(entity.getEyePosition())),
 				at.lengthSqr() < COARSE_BLOCKS * COARSE_BLOCKS, buffers.getBuffer(type), brush);
 		buffers.endBatch(type);
@@ -653,7 +660,7 @@ public final class SunburstVisual {
 		if (picture != null) {
 			SunburstPieces.draw(plan().pieces, part -> part == Part.RIGHT_ARM && hands[0] != null || part == Part.LEFT_ARM && hands[1] != null,
 					new Flight(arms, view.transformPosition(new Vector3f(0.0F, -0.55F, -0.55F)), Float.NEGATIVE_INFINITY,
-							view.transformDirection(new Vector3f(0.0F, 0.10F, -0.42F))),
+							view.transformDirection(new Vector3f(0.0F, 0.10F, -0.42F)), view.transformPosition(new Vector3f()), true),
 					seconds - BREAK_SECONDS, light, true, buffers.getBuffer(RenderType.entityCutoutNoCull(picture)), brush);
 		}
 		// the flash itself lies over the whole view
