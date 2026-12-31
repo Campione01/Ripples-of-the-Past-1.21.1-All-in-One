@@ -5,6 +5,7 @@ import java.util.List;
 
 import rotp.core.client.entityanim.ArmsModePose;
 import rotp.core.client.entityanim.barrage.BarrageSwings;
+import rotp.core.client.entityrender.stand.ArmsGlide;
 import rotp.core.client.entityrender.stand.StandViewFade;
 import rotp.core.client.sound.barrage.BarrageHitSoundHandler;
 
@@ -16,6 +17,7 @@ public class ClientStandEntityStuff {
 	public final BarrageHitSoundHandler barrageHitSounds = new BarrageHitSoundHandler();
 	public final StandViewFade viewFade = new StandViewFade();
 	public final ArmsModePose armsModePose = new ArmsModePose();
+	public final ArmsGlide armsGlide = new ArmsGlide();
 
 	public List<Vec3> tiltVecQueue = new ArrayList<>();
 	public float lastMotionTiltTick = -1;

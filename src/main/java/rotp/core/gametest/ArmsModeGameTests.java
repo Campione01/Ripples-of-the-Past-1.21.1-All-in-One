@@ -458,7 +458,7 @@ public final class ArmsModeGameTests {
 	}
 
 	/**
-	 * Agy, R778 #921: the finisher meter outlives the arms. Beside a whole Stand that is given the same at the same ticks it
+	 * R778 #921: the finisher meter outlives the arms. Beside a whole Stand that is given the same at the same ticks it
 	 * reads the same, with the arms out and away, and it ends with the mode.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 200)
@@ -501,7 +501,7 @@ public final class ArmsModeGameTests {
 		}).thenSucceed();
 	}
 
-	/** Agy, R778 #917: whoever has let go of a guard does not look guarded on. */
+	/** R778 #917: whoever has let go of a guard does not look guarded on. */
 	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void theArmsOfAGuardGoAsSoonAsItEnds(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 458);
