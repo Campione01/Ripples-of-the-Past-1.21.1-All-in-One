@@ -1,5 +1,6 @@
 package rotp.core.powersystem.playerpower;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -1199,6 +1200,18 @@ public class PlayerPower extends Power<PlayerPower> {
 		setHeld(HeldPowers.load(nbt, user.getScoreboardName()));
 		refreshMoveset();
 		leapCooldown = nbt.getInt("LeapCd");
+	}
+
+	/** Addons should call this through PlayerPowerTransitions. */
+	@ApiStatus.Internal
+	public static List<PlayerPowerTransitions.Snapshot> savedPowers(CompoundTag saved) {
+		HeldPowers held = HeldPowers.load(saved, "a save");
+		CompoundTag data = saved.getCompound(POWERS_DATA_KEY);
+		return held.types().stream()
+				.filter(type -> type != held.temporary())
+				.sorted(Comparator.comparing(type -> type != held.main()))
+				.map(type -> new PlayerPowerTransitions.Snapshot(type.getId(), data.getCompound(type.getId().toString())))
+				.toList();
 	}
 
 
