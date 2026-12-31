@@ -175,7 +175,7 @@ Pitfalls:
 - `MobControl`: one controller at a time for target, movement and look of a mob.
 - `PlayerSteering`, `SteeredPlayer`, `SteeredMob`: another mind in a body. `PlayerVessels`, `PlayerForms`: a player bound to another body, or looking like one.
 - `ServerPlayerLivingWrapper` and `RemoteClientPlayerLivingWrapper` borrow the body's attributes through `WrapperAttributeMap`. Each wrapper keeps its own player defaults for attributes the body lacks.
-- `SoulEntity`, `SoulDescents`: souls that rise and come down. `ItemTracker`: where a marked item is now.
+- `SoulEntity`, `SoulDescents`: souls that rise and come down. `SoulRespawnHold`: a dead player waits for the end of their soul, or skips it unless `soulAscensionSkip` is off; the soul then rises on, `getOriginEntity()` is null and `getForm()` still has the look. `ItemTracker`: where a marked item is now.
 - `TargetContacts`, `LimitBreakingHits`, `DefencePiercing`: hits on bodies of several parts, on bosses with a damage limit, and past a guard.
 
 Saved: "creature_orders", "creature_commander", "follower_settings", "creature_backpack", "creature_hiding" and "player_form" on the being, marked items in "jojo_ripples-server_data" (`ServerSavedData`).

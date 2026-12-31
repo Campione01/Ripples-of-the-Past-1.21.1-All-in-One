@@ -13,8 +13,10 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.JojoModConfig;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.core.JojoMod;
+import rotp.core.network.c2s.ClRemovePlayerSoulEntityPacket;
 import rotp.core.network.c2s.ClSoulRotationPacket;
 import rotp.core.network.s2c.SoulSpawnPacket;
 import rotp.core.powersystem.Power;
@@ -30,6 +32,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -53,9 +56,10 @@ import net.neoforged.neoforge.client.event.ScreenEvent;
 /**
  * The dying player's own client while their soul ascends (owner, 12-22), with a client that has neither a window nor a
  * world: ControllerSoul's own event handlers, called in vanilla's order. First person from the soul's eyes in every
- * frame, whatever view was set and whatever F5 or other code does meanwhile, then the view of before; no skip by the
- * jump key; the death screen only once the soul is gone, whoever closed it and however the soul went, and never held
- * for good. Runs in a JVM of its own: it stands in for the client's singleton.
+ * frame, whatever view was set and whatever F5 or other code does meanwhile, then the view of before; a skip only by a
+ * new press of the jump key, without a screen, and none where the server has switched it off; the death screen only once the soul is gone or let its player go, whoever
+ * closed it and however the soul went, and never held for good. Runs in a JVM of its own: it stands in for the client's
+ * singleton.
  */
 public final class SoulClientFlowSmokeTest {
 	// the client's last way out: later than the server's, which ends the soul after 600 ticks without life
@@ -73,7 +77,12 @@ public final class SoulClientFlowSmokeTest {
 		scenario("the view", SoulClientFlowSmokeTest::ownViewStaysFirstPerson);
 		scenario("a first person view", SoulClientFlowSmokeTest::pressesDuringTheAscensionCountForNothing);
 		scenario("leaving the world", SoulClientFlowSmokeTest::theViewComesBackAsTheWorldIsLeft);
-		scenario("the jump key", SoulClientFlowSmokeTest::jumpSkipsNothing);
+		scenario("a skip that is switched off", SoulClientFlowSmokeTest::jumpSkipsNothingWhereItIsSwitchedOff);
+		scenario("a skip", SoulClientFlowSmokeTest::aJumpAsksOnceAndTheAnswerLetsThePlayerGo);
+		scenario("a jump key held at the death", SoulClientFlowSmokeTest::aKeyHeldAtTheDeathIsNoJump);
+		scenario("a short tap", SoulClientFlowSmokeTest::aTapBetweenTwoTicksIsAJump);
+		scenario("a jump key in a screen", SoulClientFlowSmokeTest::aKeyPressedInAScreenIsNoJump);
+		scenario("a soul that has yet to rise", SoulClientFlowSmokeTest::aSoulThatHasYetToRiseIsNotSkipped);
 		scenario("a refused respawn", SoulClientFlowSmokeTest::aRefusedRespawnWaitsAgain);
 		scenario("a soul without the camera", SoulClientFlowSmokeTest::theOwnSoulIsFoundWithoutItsCamera);
 		scenario("a soul that never comes", SoulClientFlowSmokeTest::theWaitForASoulEnds);
@@ -165,32 +174,167 @@ public final class SoulClientFlowSmokeTest {
 				"after leaving the world during the ascension the view is " + client.options.getCameraType());
 	}
 
-	private static void jumpSkipsNothing(Client client) throws Exception {
+	private static void jumpSkipsNothingWhereItIsSwitchedOff(Client client) throws Exception {
+		JojoModConfig.ConfigValue<Boolean> allowed = JojoModConfig.getCommonConfigInstance(true).soulAscensionSkip;
+		allowed.set(false);
+		try {
+			client.passTick();
+			client.diesWithItsSoul();
+			client.passTick();
+			client.jump.setDown(true);
+			for (int tick = 0; tick < 10; tick++) {
+				client.passTick();
+			}
+			client.jump.setDown(false);
+			client.passTick();
+			check(client.sent.stream().allMatch(packet -> packet instanceof ClSoulRotationPacket) && !client.sent.isEmpty(),
+					"with a jump on the soul the client sent " + client.sent + "; its look alone");
+			check(client.getCameraEntity() == client.soul && client.screen == null,
+					"the jump key took the camera off the soul");
+			check(line(client) == null, "the ascension shows the line " + line(client));
+			client.soulEnds();
+			client.passTick();
+		}
+		finally {
+			allowed.clearCache();
+		}
+	}
+
+	private static void aJumpAsksOnceAndTheAnswerLetsThePlayerGo(Client client) throws Exception {
+		client.options.setCameraType(CameraType.THIRD_PERSON_BACK);
 		client.passTick();
+		check(line(client) == null, "a living player reads " + line(client));
 		client.diesWithItsSoul();
+		client.passTick();
+		client.passTick();
+		check(String.valueOf(line(client)).contains("jojo_ripples.message.skip_soul_ascension"),
+				"who may skip their ascension reads " + line(client));
+		check(client.asksToSkip() == 0, "a soul was skipped without its player's jump");
 		client.jump.setDown(true);
 		for (int tick = 0; tick < 10; tick++) {
 			client.passTick();
 		}
 		client.jump.setDown(false);
 		client.passTick();
-		check(client.sent.stream().allMatch(packet -> packet instanceof ClSoulRotationPacket) && !client.sent.isEmpty(),
-				"with the jump key held on the soul the client sent " + client.sent + "; its look alone");
-		check(client.getCameraEntity() == client.soul && client.screen == null,
-				"the jump key took the camera off the soul");
-		check(get(Gui.class, client.gui, "overlayMessageString") == null, "the ascension shows the line "
-				+ get(Gui.class, client.gui, "overlayMessageString"));
-		client.soulEnds();
+		client.jump.setDown(true);
 		client.passTick();
+		check(client.asksToSkip() == 1, "two jumps on the soul asked " + client.asksToSkip() + " times; once");
+		check(line(client) == null, "the line stays after the jump: " + line(client));
+		check(client.screen == null && client.getCameraEntity() == client.soul,
+				"the client left the soul before the server let its player go");
+		client.isLetGo();
+		check(!ControllerSoul.showsSoulTimer(), "the soul's time left still shows to the player it let go");
+		for (int tick = 0; tick < 3; tick++) {
+			client.passTick();
+		}
+		check(client.screen instanceof DeathScreen && client.getCameraEntity() == client.player
+				&& client.options.getCameraType() == CameraType.THIRD_PERSON_BACK && client.player.deathTime < 20,
+				"after the skip the player sees " + client.screen + " from " + client.getCameraEntity() + " in "
+						+ client.options.getCameraType() + ", dead for " + client.player.deathTime + " ticks");
 
-		// stopped time holds the soul back: the wait for it is not given up by the jump either
+		// respawned beside the soul, which rises on and then ends
+		FixtureSoul letGo = client.soul;
+		client.jump.setDown(false);
+		client.joins();
 		client.lives();
+		client.entities.add(letGo);
 		client.passTick();
-		client.dies();
+		client.passTick();
+		boolean beside = client.screen == null && client.getCameraEntity() == client.player && line(client) == null;
+		letGo.gone = true;
+		client.entities.remove(letGo);
+		client.passTick();
+		client.passTick();
+		check(beside && client.screen == null && client.getCameraEntity() == client.player && line(client) == null
+				&& client.options.getCameraType() == CameraType.THIRD_PERSON_BACK && client.player.deathTime == 0,
+				"who lives beside their soul as it ends sees " + client.screen + " from " + client.getCameraEntity() + " in "
+						+ client.options.getCameraType() + " and reads " + line(client));
+
+		client.diesWithItsSoul();
+		client.passTick();
+		check(client.screen == null && client.getCameraEntity() == client.soul && line(client) != null,
+				"the ascension of the death after a skip is not shown, or not to be skipped");
+		client.jump.setDown(true);
+		client.passTick();
+		check(client.asksToSkip() == 2, "the ascension of the death after a skip could not be skipped");
+	}
+
+	private static void aKeyHeldAtTheDeathIsNoJump(Client client) throws Exception {
+		client.passTick();
+		// in the air as the death comes, the key repeating as it is held
+		client.jump.setDown(true);
+		client.press(client.jump, 3);
+		client.passTick();
+		client.diesWithItsSoul();
+		for (int tick = 0; tick < 10; tick++) {
+			client.press(client.jump, 1);
+			client.passTick();
+		}
+		check(client.asksToSkip() == 0 && client.getCameraEntity() == client.soul && line(client) != null,
+				"a jump key held since before the death skipped the ascension");
+		client.jump.setDown(false);
+		client.passTick();
+		check(client.asksToSkip() == 0, "letting go of a held jump key skipped the ascension");
+		client.jump.setDown(true);
+		client.passTick();
+		check(client.asksToSkip() == 1, "a jump key let go and pressed again did not skip at once");
+	}
+
+	private static void aTapBetweenTwoTicksIsAJump(Client client) throws Exception {
+		// what was pressed in life is still counted
+		client.press(client.jump, 40);
+		client.passTick();
+		client.diesWithItsSoul();
+		client.passTick();
+		client.passTick();
+		check(client.asksToSkip() == 0, "the jumps of the life before skipped the ascension");
+		client.press(client.jump, 1);
+		client.passTick();
+		check(client.asksToSkip() == 1, "a jump key pressed and let go between two ticks did not skip");
+	}
+
+	private static void aKeyPressedInAScreenIsNoJump(Client client) throws Exception {
+		client.passTick();
+		client.diesWithItsSoul();
+		client.passTick();
+		client.passTick();
+		client.screen = new ChatScreen("");
 		client.jump.setDown(true);
 		client.passTick();
 		client.passTick();
-		check(client.screen == null, "a jump opened the death screen of a player whose soul has yet to rise");
+		client.jump.setDown(false);
+		client.passTick();
+		check(client.asksToSkip() == 0, "a jump key pressed while a screen was open skipped the ascension");
+		// the chat is sent with the space bar still down: the game takes up the keys that are down as a screen closes
+		client.jump.setDown(true);
+		client.passTick();
+		client.screen = null;
+		client.passTick();
+		client.passTick();
+		check(client.asksToSkip() == 0, "a jump key still held as a screen closed skipped the ascension");
+		client.jump.setDown(false);
+		client.passTick();
+		client.jump.setDown(true);
+		client.passTick();
+		check(client.asksToSkip() == 1, "after a screen had closed a new jump did not skip");
+	}
+
+	/** Stopped time holds the soul back: a jump does not give up the wait for it. */
+	private static void aSoulThatHasYetToRiseIsNotSkipped(Client client) throws Exception {
+		client.passTick();
+		client.dies();
+		client.passTick();
+		client.passTick();
+		check(line(client) == null, "who waits for their soul to rise reads " + line(client));
+		client.jump.setDown(true);
+		client.passTick();
+		client.passTick();
+		check(client.screen == null && client.asksToSkip() == 0,
+				"a jump skipped a soul that has yet to rise, or opened its player's death screen");
+	}
+
+	private static Object line(Client client) throws ReflectiveOperationException {
+		return get(Gui.class, client.gui, "overlayMessageString");
 	}
 
 	private static void aRefusedRespawnWaitsAgain(Client client) throws Exception {
@@ -438,6 +582,10 @@ public final class SoulClientFlowSmokeTest {
 			powers[PowerClass.STAND.ordinal()] = power;
 		}
 
+		long asksToSkip() {
+			return sent.stream().filter(packet -> packet instanceof ClRemovePlayerSoulEntityPacket).count();
+		}
+
 		void press(KeyMapping key, int times) throws ReflectiveOperationException {
 			set(KeyMapping.class, key, "clickCount", times);
 		}
@@ -513,6 +661,13 @@ public final class SoulClientFlowSmokeTest {
 			setCameraEntity(player);
 			soul.gone = true;
 			entities.remove(soul);
+		}
+
+		/** The server's answer to a skip: the soul lets its player go and stays, the camera is theirs, no soul holds them. */
+		void isLetGo() {
+			soul.origin = null;
+			setCameraEntity(player);
+			hears(SoulSpawnPacket.noSoulSpawned());
 		}
 
 		void disconnects() {

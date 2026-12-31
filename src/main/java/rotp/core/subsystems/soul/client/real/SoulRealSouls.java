@@ -94,7 +94,7 @@ final class SoulRealSouls {
 			float age = soul.drawnAge(partialTick);
 			float left = soul.getInitialLifeSpan() - age;
 			Site site = SoulAscensionFx.site(soul);
-			LivingEntity origin = soul.getOriginEntity();
+			LivingEntity origin = soul.getForm();
 			SoulRealLook.Ascent ascent = new SoulRealLook.Ascent(soul.getAnchor().subtract(camera), soul.getAscendYaw(),
 					soul.getSlant(), soul.getSpan(), site.cloudHeight(),
 					soul.getPosition(partialTick).subtract(camera));

@@ -452,6 +452,7 @@ public class JojoModConfig {
 		public final ConfigValue<Integer> vampirismCuringDuration;
 		public final ConfigValue<Boolean> standStamina;
 		public final ConfigValue<Boolean> soulAscension;
+		public final ConfigValue<Boolean> soulAscensionSkip;
 		public final ConfigValue<Boolean> saveDestroyedBlocks;
 		public final ConfigValue<Boolean> endermenBeyondTimeSpace;
 		// server-side only
@@ -884,6 +885,9 @@ public class JojoModConfig {
 			soulAscension = ConfigValue.fromSpec(
 					builder.translation("jojo.config.soulAscension")
 					.define("soulAscension", true), true);
+			soulAscensionSkip = ConfigValue.fromSpec(
+					builder.translation("jojo.config.soulAscensionSkip")
+					.define("soulAscensionSkip", true), true);
 			// server-side only: the fatigue of the no-cooldown mode is the server's
 			standAbilityFatigueOverrides = ConfigValue.fromSpec(
 					builder.comment("Hand-set fatigue of Stand abilities in a player's no-cooldown mode, by Stand id and ability name.",
@@ -1017,6 +1021,7 @@ public class JojoModConfig {
 			vampirismCuringDuration = ConfigValue.synced(48000);
 			standStamina = ConfigValue.synced(true);
 			soulAscension = ConfigValue.synced(true);
+			soulAscensionSkip = ConfigValue.synced(true);
 			saveDestroyedBlocks = ConfigValue.synced(false);
 			endermenBeyondTimeSpace = ConfigValue.synced(true);
 			plantSpread = ConfigValue.synced(true);
@@ -1123,6 +1128,7 @@ public class JojoModConfig {
 			vampirismCuringDuration.set(values.vampirismCuringDuration);
 			standStamina.set(values.standStamina);
 			soulAscension.set(values.soulAscension);
+			soulAscensionSkip.set(values.soulAscensionSkip);
 			saveDestroyedBlocks.set(values.saveDestroyedBlocks);
 			endermenBeyondTimeSpace.set(values.endermenBeyondTimeSpace);
 			bannedStands.set(values.bannedStands);
@@ -1169,6 +1175,7 @@ public class JojoModConfig {
 			vampirismCuringDuration.clearCache();
 			standStamina.clearCache();
 			soulAscension.clearCache();
+			soulAscensionSkip.clearCache();
 			saveDestroyedBlocks.clearCache();
 			endermenBeyondTimeSpace.clearCache();
 			bannedStands.clearCache();
@@ -1217,6 +1224,7 @@ public class JojoModConfig {
 			private final int vampirismCuringDuration;
 			private final boolean standStamina;
 			private final boolean soulAscension;
+			private final boolean soulAscensionSkip;
 			private final boolean saveDestroyedBlocks;
 			private final boolean endermenBeyondTimeSpace;
 			private static final int MAX_SYNCED_STAND_IDS = 1024;
@@ -1267,6 +1275,7 @@ public class JojoModConfig {
 				this.vampirismCuringDuration = config.vampirismCuringDuration.get();
 				this.standStamina = config.standStamina.get();
 				this.soulAscension = config.soulAscension.get();
+				this.soulAscensionSkip = config.soulAscensionSkip.get();
 				this.saveDestroyedBlocks = config.saveDestroyedBlocks.get();
 				this.endermenBeyondTimeSpace = config.endermenBeyondTimeSpace.get();
 				this.bannedStands = config.bannedStandIds().stream()
@@ -1345,6 +1354,7 @@ public class JojoModConfig {
 				this.standBodyThroughBlocks = buf.readBoolean();
 				this.strictMeleeStandDistance = buf.readBoolean();
 				this.limitMeleeStandReach = buf.readBoolean();
+				this.soulAscensionSkip = buf.readBoolean();
 				standBodyScale = BodyScale.read(buf);
 			}
 
@@ -1406,6 +1416,7 @@ public class JojoModConfig {
 				buf.writeBoolean(standBodyThroughBlocks);
 				buf.writeBoolean(strictMeleeStandDistance);
 				buf.writeBoolean(limitMeleeStandReach);
+				buf.writeBoolean(soulAscensionSkip);
 				standBodyScale.write(buf);
 			}
 

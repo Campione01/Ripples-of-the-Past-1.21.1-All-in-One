@@ -11,6 +11,7 @@ import rotp.core.api.soul.SoulDescent;
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.SoulDescentPayload;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.soul.SoulEntity;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -83,6 +84,7 @@ public final class SoulDescents {
 		int length = Mth.clamp(ticks, SoulDescent.MIN_TICKS, SoulDescent.MAX_TICKS);
 		Descent descent = new Descent(source, length, body.position());
 		DESCENTS.put(body, descent);
+		SoulEntity.endLetGoOf(body);
 		body.stopRiding();
 		// stopped, not released: a drawn bow would shoot
 		if (body.isUsingItem()) {
