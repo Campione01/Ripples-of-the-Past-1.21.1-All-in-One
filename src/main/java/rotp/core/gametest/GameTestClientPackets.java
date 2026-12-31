@@ -5,6 +5,10 @@ import java.lang.reflect.Proxy;
 import java.util.function.Function;
 
 import rotp.core.PacketsRegister.PacketOGHandler;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.network.c2s.ClAbilityInputPacket;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -16,6 +20,18 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 /** For a game test, the core's and an add-on's alike: a core packet as a player's client sends it, up to its server handler. */
 public final class GameTestClientPackets {
 	private GameTestClientPackets() {}
+
+	/** The key {@code keyId} goes down on an ability of the player's own power. */
+	public static void press(ServerPlayer from, short keyId, Ability ability, InputEventType event) {
+		long generation = from.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).latestInputGeneration(keyId) + 1;
+		send(from, ClAbilityInputPacket.keyPress(keyId, generation, from, ability, event, 0), ClAbilityInputPacket.Handler::new);
+	}
+
+	/** The key {@code keyId} of the player's last {@link #press} goes up. */
+	public static void release(ServerPlayer from, short keyId) {
+		long generation = from.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).latestInputGeneration(keyId);
+		send(from, ClAbilityInputPacket.releaseHold(keyId, generation), ClAbilityInputPacket.Handler::new);
+	}
 
 	/**
 	 * Takes the packet through its codec, as a dedicated server reads it, and has it handled on the server thread.

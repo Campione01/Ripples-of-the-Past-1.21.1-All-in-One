@@ -2,14 +2,8 @@ package rotp.core.gametest;
 
 import java.lang.reflect.Field;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
-import javax.annotation.Nullable;
-
-import com.mojang.authlib.GameProfile;
-
-import io.netty.channel.embedded.EmbeddedChannel;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
@@ -27,16 +21,9 @@ import rotp.core.powersystem.standpower.type.StandType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.network.Connection;
-import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ClientInformation;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.CommonListenerCookie;
-import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.stats.Stat;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.entity.EntityType;
@@ -274,21 +261,6 @@ public final class LeapJumpFlagGameTests {
 
 	// the same, its packets handed to sent
 	static ServerPlayer player(GameTestHelper helper, String name, BlockPos at, Consumer<Packet<?>> sent) {
-		ServerLevel level = helper.getLevel();
-		GameProfile profile = new GameProfile(UUID.randomUUID(), name);
-		ServerPlayer player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());
-		Connection connection = new Connection(PacketFlow.SERVERBOUND);
-		new EmbeddedChannel(connection);
-		player.connection = new ServerGamePacketListenerImpl(level.getServer(), connection, player,
-				CommonListenerCookie.createInitial(profile, false)) {
-			@Override
-			public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
-				sent.accept(packet);
-			}
-		};
-		Vec3 pos = Vec3.atBottomCenterOf(helper.absolutePos(at));
-		player.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
-		helper.assertTrue(level.addFreshEntity(player), "Could not add " + name);
-		return player;
+		return GameTestPlayers.addServerPlayer(helper, name, Vec3.atBottomCenterOf(helper.absolutePos(at)), sent);
 	}
 }
