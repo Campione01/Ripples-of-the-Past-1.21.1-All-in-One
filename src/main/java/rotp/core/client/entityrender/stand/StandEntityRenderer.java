@@ -162,7 +162,7 @@ public class StandEntityRenderer<
 		float own = ownModelScale();
 		return new ArmsModePlace(scale[0] * own, scale[1] * own, entity.offsetFromUser.armsOnlyIdleOffset,
 				(float) eyeHeight / entity.getScale(), user.getViewXRot(partialTick), entity.clientStuff.armsModePose.isGuard(),
-				ClassicStandObstruction.seenThroughItsUsersEyes(entity));
+				ClassicStandObstruction.seenThroughItsUsersEyes(entity), guardStaysLow());
 	}
 
 	/** What its user's settings leave of the Stand in the user's own first-person view. */
@@ -785,6 +785,11 @@ public class StandEntityRenderer<
 	/** What an override of {@link #scale} adds to the skin's size, always: the arms of the arms' mode are placed by it. */
 	protected float ownModelScale() {
 		return 1;
+	}
+
+	/** Whether the arms of the arms' mode guard under the crosshair's height in the user's own view: for hands that hide the sky. */
+	protected boolean guardStaysLow() {
+		return false;
 	}
 
 	@Override
