@@ -178,16 +178,13 @@ public class StandCommand {
 		return GIVE_MSG.trySend(src, true, targets, i, standType.name.get());
 	}
 
-	// rule 2: an operator learns who holds it, the first target given the Stand blocks the rest
+	// an operator learns who holds it, the first target given the Stand blocks the rest
 	private static boolean refusedAsHeld(CommandSourceStack src, LivingEntity target, StandType standType) {
-		if (!(target instanceof ServerPlayer player)) {
-			return false;
-		}
-		UUID holder = StandUniqueness.blockingHolder(player, standType.getId());
+		UUID holder = StandUniqueness.blockingHolder(target, standType.getId());
 		if (holder == null) {
 			return false;
 		}
-		src.sendFailure(Component.translatable("rotp.commands.stand.give.failed.held", player.getDisplayName(),
+		src.sendFailure(Component.translatable("rotp.commands.stand.give.failed.held", target.getDisplayName(),
 				StandUniqueness.heldMessage(src.getServer(), standType.getId(), holder, src.hasPermission(2))));
 		return true;
 	}

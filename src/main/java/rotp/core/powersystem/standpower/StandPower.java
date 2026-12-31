@@ -77,6 +77,7 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.soul.SoulRespawnHold;
 import rotp.core.subsystems.time.RateStepper;
+import rotp.core.subsystems.uniqueness.CreatureStands;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.MathUtil;
@@ -340,6 +341,9 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				// server-wide taken count for standArrowMode
 				StandUtil.trackTakenStand(holder, newStand);
 				StandUniqueness.sync(holder);
+			}
+			else if (user instanceof Mob creature) {
+				CreatureStands.sync(creature);
 			}
 			if (!restoring && newStand != null && user instanceof ServerPlayer player) {
 				if (standChanged) {

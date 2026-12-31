@@ -97,7 +97,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * The owner's uniqueness rules (R773, UNIQUENESS-study 7.3). Rule 1: arrows and Stand-bearing mobs never give a mob a
- * Stand a player holds, in single player too; a mob's Stand never keeps one from a player. Rule 2: in multiplayer no two
+ * Stand a player holds, in single player too; the other way round see CreatureStandsGameTests. Rule 2: in multiplayer no two
  * players hold the same Stand, by any means; duplicates from before stay until one holder changes. One Stand is one
  * family (forms, acts, evolutions). Players are real server players on the player list, offline ones keep blocking.
  * Every test runs within its own call and puts the registry, the settings and the player list back.
@@ -496,12 +496,13 @@ public final class StandUniquenessGameTests {
 			helper.assertTrue(StandUniquenessApi.canMobGain(f.server, y.getId(), MobStandSource.SPAWN), "rule 1 off must not filter");
 			f.set(uniqueness("mobsAvoidPlayerStands"), true);
 
+			// a creature that is in no world yet keeps its Stand from nobody; for one that is, see CreatureStandsGameTests
 			f.mode(MultiplayerMode.ALWAYS);
 			LivingEntity mob = EntityType.VILLAGER.create(helper.getLevel());
-			try {
+			try (var creatures = GameTestStandUsers.counted(f.server)) {
 				power(mob).setStand(x);
 				helper.assertTrue(power(mob).getPowerType() == x && StandUniqueness.canPlayerGain(b, x.getId()),
-						"A mob's Stand must never keep it from a player");
+						"A creature nobody can meet keeps its Stand from a player");
 			}
 			finally {
 				mob.discard();
@@ -1105,7 +1106,7 @@ public final class StandUniquenessGameTests {
 	 * a connection that drops packets. The registry starts empty and everything goes back at close: the gametest world is
 	 * kept between runs.
 	 */
-	private static final class Fixture implements AutoCloseable {
+	static final class Fixture implements AutoCloseable {
 		final GameTestHelper helper;
 		final MinecraftServer server;
 		final PlayerStandRegistry registry;
@@ -1240,9 +1241,10 @@ public final class StandUniquenessGameTests {
 	}
 
 	/** A real server player, not added to the level; its packets are dropped. */
-	private static final class TestPlayer extends ServerPlayer {
+	static final class TestPlayer extends ServerPlayer {
 		final List<String> cocoMessages = new ArrayList<>();
 		final List<Component> arrowMessages = new ArrayList<>();
+		final List<String> heldMessages = new ArrayList<>();
 
 		TestPlayer(GameTestHelper helper, GameProfile profile, int slot) {
 			super(helper.getLevel().getServer(), helper.getLevel(), profile, ClientInformation.createDefault());
@@ -1259,6 +1261,9 @@ public final class StandUniquenessGameTests {
 				}
 				else if (contents.getKey().startsWith("jojo.uniqueness.arrow_")) {
 					arrowMessages.add(message.copy());
+				}
+				else if (contents.getKey().startsWith("jojo.uniqueness.held")) {
+					heldMessages.add(contents.getKey());
 				}
 			}
 		}

@@ -17,6 +17,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
 import rotp.core.powersystem.standpower.effect.StandEffectsTarget;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.uniqueness.CreatureStands;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.server.level.ServerLevel;
@@ -95,6 +96,10 @@ public final class CreatureTurning {
 			return;
 		}
 		stand.handOver(theirs);
+		if (from instanceof Mob former && into instanceof Mob body) {
+			CreatureStands.sync(former);
+			CreatureStands.sync(body);
+		}
 	}
 
 	/** Kinds that are Stands or things themselves, and those whose own Stand is the only one they can have. */

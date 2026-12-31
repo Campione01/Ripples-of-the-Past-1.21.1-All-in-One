@@ -36,17 +36,61 @@ public final class AppearedStandsData extends SavedData {
 	 */
 	private record Row(UUID token, boolean neverAgain, @Nullable UUID creature) {}
 
+	/**
+	 * A creature nobody has met, in the world just now.
+	 *
+	 * @param giveWay takes its Stand from it, for somebody else has it now
+	 */
+	public record Place(UUID creature, Runnable giveWay) {}
+
 	private final Map<ResourceLocation, Row> rows = new HashMap<>();
 	// by the server and not in the saved data: the creatures that a rewind leaves alone would lose their places with it
-	private static final Map<MinecraftServer, Map<ResourceLocation, UUID>> PLACES = new WeakHashMap<>();
+	private static final Map<MinecraftServer, Map<ResourceLocation, Place>> PLACES = new WeakHashMap<>();
 
 	public static AppearedStandsData get(MinecraftServer server) {
 		return server.overworld().getDataStorage().computeIfAbsent(FACTORY, FILE_NAME);
 	}
 
-	/** The Stand of a creature nobody has met, and that creature's id. */
-	public static Map<ResourceLocation, UUID> places(MinecraftServer server) {
+	/** By the Stand of a creature nobody has met, that creature. */
+	public static Map<ResourceLocation, Place> places(MinecraftServer server) {
 		return PLACES.computeIfAbsent(server, any -> new HashMap<>());
+	}
+
+	/** Whether a creature nobody has met has this Stand or another form of it. */
+	public static boolean isPlaceTaken(MinecraftServer server, ResourceLocation standId) {
+		return standOfPlace(server, standId) != null;
+	}
+
+	/** @return whether the place is this creature's, now or already */
+	public static boolean takePlace(MinecraftServer server, ResourceLocation standId, Place place) {
+		ResourceLocation taken = standOfPlace(server, standId);
+		if (taken != null) {
+			return places(server).get(taken).creature().equals(place.creature());
+		}
+		places(server).put(standId, place);
+		return true;
+	}
+
+	public static void givePlaceBack(MinecraftServer server, ResourceLocation standId, UUID creature) {
+		places(server).computeIfPresent(standId, (stand, place) -> place.creature().equals(creature) ? null : place);
+	}
+
+	/** Somebody has this Stand now: the creature nobody has met, if another one, goes without it. */
+	static void giveWay(MinecraftServer server, ResourceLocation standId, UUID to) {
+		ResourceLocation taken = StandFamilies.isExempt(standId) ? null : standOfPlace(server, standId);
+		if (taken != null && !places(server).get(taken).creature().equals(to)) {
+			places(server).remove(taken).giveWay().run();
+		}
+	}
+
+	@Nullable
+	private static ResourceLocation standOfPlace(MinecraftServer server, ResourceLocation standId) {
+		Map<ResourceLocation, Place> places = places(server);
+		if (places.containsKey(standId)) {
+			return standId;
+		}
+		ResourceLocation identity = StandFamilies.identityOf(standId);
+		return places.keySet().stream().filter(stand -> StandFamilies.identityOf(stand).equals(identity)).findFirst().orElse(null);
 	}
 
 	public Set<ResourceLocation> listed() {

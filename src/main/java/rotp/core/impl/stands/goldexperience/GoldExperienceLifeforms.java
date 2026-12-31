@@ -269,6 +269,7 @@ public final class GoldExperienceLifeforms {
     private static void giveMrPresidentStand(LivingEntity entity) {
         StandPower standPower = PowerClass.STAND.attachGet(entity);
         if (!standPower.hasPower()) {
+            entity.getPersistentData().putBoolean(GECreatedLifeformEffect.BORN_WITH_STAND_TAG, true);
             standPower.setStand(ModStands.MR_PRESIDENT.get());
         }
     }
