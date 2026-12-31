@@ -64,6 +64,19 @@ public final class CreatureStandsGameTests {
 
 	private CreatureStandsGameTests() {}
 
+	// Else hundreds of scenes, each with a creature of its own, would take each other's Stands away.
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void creaturesCountOnlyWhereASceneAsksForIt(GameTestHelper helper) {
+		helper.assertTrue(!StandUniquenessApi.creaturesCount(), "Creatures count before a scene asks for it");
+		try (Scene scene = new Scene(helper)) {
+			helper.assertTrue(StandUniquenessApi.creaturesCount(), "Creatures do not count in a scene that asks for it");
+			scene.players.set(StandUniquenessGameTests.uniqueness("mobsAvoidPlayerStands"), false);
+			helper.assertTrue(!StandUniquenessApi.creaturesCount(), "Creatures count although the server has turned it off");
+		}
+		helper.assertTrue(!StandUniquenessApi.creaturesCount(), "Creatures still count after the scene");
+		helper.succeed();
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void aCreaturesStandIsKeptFromPlayersAndCreatures(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper)) {

@@ -4,7 +4,7 @@ import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
+import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
@@ -19,8 +19,9 @@ import rotp.core.subsystems.uniqueness.CreatureStands;
 public final class GameTestStandUsers {
 	private GameTestStandUsers() {}
 
+	// a game test server posts no ServerAboutToStartEvent
 	@SubscribeEvent
-	public static void onServerAboutToStart(ServerAboutToStartEvent event) {
+	public static void onServerStarting(ServerStartingEvent event) {
 		if (event.getServer() instanceof GameTestServer) {
 			CreatureStands.setCountForTests(false);
 		}

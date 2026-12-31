@@ -1097,7 +1097,7 @@ public final class StandUniquenessGameTests {
 		}
 	}
 
-	private static List<String> uniqueness(String key) {
+	static List<String> uniqueness(String key) {
 		return List.of("Stand settings", "Stand uniqueness", key);
 	}
 
