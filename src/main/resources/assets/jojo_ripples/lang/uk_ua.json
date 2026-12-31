@@ -833,7 +833,7 @@
   "jojo_ripples.stand_display.aura_enabled": "Аура Станду: %s",
   "jojo_ripples.stand_display.aura_mode": "Режим аури: %s",
   "jojo_ripples.stand_display.aura_mode.auto": "Лише за Рішучості",
-  "jojo_ripples.stand_display.aura_mode.open": "Завжди із силою Станду",
+  "jojo_ripples.stand_display.aura_mode.open": "Завжди зі Стандом",
   "jojo_ripples.stand_display.aura_style": "Стиль аури: %s",
   "jojo_ripples.stand_display.aura_style.classic": "Класичний",
   "jojo_ripples.stand_display.aura_style.anime_flame": "Полум'я",

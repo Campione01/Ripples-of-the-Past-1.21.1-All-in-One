@@ -115,17 +115,17 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 		int x = getWindowX(this) + 20;
 		int y = getWindowY(this) + 30;
 		int controlWidth = getWindowWidth() - 40;
-		int halfWidth = (controlWidth - 4) / 2;
 		int height = PaperKit.CONTROL_HEIGHT;
 		StandAuraSettings aura = settings().standAura;
 
 		captions.add(new Caption(Component.translatable("jojo_ripples.stand_display.aura_settings"), y));
 		y += CAPTION_HEIGHT;
-		auraEnabledButton = addRenderableWidget(new PaperKit.Action(x, y, halfWidth, height, auraEnabledMessage(), () -> {
+		auraEnabledButton = addRenderableWidget(new PaperKit.Action(x, y, controlWidth, height, auraEnabledMessage(), () -> {
 			ClientModSettings.edit(settings -> settings.standAura.enabled = !settings.standAura.enabled, false);
 			auraEnabledButton.setMessage(auraEnabledMessage());
 		}));
-		auraModeButton = addRenderableWidget(new PaperKit.Action(x + halfWidth + 4, y, halfWidth, height, auraModeMessage(), () -> {
+		y += ROW_STEP;
+		auraModeButton = addRenderableWidget(new PaperKit.Action(x, y, controlWidth, height, auraModeMessage(), () -> {
 			ClientModSettings.edit(settings -> settings.standAura.mode =
 					settings.standAura.mode == StandAuraSettings.Mode.AUTO
 							? StandAuraSettings.Mode.OPEN
