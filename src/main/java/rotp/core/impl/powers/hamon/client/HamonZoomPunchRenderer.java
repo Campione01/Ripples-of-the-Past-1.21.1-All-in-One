@@ -4,6 +4,7 @@ import java.util.List;
 
 import rotp.core.api.client.render.BodyPartLayers;
 import rotp.core.api.client.render.ScopedHumanoidArmorVisibility;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.HamonZoomPunchState;
 import rotp.core.util.functions.MathUtil;
@@ -90,7 +91,7 @@ public class HamonZoomPunchRenderer extends EntityRenderer<HamonZoomPunchEntity>
 	private void renderArm(HamonZoomPunchEntity entity, float partialTick, PoseStack poseStack,
 			MultiBufferSource buffer, int packedLight) {
 		Vec3 entityPos = entity.getPosition(partialTick);
-		Vec3 originPos = entity.getOriginPoint(partialTick);
+		Vec3 originPos = entity.getOriginPoint(ClientUtil.partialTickOfOther(entity.getOwner(), partialTick));
 		Vec3 stretchVec = entityPos.subtract(originPos);
 		float length = (float) stretchVec.length();
 		if (length <= 1.0E-5F) {

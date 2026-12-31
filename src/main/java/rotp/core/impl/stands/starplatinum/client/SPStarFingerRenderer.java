@@ -4,6 +4,7 @@ import rotp.core.client.entityrender.entities.SimpleEntityRenderer;
 import rotp.core.client.entityrender.stand.StandOpacityPolicy;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.MathUtil;
@@ -92,7 +93,7 @@ public class SPStarFingerRenderer extends EntityRenderer<SPStarFingerEntity> {
 	private void renderFinger(SPStarFingerEntity entity, float partialTick, PoseStack poseStack,
 			MultiBufferSource buffer, int packedLight, float alpha) {
 		Vec3 entityPos = entity.getPosition(partialTick);
-		Vec3 originPos = entity.getOriginPoint(partialTick);
+		Vec3 originPos = entity.getOriginPoint(ClientUtil.partialTickOfOther(entity.getOwner(), partialTick));
 		Vec3 extentVec = entityPos.subtract(originPos);
 		float length = (float) extentVec.length();
 		if (length <= 1.0E-5F) {

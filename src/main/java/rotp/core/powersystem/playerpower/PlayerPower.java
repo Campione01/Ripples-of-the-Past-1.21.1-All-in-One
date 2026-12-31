@@ -837,6 +837,9 @@ public class PlayerPower extends Power<PlayerPower> {
 				if (archivedData != null) {
 					replacementData.deserializeNBT(user.registryAccess(), archivedData);
 				}
+				if (replacementType == previousType) {
+					replacementData.keepWhatClientTold(previousData);
+				}
 			}
 			if (previousData != null) {
 				detachedPrevious = true;
@@ -1196,12 +1199,25 @@ public class PlayerPower extends Power<PlayerPower> {
 
 	@Override
 	public void deserializeNBT(HolderLookup.Provider provider, CompoundTag nbt) {
+		// a rewind makes the power of a player anew, while their client goes on with its own
+		PlayerPower before = getOptional(user).orElse(this);
+		Map<PlayerPowerType<?>, PlayerPowerData> dataBefore = new LinkedHashMap<>();
+		for (PlayerPowerType<?> type : before.heldTypes()) {
+			Either<PowerData, CompoundTag> stored = before.powerData.get(type.getId());
+			if (stored != null) {
+				stored.ifLeft(data -> dataBefore.put(type, (PlayerPowerData) data));
+			}
+		}
 		super.deserializeNBT(provider, nbt);
 		setHeld(HeldPowers.load(nbt, user.getScoreboardName()));
 		refreshMoveset();
 		leapCooldown = nbt.getInt("LeapCd");
-		// a rewind reads the save into a new power of the same player, whose client counts on
-		getOptional(user).ifPresent(attached -> choices = Math.max(choices, attached.choices));
+		choices = Math.max(choices, before.choices);
+		dataBefore.forEach((type, data) -> {
+			if (holds(type)) {
+				dataOf(type).keepWhatClientTold(data);
+			}
+		});
 	}
 
 	/** Addons should call this through PlayerPowerTransitions. */

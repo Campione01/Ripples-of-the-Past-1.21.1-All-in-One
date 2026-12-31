@@ -108,7 +108,7 @@ public class HierophantGreenRenderer extends StandEntityRenderer<HierophantGreen
 		StandSkin skin = getStandSkin(hierophant);
 		ResourceLocation base = HGStringAbstractRenderer.BASE_TEXTURE;
 		ResourceLocation glow = HGStringAbstractRenderer.GLOW_TEXTURE;
-		Vec3 mouth = PuppetMouth.of(body, partialTicks).subtract(hierophant.getPosition(partialTicks));
+		Vec3 mouth = PuppetMouth.of(body, ClientUtil.partialTick(body)).subtract(hierophant.getPosition(partialTicks));
 		renderThreads(hierophant, mouth, share, partialTicks, poseStack, bufferSource,
 				skin != null ? skin.getTexture(base) : base, light);
 		renderThreads(hierophant, mouth, share, partialTicks, poseStack, bufferSource,

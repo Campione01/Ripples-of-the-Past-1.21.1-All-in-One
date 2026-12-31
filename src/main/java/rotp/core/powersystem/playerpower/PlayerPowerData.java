@@ -55,6 +55,13 @@ public abstract class PlayerPowerData extends PowerData {
 	public void syncCooldownsAtRate(ServerPlayer user) {}
 
 	/**
+	 * Server: this data was read from a save or an archive to take the place of {@code before}, the same type's (never null),
+	 * as a rewind does. The user's client keeps its own data meanwhile, so whatever it tells only once, and no save holds, has
+	 * to be taken over from there. By default nothing.
+	 */
+	protected void keepWhatClientTold(PlayerPowerData before) {}
+
+	/**
 	 * Removes this type's passive state during a reversible exchange. The type is still held.
 	 * {@code nextType} is null when nothing takes its place. The caller has already archived the native data.
 	 * Implementations must keep the cleanup reversible through {@link #onReversiblePowerAttached}.

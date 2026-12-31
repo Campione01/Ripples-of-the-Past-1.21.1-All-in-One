@@ -36,7 +36,8 @@ public class SpaceRipperStingyEyesRenderer<T extends SpaceRipperStingyEyesEntity
 			MultiBufferSource buffer, int packedLight) {
 		poseStack.pushPose();
 		packedLight = ClientUtil.MAX_LIGHT;
-		Vec3 beamVec = entity.getOriginPoint(partialTick).subtract(entity.getPosition(partialTick));
+		Vec3 beamVec = entity.getOriginPoint(ClientUtil.partialTickOfOther(entity.getOwner(), partialTick))
+				.subtract(entity.getPosition(partialTick));
 		float yRot = MathUtil.yRotDegFromVec(beamVec);
 		float xRot = MathUtil.xRotDegFromVec(beamVec);
 		poseStack.mulPose(Axis.YP.rotationDegrees(-90.0F - yRot));
