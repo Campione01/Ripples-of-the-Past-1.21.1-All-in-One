@@ -270,6 +270,15 @@ public final class StandAwayMouseButtonsSmokeTest {
 		require(!input.getStandHud().armsMode(), "a skill that has called the body leaves the arms' mode on");
 		requireClicks(input, true, true, "with the whole Stand out after the arms' mode");
 		verifyRefusedMoveUnderAnItem(input, player, group, wholeTap, available);
+		Method armsKeys = InputHandler.class.getDeclaredMethod("switchArmsMode");
+		armsKeys.setAccessible(true);
+		input.setStandHud(none);
+		require((boolean) armsKeys.invoke(input), "the whole Stand is not taken back for the arms' mode");
+		// the summon key alone, and the Stand is back before the client has seen it gone
+		input.setStandHud(NoSummonStandType.standHudAfterSummonKey(null, input.getStandHud()));
+		require((boolean) armsKeys.invoke(input) && input.getStandHud().armsMode(),
+				"a Stand called back at once is not taken back for the arms' mode again");
+		input.setStandHud(none);
 		power.summoned = false;
 
 		// a skill that is refused for want of its Stand alone calls it: drawn usable, and still the server's to do
@@ -298,13 +307,18 @@ public final class StandAwayMouseButtonsSmokeTest {
 
 	/** A bow is drawn without the refusal of the move on the same button; with nothing to use in the hand the refusal is told. */
 	private static void verifyRefusedMoveUnderAnItem(InputHandler input, FixturePlayer player, ClientControlScheme.MoveGroup group,
-			FixtureMove move, AvailableAbilities available) {
+			FixtureMove move, AvailableAbilities available) throws ReflectiveOperationException {
 		List<ClientControlScheme.Bind> all = List.copyOf(group.binds);
 		group.binds.removeIf(bind -> bind.inputMethod == InputMethod.HOLD);
 		AbilityConditionCheck condition = available._inMoveset.get(move.name());
 		condition.conditionCheck = ConditionCheck.createNegative("hand");
 		player.held = new ItemStack(Items.BOW);
 		require(!isPressSent(input, InputHandler.RMB), "the server is asked to refuse a move under a drawn bow");
+		player.held = new ItemStack(Items.LEAD);
+		require(isPressSent(input, InputHandler.RMB), "a refused move is not told of with a lead held at nothing");
+		Minecraft.getInstance().hitResult = new EntityHitResult(allocate(Boat.class), Vec3.ZERO);
+		require(!isPressSent(input, InputHandler.RMB), "the server is asked to refuse a move under a lead for a boat");
+		Minecraft.getInstance().hitResult = null;
 		player.held = new ItemStack(Items.DIAMOND_SWORD);
 		require(isPressSent(input, InputHandler.RMB), "a refused move is not told of with a sword in the hand");
 		player.held = null;

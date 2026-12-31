@@ -558,6 +558,10 @@ public class InputHandler {
 		standHudClosedWhileOut = hud.closedWhileOut();
 		standToggledWithStandOut = hud.toggledWithStandOut();
 		standArmsMode = hud.armsMode();
+		if (!standArmsMode) {
+			// a Stand called back within the wait is out again, and the next press for the mode has to recall it
+			standLeavesForArmsTicks = 0;
+		}
 	}
 
 	public boolean isStandHudClosedWhileOut() {
@@ -1425,13 +1429,13 @@ public class InputHandler {
 	}
 
 	/**
-	 * Whether vanilla has this press of the use key, for an item in a hand with a use of its own: a bow is drawn, whatever
-	 * the bar's move on the same button would refuse it for. (1.16 drew it too, and told the refusal over it.)
+	 * Whether vanilla has this press of the use key, for an item in a hand: a bow is drawn and a cow is fed, whatever the
+	 * bar's move on the same button would refuse it for. (1.16 drew it too, and told the refusal over it.)
 	 */
 	private boolean isLeftToItemInHand(ClientKey key) {
 		HeldKeyTimer timer = getHeldKeyTimer(key);
 		return isVanillaUseKey(key) && !(timer != null && timer.cancelVanilla) && mc.player != null
-				&& UsableInHand.hasUse(mc.player, mc.hitResult != null ? mc.hitResult.getType() : HitResult.Type.MISS);
+				&& UsableInHand.itemTakesRightClick(mc.player, mc.hitResult);
 	}
 
 	/**
