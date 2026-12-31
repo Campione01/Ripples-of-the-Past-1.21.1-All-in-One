@@ -99,6 +99,11 @@ public interface HamonForm {
 		return ordinary;
 	}
 
+	/** How much of its rise the Sendo Wave Kick's leap keeps, which goes where the user looks. */
+	default double kickLeapRiseShare(double ordinary) {
+		return ordinary;
+	}
+
 	/** The waves the Sendo Wave Kick sends into the ground it lands on. */
 	default int kickLandingWaves() {
 		return 0;
