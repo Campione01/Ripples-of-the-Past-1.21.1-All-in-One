@@ -445,6 +445,9 @@ public final class SoulSkipGameTests {
 			RewindAppliedEvent.post(null, scene.level, now, around(ofRewound), SOURCE);
 			RewindAppliedEvent.post(null, scene.level, before[0], around(ofRewound).move(0.0D, 60.0D, 0.0D), SOURCE);
 			helper.assertTrue(ofRewound.isAlive(), "A rewind to after the death, or of another place, ended the soul");
+			RewindAppliedEvent.post(null, scene.level, before[0], around(ofRewound), SOURCE, Set.of(rewound.player.getUUID()));
+			helper.assertTrue(ofRewound.isAlive() && rewound.player.isDeadOrDying(),
+					"A rewind that left the dead player out ended their soul");
 			RewindAppliedEvent.post(null, scene.level, before[0], around(ofRewound), SOURCE);
 			RewindAppliedEvent.post(null, scene.level, before[0], around(ofWaiting), SOURCE);
 			helper.assertTrue(ofRewound.isRemoved(), "The soul of a death that was rewound rises on");
