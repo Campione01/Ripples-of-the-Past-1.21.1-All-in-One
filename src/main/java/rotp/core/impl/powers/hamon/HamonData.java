@@ -20,6 +20,8 @@ import javax.annotation.Nullable;
 
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.api.hamon.HamonEfficiencyFactors;
+import rotp.core.api.hamon.HamonForm;
+import rotp.core.api.hamon.HamonForms;
 import rotp.core.api.time.DailyClock;
 import rotp.core.JojoModConfig;
 import rotp.core.client.ClientProxy;
@@ -53,6 +55,7 @@ import rotp.core.impl.powers.hamon.HamonSkillDefinition.HamonSkillBranch;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.hamon.abilities.HamonSunlightYellowOverdriveAbility.SYOverdrive;
 import rotp.core.impl.powers.hamon.client.HamonTrainingHudFeedback;
+import rotp.core.impl.powers.hamon.client.OpenHamonBar;
 
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockPos;
@@ -62,6 +65,9 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.network.chat.Component;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -224,6 +230,17 @@ public class HamonData extends PlayerPowerData {
 	private boolean satiporojaScarfGranted;
 	private HamonAuraColor auraColor = HamonAuraColor.ORANGE;
 	private String lastAuraAbility;
+	/** How long a form's own aura stays after the last technique. */
+	public static final int FORM_AURA_TICKS_AFTER_TECHNIQUE = 600;
+	// asked of the body every tick, never saved
+	private HamonForm form = HamonForm.ORDINARY;
+	private int formAuraTicks;
+	private boolean barOpen;
+	// client only
+	private boolean toldWhetherBarIsOpen;
+	// learned beyond the limit a form had lifted: they sleep, out of unlockedSkills, while no form lifts it
+	private final Set<String> formTechniques = new LinkedHashSet<>();
+	private boolean formTechniquesAwake;
 	// Synced passive aura skills: trackers get no skill list (1.16 TrHamonAuraColorPacket)
 	private boolean trMetalSilverLearned;
 	private boolean trTurquoiseBlueLearned;
@@ -231,6 +248,52 @@ public class HamonData extends PlayerPowerData {
 	public HamonData() {
 		super(HamonPowerType.HAMON.get());
 		breathStability = getMaxBreathStability();
+	}
+
+	/** The form the user's body gives its Hamon ({@link HamonForms}), {@link HamonForm#ORDINARY} for none. */
+	public HamonForm getForm() {
+		return form;
+	}
+
+	/** {@link #getForm()} of this user's Hamon; ordinary for whoever has none. */
+	public static HamonForm formOf(@Nullable LivingEntity user) {
+		return user != null ? PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).map(HamonData::getForm).orElse(HamonForm.ORDINARY)
+				: HamonForm.ORDINARY;
+	}
+
+	/** Asks the user's body again. Every tick does it; whoever has just changed the body may do it at once. */
+	public void updateForm(LivingEntity user) {
+		form = HamonForms.resolve(user);
+		if (!user.level().isClientSide() && formTechniquesAwake != form.liftsTechniqueLimit()) {
+			formTechniquesAwake = form.liftsTechniqueLimit();
+			if (!formTechniques.isEmpty()) {
+				formTechniques.forEach(skillName -> _setSkillUnlocked(skillName, formTechniquesAwake, true));
+				syncOnUpdate(user);
+			}
+		}
+	}
+
+	/**
+	 * Server: Hamon trained to its end at one stroke, with a full bar and every base skill; the characters' techniques stay
+	 * the user's own choice. Nothing is announced.
+	 */
+	public void raiseToFull(LivingEntity user) {
+		if (user.level().isClientSide()) {
+			return;
+		}
+		setBreathingLevel(MAX_BREATHING_LEVEL, false);
+		setHamonStatPoints(HamonStat.STRENGTH, MAX_HAMON_POINTS, true, true, false);
+		setHamonStatPoints(HamonStat.CONTROL, MAX_HAMON_POINTS, true, true, false);
+		pendingHamonMasteryCheck = true;
+		for (HamonSkillDefinition skill : ModHamonSkills.SKILL_DEFINITIONS) {
+			if (skill.branch() != HamonSkillBranch.CHARACTER_TECHNIQUE) {
+				_setSkillUnlocked(skill.name(), true, true);
+			}
+		}
+		updateForm(user);
+		setBreathStability(getMaxBreathStability());
+		setEnergy(getMaxEnergy());
+		syncOnUpdate(user);
 	}
 
 	public float getBreathingLevel() {
@@ -277,7 +340,9 @@ public class HamonData extends PlayerPowerData {
 	}
 
 	private void reduceBreathStability(float value) {
-		setBreathStability(value, 80);
+		if (!form.breathesByItself()) {
+			setBreathStability(value, 80);
+		}
 	}
 
 	private void tickAirSupply(LivingEntity user) {
@@ -314,6 +379,10 @@ public class HamonData extends PlayerPowerData {
 	public void tick(Power<?> userPower) {
 		super.tick(userPower);
 		LivingEntity user = userPower.getUser();
+		updateForm(user);
+		if (formAuraTicks > 0) {
+			formAuraTicks--;
+		}
 		tickHamonEnergy(user);
 		tickBreathStability(user, userPower);
 		tickDoubleShift(user);
@@ -429,6 +498,16 @@ public class HamonData extends PlayerPowerData {
 		String actionName = getActionName(currentAction);
 		auraColor = getThisTickAuraColor(user, actionName);
 
+		if (form.hasOwnAura()) {
+			if (user == ClientProxy.getClientPlayer()) {
+				tellWhetherBarIsOpen();
+			}
+			if (isFormAuraShown()) {
+				form.tickAura(user, Mth.clamp(getEnergy() / Math.max(getMaxEnergy(), 1.0F), 0.0F, 1.0F));
+			}
+			return;
+		}
+
 		float energy = getEnergy();
 		if ("sunlight_yellow_overdrive".equals(actionName)) {
 			if (!(user instanceof Player player) || !player.getAbilities().instabuild) {
@@ -439,7 +518,7 @@ public class HamonData extends PlayerPowerData {
 			energy *= 2.0F;
 		}
 		float maxStability = Math.max(getMaxBreathStability(), 1.0F);
-		float particlesPerTick = energy / maxStability * getHamonDamageMultiplier();
+		float particlesPerTick = energy / maxStability * getStrengthLevelFactor();
 		ParticleOptions particleType = auraColor.particleType();
 		int particles = MathUtil.fractionRandomInc(particlesPerTick);
 		for (int i = 0; i < particles; i++) {
@@ -450,6 +529,29 @@ public class HamonData extends PlayerPowerData {
 		}
 		if (user == ClientProxy.getCameraEntity()) {
 			CustomParticlesHelper.summonHamonAuraParticlesFirstPerson(particleType, user, particlesPerTick / 5.0F);
+		}
+	}
+
+	/** A bar that fills itself is always full: its aura shows only around the use of Hamon. */
+	public boolean isFormAuraShown() {
+		return form.hasOwnAura() && (barOpen || formAuraTicks > 0);
+	}
+
+	private void tellWhetherBarIsOpen() {
+		boolean open = OpenHamonBar.isOpen();
+		// a new body on the client (another dimension) does not know what the server was told of the last one
+		if (barOpen != open || !toldWhetherBarIsOpen) {
+			barOpen = open;
+			toldWhetherBarIsOpen = true;
+			PacketDistributor.sendToServer(new ClHamonBarPacket(open));
+		}
+	}
+
+	/** Server: the player opened or closed the Hamon bar. */
+	public void setBarOpen(LivingEntity user, boolean open) {
+		if (barOpen != open) {
+			barOpen = open;
+			syncToAllTracking(user);
 		}
 	}
 
@@ -494,6 +596,12 @@ public class HamonData extends PlayerPowerData {
 	// and the passive colour when that technique has none.
 	public void setLastAuraAbility(@Nullable String abilityName) {
 		lastAuraAbility = abilityName;
+		showFormAuraAfterTechnique();
+	}
+
+	/** A technique was used, also one of another power that is paid with Hamon: a form's own aura shows for a while. */
+	public void showFormAuraAfterTechnique() {
+		formAuraTicks = FORM_AURA_TICKS_AFTER_TECHNIQUE;
 	}
 
 	// For the Hamon techniques that are no HamonRuntimeActionInstance, which records its own start.
@@ -690,6 +798,13 @@ public class HamonData extends PlayerPowerData {
 			setBreathStability(0.0F);
 			return;
 		}
+		if (form.breathesByItself()) {
+			ticksMaskWithNoHamonBreath = 0;
+			breathStartClearedHud = false;
+			updateNoEnergyDecayTicks(user);
+			addEnergy(getMaxBreathStability() / form.selfBreathingTicks());
+			return;
+		}
 		if (isHamonBreathingAction(user) && canBreatheForHamon(user)) {
 			tickHamonBreath(user);
 			return;
@@ -721,12 +836,16 @@ public class HamonData extends PlayerPowerData {
 			return;
 		}
 
-		boolean canBreath = canBreatheForHamon(user);
+		boolean canBreath = form.breathesByItself() || canBreatheForHamon(user);
 		float maxStability = getMaxBreathStability();
 		float inc;
 		boolean maskNoBreath = false;
 
-		if (isUserWearingBreathMask(user)) {
+		if (form.breathesByItself()) {
+			inc = maxStability;
+			ticksNoBreathStabilityInc = 0;
+		}
+		else if (isUserWearingBreathMask(user)) {
 			float ticksCanBreatheWithMask = 400.0F + getBreathingLevel() * 16.0F;
 			float breathMaskHandicap = 0.0F;
 			if (getBreathingLevel() < MAX_BREATHING_LEVEL) {
@@ -947,7 +1066,7 @@ public class HamonData extends PlayerPowerData {
 	}
 
 	private void outOfBreath(LivingEntity user, boolean mask) {
-		if (user == null) {
+		if (user == null || form.breathesByItself()) {
 			return;
 		}
 		user.setAirSupply(0);
@@ -966,7 +1085,7 @@ public class HamonData extends PlayerPowerData {
 	}
 
 	public float getBloodstreamEfficiency(LivingEntity user) {
-		if (user == null) {
+		if (user == null || form.breathesByItself()) {
 			return getBloodstreamEfficiency();
 		}
 		float efficiency = 1.0F;
@@ -1059,7 +1178,13 @@ public class HamonData extends PlayerPowerData {
 		}
 	}
 
+	/** What this Hamon's damage is multiplied by: the factor of the Strength level, or the form's in its place. */
 	public float getHamonDamageMultiplier() {
+		return form.strengthFactor(hamonDamageFactor);
+	}
+
+	/** The factor of the Strength level alone, 1 to {@link #MAX_HAMON_STRENGTH_MULTIPLIER}: for how much is drawn. */
+	public float getStrengthLevelFactor() {
 		return hamonDamageFactor;
 	}
 
@@ -1287,12 +1412,38 @@ public class HamonData extends PlayerPowerData {
 			return true;
 		}
 
+		return isTechniqueLimitLifted() || isWithinTechniqueLimit(skillName);
+	}
+
+	/** Techniques of every character and any number of them, once a character is picked: the form's gift while it lasts. */
+	public boolean isTechniqueLimitLifted() {
+		return form.liftsTechniqueLimit() && techniquesEnabled() && getCharacterTechnique() != null;
+	}
+
+	/** The ordinary rule: the picked character's own techniques, as many as there are slots of the reached level. */
+	private boolean isWithinTechniqueLimit(String skillName) {
 		HamonTechnique technique = getCharacterTechnique();
 		if (technique == null || !mixHamonTechniques() && !technique.isTechniqueSkill(skillName)) {
 			return false;
 		}
-		int learnedTechniqueSkills = getLearnedTechniqueSkillCount();
-		return learnedTechniqueSkills < techniqueSlotsCount() && hasTechniqueLevel(learnedTechniqueSkills);
+		int learnedWithinLimit = getLearnedTechniqueSkillCount()
+				- (int) formTechniques.stream().filter(this::isSkillUnlocked).count();
+		return learnedWithinLimit < techniqueSlotsCount() && hasTechniqueLevel(learnedWithinLimit);
+	}
+
+	@Override
+	public boolean unlockSkill(Power<?> userPower, String skillName) {
+		boolean beyondLimit = ModHamonSkills.isTechniqueSkill(skillName) && !isWithinTechniqueLimit(skillName);
+		if (!super.unlockSkill(userPower, skillName)) {
+			return false;
+		}
+		if (beyondLimit) {
+			formTechniques.add(skillName);
+		}
+		else {
+			formTechniques.remove(skillName);
+		}
+		return true;
 	}
 
 	private boolean hasHamonMastery() {
@@ -1509,6 +1660,7 @@ public class HamonData extends PlayerPowerData {
 
 	@Override
 	public void resetUnlockedSkills(Power<?> userPower) {
+		formTechniques.clear();
 		super.resetUnlockedSkills(userPower);
 		resetCharacterTechnique(userPower.getUser());
 	}
@@ -1529,6 +1681,7 @@ public class HamonData extends PlayerPowerData {
 			}
 		}
 		if (type == HamonSkillsTab.TECHNIQUE) {
+			formTechniques.clear();
 			resetCharacterTechnique(user);
 		}
 		syncOnUpdate(user);
@@ -2324,6 +2477,11 @@ public class HamonData extends PlayerPowerData {
 					new int[] { cooldown, abilityCooldownTotals.getOrDefault(abilityName, cooldown) }));
 			nbt.put("HamonAbilityCooldowns", cooldowns);
 		}
+		if (!formTechniques.isEmpty()) {
+			ListTag techniques = new ListTag();
+			formTechniques.forEach(skillName -> techniques.add(StringTag.valueOf(skillName)));
+			nbt.put("FormTechniques", techniques);
+		}
 		return nbt;
 	}
 
@@ -2377,6 +2535,16 @@ public class HamonData extends PlayerPowerData {
 					abilityCooldowns.put(abilityName, cooldown);
 					abilityCooldownTotals.put(abilityName, Math.max(totalCooldown, cooldown));
 				}
+			}
+		}
+		// asleep until the first tick has asked the body for its form
+		formTechniques.clear();
+		formTechniquesAwake = false;
+		for (Tag tag : nbt.getList("FormTechniques", Tag.TAG_STRING)) {
+			String skillName = tag.getAsString();
+			if (ModHamonSkills.isTechniqueSkill(skillName)) {
+				formTechniques.add(skillName);
+				_setSkillUnlocked(skillName, false, false);
 			}
 		}
 		applyTechniquePerks(false);
@@ -2441,6 +2609,8 @@ public class HamonData extends PlayerPowerData {
 			if (lastAuraAbility != null) {
 				buf.writeUtf(lastAuraAbility, MAX_ABILITY_NAME_LENGTH);
 			}
+			buf.writeBoolean(barOpen);
+			buf.writeVarInt(formAuraTicks);
 		}
 	}
 
@@ -2500,6 +2670,8 @@ public class HamonData extends PlayerPowerData {
 		String newLastAuraAbility = isSentToTracking && buf.readBoolean()
 				? buf.readUtf(MAX_ABILITY_NAME_LENGTH)
 				: null;
+		boolean newBarOpen = isSentToTracking && buf.readBoolean();
+		int newFormAuraTicks = isSentToTracking ? buf.readVarInt() : 0;
 
 		applyBreathingLevelFromServer(newBreathingLevel);
 		hamonStrengthPoints = Mth.clamp(newStrengthPoints, 0, MAX_HAMON_POINTS);
@@ -2550,6 +2722,8 @@ public class HamonData extends PlayerPowerData {
 		trTurquoiseBlueLearned = newTurquoiseBlueLearned;
 		if (isSentToTracking) {
 			lastAuraAbility = newLastAuraAbility;
+			barOpen = newBarOpen;
+			formAuraTicks = Math.max(newFormAuraTicks, 0);
 		}
 		applyTechniquePerks(false);
 	}

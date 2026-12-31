@@ -126,6 +126,7 @@ import rotp.core.subsystems.itemtracking.TrackedItemPacket;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenChunkBlocksPacket;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.CDBlocksRestoredPacket;
 import rotp.core.impl.powers.hamon.ClHamonAbandonButtonPacket;
+import rotp.core.impl.powers.hamon.ClHamonBarPacket;
 import rotp.core.impl.powers.hamon.ClHamonDoubleShiftPressPacket;
 import rotp.core.impl.powers.hamon.ClHamonInteractAskTeacherPacket;
 import rotp.core.impl.powers.hamon.ClHamonInteractTeachPacket;
@@ -197,7 +198,8 @@ public class PacketsRegister {
 	// steered_player_keys and held_player_keys, clientbound steered_body_rest and the held_player_state attachment (a mind
 	// in a player's body); Hierophant Green's puppet effect syncs how firmly it holds on.
 	// 42: the synced common config carries soulAscensionSkip; clsoulskip lets a dead player go on before their soul's end,
-	// and a soul let go spawns with its player's profile and size.
+	// and a soul let go spawns with its player's profile and size. Serverbound cl_hamon_bar (the Hamon bar is open); the Hamon
+	// tracking sync carries it with the ticks left of the aura after a technique.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
 	public static final String NETWORK_PROTOCOL_VERSION = "42";
 
@@ -233,6 +235,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonMeditationPacket.Handler(JojoMod.resLoc("cl_hamon_meditation")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonAbandonButtonPacket.Handler(JojoMod.resLoc("cl_hamon_abandon")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonDoubleShiftPressPacket.Handler(JojoMod.resLoc("cl_hamon_double_shift")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonBarPacket.Handler(JojoMod.resLoc("cl_hamon_bar")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonInteractAskTeacherPacket.Handler(JojoMod.resLoc("cl_hamon_interact_ask_teacher")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonInteractTeachPacket.Handler(JojoMod.resLoc("cl_hamon_interact_teach")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonStopWallClimbPacket.Handler(JojoMod.resLoc("cl_hamon_stop_wall_climb")));

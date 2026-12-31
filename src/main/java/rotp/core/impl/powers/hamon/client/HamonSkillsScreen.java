@@ -430,7 +430,8 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			}
 		}
 		lines.add(Component.literal(" "));
-		if (!HamonData.mixHamonTechniques()) {
+		HamonData data = currentHamonData();
+		if (!HamonData.mixHamonTechniques() && (data == null || !data.getForm().liftsTechniqueLimit())) {
 			lines.add(Component.translatable("hamon.techniques.tab.desc.only_one").withStyle(ChatFormatting.ITALIC, ChatFormatting.GRAY));
 		}
 		lines.add(Component.translatable("hamon.technique.no_reset_warning").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
@@ -942,14 +943,22 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		}
 	}
 
+	// the picked character's techniques; those of the selected card while a form lets the player learn from every character
+	@Nullable
+	private HamonTechniqueDefinition slotsTechnique(HamonData data) {
+		HamonTechnique current = data.getCharacterTechnique();
+		return data.isTechniqueLimitLifted() && selectedTechnique != null ? selectedTechnique
+				: current != null ? techniqueDefinition(current.getName()) : null;
+	}
+
 	@Nullable
 	private HamonSkillDefinition techniqueSlotSkill(HamonData data, int slotIndex) {
-		HamonTechnique current = data.getCharacterTechnique();
-		if (current == null) {
+		HamonTechniqueDefinition shown = slotsTechnique(data);
+		if (shown == null) {
 			return null;
 		}
 		int learnedIndex = 0;
-		for (String skillName : current.getSkillIds()) {
+		for (String skillName : shown.skillIds()) {
 			if (data.isSkillUnlocked(skillName)) {
 				if (learnedIndex == slotIndex) {
 					return ModHamonSkills.definitionFor(skillName);
@@ -1086,10 +1095,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 					HamonSkillDefinition slotSkill = slotIndex >= 0 ? techniqueSlotSkill(data, slotIndex) : null;
 					if (slotSkill != null) {
 						selectSkill(slotSkill);
-						HamonTechnique current = data.getCharacterTechnique();
-						if (current != null) {
-							selectedTechnique = techniqueDefinition(current.getName());
-						}
+						selectedTechnique = slotsTechnique(data);
 						return true;
 					}
 

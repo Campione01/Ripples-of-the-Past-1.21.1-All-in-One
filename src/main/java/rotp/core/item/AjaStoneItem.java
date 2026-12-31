@@ -48,7 +48,7 @@ public class AjaStoneItem extends Item {
 				hamon.hamonPointsFromAction(HamonStat.STRENGTH, getHamonChargeCost());
 				hamon.syncOnUpdate(player);
 				JojoModUtil.sayVoiceLine(player, getHamonChargeVoiceLine());
-				emitHamonSparkParticles(level, player, hamon.getHamonDamageMultiplier() / HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 1.5F);
+				emitHamonSparkParticles(level, player, hamon.getStrengthLevelFactor() / HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 1.5F);
 				return InteractionResultHolder.sidedSuccess(stack, false);
 			}
 		}

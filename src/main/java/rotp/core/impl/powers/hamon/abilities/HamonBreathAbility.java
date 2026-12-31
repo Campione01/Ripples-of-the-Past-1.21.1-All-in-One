@@ -31,6 +31,13 @@ public class HamonBreathAbility extends HamonActionRuntimeAbility {
 		setPlaysVoiceLineOnSneak();
 	}
 
+	// a body that breathes by itself has nothing to hold the key for
+	@Override
+	public boolean isAbilityAvailable(Power<?> context) {
+		HamonData hamon = getHamonData(context);
+		return super.isAbilityAvailable(context) && (hamon == null || !hamon.getForm().breathesByItself());
+	}
+
 	@Override
 	public ConditionCheck checkSpecificConditions(Power<?> context) {
 		ConditionCheck check = super.checkSpecificConditions(context);
