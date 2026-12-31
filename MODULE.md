@@ -45,6 +45,7 @@ Packages below "src/main/java/rotp/core":
 - **A death is settled at `EventPriority.LOWEST` of `LivingDeathEvent`.** Whatever takes a death back listens at LOW or higher. `EventHandler.settleDeath`, which `JojoMod` registers before every other listener, comes first at LOWEST: it asks the Saint's Corpse, the last rescue of all, then ends the Stand's effects, drops its disc and lets the soul go. Every listener of ours that only cleans up, counts or drops something at a death listens at LOWEST too, so a death taken back never reaches it. Another mod's rescue at LOWEST comes before or after the Corpse by the order in which the mods are loaded.
 - `SaintCorpseHolders` lets a player or creature with any part lose one instead of dying, even without a Stand. `SaintCorpseRescue` restores the health and absorption from before the blow. The add-on says how often, and excludes users of The World Over Heaven. Protection against Stand theft, nullification, overwriting and return to zero requires a Stand and all ten parts.
 - `PerceptionBlockers`, `TimeEraseWitnesses`, `PowerEffectImmunity`: who is not seen, not erased, not affected.
+- `OutsideForces`: players whom commands sent by others and kills by another mod's code do not reach. `OutsideCommands` notes each plain command where the game runs it (`ExecuteCommand`) and leaves such a player, and their Stand, out where it looks up its targets; its table says what counts as harm. The sender counts, not `/execute as`. `OutsideKills` is for the kill command's damage, health set to 0 and `die()` outside a blow, `ForeignCode` for whose code did it. All commands of ours pass: `/jojo_ripples stand remove` is the operator's way out.
 - `AddonSettingsPages`, `SettingEditors`: an add-on's own page and controls in the settings.
 
 Pitfalls:
@@ -52,6 +53,7 @@ Pitfalls:
 - `RollbackTransactions` refuses every commit: "ROLLBACK_TRANSACTION_ABI.md" describes a negotiation without a rewind behind it, and its feature is not advertised. What really rewinds is `WorldHistory` and `AreaHistory`. `AtomicRollbackJournal` works, but it only undoes a list of steps its caller prepared.
 - A simulation may share its entity id with the real one. State keyed by entity id has to ask `EntitySimulations` first.
 - `OverwriteProvider` gets a request and a context for one call; it must not keep them.
+- A test that sends a command through `getDispatcher().execute` goes past the game's own execution, and `OutsideCommands` never hears of it. Send it with `Commands.performPrefixedCommand`. Coordinates of ten million print as 1.0E7, which no command reads.
 
 ## Stands and powers ("powersystem", "impl/stands")
 - `Power` with `PowerClass`: what `StandPower` and `PlayerPower` share. `PowerType`: a kind of power and its moveset (`MovesetBuilder`).

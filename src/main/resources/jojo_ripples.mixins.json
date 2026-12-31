@@ -242,6 +242,10 @@
 	"powerimmunity.InventoryAbilityGuardMixin",
 	"powerimmunity.ArmorStandAbilityGuardMixin",
 	"powerimmunity.StandEntityAbilityGuardMixin",
+	"outside.CommandsMixin",
+	"outside.ExecuteCommandMixin",
+	"outside.EntityArgumentMixin",
+	"outside.CommandSourceStackMixin",
 	"gametest.GameTestRunnerMixin",
 	"gametest.GameTestInfoMixin",
 	
