@@ -190,7 +190,7 @@ Pitfalls:
 - `SoulEntity`, `SoulDescents`: souls that rise and come down. `SoulRespawnHold`: a dead player waits for the end of their soul, or skips it unless `soulAscensionSkip` is off; the soul then rises on, `getOriginEntity()` is null and `getForm()` still has the look. `ItemTracker`: where a marked item is now.
 - `LivingComponentGrab` ("subsystems/entity_grab"): who holds whom, on both sides. `StandGrabFallbacks` ("api/stand"): what a Stand's grab reaches for with nothing before it. `HeldInPlace` ("api/entity"): a being that stays where it clings while it is held; the Stand then goes to it.
 - `TargetContacts`, `LimitBreakingHits`, `DefencePiercing`: hits on bodies of several parts, on bosses with a damage limit, and past a guard.
-- `SteeredMotion` ("api/entity"): a move that carries a body tick by tick; both sides set the motion, and a player is sent none. `WallContact`: whether a body stands against a wall, which `horizontalCollision` does not say of a player on the server.
+- `SteeredMotion` ("api/entity"): a move that carries a body tick by tick; both sides set the motion, and a player is sent none. `WallContact`: whether a body stands against a wall, which `horizontalCollision` does not say of a player on the server. `PulledBodies` ("customobjects/entity_projectile"): whom a string or bind draws in, also past the hold it puts on them.
 
 Saved: "creature_orders", "creature_commander", "follower_settings", "creature_backpack", "creature_hiding" and "player_form" on the being, marked items in "jojo_ripples-server_data" (`ServerSavedData`).
 
