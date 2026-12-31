@@ -140,8 +140,8 @@ public class StandEntityRenderer<
 		renderState.doScalingFromStandSkin = true;
 		renderState.armsPlace = armsPlace(entity, renderState, partialTick);
 		renderState.armsGlide = renderState.armsPlace != null ? entity.clientStuff.armsGlide : null;
-		renderState.armsHaveStruck =renderState.armsPlace != null && entity.clientStuff.armsModePose.hasStruck();
-		renderState.leftArmNeedsLook =renderState.armsPlace != null && entity.clientStuff.armsModePose.needsLook(HumanoidArm.LEFT);
+		renderState.armsHaveStruck = renderState.armsPlace != null && entity.clientStuff.armsModePose.hasStruck();
+		renderState.leftArmNeedsLook = renderState.armsPlace != null && entity.clientStuff.armsModePose.needsLook(HumanoidArm.LEFT);
 		renderState.rightArmNeedsLook = renderState.armsPlace != null && entity.clientStuff.armsModePose.needsLook(HumanoidArm.RIGHT);
 		renderState.armsRestFromBarrage = renderState.armsPlace != null && entity.clientStuff.armsModePose.isBarrage()
 				&& !(entity.getCurStandAction() instanceof StandEntityBarrage barrage && barrage.getPhase() != ActionPhase.RECOVERY);
