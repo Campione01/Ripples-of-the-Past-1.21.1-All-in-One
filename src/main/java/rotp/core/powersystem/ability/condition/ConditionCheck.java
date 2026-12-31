@@ -15,7 +15,8 @@ public class ConditionCheck {
 	private final Component warning;
 	private final boolean continueHold;
 	private final boolean cooldownOnly;
-	
+	private final boolean callsStand;
+
 	public static final ConditionCheck POSITIVE = new ConditionCheck(true, null, false);
 	public static final ConditionCheck NEGATIVE = new ConditionCheck(false, null, false);
 	public static final ConditionCheck NEGATIVE_CONTINUE_HOLD = new ConditionCheck(false, null, true);
@@ -50,14 +51,15 @@ public class ConditionCheck {
 	}
 	
 	private ConditionCheck(boolean positive, Component warning, boolean continueHold) {
-		this(positive, warning, continueHold, false);
+		this(positive, warning, continueHold, false, false);
 	}
 
-	private ConditionCheck(boolean positive, Component warning, boolean continueHold, boolean cooldownOnly) {
+	private ConditionCheck(boolean positive, Component warning, boolean continueHold, boolean cooldownOnly, boolean callsStand) {
 		this.positive = positive;
 		this.warning = warning;
 		this.continueHold = continueHold;
 		this.cooldownOnly = cooldownOnly;
+		this.callsStand = callsStand;
 	}
 	
 	public boolean isPositive() {
@@ -74,7 +76,7 @@ public class ConditionCheck {
 	}
 
 	public ConditionCheck setContinueHold(boolean continueHold) {
-		return new ConditionCheck(positive, warning, continueHold, cooldownOnly);
+		return new ConditionCheck(positive, warning, continueHold, cooldownOnly, callsStand);
 	}
 
 	public boolean shouldContinueHold() {
@@ -83,7 +85,20 @@ public class ConditionCheck {
 
 	/** The same refusal, known to have the ability's own cooldown for its one reason. */
 	public ConditionCheck asCooldownOnly() {
-		return positive || cooldownOnly ? this : new ConditionCheck(false, warning, continueHold, true);
+		return positive || cooldownOnly ? this : new ConditionCheck(false, warning, continueHold, true, false);
+	}
+
+	/** The same refusal of a skill whose Stand is away: a press calls the Stand and asks again (StandCalledByPress). */
+	public ConditionCheck asCallingStand() {
+		return positive || callsStand ? this : new ConditionCheck(false, warning, continueHold, cooldownOnly, true);
+	}
+
+	/**
+	 * Whether a press may still go off, its Stand coming with it. Told on the client for its own player alone, where the
+	 * skill is drawn usable ({@link Ability#onConditionCheck}); false anywhere else.
+	 */
+	public boolean isCallingStand() {
+		return callsStand;
 	}
 
 	/**

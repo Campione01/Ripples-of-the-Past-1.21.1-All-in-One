@@ -24,6 +24,7 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityId.AbilityInputNetwork;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
@@ -31,7 +32,9 @@ import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.EntityActionInputState;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.StandCalledByPress;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
@@ -421,13 +424,23 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 
 			RuntimeException failure = null;
 			boolean committed = false;
+			StandCalledByPress called = null;
 			try {
 				targets.apply();
 				AbilityConditionCheck ability = resolveServerInputAbility(
 						payload, player, power, senderAbility,
 						requestedActiveAbility);
+				if (ability != null && callsItsStand(payload, ability, power)) {
+					called = StandCalledByPress.call(player, (StandPower) power, ability.ability);
+					if (called != null) {
+						ability = resolveServerInputAbility(payload, player, power, senderAbility, requestedActiveAbility);
+					}
+				}
 				if (ability != null && AbilityInput.withConditionCheck(
 						ability, player, payload.inputEvent.inputMethod)) {
+					if (called != null) {
+						called.allowed(ability.ability);
+					}
 					BufferingState bufferingState = BufferingState.clickCanBuffer();
 					try (var arms = inputState.pressByArms(payload.byArms)) {
 						AbilityInput.keyPress(
@@ -440,6 +453,9 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 								payload.timeTookToResolve,
 								bufferingState,
 								senderAbility.abilityId);
+					}
+					if (called != null) {
+						called.pressed(bufferingState.isActionSuccess);
 					}
 					committed = true;
 					ServerAbilityNetworkDiagnostics.recordAbility(
@@ -460,6 +476,19 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 				failure = error;
 			}
 			finally {
+				if (called != null) {
+					try {
+						called.close();
+					}
+					catch (RuntimeException closeError) {
+						if (failure != null) {
+							failure.addSuppressed(closeError);
+						}
+						else {
+							failure = closeError;
+						}
+					}
+				}
 				if (!committed) {
 					try {
 						targets.rollback();
@@ -479,6 +508,14 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 						payload, player, requestedActiveAbility, extraInput,
 						"execution", failure);
 			}
+		}
+
+		/** Not for a move of the Stand that came by its arms: what refuses it with them is no want of the body. */
+		private static boolean callsItsStand(ClAbilityInputPacket payload, AbilityConditionCheck ability, Power<?> power) {
+			boolean refused = !ability.conditionCheck.isPositive()
+					&& !(payload.inputEvent.inputMethod == InputMethod.HOLD && ability.conditionCheck.shouldContinueHold());
+			return refused && !(payload.byArms && ability.ability instanceof StandEntityAbility)
+					&& StandCalledByPress.isRefusedForIt(ability.ability, ability.conditionCheck, power);
 		}
 
 		private static void containInputFailure(

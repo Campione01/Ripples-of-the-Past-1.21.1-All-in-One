@@ -96,13 +96,18 @@ public class NoSummonStandType extends StandType {
 		return new StandHud(PowerClass.STAND, false, false, true);
 	}
 
+	/** The whole Stand has come out in the arms' mode, whatever called it: the mode is over, and the bar is that Stand's. */
+	public static StandHud standHudAfterBodyCame(StandHud hud) {
+		return hud.armsMode() ? StandHud.NONE : hud;
+	}
+
 	/**
 	 * The summon key: {@link #hudToggleAfterSummonKey}, and a new summon shows its bar again. In the arms' mode it calls the
 	 * whole Stand, arms that are out becoming it, and the bar is that Stand's from then on.
 	 */
 	public static StandHud standHudAfterSummonKey(@Nullable StandPower standPower, StandHud hud) {
 		if (hud.armsMode()) {
-			return StandHud.NONE;
+			return standHudAfterBodyCame(hud);
 		}
 		PowerClass<?> toggle = hudToggleAfterSummonKey(standPower, hud.toggle());
 		if (standPower != null && standPower.hasPower() && !standPower.isSummoned()) {

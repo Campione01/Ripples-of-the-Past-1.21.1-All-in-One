@@ -2,6 +2,7 @@ package rotp.core.powersystem.standpower.type;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -44,6 +45,7 @@ import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.controls.ControlSchemeSettings.KeyActiveType;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.standpower.StandPower;
@@ -241,9 +243,27 @@ public final class StandAwayMouseButtonsSmokeTest {
 		input.keepWhatArmsDo(InputHandler.LMB, choice);
 		require(choice.curActiveAbility == null, "a move without an arm form is left to the arms");
 
+		Method bodyCame = InputHandler.class.getDeclaredMethod("tickWholeStandInArmsMode");
+		bodyCame.setAccessible(true);
+		bodyCame.invoke(input);
+		require(input.getStandHud().armsMode(), "the arms' mode ends by itself");
 		power.summoned = true;
 		requireClicks(input, true, true, "with the whole Stand out");
+		bodyCame.invoke(input);
+		require(!input.getStandHud().armsMode(), "a skill that has called the body leaves the arms' mode on");
+		requireClicks(input, true, true, "with the whole Stand out after the arms' mode");
 		power.summoned = false;
+
+		// a skill that is refused for want of its Stand alone calls it: drawn usable, and still the server's to do
+		AbilityConditionCheck refused = available.getContainerFor(wholeTap);
+		refused.conditionCheck = ConditionCheck.NEGATIVE;
+		require(!refused.drawnCondition(null).isPositive(), "a refused skill is drawn usable");
+		refused.conditionCheck = ConditionCheck.NEGATIVE.asCallingStand();
+		require(refused.drawnCondition(null).isPositive() && !InputHandler.abilityPressGoesOff(refused.conditionCheck, InputMethod.CLICK),
+				"a skill that calls its Stand is drawn unusable, or done by the client alone");
+		refused.conditionCheck = ConditionCheck.POSITIVE;
+
+		input.setStandHud(mode);
 		input.curPowerClassToggle = PowerClass.PLAYER_POWER;
 		require(!input.standArmsTakeMouseButtons(), "the arms keep the mouse under the other power's bar");
 		input.setStandHud(mode);
