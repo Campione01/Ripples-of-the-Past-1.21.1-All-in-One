@@ -13,9 +13,9 @@ import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 /**
  * The cells of a game test server stand for worlds of their own, and many of them bring a player or creature with the same
- * Stand. So there no player's Stand is kept from other players and no creature's from anybody; that creatures get none that a
- * player has holds there too. The scenes of those rules ask for them ({@link #playersCounted}, {@link #counted}). Add-on game
- * test servers load this mod and are covered too.
+ * Stand. So there no player's Stand is kept from other players, no creature's from anybody, and none from a creature that is
+ * given it by name; only what creatures draw leaves out what a player has there too. The scenes of those rules ask for them
+ * ({@link #playersCounted}, {@link #counted}). Add-on game test servers load this mod and are covered too.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class GameTestStandUsers {
@@ -44,7 +44,7 @@ public final class GameTestStandUsers {
 		return () -> StandUniqueness.setPlayersCountForTests(false);
 	}
 
-	/** Creatures count as in the game, from an empty record, until this is closed. For a scene in a batch of its own. */
+	/** Creatures count as in the game, from an empty record, and get no player's Stand, until this is closed. For a scene in a batch of its own. */
 	public static AutoCloseableScope counted(MinecraftServer server) {
 		CreatureStandRegistry before = CreatureStandRegistry.get(server);
 		server.overworld().getDataStorage().set(CreatureStandRegistry.FILE_NAME, new CreatureStandRegistry());
