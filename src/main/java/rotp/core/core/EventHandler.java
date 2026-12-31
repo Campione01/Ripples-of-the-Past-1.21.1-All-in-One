@@ -14,6 +14,7 @@ import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.ElementTags;
 import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.api.world.FinishedChunks;
 import rotp.core.JojoModConfig;
 import rotp.core.entityattachment.DataEventListeners;
@@ -444,7 +445,8 @@ public class EventHandler {
 		LivingEntity target = event.getEntity();
 		DamageSource dmgSource = event.getSource();
 		Entity attacker = dmgSource.getEntity();
-		if (target.level().isClientSide() || attacker == null || target.is(attacker) || !target.isAlive()) {
+		if (target.level().isClientSide() || attacker == null || target.is(attacker) || !target.isAlive()
+				|| StoppedTime.holds(target)) {
 			return;
 		}
 		if (attacker instanceof LivingEntity attackerLiving && attacker.is(dmgSource.getDirectEntity())) {
@@ -487,8 +489,8 @@ public class EventHandler {
 			event.setCanceled(true);
 			return;
 		}
-		// Counting attackers keep the legacy exemption.
-		if (countingLifeform(origin, now) == null) {
+		// Counting attackers keep the legacy exemption. A lifeform frozen in stopped time takes the blow itself.
+		if (countingLifeform(origin, now) == null && !StoppedTime.holds(target)) {
 			LivingEntity recipient = dmgSource.getEntity() instanceof LivingEntity attacker ? attacker : origin;
 			boolean dealtDamage = LifeformReflection.reflect(creator, target, recipient, dmgSource, event.getAmount());
 			event.setCanceled(true);
@@ -601,7 +603,9 @@ public class EventHandler {
 	public static void onPillarmanUtilityIncomingDamage(LivingIncomingDamageEvent event) {
 		// 1.16 onLivingHurtStart: a guarding Stand takes a hit it can take first; the checks below still run
 		StandUserGuard.redirectToGuardingStand(event);
-		if (!DefencePiercing.piercesGuard(event.getSource()) && (VampirismFreezeAbility.onUserIncomingDamage(event)
+		// Owner, 2026-12-31: whoever a stop of time holds neither evades nor strikes back; a raised guard still stands.
+		if (!DefencePiercing.piercesGuard(event.getSource()) && !StoppedTime.holds(event.getEntity())
+				&& (VampirismFreezeAbility.onUserIncomingDamage(event)
 				|| PillarmanBladeDashAttackAbility.onUserIncomingDamage(event)
 				|| PillarmanBladeBarrageAbility.onUserIncomingDamage(event)
 				|| PillarmanUnnaturalAgilityAbility.onUserIncomingDamage(event))) {
@@ -616,14 +620,15 @@ public class EventHandler {
 	@SubscribeEvent(priority = EventPriority.HIGH)
 	public static void onHamonProtectionIncomingDamage(LivingIncomingDamageEvent event) {
 		boolean piercesGuard = DefencePiercing.piercesGuard(event.getSource());
-		if (!piercesGuard && HamonSendoWaveKickAbility.onUserIncomingDamage(event)) {
+		boolean answers = !piercesGuard && !StoppedTime.holds(event.getEntity());
+		if (answers && HamonSendoWaveKickAbility.onUserIncomingDamage(event)) {
 			event.setCanceled(true);
 			return;
 		}
-		if (!piercesGuard && HamonRebuffOverdriveAbility.onUserIncomingDamage(event)) {
+		if (answers && HamonRebuffOverdriveAbility.onUserIncomingDamage(event)) {
 			return;
 		}
-		if (!piercesGuard && HamonSnakeMufflerAbility.onUserIncomingDamage(event)) {
+		if (answers && HamonSnakeMufflerAbility.onUserIncomingDamage(event)) {
 			event.setCanceled(true);
 			return;
 		}

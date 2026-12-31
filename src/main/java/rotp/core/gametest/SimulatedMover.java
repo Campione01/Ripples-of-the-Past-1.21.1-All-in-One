@@ -218,19 +218,24 @@ public final class SimulatedMover {
 	}
 
 	private static Moves standIn(String name) {
-		try (InputStream in = SimulatedMover.class.getClassLoader().getResourceAsStream(IMPLEMENTATION + ".class")) {
+		return standIn(IMPLEMENTATION, name, Moves.class);
+	}
+
+	/** An object of this class of the core's tests, renamed as another mod's; it may name no other class of theirs but its interface. */
+	static <T> T standIn(String implementation, String name, Class<T> as) {
+		try (InputStream in = SimulatedMover.class.getClassLoader().getResourceAsStream(implementation + ".class")) {
 			if (in == null) {
-				throw new IllegalStateException("No class file for " + IMPLEMENTATION);
+				throw new IllegalStateException("No class file for " + implementation);
 			}
 			ClassWriter writer = new ClassWriter(0);
-			new ClassReader(in).accept(new ClassRemapper(writer, new SimpleRemapper(IMPLEMENTATION, name)), 0);
+			new ClassReader(in).accept(new ClassRemapper(writer, new SimpleRemapper(implementation, name)), 0);
 			byte[] renamed = writer.toByteArray();
 			Class<?> type = new StandInLoader(SimulatedMover.class.getClassLoader()).define(name.replace('/', '.'),
 					renamed);
-			return (Moves) type.getDeclaredConstructor().newInstance();
+			return as.cast(type.getDeclaredConstructor().newInstance());
 		}
 		catch (IOException | ReflectiveOperationException e) {
-			throw new IllegalStateException("The simulated mover could not stand in for another mod", e);
+			throw new IllegalStateException(implementation + " could not stand in for another mod", e);
 		}
 	}
 

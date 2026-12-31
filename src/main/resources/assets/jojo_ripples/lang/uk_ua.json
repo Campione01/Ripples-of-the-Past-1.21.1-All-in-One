@@ -2697,6 +2697,7 @@
   "jojo.config.excludeDiscStands": "Пропускати Станди на дисках",
   "jojo.config.discRecords": "Диски Станду в цьому світі",
   "jojo.config.discRecords.tooltip": "Зніміть позначку з диска, щоб видалити його запис.",
+  "jojo.config.appearedStands": "Дикі Станди, що вже з'являлися",
   "jojo.config.skipStandProgression": "Пропустити прогресс Станду",
   "jojo.config.skipStandProgression.tooltip": "Не залежно від цього усі здібності є розблокованими після отримання Станду в режимі виживання.",
   "jojo.config.resolveLvlPoints": "Очки рівня Рішучості",

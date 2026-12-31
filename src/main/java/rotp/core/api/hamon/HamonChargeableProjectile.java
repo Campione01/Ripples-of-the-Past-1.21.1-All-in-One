@@ -5,7 +5,7 @@ package rotp.core.api.hamon;
  * or an egg is: with the skill for throwables, while the shooter has energy left.
  */
 public interface HamonChargeableProjectile {
-	/** The charge's damage as a share of an arrow's. */
+	/** The charge's damage as a share of an arrow's; 0 for a projectile that takes none. */
 	float hamonChargeOfArrow();
 
 	/** What the charge costs the shooter; an arrow's costs 1000. */

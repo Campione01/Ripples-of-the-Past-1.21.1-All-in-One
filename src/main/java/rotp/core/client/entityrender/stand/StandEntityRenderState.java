@@ -54,6 +54,8 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	private float alphaBeforeViewFade = 1.0F;
 	/** How far the arms of the arms' mode are out ({@link StandEntity#getArmsExtent}), 1 otherwise. */
 	float armsExtent = 1.0F;
+	/** Where the arms of the arms' mode have their joints, null for in the body. */
+	@Nullable ArmsModePlace armsPlace;
 	public boolean doScalingFromStandSkin;
 	public boolean silverChariotArmorVisible = true;
 	public boolean silverChariotRapierVisible = true;
@@ -259,6 +261,10 @@ public class StandEntityRenderState extends HumanoidRenderState {
 			return HumanoidPart.ARMS_ONLY;
 		}
 		HumanoidArm arm = offArm ? entity.getMainArm().getOpposite() : entity.getMainArm();
+		if (entity.isArmsOfMode() && entity.clientStuff.armsModePose.strikingArm() != null) {
+			// some Stands' first blow is a left one: the one arm that is out is the one that strikes
+			arm = entity.clientStuff.armsModePose.strikingArm();
+		}
 		return arm == HumanoidArm.RIGHT ? HumanoidPart.RIGHT_ARM_ONLY : HumanoidPart.LEFT_ARM_ONLY;
 	}
 

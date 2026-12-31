@@ -140,7 +140,7 @@ public final class HamonUtil {
 		if (playerPower == null) {
 			playerPower = PowerClass.PLAYER_POWER.attachGet(player);
 		}
-		// 1.16 canGetPower(HAMON) / givePower: no power, or one replaceable with Hamon (the Speedwagon power).
+		// 1.16 taught only whoever had no power or the Speedwagon one; here Hamon stands beside every other power.
 		if (playerPower != null && playerPower.canGetPower(ModPlayerPowers.HAMON.get())) {
 			if (teacherHamon.characterIs(ModHamonSkills.CHARACTER_ZEPPELI.get())) {
 				JojoModUtil.sayVoiceLine(teacher, ModSoundEvents.ZEPPELI_FORCE_BREATH.get());
@@ -367,8 +367,9 @@ public final class HamonUtil {
 		@Nullable
 		public static ProjectileChargeProperties getChargeProperties(Entity projectile) {
 			if (projectile instanceof HamonChargeableProjectile own) {
-				return new ProjectileChargeProperties(ABSTRACT_ARROW.baseMultiplier * own.hamonChargeOfArrow(),
-						ABSTRACT_ARROW.chargeTicks, own.hamonChargeEnergy());
+				float share = own.hamonChargeOfArrow();
+				return share > 0.0F ? new ProjectileChargeProperties(ABSTRACT_ARROW.baseMultiplier * share,
+						ABSTRACT_ARROW.chargeTicks, own.hamonChargeEnergy()) : null;
 			}
 			if (projectile instanceof AbstractArrow) {
 				return ABSTRACT_ARROW;

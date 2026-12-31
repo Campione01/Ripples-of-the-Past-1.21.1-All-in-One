@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.StandMaterialTintPolicies;
@@ -54,6 +56,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 
 public class StandEntityRenderer<
 				T extends StandEntity, 
@@ -132,12 +135,29 @@ public class StandEntityRenderer<
 		renderState.skin = getStandSkin(entity);
 		renderState.extractHolds(entity);
 		renderState.doScalingFromStandSkin = true;
+		renderState.armsPlace = armsPlace(entity, renderState, partialTick);
 
 		StandVisualContext context = renderState.visualContext;
 		applyUsersView(entity, renderState, partialTick);
 		if (context != null && entity.getUser() == Minecraft.getInstance().player && ControllerSoul.isCameraEntityPlayerSoul()) {
 			fadeAtSoulsEyes(entity, renderState, partialTick);
 		}
+	}
+
+	/** Null for a whole Stand, for arms a skill brought out, and for a clip that lays the arm on its user's own. */
+	@Nullable
+	private ArmsModePlace armsPlace(T entity, S renderState, float partialTick) {
+		LivingEntity user = entity.isArmsOfMode() ? entity.getUser() : null;
+		ActionAnimIdentifier clip = renderState.action.animId;
+		if (user == null || clip != null && AnimationSet.copiesUserPoseInArmsOnly(clip.name())) {
+			return null;
+		}
+		boolean scaled = renderState.skin != null && renderState.skin.hasModelScale();
+		float[] scale = scaled ? renderState.skin.getModelScale() : new float[] { 1, 1 };
+		double eyeHeight = user.getEyePosition(partialTick).y - entity.getPosition(partialTick).y;
+		return new ArmsModePlace(scale[0], scale[1], entity.offsetFromUser.armsOnlyIdleOffset,
+				(float) eyeHeight / entity.getScale(), user.getViewXRot(partialTick), entity.clientStuff.armsModePose.isGuard(),
+				ClassicStandObstruction.seenThroughItsUsersEyes(entity));
 	}
 
 	/** What its user's settings leave of the Stand in the user's own first-person view. */

@@ -13,6 +13,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.subsystems.outside.OutsideKills;
 import rotp.core.subsystems.powerimmunity.PowerAbilityGuards;
 
 @Mixin(LivingEntity.class)
@@ -59,7 +60,8 @@ public abstract class LivingEntityAbilityGuardMixin {
 	@Inject(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
 			at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$guardEffect(MobEffectInstance effect, Entity source, CallbackInfoReturnable<Boolean> cir) {
-		if (PowerAbilityGuards.denyEffect((LivingEntity) (Object) this, effect, "LivingEntity#addEffect")) cir.setReturnValue(false);
+		if (PowerAbilityGuards.denyEffect((LivingEntity) (Object) this, effect, "LivingEntity#addEffect")
+				|| OutsideKills.keepsEffect((LivingEntity) (Object) this, effect)) cir.setReturnValue(false);
 	}
 
 	@Inject(method = "forceAddEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)V",
@@ -69,8 +71,9 @@ public abstract class LivingEntityAbilityGuardMixin {
 	}
 
 	@Inject(method = "setHealth(F)V", at = @At("HEAD"), cancellable = true)
-	private void jojo_ripples$guardHealth(CallbackInfo ci) {
-		if (PowerAbilityGuards.deny((LivingEntity) (Object) this, Kind.VITALS, "LivingEntity#setHealth")) ci.cancel();
+	private void jojo_ripples$guardHealth(float health, CallbackInfo ci) {
+		if (PowerAbilityGuards.deny((LivingEntity) (Object) this, Kind.VITALS, "LivingEntity#setHealth")
+				|| OutsideKills.keepsHealth((LivingEntity) (Object) this, health)) ci.cancel();
 	}
 
 	@Inject(method = "kill()V", at = @At("HEAD"), cancellable = true)
