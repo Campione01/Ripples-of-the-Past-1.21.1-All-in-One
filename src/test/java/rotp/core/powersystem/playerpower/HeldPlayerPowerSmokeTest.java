@@ -23,7 +23,7 @@ public final class HeldPlayerPowerSmokeTest {
 			"getAbility(String)", "isAbilityUnlocked(String)", "resetAbilityCooldowns()", "snapshotReversibleSlot()",
 			"getTargetResolveMultiplier(StandPower)",
 			"getStandMaxStaminaFactor(StandPower)", "getStandStaminaRegenFactor(StandPower)",
-			"isLeapUnlocked()", "canLeap()", "onLeap()", "leapStrength()", "getLeapCooldownPeriod()");
+			"isLeapUnlocked()", "canLeap()", "onLeap()", "leapStrength()", "strongestLeapStrength()", "getLeapCooldownPeriod()");
 
 	private HeldPlayerPowerSmokeTest() {}
 

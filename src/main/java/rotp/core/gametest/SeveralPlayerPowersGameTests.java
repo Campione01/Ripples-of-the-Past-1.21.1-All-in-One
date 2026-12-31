@@ -16,6 +16,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.vampirism.VampirismData;
+import rotp.core.impl.powers.vampirism.VampirismState;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.UndeadBody;
 import rotp.core.network.s2c.TrPowerTypePacket;
@@ -422,6 +423,11 @@ public final class SeveralPlayerPowersGameTests {
 			holds(helper, power, hamon(), vampirism(), hamon());
 			helper.assertTrue(!PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElseThrow().isVampireAtFullPower(),
 					"Hamon by command made a Blood Gift's vampire a full one");
+			hamonData(user).setEnergy(37.0F);
+			helper.assertTrue(execute(source, "jojoenergy get @s") == 37, "the energy command does not mean the main power");
+			power.choosePower(vampirism());
+			helper.assertTrue(execute(source, "jojoenergy get @s") == (int) VampirismState.get(user).blood().current(),
+					"the energy command does not mean the vampire once that is the main power");
 			helper.assertTrue(run(source, "give @s jojo_ripples:pillarman") && !run(source, "remove @s jojo_ripples:zombie")
 					&& run(source, "remove @s jojo_ripples:vampirism"), "the command does not take the one power it names");
 			holds(helper, power, pillarMan(), hamon(), pillarMan());
@@ -474,11 +480,16 @@ public final class SeveralPlayerPowersGameTests {
 	}
 
 	private static boolean run(CommandSourceStack source, String powerCommand) {
+		return execute(source, JojoMod.MOD_ID + " power " + powerCommand) == 1;
+	}
+
+	/** What the command returns, -1 when it refuses. */
+	private static int execute(CommandSourceStack source, String command) {
 		try {
-			return source.getServer().getCommands().getDispatcher().execute(JojoMod.MOD_ID + " power " + powerCommand, source) == 1;
+			return source.getServer().getCommands().getDispatcher().execute(command, source);
 		}
 		catch (CommandSyntaxException refused) {
-			return false;
+			return -1;
 		}
 	}
 

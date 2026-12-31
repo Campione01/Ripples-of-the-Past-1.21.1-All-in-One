@@ -651,6 +651,21 @@ public class PlayerPower extends Power<PlayerPower> {
 		return strength;
 	}
 
+	/**
+	 * The strongest leap the entity's held types have, the main one or not, ready or not; 0 without any. A fall is softened
+	 * by it. Both sides.
+	 */
+	public float strongestLeapStrength() {
+		float strongest = 0.0F;
+		for (PlayerPowerType<?> type : heldTypes()) {
+			PlayerPower power = heldPower(type);
+			if (power.isLeapUnlocked()) {
+				strongest = Math.max(strongest, power.leapStrength());
+			}
+		}
+		return strongest;
+	}
+
 	public int getLeapCooldownPeriod() {
 		PlayerPowerType<?> powerType = getPowerType();
 		return powerType != null ? powerType.getLeapCooldownPeriod(this) : 0;

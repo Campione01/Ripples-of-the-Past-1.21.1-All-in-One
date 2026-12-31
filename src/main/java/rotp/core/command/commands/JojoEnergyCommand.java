@@ -4,11 +4,13 @@ import java.util.Collection;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerData;
+import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.vampirism.BloodEconomy;
@@ -173,7 +175,7 @@ public class JojoEnergyCommand {
 						amount -> data.setCommandEnergy(user, amount)));
 			}
 		}
-		if (kind.matches(EnergyKind.HAMON)) {
+		if (kind.means(EnergyKind.HAMON, power, ModPlayerPowers.HAMON)) {
 			Optional<HamonData> hamon = power.getCurTypeData(ModPlayerPowers.HAMON);
 			if (hamon.isPresent()) {
 				HamonData data = hamon.get();
@@ -183,7 +185,7 @@ public class JojoEnergyCommand {
 				}));
 			}
 		}
-		if (kind.matches(EnergyKind.PILLAR_MAN)) {
+		if (kind.means(EnergyKind.PILLAR_MAN, power, ModPlayerPowers.PILLAR_MAN)) {
 			Optional<PillarmanData> pillarman = power.getCurTypeData(ModPlayerPowers.PILLAR_MAN);
 			if (pillarman.isPresent()) {
 				PillarmanData data = pillarman.get();
@@ -193,7 +195,7 @@ public class JojoEnergyCommand {
 				}));
 			}
 		}
-		if (kind.matches(EnergyKind.VAMPIRISM)) {
+		if (kind.means(EnergyKind.VAMPIRISM, power, ModPlayerPowers.VAMPIRISM)) {
 			Optional<VampirismData> vampirism = power.getCurTypeData(ModPlayerPowers.VAMPIRISM);
 			if (vampirism.isPresent()) {
 				VampirismData data = vampirism.get();
@@ -205,7 +207,7 @@ public class JojoEnergyCommand {
 				}));
 			}
 		}
-		if (kind.matches(EnergyKind.ZOMBIE)) {
+		if (kind.means(EnergyKind.ZOMBIE, power, ModPlayerPowers.ZOMBIE)) {
 			Optional<ZombieData> zombie = power.getCurTypeData(ModPlayerPowers.ZOMBIE);
 			if (zombie.isPresent()) {
 				ZombieData data = zombie.get();
@@ -230,8 +232,9 @@ public class JojoEnergyCommand {
 		VAMPIRISM,
 		ZOMBIE;
 
-		private boolean matches(EnergyKind type) {
-			return this == ANY || this == type;
+		/** Without a kind the command means the main power. */
+		private boolean means(EnergyKind kind, PlayerPower power, Supplier<? extends PlayerPowerType<?>> type) {
+			return this == kind || this == ANY && power.getPowerType() == type.get();
 		}
 	}
 

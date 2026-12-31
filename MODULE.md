@@ -115,7 +115,8 @@ Pitfalls:
 ## Vampires, zombies and Pillar Men ("impl/powers/vampirism", "zombie", "pillarman")
 - `VampirismPowerType`, `VampirismData`; `ZombiePowerType`, `ZombieData`; `PillarmanPowerType`, `PillarmanData` with `PillarmanMode`.
 - `VampirismState` with `BloodEconomy`: the blood. `StoneMaskItem`: how one becomes a vampire. `HungryZombieEntity`: what a vampire makes.
-- `SunWeakness`, `CoreWeaknesses`: who suffers from the sun, and what else a being is weak to.
+- `SunWeakness`, `CoreWeaknesses`: who suffers from the sun, and what else a being is weak to. `UndeadBody`: the hardiest of these bodies somebody has, for the sun and Hamon.
+- `PassiveEffects`: the hidden vanilla effects of the powers. A body has each once, so of all it holds the highest level counts.
 
 Saved: in "player_power" like Hamon; the blood in "vampirism_state", which is kept through death.
 
