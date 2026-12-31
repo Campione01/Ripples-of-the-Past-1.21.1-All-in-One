@@ -140,7 +140,7 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 				shader -> instance.coreStandGlow = shader);
 		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("position_tex"),
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetBlit = shader);
-		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("rendertype_entity_solid"),
+		loadPrivateTargetCoreShader(event, JojoMod.resLoc("entity_mask"),
 				DefaultVertexFormat.NEW_ENTITY, shader -> instance.privateTargetEntityMask = shader);
 		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("rendertype_energy_swirl"),
 				DefaultVertexFormat.NEW_ENTITY, shader -> instance.privateTargetSwirl = shader);
@@ -167,6 +167,7 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 		return instance != null ? instance.privateTargetBlit : null;
 	}
 
+	/** Draws an entity's geometry into its mask, cut out by the picture in Sampler0 (EntityMaskPostEffect). */
 	public static ShaderInstance privateTargetEntityMask() {
 		return instance != null
 				? instance.privateTargetEntityMask

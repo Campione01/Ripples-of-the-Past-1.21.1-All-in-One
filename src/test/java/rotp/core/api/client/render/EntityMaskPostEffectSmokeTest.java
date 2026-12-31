@@ -5,7 +5,12 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -13,13 +18,23 @@ import java.util.regex.Pattern;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
+import com.mojang.blaze3d.vertex.VertexMultiConsumer;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.renderer.RenderStateShard;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.loading.LoadingModList;
+
+import rotp.core.client.rendertype.ModRenderTypes;
 
 public final class EntityMaskPostEffectSmokeTest {
 	private EntityMaskPostEffectSmokeTest() {}
@@ -28,6 +43,7 @@ public final class EntityMaskPostEffectSmokeTest {
 		verifyOwnerLifecycle();
 		verifyCaptureGuard();
 		verifyCaptureRenderTypes();
+		verifyMaskShader();
 		verifyFailureEpisodeLatch();
 		verifyUvMapping();
 		verifyCaptureProjectionParity();
@@ -46,6 +62,11 @@ public final class EntityMaskPostEffectSmokeTest {
 
 	public static void main(String[] args) {
 		run();
+		// the game's render types ask for its registries, which the add-on API's test, where run() stands too, goes without
+		LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+		SharedConstants.tryDetectVersion();
+		Bootstrap.bootStrap();
+		verifyMaskFollowsThePicture();
 	}
 
 	private static void verifyOwnerLifecycle() {
@@ -139,6 +160,118 @@ public final class EntityMaskPostEffectSmokeTest {
 		check(!EntityMaskPostEffect.supportsCaptureFormatForTest(
 						DefaultVertexFormat.POSITION_COLOR_NORMAL),
 				"unrelated line geometry entered the entity mask");
+	}
+
+	// Whoever held a flat item within an aura had a square of light round it: one white picture stood for every material's own,
+	// so the see-through pixels of a face counted as body.
+	private static void verifyMaskFollowsThePicture() {
+		ResourceLocation skin = id("skin.png");
+		ResourceLocation items = id("items.png");
+		ResourceLocation white = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
+		RenderType body = EntityMaskPostEffect.maskRenderType(RenderType.entityTranslucent(skin));
+		RenderType item = EntityMaskPostEffect.maskRenderType(RenderType.entityCutout(items));
+		List<String> faults = new ArrayList<>();
+		if (body == item || !drawsWith(body, skin) || !drawsWith(item, items)) {
+			faults.add("two pictures do not have a mask type each: " + body + " and " + item);
+		}
+		for (RenderType same : List.of(RenderType.entityCutoutNoCull(skin), RenderType.armorCutoutNoCull(skin),
+				RenderType.eyes(skin), ModRenderTypes.standTranslucent(skin), ModRenderTypes.standEmissiveQuads(skin),
+				ModRenderTypes.standSurfaceDiagnostic(skin, true))) {
+			if (EntityMaskPostEffect.maskRenderType(same) != body) {
+				faults.add(same + " has another mask type than the material with the same picture");
+			}
+		}
+		if (!drawsWith(EntityMaskPostEffect.maskRenderType(RenderType.entitySolid(skin)), white)) {
+			faults.add("a material that is drawn whole in the world is cut out in the mask");
+		}
+		RenderType swirl = RenderType.energySwirl(skin, 0.25F, 0.5F);
+		RenderType swirlMask = EntityMaskPostEffect.maskRenderType(swirl);
+		if (swirlMask == body || !String.valueOf(swirlMask).contains(swirl.toString())) {
+			faults.add("a picture that moves is not drawn by its own state: " + swirlMask);
+		}
+		RenderType glint = RenderType.create("rotp_mask_test:glint", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS,
+				256, false, false, RenderType.CompositeState.builder()
+						.setTextureState(new RenderStateShard.TextureStateShard(skin, true, false))
+						.setTransparencyState(RenderStateShard.GLINT_TRANSPARENCY)
+						.createCompositeState(false));
+		for (RenderType shine : List.of(glint, ModRenderTypes.standSurfaceOverlay(glint, () -> null, glint, glint))) {
+			if (EntityMaskPostEffect.maskRenderType(shine) != null) {
+				faults.add("a glint leaves its face in the mask: " + shine);
+			}
+		}
+		check(faults.isEmpty(), "the mask does not follow the picture:\n  " + String.join("\n  ", faults));
+
+		EntityMaskPostEffect.MaskBuffers buffers = new EntityMaskPostEffect.MaskBuffers();
+		try {
+			// a player in armour with trims, enchanted, a sword and a shield in hand; asked for twice, as two hands do
+			List<RenderType> user = List.of(RenderType.entityTranslucent(skin), RenderType.armorCutoutNoCull(id("layer_1.png")),
+					RenderType.armorCutoutNoCull(id("layer_2.png")), RenderType.armorCutoutNoCull(id("armor_trims.png")),
+					RenderType.armorEntityGlint(), RenderType.glint(), RenderType.entityTranslucentCull(items),
+					RenderType.entityGlintDirect(), RenderType.entitySolid(id("shields.png")));
+			List<RenderType> stand = List.of(ModRenderTypes.standTranslucent(id("stand.png")));
+			int userDraws = draws(buffers, user);
+			int standDraws = draws(buffers, stand);
+			System.out.println("entity mask draws: " + userDraws + " for a user in armour with a sword and a shield, "
+					+ standDraws + " for a Stand of one picture");
+			check(userDraws == 6 && standDraws == 1, "a mask is not one draw a picture");
+
+			EntityMaskPostEffect.ForcedMaskBuffer capture =
+					new EntityMaskPostEffect.ForcedMaskBuffer(buffers.begin(), buffers);
+			VertexConsumer held = capture.getBuffer(RenderType.entityTranslucent(skin));
+			capture.getBuffer(RenderType.entityCutout(items));
+			// a consumer kept while another material is asked for, and an enchanted item in a format that has no mask
+			held.addVertex(0, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0);
+			VertexMultiConsumer.create(capture.getBuffer(RenderType.glint()), capture.getBuffer(RenderType.lightning()));
+		}
+		finally {
+			buffers.release();
+		}
+	}
+
+	private static boolean drawsWith(RenderType maskRenderType, ResourceLocation picture) {
+		return String.valueOf(maskRenderType).contains("texture[Optional[" + picture + "]");
+	}
+
+	/** Every buffer a group fills is one draw of its mask. */
+	private static int draws(EntityMaskPostEffect.MaskBuffers buffers, List<RenderType> materials) {
+		EntityMaskPostEffect.ForcedMaskBuffer capture = new EntityMaskPostEffect.ForcedMaskBuffer(buffers.begin(), buffers);
+		Set<VertexConsumer> filled = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (int time = 0; time < 2; time++) {
+			for (RenderType material : materials) {
+				if (capture.getBuffer(material) instanceof BufferBuilder builder) {
+					filled.add(builder);
+				}
+			}
+		}
+		return filled.size();
+	}
+
+	// But for the cut a mask is what the game's rendertype_entity_solid makes of a white picture, so a whole body's is what it was.
+	private static void verifyMaskShader() {
+		Path shaders = Path.of(System.getProperty("user.dir")).resolve("src/main/resources/assets/jojo_ripples/shaders/core");
+		String fragment = read(shaders.resolve("entity_mask.fsh"));
+		String vertex = read(shaders.resolve("entity_mask.vsh"));
+		check(compact(fragment.substring(fragment.indexOf("void main()"))).equals("voidmain(){"
+						+ "if(texture(Sampler0,texCoord0).a<0.1){discard;}"
+						+ "vec4color=vertexColor*ColorModulator;"
+						+ "color.rgb=mix(overlayColor.rgb,color.rgb,overlayColor.a);"
+						+ "color*=lightMapColor;"
+						+ "fragColor=linear_fog(color,vertexDistance,FogStart,FogEnd,FogColor);}"),
+				"the mask is not cut where the picture is see-through, or a whole body's mask has changed");
+		check(compact(vertex).contains("texCoord0=(TextureMat*vec4(UV0,0.0,1.0)).xy;"), "a moving picture stands still in the mask");
+		Matcher declared = Pattern.compile("\"name\": \"([A-Za-z0-9_]+)\"").matcher(read(shaders.resolve("entity_mask.json")));
+		int inputs = 0;
+		while (declared.find()) {
+			inputs++;
+			check(Pattern.compile("uniform \\w+ " + declared.group(1) + ";").matcher(vertex + fragment).find(),
+					"entity_mask does not take " + declared.group(1));
+		}
+		check(inputs == count(vertex + fragment, "\nuniform "), "entity_mask has an input its JSON lacks");
+		String source = compact(read(Path.of(System.getProperty("user.dir")).resolve(
+				"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
+		check(source.contains("RenderSystem.resetTextureMatrix();compositeIntoWorld=worldTarget;"),
+				"the mask's picture is moved by a texture matrix somebody left");
+		check(source.contains("RenderSystem.setTextureMatrix(textureMatrix);"), "the texture matrix is not given back");
 	}
 
 	private static void verifyCaptureProjectionParity() {

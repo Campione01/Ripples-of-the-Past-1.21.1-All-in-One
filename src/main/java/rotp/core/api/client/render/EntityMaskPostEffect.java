@@ -8,6 +8,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.SequencedMap;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
@@ -21,6 +24,7 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryStack;
 
 import rotp.core.client.cosmos.CosmosRenderExtent;
+import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.core.JojoMod;
@@ -39,6 +43,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 
+import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -74,7 +79,6 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 @OnlyIn(Dist.CLIENT)
 public final class EntityMaskPostEffect implements AutoCloseable {
 	private static final int TRACKED_TEXTURE_UNITS = 12;
-	private static final int PRIVATE_BUFFER_SIZE = 786432;
 	private static final ResourceLocation WHITE_TEXTURE =
 			ResourceLocation.withDefaultNamespace(
 					"textures/misc/white.png");
@@ -90,6 +94,10 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			ThreadLocal.withInitial(() -> 0);
 	private static final VertexConsumer DISCARDING_VERTICES =
 			new DiscardingVertexConsumer();
+	/** An enchanted item writes to its glint and to itself in one, which must not be the same consumer twice. */
+	private static final VertexConsumer DISCARDING_GLINT =
+			new DiscardingVertexConsumer();
+	private static final MaskBuffers MASK_BUFFERS = new MaskBuffers();
 
 	@Nullable private static TextureTarget maskTarget;
 	@Nullable private static TextureTarget auraTarget;
@@ -385,6 +393,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 
 		RenderStateScope state = RenderStateScope.capture();
+		// The mask's shader moves its picture by this matrix, which the game's entity shaders do not look at.
+		RenderSystem.resetTextureMatrix();
 		compositeIntoWorld = worldTarget;
 		PackFinalTarget pack = worldTarget == null && ClientRenderCompatibility.snapshot().irisShaderPackInUse()
 				? state.packFinalTarget() : null;
@@ -672,15 +682,12 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		currentMaskTarget.bindWrite(true);
 		clearUsedMask(currentMaskTarget);
 
-		RenderType maskRenderType =
-				MaskRenderTypeHolder.MASK_RENDER_TYPE;
-		try (ByteBufferBuilder storage =
-				new ByteBufferBuilder(PRIVATE_BUFFER_SIZE)) {
-			MultiBufferSource.BufferSource delegate =
-					MultiBufferSource.immediate(storage);
-			MultiBufferSource forcedMask =
-					new ForcedMaskBuffer(
-							delegate, maskRenderType);
+		MultiBufferSource.BufferSource delegate =
+				MASK_BUFFERS.begin();
+		MultiBufferSource forcedMask =
+				new ForcedMaskBuffer(delegate, MASK_BUFFERS);
+		boolean drawn = false;
+		try {
 			runCapturePass(() -> {
 				Vec3 cameraPosition =
 						event.getCamera().getPosition();
@@ -718,6 +725,13 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				}
 			});
 			delegate.endBatch();
+			drawn = true;
+		}
+		finally {
+			if (!drawn) {
+				// What a failed group had written would be drawn as part of the next one.
+				MASK_BUFFERS.release();
+			}
 		}
 	}
 
@@ -1248,6 +1262,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			packSceneDepth.destroyBuffers();
 			packSceneDepth = null;
 		}
+		MASK_BUFFERS.release();
 		ROUGH_OUTLINE_FIELD.release();
 		OUTLINE_FIELD.release();
 		maskTargetWidth = -1;
@@ -1347,7 +1362,43 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		return ForcedMaskBuffer.supportsFormat(format);
 	}
 
-	private static RenderType createMaskRenderType() {
+	/**
+	 * What {@code source}, a material of an entity's format or a block's, is drawn into the mask in: whole where its picture
+	 * covers. All materials with one picture have one type, whatever else they are drawn with, and so take one draw.
+	 *
+	 * @return null for what has no outline of its own: a glint, and what only the Stand queue draws
+	 */
+	@Nullable
+	static RenderType maskRenderType(RenderType source) {
+		if (source.format() == DefaultVertexFormat.BLOCK) {
+			return new MaskRedirectRenderType(source);
+		}
+		RenderType material = ModRenderTypes.unqueued(source);
+		if (material == null) {
+			return null;
+		}
+		if (material instanceof RenderType.CompositeRenderType composite) {
+			RenderType.CompositeState state = composite.state();
+			if (state.transparencyState == RenderStateShard.GLINT_TRANSPARENCY) {
+				return null;
+			}
+			// This shader draws the whole face, whatever its picture's alpha.
+			if (state.shaderState == RenderStateShard.RENDERTYPE_ENTITY_SOLID_SHADER
+					|| state.textureState == RenderStateShard.NO_TEXTURE) {
+				return MaskRenderTypes.BY_PICTURE.apply(WHITE_TEXTURE, source.mode());
+			}
+			if (state.texturingState == RenderStateShard.DEFAULT_TEXTURING
+					&& state.textureState instanceof RenderStateShard.TextureStateShard picture
+					&& picture.texture.isPresent()) {
+				return MaskRenderTypes.BY_PICTURE.apply(picture.texture.get(), source.mode());
+			}
+		}
+		return new MaskRedirectRenderType(material, MaskRenderTypes.WITHOUT_PICTURE.apply(source.mode()));
+	}
+
+	private static RenderType createMaskRenderType(
+			VertexFormat.Mode mode,
+			RenderStateShard.EmptyTextureStateShard picture) {
 		RenderStateShard.OutputStateShard output =
 				new RenderStateShard.OutputStateShard(
 						"jojo_ripples_entity_mask_target",
@@ -1360,12 +1411,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						() -> {});
 		RenderType.CompositeState state =
 				RenderType.CompositeState.builder()
-						.setTextureState(
-								new RenderStateShard
-										.TextureStateShard(
-												WHITE_TEXTURE,
-												false,
-												false))
+						.setTextureState(picture)
 						.setShaderState(
 								new RenderStateShard
 										.ShaderStateShard(
@@ -1385,7 +1431,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		return new MaskRedirectRenderType(RenderType.create(
 				"jojo_ripples_entity_mask",
 				DefaultVertexFormat.NEW_ENTITY,
-				VertexFormat.Mode.QUADS,
+				mode,
 				RenderType.BIG_BUFFER_SIZE,
 				false,
 				false,
@@ -1561,32 +1607,36 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
-	private static final class ForcedMaskBuffer
+	/** What a renderer draws in a group's capture, of one group. */
+	static final class ForcedMaskBuffer
 			implements MultiBufferSource {
-		private final MultiBufferSource delegate;
-		private final RenderType maskRenderType;
+		private final MultiBufferSource.BufferSource delegate;
+		private final MaskBuffers buffers;
 		private final IdentityHashMap<RenderType, RenderType>
-				blockMaskRenderTypes = new IdentityHashMap<>();
+				maskRenderTypes = new IdentityHashMap<>();
 
-		private ForcedMaskBuffer(
-				MultiBufferSource delegate,
-				RenderType maskRenderType) {
+		ForcedMaskBuffer(
+				MultiBufferSource.BufferSource delegate,
+				MaskBuffers buffers) {
 			this.delegate = delegate;
-			this.maskRenderType = maskRenderType;
+			this.buffers = buffers;
 		}
 
 		@Override
 		public VertexConsumer getBuffer(RenderType renderType) {
 			VertexFormat format = renderType.format();
-			if (format == DefaultVertexFormat.NEW_ENTITY) {
-				return delegate.getBuffer(maskRenderType);
+			if (format == DefaultVertexFormat.POSITION_TEX) {
+				return DISCARDING_GLINT;
 			}
-			if (format == DefaultVertexFormat.BLOCK) {
-				RenderType redirected =
-						blockMaskRenderTypes.computeIfAbsent(
+			if (supportsFormat(format)) {
+				RenderType maskRenderType =
+						maskRenderTypes.computeIfAbsent(
 								renderType,
-								MaskRedirectRenderType::new);
-				return delegate.getBuffer(redirected);
+								EntityMaskPostEffect::maskRenderType);
+				if (maskRenderType != null) {
+					buffers.keepOpen(maskRenderType);
+					return delegate.getBuffer(maskRenderType);
+				}
 			}
 			return DISCARDING_VERTICES;
 		}
@@ -1598,9 +1648,77 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * The buffers of a group: one for each mask type, all open until the group is drawn. Whatever turns a renderer asks for
+	 * its materials in, each is one draw, and what it was given before stays good to write to. They go through the game's own
+	 * buffer source, which Iris and the batching mods know. The memory is kept from group to group. Render thread.
+	 */
+	static final class MaskBuffers {
+		/** Holds a player's model; a larger one lets it grow. */
+		private static final int FIRST_BYTES = 32768;
+		private final List<ByteBufferBuilder> memory =
+				new ArrayList<>();
+		private final SequencedMap<RenderType, ByteBufferBuilder>
+				open = new LinkedHashMap<>();
+
+		/** The source of the next group; the one before must be drawn. */
+		MultiBufferSource.BufferSource begin() {
+			open.clear();
+			return MultiBufferSource.immediateWithBuffers(
+					open, memory(0));
+		}
+
+		private void keepOpen(RenderType maskRenderType) {
+			if (!open.containsKey(maskRenderType)) {
+				open.put(maskRenderType, memory(open.size() + 1));
+			}
+		}
+
+		private ByteBufferBuilder memory(int index) {
+			if (index == memory.size()) {
+				memory.add(new ByteBufferBuilder(FIRST_BYTES));
+			}
+			return memory.get(index);
+		}
+
+		void release() {
+			open.clear();
+			memory.forEach(ByteBufferBuilder::close);
+			memory.clear();
+		}
+	}
+
 	/** Draws into the mask, whatever its source draws into, and notes in {@link #MASK_EXTENT} what it covers. */
 	private static final class MaskRedirectRenderType
 			extends RenderType {
+		private final RenderType source;
+
+		/** A material whose picture only its own state knows: one that moves, several at once, a class of its own. */
+		private MaskRedirectRenderType(
+				RenderType material,
+				RenderType mask) {
+			super(
+					"jojo_ripples_entity_mask_own_picture",
+					mask.format(),
+					mask.mode(),
+					mask.bufferSize(),
+					false,
+					false,
+					() -> {
+						// Without a picture of its own it stays whole.
+						RenderSystem.setShaderTexture(0, WHITE_TEXTURE);
+						material.setupRenderState();
+						RenderSystem.colorMask(true, true, true, true);
+						RenderSystem.depthMask(true);
+						mask.setupRenderState();
+					},
+					() -> {
+						mask.clearRenderState();
+						material.clearRenderState();
+					});
+			this.source = material;
+		}
+
 		private MaskRedirectRenderType(RenderType source) {
 			super(
 					"jojo_ripples_entity_mask_redirect",
@@ -1617,12 +1735,18 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						}
 					},
 					source::clearRenderState);
+			this.source = source;
 		}
 
 		@Override
 		public void draw(MeshData mesh) {
 			MASK_EXTENT.add(mesh);
 			super.draw(mesh);
+		}
+
+		@Override
+		public String toString() {
+			return name + "[" + source + "]";
 		}
 	}
 
@@ -1670,9 +1794,16 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
-	private static final class MaskRenderTypeHolder {
-		private static final RenderType MASK_RENDER_TYPE =
-				createMaskRenderType();
+	private static final class MaskRenderTypes {
+		private static final BiFunction<ResourceLocation, VertexFormat.Mode, RenderType>
+				BY_PICTURE = Util.memoize((picture, mode) ->
+						createMaskRenderType(mode,
+								new RenderStateShard.TextureStateShard(
+										picture, false, false)));
+		private static final Function<VertexFormat.Mode, RenderType>
+				WITHOUT_PICTURE = Util.memoize(mode ->
+						createMaskRenderType(mode,
+								RenderStateShard.NO_TEXTURE));
 	}
 
 	private static final class RenderStateScope {
@@ -1685,6 +1816,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		private final Matrix4f projection;
 		private final VertexSorting vertexSorting;
 		private final Matrix4f modelView;
+		private final Matrix4f textureMatrix;
 		private final int activeTexture;
 		private final int[] textureBindings;
 		private final int[] shaderTextures;
@@ -1698,6 +1830,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				Matrix4f projection,
 				VertexSorting vertexSorting,
 				Matrix4f modelView,
+				Matrix4f textureMatrix,
 				int activeTexture,
 				int[] textureBindings,
 				int[] shaderTextures) {
@@ -1709,6 +1842,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			this.projection = projection;
 			this.vertexSorting = vertexSorting;
 			this.modelView = modelView;
+			this.textureMatrix = textureMatrix;
 			this.activeTexture = activeTexture;
 			this.textureBindings = textureBindings;
 			this.shaderTextures = shaderTextures;
@@ -1727,6 +1861,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 					RenderSystem.getVertexSorting();
 			Matrix4f modelView = new Matrix4f(
 					RenderSystem.getModelViewMatrix());
+			Matrix4f textureMatrix = new Matrix4f(
+					RenderSystem.getTextureMatrix());
 			int activeTexture =
 					GlStateManager._getActiveTexture();
 			int[] textureBindings =
@@ -1757,6 +1893,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 					projection,
 					vertexSorting,
 					modelView,
+					textureMatrix,
 					activeTexture,
 					textureBindings,
 					shaderTextures);
@@ -1781,6 +1918,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 					projection, vertexSorting);
 			RenderSystem.getModelViewStack().set(modelView);
 			RenderSystem.applyModelViewMatrix();
+			RenderSystem.setTextureMatrix(textureMatrix);
 			RenderSystem.setShaderColor(
 					shaderColor[0],
 					shaderColor[1],

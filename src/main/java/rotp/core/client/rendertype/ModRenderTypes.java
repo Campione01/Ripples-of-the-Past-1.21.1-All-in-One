@@ -794,6 +794,25 @@ public final class ModRenderTypes extends RenderType {
 		restoreIrisWorldTargetAfterOutline = false;
 	}
 
+	/**
+	 * What a type of the Stand queue is drawn in where nothing is queued, as in an entity mask: the ordinary type that has its
+	 * texture. The queue's own types tell nothing of that, and setting one up binds and clears the queue's target. Any type
+	 * outside the queue is given back as it is.
+	 *
+	 * @return null for a type that draws nothing outside the queue
+	 */
+	@Nullable
+	public static RenderType unqueued(RenderType type) {
+		return switch (type) {
+			case StandSurfaceRenderType surface -> unqueued(surface.fallbackMaterial);
+			case StandQuadsRenderType quads -> unqueued(quads.fallbackMaterial);
+			case QueuedLayerMaterial queued -> unqueued(queued.layer());
+			case SwirlSlot slot -> unqueued(slot.swirl);
+			case NoShadowRenderType ignored -> null;
+			default -> type;
+		};
+	}
+
 	private static final class StandSurfaceRenderType extends RenderType {
 		private final RenderType surfaceMaterial;
 		private final RenderType ordinaryMaterial;
