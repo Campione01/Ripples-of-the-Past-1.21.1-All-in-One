@@ -214,6 +214,7 @@ Saved: nothing in the world; see the settings below.
 
 Pitfalls:
 - `HudSpec.Builder.visible` must be the very test the element's drawer makes, or room is kept for something not drawn.
+- `HudElement.renderElement` can run some ticks after `shouldRender`: gnetum draws the HUD spread over several frames. Take the Stand, its user or the power there anew, once, and draw nothing when it is gone.
 - The HUD packing runs in GameTests on a server too. It names no client class.
 - A static holder must let go of the world on logging out, or the level that was left stays in memory.
 - File names of pictures are formatted in the root locale: some languages write other digits, and a resource path refuses them.

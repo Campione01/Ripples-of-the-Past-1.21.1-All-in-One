@@ -71,7 +71,10 @@ public class StaminaMiniBar extends HudElement {
 
 	@Override
 	public void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
-		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+		StandPower standPower = PowerHud.Stamina.drawnPower();
+		if (standPower == null) {
+			return;
+		}
 		float partialTick = ClientUtil.partialTick(deltaTracker, false);
 		float staminaRatio = standPower.getStaminaRatio(partialTick);
 		if (UiLook.classic()) {
