@@ -268,7 +268,10 @@ public final class EntityWork {
 				continue;
 			}
 			Entity now = live.get(uuid);
-			if (ranged && !ledger.displaced.containsKey(uuid) && !reachesNow(session, uuid, now, !session.ofSquare())) {
+			// one that comes back as what it was at the mark is in no other place as what it has turned into since
+			boolean comesBackAsBefore = plan.settled.contains(ledger.turned.get(uuid));
+			if (ranged && !comesBackAsBefore && !ledger.displaced.containsKey(uuid)
+					&& !reachesNow(session, uuid, now, !session.ofSquare())) {
 				plan.leaveAlone(uuid);
 			}
 			else if (now == null) {

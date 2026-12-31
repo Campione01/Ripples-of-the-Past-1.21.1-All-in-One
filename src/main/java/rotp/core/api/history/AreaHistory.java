@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import rotp.core.api.creature.CreatureTurnedEvent;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.area.AreaRuntime;
 
@@ -11,7 +12,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 
 /**
  * Places that are remembered and written back, in one tick, wholly or not at all. Two ways lead there:
@@ -206,10 +206,9 @@ public final class AreaHistory {
 
 	/**
 	 * Tells that a creature or thing went on as another one with an id of its own, so that a place that goes back does not
-	 * put the old one beside the new one, and has the old one back when the new one has died. What the game itself turns
-	 * into something else, and whatever posts {@link LivingConversionEvent.Post}, is known without this. It is for an
-	 * ability that keeps the whole old body for its way back: on that event others empty the old body, and fate repeats the
-	 * change without what the ability has kept.
+	 * put the old one beside the new one, and has the old one back when the new one has died. Every turn that {@link
+	 * CreatureTurnedEvent} tells of is known without this. It is for an ability that keeps the whole old body for its way
+	 * back: on that event others empty the old body, and fate repeats the change without what the ability has kept.
 	 *
 	 * @param from in its level still, or just taken out of it
 	 * @param into whether it is in its level yet does not matter

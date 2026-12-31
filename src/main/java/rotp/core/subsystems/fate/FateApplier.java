@@ -387,7 +387,7 @@ final class FateApplier {
 
 	// ---- creatures
 
-	// as the game converts a creature: its place, name and what it wears and holds go over, nothing else
+	// as the game converts a creature: its place, name, what it wears and holds and its Stand go over, nothing else
 	@Nullable
 	@SuppressWarnings("unchecked")
 	private static Mob convert(LivingEntity subject, CompoundTag payload) {

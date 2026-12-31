@@ -785,6 +785,10 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		sampleAll(session -> session.entityLeft(entity));
 	}
 
+	public void turned(Entity from, Entity into) {
+		sampleAll(session -> session.turned(from, into));
+	}
+
 	public void chunkEntered(Entity entity) {
 		sampleAll(session -> session.chunkEntered(entity));
 	}

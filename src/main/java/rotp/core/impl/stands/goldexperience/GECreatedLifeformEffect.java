@@ -409,7 +409,23 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
                 return found;
             }
         }
+        for (ServerLevel candidate : server.getAllLevels()) {
+            Entity found = findFormerTarget(candidate);
+            if (found != null) {
+                return found;
+            }
+        }
         return null;
+    }
+
+    // a struck pig is the same lifeform as a zombified piglin, and turns back into the same source
+    @Override
+    public void onTargetTurned(LivingEntity into) {
+        super.onTargetTurned(into);
+        if (getTarget() == into) {
+            remember(into);
+            index();
+        }
     }
 
     private void remember(@Nullable Entity target) {

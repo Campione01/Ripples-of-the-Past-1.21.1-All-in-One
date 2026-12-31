@@ -1244,7 +1244,10 @@ public final class FateLedgerGameTests {
 		ServerLevel level = scene.level;
 		scene.floor(2);
 		Cow attacker = cow(helper, 2, 2);
-		UUID pigId = pig(helper, 3, 3).getUUID();
+		Pig user = pig(helper, 3, 3);
+		UUID pigId = user.getUUID();
+		StandType theWorld = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("the_world"));
+		PowerClass.STAND.attachGet(user).setStand(theWorld);
 		WholeWorldSession session = scene.open("fate_conversion");
 		LedgerRecording[] recording = new LedgerRecording[1];
 		LedgerSession[] fate = new LedgerSession[1];
@@ -1276,6 +1279,9 @@ public final class FateLedgerGameTests {
 					&& nodes(ledger, becameThen[0], FateKinds.INJURY).size() == 1 && healthThen[0] < 20.0F,
 					"the conversion is a node that names what the creature became, whose injury is a node of its own: "
 							+ ledger.nodes());
+			helper.assertTrue(nodes(ledger, pigId, FateKinds.STAND_CHANGE).isEmpty()
+					&& nodes(ledger, becameThen[0], FateKinds.STAND_CHANGE).isEmpty(),
+					"its Stand goes on with it, which is neither a loss nor a gain: " + ledger.nodes());
 			WorldHistory.runAtSafePoint(scene.server, () -> {
 				RewindTransaction rewind = session.prepareRewind(RewindRequest.EVERYTHING);
 				if (!rewind.run()) {
@@ -1293,6 +1299,8 @@ public final class FateLedgerGameTests {
 				List<ZombifiedPiglin> now = level.getEntitiesOfClass(ZombifiedPiglin.class, new AABB(scene.at(2, 2, 2)).inflate(6.0));
 				helper.assertTrue(level.getEntity(pigId) == null && now.size() == 1 && !now.get(0).getUUID().equals(becameThen[0]),
 						"at its moment the pig is converted again, into a new creature: " + now);
+				helper.assertTrue(StandPower.getOptional(now.get(0)).map(StandPower::getPowerType).orElse(null) == theWorld,
+						"and the pig's Stand is that one's");
 				helper.assertTrue(now.get(0).getHealth() == healthThen[0] && fate[0].summary().applied() == 2,
 						"and what befell the creature it became then befalls this one: " + now.get(0).getHealth() + " for "
 								+ healthThen[0] + ", " + fate[0].summary());

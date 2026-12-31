@@ -12,6 +12,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import rotp.core.core.JojoMod;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
@@ -44,6 +46,12 @@ public final class StandPowerTransitions {
 					null);
 	// the core Stand Disc's context source (ModItems.STAND_DISC id)
 	private static final ResourceLocation STAND_DISC_SOURCE = JojoMod.resLoc("stand_disc");
+	/**
+	 * The source a {@link MutationVeto} is asked with before a creature that turned into another one ({@link
+	 * rotp.core.api.creature.CreatureTurnedEvent}) goes on with its Stand: as an insertion for the new body. A veto leaves
+	 * that body without it, and the Stand goes with the old one.
+	 */
+	public static final ResourceLocation TURNING_SOURCE = JojoMod.resLoc("creature_turning");
 	private static final Map<ResourceLocation, TransitionVeto> VETOES =
 			new LinkedHashMap<>();
 	private static final Map<ResourceLocation, MutationVeto>
@@ -601,6 +609,13 @@ public final class StandPowerTransitions {
 			}
 		}
 		return null;
+	}
+
+	/** Whether the body a creature turned into may not have its Stand. A veto that fails does not cost it the Stand. */
+	@ApiStatus.Internal
+	public static boolean isTurningRefused(StandPower body, StandInstance stand) {
+		return evaluateMutationVetoes(new MutationQuery(MutationOperation.INSERT,
+				new TransitionContext(TURNING_SOURCE, null), body.getUser(), Optional.empty(), stand)) == Status.VETOED;
 	}
 
 	@Nullable

@@ -224,6 +224,7 @@
 	"creature.TargetingConditionsBondMixin",
 	"creature.CreatureHidingPickabilityMixin",
 	"creature.EntityIsAlliedToBondMixin",
+	"creature.MobTurningMixin",
 	"modcompat.MthInitBeforeLithium",
 	"SusBlocksLoot",
 	"enchantment.EnchantmentHelperBookFilterMixin",

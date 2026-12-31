@@ -316,7 +316,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		if (giveBack.origins != null) {
 			request = request.leaving(giveBack.origins.beings());
 		}
-		kept = new KeptStands(runtime, session, named, giveBack.origins, giveBack.returned);
+		kept = new KeptStands(runtime, session, named, request.untouched(), giveBack.origins, giveBack.returned);
 		staying.forEach(uuid -> kept.stays(requirePlayer(uuid)));
 		giveBack.placesLeft().forEach(kept::stays);
 		live.values().stream().filter(entity -> request.untouched().contains(entity.getUUID())
