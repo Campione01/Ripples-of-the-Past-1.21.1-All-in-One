@@ -155,6 +155,7 @@ Pitfalls:
 - An entity that differs is taken out and made again from its data. A reference to the old object leads nowhere; keep its UUID.
 - State in memory that has to agree with the world needs a `HistoryParticipant`; saved data and attachments need none.
 - Terrain generated after the mark stays.
+- A creature that has turned since the mark has two ids and is one: if its body stays as it is, nobody comes back under the old id (`EntityLedger.turned`, `WholeWorldRewind.leavingTheTurnedWhole`).
 - Before a surviving mark, the history of moves cannot follow items transformed by a furnace, crafter or another mod's machine.
 - It also misses earlier moves by hopper minecarts under chests, through other mods' pipes or in unloaded chunks. In either case a zero across another rewind can duplicate items.
 - A block set back the usual way drops its contents a second time. Use `SilentBlocks`, wake the surroundings afterwards, and tell the accounts of items with `WorldHistory.tellWritten` what was filled; otherwise what is taken out later counts as gone.
@@ -172,6 +173,7 @@ Pitfalls:
 
 ## Creatures, steering and souls ("subsystems", "api/creature", "api/control", "api/soul")
 - `CreatureBonds`: whose creature it is and whom it leaves alone. `CreatureOrders`, `CommanderProfile`, `CoreOrders`: orders. `FollowerMenu`, `FollowerSettings`, `CreatureBackpack`: the follower's panel.
+- `CreatureTurning`: a creature that turns into another kind hands its Stand over, by `Mob.convertTo` or by the event of those that make the new body by hand. `CreatureTurnedEvent` ("api/creature") comes once after it, also where a mod posts no event of the game's: whatever an add-on keeps by a creature's UUID follows there. A `MutationVeto` for `StandPowerTransitions.TURNING_SOURCE` says no for a body.
 - `MobControl`: one controller at a time for target, movement and look of a mob.
 - `PlayerSteering`, `SteeredPlayer`, `SteeredMob`: another mind in a body. `PlayerVessels`, `PlayerForms`: a player bound to another body, or looking like one.
 - `ServerPlayerLivingWrapper` and `RemoteClientPlayerLivingWrapper` borrow the body's attributes through `WrapperAttributeMap`. Each wrapper keeps its own player defaults for attributes the body lacks.
@@ -182,6 +184,7 @@ Saved: "creature_orders", "creature_commander", "follower_settings", "creature_b
 
 Pitfalls:
 - `CreatureBonds` answers on the server only; on a client every creature is unbonded.
+- A Stand effect follows its target into a new body and finds the old one again after a rewind. One that belongs to the old body alone overrides `StandEffectInstance.onTargetTurned`.
 - The server cannot push a steered player: their client reports the place. `PlayerSteering` sends the wish to that client.
 - The borrowed player exists for one click. Whatever remembers them (a tamed animal, a bed, a lead) has to be given to the one behind them. A mob also lacks attributes of a player, such as the reach of a hand; asking for one ended the server once.
 - A listener that removes another entity while a chunk is let go changes the list being walked: `EntitySectionWalkCopy` walks a copy.

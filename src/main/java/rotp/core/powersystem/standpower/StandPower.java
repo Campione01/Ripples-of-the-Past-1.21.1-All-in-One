@@ -1538,6 +1538,65 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		}
 	}
 
+	/** Whether the user has a Stand, or has grown with one that is elsewhere now. */
+	@ApiStatus.Internal
+	public boolean hasAnythingToHandOver() {
+		return standInstance.isPresent() || !powerData.isEmpty() || userStandAwakeningState.hadStandBefore
+				|| !userStandEffects.getEffects().isEmpty();
+	}
+
+	/**
+	 * Server: hands all of this power over to the one of the body its user, a creature, goes on as. The Stand is called
+	 * back first; then nothing is left here. It is no loss and no grant: nobody is asked, nothing is trained or announced.
+	 *
+	 * @param into without a Stand
+	 */
+	@ApiStatus.Internal
+	public void handOver(StandPower into) {
+		if (into.standInstance.isPresent()) {
+			throw new IllegalStateException(into.user + " has a Stand of its own");
+		}
+		interruptHeldInputs();
+		StandType standType = getPowerType();
+		if (standType != null) {
+			standType.forceUnsummon(user, this);
+		}
+
+		into.standInstance = standInstance;
+		into.powerData = powerData;
+		into.staminaLerp = staminaLerp;
+		into.staminaAddNextTick = staminaAddNextTick;
+		into.leapCooldown = leapCooldown;
+		into.abilityCooldowns.clear();
+		into.abilityCooldowns.putAll(abilityCooldowns);
+		into.abilityFatigue.copyFrom(abilityFatigue);
+		into.resolveCounter = resolveCounter;
+		into.userStandEffects.transferFrom(userStandEffects, into);
+		into.userStandAwakeningState = userStandAwakeningState;
+		into.healingDamageFromArrow = healingDamageFromArrow;
+		into.skippedProgression = skippedProgression;
+		staminaAddNextTick = 0;
+		clearClonedStandData(this, false);
+
+		into.onHandedOver();
+		if (user instanceof Mob mob) {
+			onMobStandChanged(mob, false);
+		}
+	}
+
+	private void onHandedOver() {
+		onSetPowerType(null, getPowerType(), false);
+		cachedMovesThisTick = false;
+		applyStandStatsToUser();
+		if (user instanceof Mob mob) {
+			onMobStandChanged(mob, hasPower());
+		}
+		// a body that is not in its level yet has no watchers: whoever comes to see it is told then
+		if (user.level() instanceof ServerLevel level) {
+			level.getChunkSource().chunkMap.getPlayersWatching(user).forEach(this::syncToTracking);
+		}
+	}
+
 	private void clearClonedStandData(StandPower newEntityData, boolean keepProgression) {
 		newEntityData.standInstance = Optional.empty();
 		newEntityData.summonedStand = null;

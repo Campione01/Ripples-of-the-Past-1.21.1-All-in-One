@@ -87,6 +87,8 @@ public final class EntityLedger {
 	public final Set<UUID> created = new HashSet<>();
 	/** In {@link #marked} and destroyed since. */
 	public final Set<UUID> destroyed = new HashSet<>();
+	/** By the id it goes on with, the one in {@link #marked} that a creature turned into another kind had then. */
+	public final Map<UUID, UUID> turned = new HashMap<>();
 	/**
 	 * In {@link #marked} and gone out of sight with an unloaded chunk. Keep its stored copy if it matched
 	 * the mark or is an item proof against Stands itself.
@@ -110,6 +112,7 @@ public final class EntityLedger {
 		marked.clear();
 		created.clear();
 		destroyed.clear();
+		turned.clear();
 		storedAsMarked.clear();
 		lastPlace.clear();
 		displaced.clear();

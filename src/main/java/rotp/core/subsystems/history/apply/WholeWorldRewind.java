@@ -304,6 +304,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			held.put(level.dimension(), HeldByTimeStop.of(level, image.gameTime, WHOLE_LEVEL,
 					stopper -> TimeImmunities.exemptFromRewind(stopper, image.gameTime, rewinder)));
 		}
+		request = leavingTheTurnedWhole(live, held);
 		Set<UUID> staying = new HashSet<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			HeldByTimeStop ofLevel = held.get(player.level().dimension());
@@ -315,8 +316,9 @@ public final class WholeWorldRewind implements RewindTransaction {
 		giveBack = new GiveBack(runtime, session, request, rewinder, staying, live, named);
 		if (giveBack.origins != null) {
 			request = request.leaving(giveBack.origins.beings());
+			request = leavingTheTurnedWhole(live, held);
 		}
-		kept = new KeptStands(runtime, session, named, giveBack.origins, giveBack.returned);
+		kept = new KeptStands(runtime, session, named, request.untouched(), giveBack.origins, giveBack.returned);
 		staying.forEach(uuid -> kept.stays(requirePlayer(uuid)));
 		giveBack.placesLeft().forEach(kept::stays);
 		live.values().stream().filter(entity -> request.untouched().contains(entity.getUUID())
@@ -372,6 +374,24 @@ public final class WholeWorldRewind implements RewindTransaction {
 		if (!session.ofSquare()) {
 			worldData = WorldDataWork.stage(session, server);
 		}
+	}
+
+	/**
+	 * A creature that has turned since the mark is one and the same: if it stays as it is now, it does not come back as what
+	 * it was beside that, and if it does not come back, it is not taken away either.
+	 */
+	private RewindRequest leavingTheTurnedWhole(Map<UUID, Entity> live, Map<ResourceKey<Level>, HeldByTimeStop> held) {
+		Set<UUID> untouched = request.untouched();
+		Set<UUID> whole = new HashSet<>();
+		session.ledger.turned.forEach((body, atMark) -> {
+			Entity now = live.get(body);
+			if (session.ledger.created.contains(body) && (untouched.contains(body) || untouched.contains(atMark)
+					|| now != null && EntityWork.isHeld(held, now))) {
+				whole.add(body);
+				whole.add(atMark);
+			}
+		});
+		return untouched.containsAll(whole) ? request : request.leaving(whole.toArray(UUID[]::new));
 	}
 
 	/**

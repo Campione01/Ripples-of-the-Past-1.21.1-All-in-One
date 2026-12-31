@@ -714,6 +714,23 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 	}
 
+	/** A creature goes on as another one: that one is followed as the old one was, and goes back wherever it is by then. */
+	public void turned(Entity from, Entity into) {
+		UUID former = from.getUUID();
+		UUID uuid = into.getUUID();
+		if (!recording() || from instanceof Player || !EntityImages.concerns(into) || former.equals(uuid)
+				|| !ledger.marked.containsKey(former) && !ledger.created.contains(former)) {
+			return;
+		}
+		UUID atMark = ledger.turned.getOrDefault(former, former);
+		if (ledger.marked.containsKey(atMark) && !atMark.equals(uuid) && ledger.turned.put(uuid, atMark) == null) {
+			grow(EntityLedger.BYTES_PER_CREATED);
+		}
+		if (!ledger.marked.containsKey(uuid) && ledger.created.add(uuid)) {
+			grow(EntityLedger.BYTES_PER_CREATED);
+		}
+	}
+
 	public void protectedEntityStored(UUID entity) {
 		if (state == State.OPEN && ledger.marked.containsKey(entity)) {
 			ledger.storedAsMarked.add(entity);
@@ -879,6 +896,9 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	public void settleLedger(Set<UUID> settled, List<Entity> made) {
 		for (UUID uuid : settled) {
 			if (ledger.created.remove(uuid)) {
+				grow(-EntityLedger.BYTES_PER_CREATED);
+			}
+			if (ledger.turned.remove(uuid) != null) {
 				grow(-EntityLedger.BYTES_PER_CREATED);
 			}
 			ledger.destroyed.remove(uuid);

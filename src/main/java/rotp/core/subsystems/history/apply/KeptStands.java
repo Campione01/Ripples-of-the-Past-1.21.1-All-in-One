@@ -77,6 +77,7 @@ final class KeptStands {
 	private final HolderLookup.Provider registries;
 	/** Whom the caller named, without those added since: who was never in the square, or is proof against the rewind. */
 	private final Set<UUID> named;
+	private final Set<UUID> untouched;
 	/** The record of all discs as it is before the rewind, and as it was at the mark. Under a square the first moves on. */
 	private final StandHolders recordNow;
 	private final Supplier<StandHolders> recordThen = Suppliers.memoize(this::recordAtTheMark);
@@ -98,8 +99,10 @@ final class KeptStands {
 	/** The discs of the mark that were used since and come back with nobody. */
 	private final Map<UUID, ResourceLocation> usedUp = new HashMap<>();
 
-	KeptStands(HistoryRuntime runtime, WholeWorldSessionImpl session, Set<UUID> named, @Nullable Origins origins,
-			@Nullable ReturnedItems returned) {
+	/** @param untouched all who neither go back nor come back */
+	KeptStands(HistoryRuntime runtime, WholeWorldSessionImpl session, Set<UUID> named, Set<UUID> untouched,
+			@Nullable Origins origins, @Nullable ReturnedItems returned) {
+		this.untouched = untouched;
 		this.returned = returned;
 		this.origins = origins;
 		this.session = session;
@@ -126,6 +129,11 @@ final class KeptStands {
 	void stays(Entity entity) {
 		UUID uuid = entity.getUUID();
 		EntityImage marked = (entity instanceof ServerPlayer ? session.players : session.ledger.marked).get(uuid);
+		UUID atMark = session.ledger.turned.get(uuid);
+		if (marked == null && atMark != null && untouched.contains(atMark)) {
+			// a creature that has turned since and is not there twice had its Stand all along
+			marked = session.ledger.marked.get(atMark);
+		}
 		CompoundTag now = dataOf(entity);
 		TagBytes then = marked != null ? marked.data() : null;
 		Map<ResourceLocation, Integer> more = new HashMap<>();

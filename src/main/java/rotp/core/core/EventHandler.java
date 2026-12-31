@@ -321,6 +321,16 @@ public class EventHandler {
 		}
 	}
 
+	/**
+	 * A creature that may have died goes on as another one with its Stand: the disc of its death is not to come any more,
+	 * and one that lies there already is taken back.
+	 *
+	 * @return false if somebody or something has that disc by now, and the Stand with it
+	 */
+	public static boolean takeDeathDiscBack(LivingEntity creature) {
+		return DEATH_DISCS.remove(creature) != null || StandDiscItem.takeBackFromGround(creature);
+	}
+
 	private static void issueDeathDisc(LivingEntity dead, StandInstance stand) {
 		ItemStack disc = StandDiscItem.withStand(stand);
 		StandDiscItem.markPutOut(dead, disc);

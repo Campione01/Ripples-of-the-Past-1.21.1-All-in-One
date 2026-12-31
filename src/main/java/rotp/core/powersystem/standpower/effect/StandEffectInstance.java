@@ -1,5 +1,7 @@
 package rotp.core.powersystem.standpower.effect;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,7 +24,9 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -32,11 +36,14 @@ import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public abstract class StandEffectInstance extends EntityCustomEffect {
+	private static final String FORMER_TARGETS = "FormerTargets";
 	protected StandPower userPower;
 
 	private Entity target;
 	private LivingEntity targetLiving;
 	private UUID targetUUID;
+	/** The ids under which the target was another creature, before it turned or after that. */
+	private final List<UUID> formerTargets = new ArrayList<>();
 	private int targetNetworkId = -1;
 	
 	public boolean removeOnStandChanged = true;
@@ -229,7 +236,7 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 			if (!level.isClientSide()) {
 				if (targetUUID != null) {
 					Entity entity = ((ServerLevel) level).getEntity(targetUUID);
-					setTargetEntity(entity);
+					setTargetEntity(entity != null ? entity : findFormerTarget((ServerLevel) level));
 				}
 			}
 			else if (targetNetworkId > -1) {
@@ -250,7 +257,32 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 
 	protected final void clearTarget() {
 		targetUUID = null;
+		formerTargets.clear();
 		setTargetEntity(null);
+	}
+
+	/**
+	 * Its target goes on as another creature ({@link rotp.core.api.creature.CreatureTurnedEvent}): by default the effect
+	 * goes on with it, as in 1.16. Server side.
+	 */
+	public void onTargetTurned(LivingEntity into) {
+		UUID former = targetUUID;
+		setTargetEntity(into);
+		if (target == into && former != null && !formerTargets.contains(former)) {
+			formerTargets.add(former);
+		}
+	}
+
+	/** Its target under another id that it has had, if that one is in the level: the turn was taken back. Changes nothing. */
+	@Nullable
+	protected final Entity findFormerTarget(ServerLevel level) {
+		for (UUID former : formerTargets) {
+			Entity entity = level.getEntity(former);
+			if (entity != null && entity.isAlive()) {
+				return entity;
+			}
+		}
+		return null;
 	}
 
 	public void setTargetEntity(Entity target) {
@@ -263,7 +295,12 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 			}
 			this.target = target;
 			if (target != null) {
+				UUID previous = targetUUID;
 				this.targetUUID = target.getUUID();
+				if (formerTargets.remove(targetUUID) && previous != null) {
+					// the rewind that took the turn back can be taken back too
+					formerTargets.add(previous);
+				}
 			}
 			if (target instanceof LivingEntity newTargetLiving) {
 				StandEffectsTarget targetEffects = StandEffectsTarget.getList(newTargetLiving);
@@ -354,12 +391,19 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 		if (targetUUID != null) {
 			nbt.putUUID("Target", targetUUID);
 		}
+		if (!formerTargets.isEmpty()) {
+			nbt.put(FORMER_TARGETS, UUIDUtil.CODEC.listOf().encodeStart(NbtOps.INSTANCE, formerTargets).getOrThrow());
+		}
 	}
 
 	@Override
 	protected void readAdditionalSaveData(CompoundTag nbt) {
 		if (nbt.hasUUID("Target")) {
 			this.targetUUID = nbt.getUUID("Target");
+		}
+		formerTargets.clear();
+		if (nbt.contains(FORMER_TARGETS)) {
+			UUIDUtil.CODEC.listOf().parse(NbtOps.INSTANCE, nbt.get(FORMER_TARGETS)).result().ifPresent(formerTargets::addAll);
 		}
 	}
 }

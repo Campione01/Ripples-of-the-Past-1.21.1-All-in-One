@@ -195,6 +195,10 @@ public class HierophantPuppetEffect extends StandEffectInstance implements Synce
 		return reins != null ? reins.findReasonToEnd() : null;
 	}
 
+	/** Hierophant Green is in the old body, and out of it when that one goes. */
+	@Override
+	public void onTargetTurned(LivingEntity into) {}
+
 	/** Its user calls it out of the body, unharmed or tearing its way out. */
 	void comeOut(boolean tearing) {
 		if (!isStopped()) {
