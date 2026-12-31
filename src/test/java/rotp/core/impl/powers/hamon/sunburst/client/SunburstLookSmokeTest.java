@@ -161,8 +161,8 @@ public final class SunburstLookSmokeTest {
 	 * their cut edge no bright line round a dark piece; the break keeps its red. By day they are the place's to light.
 	 */
 	private static void light(SunburstPlan plan) {
-		// the green of the outside's palest, on its darkest side
-		float bleached = SunburstPieces.SHADED * (0xE2 / 255.0F);
+		// the green of the outside's palest pixel
+		float bleached = 0xE2 / 255.0F;
 		for (float ticks : new float[] { 6.0F, 12.0F, 17.0F }) {
 			Corners[] night = fly(plan, ticks, 1.0F);
 			check(night[0].most(corner -> true, Corner::blockLight) <= 14 * 16, "a piece is a lamp for a shader pack");
@@ -175,8 +175,20 @@ public final class SunburstLookSmokeTest {
 			if (outsideLit) {
 				float outside = night[1].least(corner -> !corner.isInside(), corner -> corner.rgba[3]);
 				check(outside > 0.6F, "the outside has " + outside + " of the burst's light at " + ticks);
-				float rim = night[1].most(Corner::isRim, corner -> corner.rgba[1]);
-				check(rim < 1.6F * bleached * outside, "the cut edge is " + rim / (bleached * outside) + " times as bright as the outside at " + ticks);
+				// in the stills without a pack the outside has 0.32 to 0.90 of its pale colour at the sixth tick
+				float darkest = night[1].least(corner -> !corner.isInside(), corner -> corner.rgba[1] / corner.rgba[3]);
+				float brightest = night[1].most(corner -> !corner.isInside(), corner -> corner.rgba[1] / corner.rgba[3]);
+				check(darkest > 0.3F && darkest < 0.5F && brightest > 0.8F && brightest < 0.95F, "the outside is lit from " + darkest + " to " + brightest);
+				float beside = 0.0F;
+				for (Corner corner : night[1].all) {
+					if (!corner.isInside()) {
+						beside = corner.rgba[1];
+					}
+					else if (corner.isRim()) {
+						check(corner.rgba[1] < 1.7F * bleached * beside, "the cut edge is " + corner.rgba[1] / (bleached * beside)
+								+ " times as bright as the outside beside it at " + ticks);
+					}
+				}
 			}
 		}
 		check(fly(plan, 6.0F, 0.0F)[1].all.stream().allMatch(Corner::isInside), "the burst's light is seen on the outside by day");
