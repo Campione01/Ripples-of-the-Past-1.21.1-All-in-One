@@ -100,7 +100,13 @@ public final class ControllerSoul {
 		}
 		boolean canSkip = soulOnCamera != null && soulOnCamera.getLifeSpan() > 0
 				&& JojoModConfig.getCommonConfigInstance(true).soulAscensionSkip.get();
-		if (STATE.asksToSkip(canSkip, mc.options.keyJump.isDown(), mc.screen != null || mc.getOverlay() != null)) {
+		boolean jumpClicked = false;
+		// a tap between two ticks; vanilla never takes this key's clicks, so those of the whole life are there at first
+		while (canSkip && mc.options.keyJump.consumeClick()) {
+			jumpClicked = true;
+		}
+		if (STATE.asksToSkip(canSkip, mc.options.keyJump.isDown(), jumpClicked,
+				mc.screen != null || mc.getOverlay() != null)) {
 			PacketDistributor.sendToServer(new ClRemovePlayerSoulEntityPacket(soulOnCamera.getId()));
 		}
 		mc.player.deathTime = STATE.keptDeathTime(playerDead, mc.player.deathTime);

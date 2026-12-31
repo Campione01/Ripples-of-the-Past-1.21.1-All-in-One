@@ -2347,6 +2347,7 @@
   "jojo.config.soulAscension": "영혼 승천",
   "jojo.config.soulAscension.tooltip": "각오를 지닌 스탠드 유저가 사망하면 영혼이 되어 승천합니다.",
   "jojo.config.soulAscensionSkip": "영혼 승천 건너뛰기 허용",
+  "jojo.config.soulAscensionSkip.tooltip": "켜져 있으면 영혼 승천 중 점프 키를 눌러 일찍 부활할 수 있고, 영혼은 사망한 곳에서 끝까지 승천합니다.",
   "jojo.config.standAbilityFatigueOverrides": "무쿨다운 피로도 개별 설정",
   "jojo.config.standAbilityFatigueOverrides.tooltip": "한 줄에 능력 하나씩 입력해 재사용 대기시간 없음 상태의 피로도를 정합니다.",
   "jojo.config.saveDestroyedBlocks": "복원 가능 블록 저장",

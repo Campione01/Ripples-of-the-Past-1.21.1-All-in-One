@@ -887,7 +887,7 @@ public class JojoModConfig {
 					.define("soulAscension", true), true);
 			soulAscensionSkip = ConfigValue.fromSpec(
 					builder.translation("jojo.config.soulAscensionSkip")
-					.define("soulAscensionSkip", false), false);
+					.define("soulAscensionSkip", true), true);
 			// server-side only: the fatigue of the no-cooldown mode is the server's
 			standAbilityFatigueOverrides = ConfigValue.fromSpec(
 					builder.comment("Hand-set fatigue of Stand abilities in a player's no-cooldown mode, by Stand id and ability name.",
@@ -1021,7 +1021,7 @@ public class JojoModConfig {
 			vampirismCuringDuration = ConfigValue.synced(48000);
 			standStamina = ConfigValue.synced(true);
 			soulAscension = ConfigValue.synced(true);
-			soulAscensionSkip = ConfigValue.synced(false);
+			soulAscensionSkip = ConfigValue.synced(true);
 			saveDestroyedBlocks = ConfigValue.synced(false);
 			endermenBeyondTimeSpace = ConfigValue.synced(true);
 			plantSpread = ConfigValue.synced(true);

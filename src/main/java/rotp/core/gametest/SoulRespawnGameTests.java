@@ -55,7 +55,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 /**
  * A dead Stand user respawns only once their soul's ascension is over (owner, 12-22): the server refuses the request,
  * whoever's button sent it, tells the client that the soul still rises, and takes the next one after the soul's end.
- * No skip unless the server allows it (SoulSkipGameTests). Whatever ends or stops a soul also lets its player respawn.
+ * Who skips is SoulSkipGameTests'. Whatever ends or stops a soul also lets its player respawn.
  * Requests go through the vanilla handler. Each test has a batch of its own: the scene clears a place wider than its cell.
  */
 @GameTestHolder(JojoMod.MOD_ID)

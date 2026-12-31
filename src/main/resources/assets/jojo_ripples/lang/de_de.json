@@ -2347,6 +2347,7 @@
   "jojo.config.soulAscension": "Seelenaufstieg",
   "jojo.config.soulAscension.tooltip": "Sterbende Stand-Nutzer mit Entschlossenheit steigen als Seele auf.",
   "jojo.config.soulAscensionSkip": "Seelenaufstieg überspringbar",
+  "jojo.config.soulAscensionSkip.tooltip": "Springen während des Seelenaufstiegs belebt dich vorzeitig wieder; die Seele steigt am Todesort zu Ende auf.",
   "jojo.config.standAbilityFatigueOverrides": "Ermüdungs-Ausnahmen (ohne Abklingzeit)",
   "jojo.config.standAbilityFatigueOverrides.tooltip": "Eine Fähigkeit pro Zeile; legt Ermüdung ohne Abklingzeit fest.",
   "jojo.config.saveDestroyedBlocks": "Reparierbare Blöcke speichern",

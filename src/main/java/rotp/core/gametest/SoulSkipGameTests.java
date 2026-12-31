@@ -31,6 +31,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -46,10 +47,11 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * The skip of the ascension, where the server allows it (the owner, 12-30; off by default): the dead player goes on at
+ * The skip of the ascension (the owner, 12-30), unless the server's owner has switched it off: the dead player goes on at
  * once, and their soul rises on where they died, to the end of its life, for everybody else. It is nobody's any more:
  * nothing it does or that is done to it reaches the player who lives again, who has the entity id of before. Asked for
- * and respawned as a client does, through the packets' handlers. Batches of their own, as SoulRespawnGameTests.
+ * and respawned as a client does, through the packets' handlers; which jump asks is SoulClientFlowSmokeTest's. Batches of
+ * their own, as SoulRespawnGameTests.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -64,11 +66,10 @@ public final class SoulSkipGameTests {
 	private SoulSkipGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = "soul_skip_off")
-	public static void unlessTheServerAllowsItASkipChangesNothing(GameTestHelper helper) {
+	public static void whereItIsSwitchedOffASkipChangesNothing(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
-		helper.assertTrue(!JojoModConfig.getCommonConfigInstance(false).soulAscensionSkip.get(),
-				"A server that says nothing allows the skip");
+		switchOff(scene);
 		Dead dead = new Dead(scene, 1.5D, 1.5D);
 		helper.runAfterDelay(1, dead::dies);
 		helper.runAfterDelay(SKIPPED_AT, () -> {
@@ -91,21 +92,28 @@ public final class SoulSkipGameTests {
 	public static void theClientHearsWhetherASkipIsAllowed(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.afterTest(JojoModConfig::resetSyncedConfig);
-		allowSkips(scene);
+		JojoModConfig.resetSyncedConfig();
+		helper.assertTrue(JojoModConfig.getCommonConfigInstance(false).soulAscensionSkip.get()
+				&& JojoModConfig.getCommonConfigInstance(true).soulAscensionSkip.get(),
+				"The skip is not on by default, on the server and for a client that has heard nothing");
+		ModConfigSpec.ConfigValue<Boolean> setting = switchOff(scene);
+		helper.assertTrue(!clientHears(helper), "The client did not hear that the skip is off");
+		setting.set(true);
+		helper.assertTrue(clientHears(helper), "The client did not hear that the skip is on");
+		helper.succeed();
+	}
+
+	private static boolean clientHears(GameTestHelper helper) {
 		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
 		try {
-			JojoModConfig.resetSyncedConfig();
-			helper.assertTrue(!JojoModConfig.getCommonConfigInstance(true).soulAscensionSkip.get(),
-					"A client that has not heard of the setting shows the skip");
 			new JojoModConfig.Common.SyncedValues(JojoModConfig.getCommonConfigInstance(false)).writeToBuf(buf);
 			JojoModConfig.applySyncedConfig(new JojoModConfig.Common.SyncedValues(buf));
-			helper.assertTrue(JojoModConfig.getCommonConfigInstance(true).soulAscensionSkip.get() && buf.readableBytes() == 0,
-					"The setting did not reach the client");
+			helper.assertTrue(buf.readableBytes() == 0, "The client left " + buf.readableBytes() + " bytes of the settings");
+			return JojoModConfig.getCommonConfigInstance(true).soulAscensionSkip.get();
 		}
 		finally {
 			buf.release();
 		}
-		helper.succeed();
 	}
 
 	/** @param goesOn what the player does right after the skip; gives what went wrong, or null */
@@ -115,7 +123,6 @@ public final class SoulSkipGameTests {
 	public static void whoSkipsGoesOnAtOnceAndTheSoulLivesItsWholeLife(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
-		allowSkips(scene);
 		ServerPlayer watcher = scene.player(2.5D, 2.0D, 4.5D);
 		List<Way> ways = List.of(
 				new Way("respawns and comes back to the place", dead -> {
@@ -270,7 +277,6 @@ public final class SoulSkipGameTests {
 	public static void aSkipIsForTheOwnSoulAndCountsOnce(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
-		allowSkips(scene);
 		Dead asking = new Dead(scene, 0.5D, 0.5D);
 		Dead other = new Dead(scene, 4.5D, 0.5D);
 		Dead spectator = new Dead(scene, 4.5D, 4.5D);
@@ -318,14 +324,10 @@ public final class SoulSkipGameTests {
 	public static void theSoulGivesToOthersAsBeforeAndNothingToItsPlayer(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
-		allowSkips(scene);
 		Dead dead = new Dead(scene, 1.5D, 1.5D);
 		ServerPlayer friend = scene.player(1.5D, 2.0D, 4.5D);
 		StandPower friends = stand(friend, true);
-		// the scene's players all have one name, by which a team knows its members
-		PlayerTeam team = scene.level.getScoreboard().addPlayerTeam("soul_skip_" + UUID.randomUUID().toString().substring(0, 6));
-		scene.afterTest(() -> scene.level.getScoreboard().removePlayerTeam(team));
-		scene.level.getScoreboard().addPlayerToTeam(friend.getScoreboardName(), team);
+		inOneTeam(scene, friend);
 		helper.runAfterDelay(1, dead::dies);
 		helper.runAfterDelay(SKIPPED_AT, () -> {
 			SoulEntity soul = dead.soul();
@@ -333,14 +335,9 @@ public final class SoulSkipGameTests {
 			// a yaw of -90 looks to +x
 			new ClSoulRotationPacket.Handler(JojoMod.resLoc("clsoulrot")).handle(
 					new ClSoulRotationPacket(soul.getId(), -90.0F, 0.0F), SoulRespawnGameTests.from(dead.player));
-			asks(dead.player, soul.getId());
-			helper.assertTrue(dead.respawns(), "The player was refused the respawn after their skip");
-			dead.player.setGameMode(GameType.SURVIVAL);
-			dead.player.setNoGravity(true);
+			StandPower own = livesAgainBeside(dead, soul, true);
 			dead.player.teleportTo(scene.level, soul.getX() + 2.0D, soul.getY(), soul.getZ(), 0.0F, 0.0F);
-			StandPower own = stand(dead.player, true);
-			helper.assertTrue(dead.player.isAlliedTo(friend) && dead.player.isAlliedTo(dead.player),
-					"Fixture: the players are not in one team");
+			helper.assertTrue(dead.player.isAlliedTo(friend), "Fixture: the players are not in one team");
 			float friendsBefore = friends.getResolveCounter().getResolveValue();
 			float ownBefore = own.getResolveCounter().getResolveValue();
 			helper.runAfterDelay(10, () -> {
@@ -359,23 +356,56 @@ public final class SoulSkipGameTests {
 		});
 	}
 
+	/** Whoever skipped comes back and stands beside their own soul as it ends: nothing of that end is theirs. */
+	@GameTest(template = "empty", timeoutTicks = LIFE + 40, batch = "soul_skip_beside")
+	public static void whoLivesBesideTheirSoulLivesOnAsItEnds(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Dead dead = new Dead(scene, 1.5D, 1.5D);
+		inOneTeam(scene, dead.player);
+		helper.runAfterDelay(1, dead::dies);
+		helper.runAfterDelay(SKIPPED_AT, () -> {
+			SoulEntity soul = dead.soul();
+			helper.assertTrue(soul != null, "Fixture: no soul rose");
+			StandPower own = livesAgainBeside(dead, soul, true);
+			ServerPlayer living = dead.player;
+			float health = living.getHealth();
+			float resolve = own.getResolveCounter().getResolveValue();
+			int mark = scene.sentToPlayers.size();
+			// from the next tick on the chunks here are the player's again
+			helper.runAfterDelay(1, () -> {
+				GameTestChunkSending.markSentAround(living);
+				scene.level.getChunkSource().chunkMap.entityMap.get(soul.getId()).updatePlayer(living);
+				GameTestChunkSending.assertTracks(helper, living, soul, "their own soul");
+			});
+			scene.when(soul::isRemoved, LIFE + 5, "the soul's end", () -> helper.runAfterDelay(2, () -> {
+				helper.assertTrue(soul.tickCount >= LIFE, "Fixture: the soul lived " + soul.tickCount + " ticks");
+				helper.assertTrue(dead.scene.online(living.getUUID()) == living && living.isAlive() && !living.isRemoved()
+						&& living.getHealth() >= health, "The end of their soul hurt the player: " + living.getHealth() + " of " + health
+								+ " health, removed " + living.isRemoved());
+				helper.assertTrue(own.getResolveCounter().getResolveValue() <= resolve,
+						"The player had Resolve of their own soul: " + own.getResolveCounter().getResolveValue());
+				List<Packet<?>> ofADeath = sentSince(scene, mark).filter(packet -> packet instanceof ClientboundSetCameraPacket
+						|| packet instanceof ClientboundPlayerCombatKillPacket).toList();
+				helper.assertTrue(ofADeath.isEmpty() && dead.told(mark, SoulRespawnGameTests::noSoul) == 0
+						&& living.getCamera() == living, "The client of a living player heard of their soul's end as of a death: "
+								+ ofADeath);
+				helper.succeed();
+			}));
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 40, batch = "soul_skip_next_death")
 	public static void theNextDeathBesideItHasASoulOfItsOwn(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
-		allowSkips(scene);
 		Dead dead = new Dead(scene, 1.5D, 1.5D);
 		SoulEntity[] first = new SoulEntity[1];
 		helper.runAfterDelay(1, dead::dies);
 		helper.runAfterDelay(SKIPPED_AT, () -> {
 			first[0] = dead.soul();
 			helper.assertTrue(first[0] != null, "Fixture: no soul rose");
-			asks(dead.player, first[0].getId());
-			helper.assertTrue(dead.respawns(), "The player was refused the respawn after their skip");
-			dead.player.setGameMode(GameType.SURVIVAL);
-			dead.player.setNoGravity(true);
-			dead.player.teleportTo(scene.level, first[0].getX(), first[0].getY(), first[0].getZ(), 0.0F, 0.0F);
-			stand(dead.player, false);
+			livesAgainBeside(dead, first[0], false);
 		});
 		helper.runAfterDelay(SKIPPED_AT + 4, dead::dies);
 		helper.runAfterDelay(SKIPPED_AT + 7, () -> {
@@ -391,27 +421,26 @@ public final class SoulSkipGameTests {
 		});
 	}
 
-	/** A rewind to before the death, and the soul's own coming down onto its player: no soul of that death rises on. */
-	@GameTest(template = "empty", timeoutTicks = 40, batch = "soul_skip_taken_back")
-	public static void whatTakesTheDeathBackEndsTheSoul(GameTestHelper helper) {
+	/** A rewind to before the death: what it takes back is the soul's too, where the rewind reaches. */
+	@GameTest(template = "empty", timeoutTicks = 40, batch = "soul_skip_rewound")
+	public static void aRewindOverTheDeathEndsTheSoul(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
-		allowSkips(scene);
 		Dead rewound = new Dead(scene, 0.5D, 0.5D);
-		Dead revived = new Dead(scene, 4.5D, 0.5D);
+		Dead elsewhere = new Dead(scene, 4.5D, 0.5D);
 		Dead waiting = new Dead(scene, 4.5D, 4.5D);
 		long[] before = new long[1];
 		helper.runAfterDelay(1, () -> {
 			before[0] = scene.level.getGameTime() - 1L;
-			List.of(rewound, revived, waiting).forEach(Dead::dies);
+			List.of(rewound, elsewhere, waiting).forEach(Dead::dies);
 		});
 		helper.runAfterDelay(SKIPPED_AT, () -> {
 			SoulEntity ofRewound = rewound.soul();
-			SoulEntity ofRevived = revived.soul();
+			SoulEntity ofElsewhere = elsewhere.soul();
 			SoulEntity ofWaiting = waiting.soul();
-			helper.assertTrue(ofRewound != null && ofRevived != null && ofWaiting != null, "Fixture: a soul did not rise");
+			helper.assertTrue(ofRewound != null && ofElsewhere != null && ofWaiting != null, "Fixture: a soul did not rise");
 			asks(rewound.player, ofRewound.getId());
-			asks(revived.player, ofRevived.getId());
+			asks(elsewhere.player, ofElsewhere.getId());
 			long now = scene.level.getGameTime();
 			RewindAppliedEvent.post(null, scene.level, now, around(ofRewound), SOURCE);
 			RewindAppliedEvent.post(null, scene.level, before[0], around(ofRewound).move(0.0D, 60.0D, 0.0D), SOURCE);
@@ -419,25 +448,59 @@ public final class SoulSkipGameTests {
 			RewindAppliedEvent.post(null, scene.level, before[0], around(ofRewound), SOURCE);
 			RewindAppliedEvent.post(null, scene.level, before[0], around(ofWaiting), SOURCE);
 			helper.assertTrue(ofRewound.isRemoved(), "The soul of a death that was rewound rises on");
-			helper.assertTrue(ofRevived.isAlive() && ofWaiting.isAlive() && !waiting.respawns(),
+			helper.assertTrue(ofElsewhere.isAlive() && ofWaiting.isAlive() && !waiting.respawns(),
 					"A rewind of another place, or of who has not skipped, ended a soul");
+			helper.succeed();
+		});
+	}
 
-			helper.assertTrue(revived.respawns(), "The player was refused the respawn after their skip");
-			revived.player.teleportTo(scene.level, ofRevived.getX(), ofRevived.getY(), ofRevived.getZ(), 0.0F, 0.0F);
-			helper.assertTrue(SoulDescent.begin(revived.player, SOURCE), "Fixture: the soul did not come down");
-			helper.assertTrue(ofRevived.isRemoved() && ofWaiting.isAlive(),
-					"One soul of a player comes down onto them while another still rises");
+	/** Brought back, as The World Over Heaven does: their soul comes down onto them, and no other of theirs rises. */
+	@GameTest(template = "empty", timeoutTicks = 40, batch = "soul_skip_descent")
+	public static void theSoulThatComesDownIsTheOnlyOne(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Dead revived = new Dead(scene, 0.5D, 0.5D);
+		Dead other = new Dead(scene, 4.5D, 0.5D);
+		helper.runAfterDelay(1, () -> List.of(revived, other).forEach(Dead::dies));
+		helper.runAfterDelay(SKIPPED_AT, () -> {
+			SoulEntity soul = revived.soul();
+			SoulEntity others = other.soul();
+			helper.assertTrue(soul != null && others != null, "Fixture: a soul did not rise");
+			asks(other.player, others.getId());
+			livesAgainBeside(revived, soul, false);
+			helper.assertTrue(soul.isAlive() && SoulDescent.begin(revived.player, SOURCE), "Fixture: no soul came down");
+			helper.assertTrue(soul.isRemoved() && others.isAlive(), "A soul of the player rises while theirs comes down: "
+					+ soul.isAlive() + "; the soul of another still rises: " + others.isAlive());
 			SoulDescent.end(revived.player);
 			helper.succeed();
 		});
 	}
 
-	private static void allowSkips(WorldHistoryScene scene) {
+	private static ModConfigSpec.ConfigValue<Boolean> switchOff(WorldHistoryScene scene) {
 		ModConfigSpec.ConfigValue<Boolean> setting = JojoModConfig.COMMON_SPEC.getValues()
 				.get(List.of("Stand settings", "soulAscensionSkip"));
 		boolean before = setting.get();
 		scene.afterTest(() -> setting.set(before));
-		setting.set(true);
+		setting.set(false);
+		return setting;
+	}
+
+	/** The player skips, respawns and comes back, with a Stand, to where their soul rises. */
+	private static StandPower livesAgainBeside(Dead dead, SoulEntity soul, boolean highestResolveLevel) {
+		asks(dead.player, soul.getId());
+		dead.scene.helper.assertTrue(dead.respawns(), "The player was refused the respawn after their skip");
+		dead.player.setGameMode(GameType.SURVIVAL);
+		dead.player.setNoGravity(true);
+		dead.player.teleportTo(dead.scene.level, soul.getX(), soul.getY(), soul.getZ(), 0.0F, 0.0F);
+		return stand(dead.player, highestResolveLevel);
+	}
+
+	// the scene's players all have one name, by which a team knows its members
+	private static void inOneTeam(WorldHistoryScene scene, ServerPlayer player) {
+		PlayerTeam team = scene.level.getScoreboard().addPlayerTeam("soul_skip_" + UUID.randomUUID().toString().substring(0, 6));
+		scene.afterTest(() -> scene.level.getScoreboard().removePlayerTeam(team));
+		scene.level.getScoreboard().addPlayerToTeam(player.getScoreboardName(), team);
+		scene.helper.assertTrue(player.isAlliedTo(player), "Fixture: the player is in no team");
 	}
 
 	/** The client's request, as its jump key sends it. */

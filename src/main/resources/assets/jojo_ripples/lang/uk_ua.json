@@ -2716,6 +2716,7 @@
   "jojo.config.soulAscension": "Піднесення душі",
   "jojo.config.soulAscension.tooltip": "Померлі з Рішучістю власники Стандів підносяться душею.",
   "jojo.config.soulAscensionSkip": "Дозволити пропуск піднесення душі",
+  "jojo.config.soulAscensionSkip.tooltip": "Стрибок під час піднесення душі дає змогу відродитися раніше, а душа завершує піднесення на місці смерті.",
   "jojo.config.standAbilityFatigueOverrides": "Втома без перезарядки: ручні значення",
   "jojo.config.standAbilityFatigueOverrides.tooltip": "Одна здібність у рядку; задає втому без перезарядки.",
   "jojo.config.saveDestroyedBlocks": "Зберігати відновлювані блоки",

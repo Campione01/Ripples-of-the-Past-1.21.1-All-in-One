@@ -2347,6 +2347,7 @@
   "jojo.config.soulAscension": "Ascension de l'âme",
   "jojo.config.soulAscension.tooltip": "Les manieurs morts avec de la Détermination s'élèvent en tant qu'âme.",
   "jojo.config.soulAscensionSkip": "Autoriser à passer l'ascension de l'âme",
+  "jojo.config.soulAscensionSkip.tooltip": "Sauter pendant l'ascension de l'âme permet de réapparaître plus tôt ; l'âme achève son ascension sur le lieu de la mort.",
   "jojo.config.standAbilityFatigueOverrides": "Surcharges de fatigue sans recharge",
   "jojo.config.standAbilityFatigueOverrides.tooltip": "Une capacité par ligne ; règle sa fatigue en mode sans recharge.",
   "jojo.config.saveDestroyedBlocks": "Sauvegarder les blocs restaurables",

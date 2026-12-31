@@ -2347,6 +2347,7 @@
   "jojo.config.soulAscension": "Soul Ascension",
   "jojo.config.soulAscension.tooltip": "Dying Stand users with Resolve rise as a soul.",
   "jojo.config.soulAscensionSkip": "Allow Skipping Soul Ascension",
+  "jojo.config.soulAscensionSkip.tooltip": "When enabled, pressing Jump during Soul Ascension lets you respawn early while the soul finishes rising at the death site.",
   "jojo.config.standAbilityFatigueOverrides": "No-cooldown fatigue overrides",
   "jojo.config.standAbilityFatigueOverrides.tooltip": "One ability a line; sets its no-cooldown fatigue.",
   "jojo.config.saveDestroyedBlocks": "Save restorable blocks",

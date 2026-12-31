@@ -2550,6 +2550,7 @@
   "jojo.config.soulAscension": "靈魂昇天",
   "jojo.config.soulAscension.tooltip": "擁有覺悟的替身使者死亡時，會化為昇天的靈魂。",
   "jojo.config.soulAscensionSkip": "允許跳過靈魂昇天",
+  "jojo.config.soulAscensionSkip.tooltip": "開啟後，靈魂昇天期間按跳躍鍵可提前復活，靈魂與昇天特效仍在原死亡處播完。",
   "jojo.config.standAbilityFatigueOverrides": "無冷卻模式的疲勞手動設定",
   "jojo.config.standAbilityFatigueOverrides.tooltip": "每行一個技能，改寫它在無冷卻模式下的疲勞。",
   "jojo.config.saveDestroyedBlocks": "存檔儲存可修復方塊",

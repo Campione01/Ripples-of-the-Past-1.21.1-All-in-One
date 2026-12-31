@@ -26,6 +26,7 @@ public final class SoulAscensionClientState {
 	private int stalled;
 	private boolean gaveUp;
 	private boolean skipAsked;
+	private boolean jumpSeenUp;
 
 	public void reset() {
 		followingSoul = false;
@@ -139,17 +140,19 @@ public final class SoulAscensionClientState {
 	}
 
 	/**
-	 * Whether the client now asks the server to let its player go on: once a death. 1.16 InputHandler read the jump key
-	 * every tick without a screen, so that a held jump skips as a press does.
+	 * Once a client tick: whether the client now asks the server to let its player go on, once a death. Only a new press
+	 * of the jump key asks (1.16 took a held one too): the key has to have been up while the player saw from their soul and
+	 * no screen was open. Many die in a jump, and what is typed into the chat is none.
 	 *
 	 * @param canSkip the server allows it, and the camera is on the player's live soul
+	 * @param jumpClicked the key was pressed since the last tick, also when it is up again
 	 */
-	public boolean asksToSkip(boolean canSkip, boolean jumpDown, boolean screenOpen) {
-		if (!canSkip || skipAsked || !jumpDown || screenOpen) {
-			return false;
-		}
-		skipAsked = true;
-		return true;
+	public boolean asksToSkip(boolean canSkip, boolean jumpDown, boolean jumpClicked, boolean screenOpen) {
+		boolean ready = canSkip && !skipAsked && !screenOpen;
+		boolean asks = ready && jumpSeenUp && (jumpDown || jumpClicked);
+		jumpSeenUp = ready && !jumpDown;
+		skipAsked |= asks;
+		return asks;
 	}
 
 	/** As in 1.16 the line goes with the jump, before the server has answered. */
