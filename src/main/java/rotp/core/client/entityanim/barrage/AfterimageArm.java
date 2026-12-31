@@ -188,15 +188,17 @@ public final class AfterimageArm {
 			}
 		}
 		for (Map.Entry<String, ModelPart> child : part.children.entrySet()) {
-			collectBoxes(child.getValue(), child.getKey().endsWith("_arm_bend") || child.getKey().endsWith("ForeArm"), poseStack, boxes, forearm);
+			// some rigs keep its boxes in groups under the bone
+			collectBoxes(child.getValue(), isForearm || child.getKey().endsWith("_arm_bend") || child.getKey().endsWith("ForeArm"),
+					poseStack, boxes, forearm);
 		}
 		poseStack.popPose();
 	}
 
 	/** Brings the arm at its place into its user's view, or a share of the way there. */
-	public void bringIntoView(GuardInView.Fit fit, float share) {
-		joint.add(place.upInView(fit.blocksUp() * share, SCRATCH));
-		moveAndTurn(joint, localPitch.rotationX(-fit.degreesUp() * share * Mth.DEG_TO_RAD));
+	public void bringIntoView(GuardInView.Move move, float share) {
+		joint.fma(share, move.shift());
+		moveAndTurn(joint, localPitch.identity().slerp(move.turn(), share));
 	}
 
 	private static Vector3f restJoint(ModelPart[] toArm, ModelPart arm) {

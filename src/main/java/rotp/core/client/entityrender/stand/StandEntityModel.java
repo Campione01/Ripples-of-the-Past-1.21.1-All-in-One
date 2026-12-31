@@ -294,7 +294,7 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		
 		if (renderState.action.pose != null) {
 			RotpAnimDefinition.animate(this, renderState.action.pose);
-			if (renderState.action.barrageSwings != null && renderState.action.barrageSwings.isBarragingAnim) {
+			if (renderState.action.barrageSwings != null && renderState.action.barrageSwings.isBarragingAnim || renderState.armsRestFromBarrage) {
 				AfterimageArm left = afterimageArm(HumanoidArm.LEFT);
 				AfterimageArm right = afterimageArm(HumanoidArm.RIGHT);
 				if (left != null) left.alignBarragePitch(renderState.xRot);
@@ -312,8 +312,8 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		}
 		placeArm(HumanoidArm.LEFT, renderState.armsPlace);
 		placeArm(HumanoidArm.RIGHT, renderState.armsPlace);
-		if (renderState.armsPlace != null && renderState.armsPlace.guard() && renderState.armsPlace.ownView()) {
-			bringGuardIntoView(renderState.armsPlace, renderState.armsExtent);
+		if (renderState.armsPlace != null && renderState.armsPlace.ownView() && (renderState.armsPlace.guard() || renderState.armsRestFromBarrage)) {
+			bringIntoView(renderState.armsPlace, renderState.armsExtent);
 		}
 		if (renderState.armsExtent < 1.0F) {
 			float scale = ArmsModeMotion.scale(renderState.armsExtent);
@@ -334,13 +334,13 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 	}
 
 	/** @param share less than all of it while the arms go back */
-	private void bringGuardIntoView(ArmsModePlace place, float share) {
+	private void bringIntoView(ArmsModePlace place, float share) {
 		List<AfterimageArm> arms = new ArrayList<>(2);
 		if (leftAfterimageArm != null) arms.add(leftAfterimageArm);
 		if (rightAfterimageArm != null) arms.add(rightAfterimageArm);
-		GuardInView.Fit fit = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
-		for (AfterimageArm arm : arms) {
-			arm.bringIntoView(fit, share);
+		List<GuardInView.Move> moves = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
+		for (int i = 0; i < moves.size(); i++) {
+			arms.get(i).bringIntoView(moves.get(i), share);
 		}
 	}
 

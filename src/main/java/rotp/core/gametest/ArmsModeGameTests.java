@@ -306,7 +306,6 @@ public final class ArmsModeGameTests {
 				.thenExecute(() -> scene.assertGoneAsAsked("a kept arm")).thenSucceed();
 	}
 
-	/** From Resolve 3 on The World's time stop needs no Stand, and asks for none: an arm that is out must not refuse it. */
 	/** No time may stop in that test; if it does all the same, no stop of its user outlives it. */
 	private static void endStopsAfterwards(Scene scene) {
 		scene.helper.testInfo.addListener(new GameTestListener() {
@@ -323,6 +322,7 @@ public final class ArmsModeGameTests {
 		});
 	}
 
+	/** From Resolve 3 on The World's time stop needs no Stand, and asks for none: an arm that is out must not refuse it. */
 	@GameTest(template = "empty", timeoutTicks = 60, batch = GameTestBatches.TIME_STOP_ARMS_MODE)
 	public static void aTimeStopThatNeedsNoStandStartsWithAnArmOut(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 451, "the_world");
@@ -452,6 +452,25 @@ public final class ArmsModeGameTests {
 					scene.press(BAR, "take_off_armor", InputEventType.PRESS_CLICK, false);
 					helper.assertTrue(scene.stand() == stand && !stand.isArmsOnlyMode() && scene.does("take_off_armor"),
 							"The press did not call the whole Stand and do it");
+				}).thenSucceed();
+	}
+
+	/** Agy, R778 #917: whoever has let go of a guard does not look guarded on. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void theArmsOfAGuardGoAsSoonAsItEnds(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 458);
+		scene.press(RIGHT, "guard", InputEventType.PRESS_HOLD, true);
+		long[] letGo = new long[1];
+		helper.startSequence().thenIdle(10).thenExecute(() -> {
+			scene.assertArmsOut("guard", true);
+			scene.restTicks = 0;
+			scene.release(RIGHT);
+			letGo[0] = helper.getTick();
+		}).thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arms still guard"))
+				.thenExecute(() -> {
+					long ticks = helper.getTick() - letGo[0];
+					helper.assertTrue(scene.restTicks <= 1 && ticks <= ArmsModeMotion.BACK_TICKS + 2 && !scene.bodySeen,
+							"The arms of a guard rested " + scene.restTicks + " ticks and were gone " + ticks + " after it");
 				}).thenSucceed();
 	}
 

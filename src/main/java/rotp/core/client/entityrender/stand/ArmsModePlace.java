@@ -79,6 +79,17 @@ public record ArmsModePlace(float widthScale, float heightScale, Vec3 offset, fl
 		return dest.set(dest.x, -dest.y * Mth.cos(xRot) - dest.z * Mth.sin(xRot), dest.y * Mth.sin(xRot) - dest.z * Mth.cos(xRot));
 	}
 
+	/** The way back from {@link #inView}, in place: the point of the model, in pixels, that the user sees there. */
+	public Vector3f fromView(Vector3f seen) {
+		float xRot = lookXRot * Mth.DEG_TO_RAD;
+		float down = -seen.y * Mth.cos(xRot) + seen.z * Mth.sin(xRot);
+		float behind = -seen.y * Mth.sin(xRot) - seen.z * Mth.cos(xRot);
+		return seen.set(
+				(seen.x - (float) offset.x) * PIXELS / widthScale,
+				((down - eyeHeight) / heightScale + MODEL_FEET) * PIXELS,
+				(behind + (float) offset.z) * PIXELS / widthScale);
+	}
+
 	/** So many blocks up in the user's view, as a step of the model in pixels. */
 	public Vector3f upInView(float blocks, Vector3f dest) {
 		float xRot = lookXRot * Mth.DEG_TO_RAD;

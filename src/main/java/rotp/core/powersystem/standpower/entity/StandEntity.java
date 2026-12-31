@@ -2237,7 +2237,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		else {
 			if (!level().isClientSide() && actionRetractsStandAfterClear(curAction)) {
-				if (isArmsOfMode()) {
+				// whoever lets go of a guard is not to look guarded on: its arms go back at once
+				if (isArmsOfMode() && !JojoModUtil.isStandGuardAbility(curAction.ability)) {
 					armsRestTicks = ArmsModeMotion.REST_TICKS;
 				}
 				else if (isArmsOnlyMode()) {
