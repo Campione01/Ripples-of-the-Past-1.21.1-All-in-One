@@ -83,10 +83,12 @@ public final class StandUserGuardSmokeTest {
 		String handler = compact(source(EVENT_HANDLER));
 		requireInOrder(handler,
 				"@SubscribeEvent(priority=EventPriority.HIGHEST)publicstaticvoidonPillarmanUtilityIncomingDamage(LivingIncomingDamageEventevent){"
-						+ "StandUserGuard.redirectToGuardingStand(event);if(!DefencePiercing.piercesGuard(event.getSource())&&(VampirismFreezeAbility.onUserIncomingDamage(event)");
+						+ "StandUserGuard.redirectToGuardingStand(event);if(!DefencePiercing.piercesGuard(event.getSource())&&!StoppedTime.holds(event.getEntity())"
+						+ "&&(VampirismFreezeAbility.onUserIncomingDamage(event)");
 		requireInOrder(handler,
 				"@SubscribeEvent(priority=EventPriority.HIGH)publicstaticvoidonHamonProtectionIncomingDamage(",
-				"if(!piercesGuard&&HamonSnakeMufflerAbility.onUserIncomingDamage(event)){event.setCanceled(true);return;}",
+				"booleananswers=!piercesGuard&&!StoppedTime.holds(event.getEntity());",
+				"if(answers&&HamonSnakeMufflerAbility.onUserIncomingDamage(event)){event.setCanceled(true);return;}",
 				"if(StandUserGuard.blockDamage(event)){return;}",
 				"HamonProtectionAbility.reduceDamageAmount(");
 		check(occurrences(handler, "StandUserGuard.") == 2, "the user guard runs once per stage");
