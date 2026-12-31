@@ -30,8 +30,10 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
@@ -74,6 +76,9 @@ public final class SunburstVisual {
 	/** No flash is that old. */
 	private static final float NO_FLASH_SECONDS = 9.0F;
 	private static final float LONG_SPARKS_FROM = 0.45F;
+	/** Of the game's 15: from the first on a place is as bright as day, up to the second it is dark. */
+	private static final float DAYLIGHT = 13.0F;
+	private static final float DARK_LIGHT = 6.0F;
 
 	// by identity: an entity equals every other with its number, the next life of a player his last
 	private static final Map<LivingEntity, SunburstVisual> ALL = new IdentityHashMap<>();
@@ -605,9 +610,20 @@ public final class SunburstVisual {
 		float floor = entity.onGround() ? (float) at.y + 0.03F : Float.NEGATIVE_INFINITY;
 		SunburstPieces.draw(whole ? plan().firstPieces() : plan().pieces, part -> true,
 				new Flight(places, SunburstLights.middle(places), floor, new Vector3f(), seenFrom.subtract(eye).toVector3f(), false), seconds,
-				LevelRenderer.getLightColor(entity.level(), BlockPos.containing(entity.getEyePosition())),
-				at.lengthSqr() < COARSE_BLOCKS * COARSE_BLOCKS, buffers.getBuffer(type), brush);
+				placeLight(), placeDarkness(partialTick), at.lengthSqr() < COARSE_BLOCKS * COARSE_BLOCKS, buffers.getBuffer(type),
+				LightBrush.surface(picture), brush);
 		buffers.endBatch(type);
+	}
+
+	private int placeLight() {
+		return LevelRenderer.getLightColor(entity.level(), BlockPos.containing(entity.getEyePosition()));
+	}
+
+	/** How much the place lacks the light of day, 0 to 1. */
+	private float placeDarkness(float partialTick) {
+		int light = placeLight();
+		float sky = entity.level() instanceof ClientLevel level ? LightTexture.sky(light) * level.getSkyDarken(partialTick) : 0.0F;
+		return CrackPainter.smooth(DAYLIGHT, DARK_LIGHT, Math.max(LightTexture.block(light), sky));
 	}
 
 	/** Everything of the body that is light. */
@@ -694,7 +710,8 @@ public final class SunburstVisual {
 			SunburstPieces.draw(plan().pieces, part -> part == Part.RIGHT_ARM || part == Part.LEFT_ARM,
 					new Flight(arms, view.transformPosition(new Vector3f(0.0F, -0.55F, -0.55F)), Float.NEGATIVE_INFINITY,
 							view.transformDirection(new Vector3f(0.0F, 0.10F, -0.42F)), view.transformPosition(new Vector3f()), true),
-					seconds - BREAK_SECONDS, light, true, buffers.getBuffer(RenderType.entityCutoutNoCull(picture)), brush);
+					seconds - BREAK_SECONDS, light, placeDarkness(partialTick), true, buffers.getBuffer(RenderType.entityCutoutNoCull(picture)),
+					LightBrush.surface(picture), brush);
 		}
 		// the flash itself lies over the whole view
 		SunburstLights.burst(brush, view.transformPosition(new Vector3f(0.0F, -0.42F, -0.8F)), Math.max(seconds, 0.24F), 0.45F);

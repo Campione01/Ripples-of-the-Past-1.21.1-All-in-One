@@ -72,6 +72,24 @@ final class SunburstPieces {
 	private static final int HOT_RIM = 0xFFFFF6D8;
 	private static final int COLD_RIM = 0xFF4A3416;
 
+	/** The burst's light is on its pieces until the first of these, and gone at the second: from then on they are as dark as the place. */
+	private static final float LIT_UNTIL_SECONDS = 0.40F;
+	private static final float UNLIT_FROM_SECONDS = 0.66F;
+	private static final float BURST_BLOCK_LIGHT = 13.0F;
+	/**
+	 * No more of the game's block light for anything here. Shader packs take 15 for a lamp and let it bloom, or leave the light of
+	 * an entity's place out altogether, so what shines or is lit by the burst is drawn over the pieces by ourselves (Shine).
+	 */
+	private static final float MOST_BLOCK_LIGHT = 14.0F;
+	/** How bright a side is that looks away from above, where the game's two lights come from; one that looks there has 1. */
+	static final float SHADED = 0.76F;
+	private static final Vector3f[] FROM_ABOVE = { new Vector3f(0.2F, 1.0F, -0.7F).normalize(), new Vector3f(-0.2F, 1.0F, 0.7F).normalize() };
+	/** What is left of the break's brightness right under the cut edge when the burst's light has gone. */
+	private static final float COOLED_EDGE = 0.55F;
+	/** So far before the piece its light is laid, to pass for its surface: a pack shakes the picture by up to a pixel. */
+	private static final float LAID_BEFORE_BLOCKS = 0.01F;
+	private static final float LAID_BEFORE_PER_BLOCK = 0.006F;
+
 	private SunburstPieces() {}
 
 	private static float[] rgb(int hex) {
@@ -107,13 +125,38 @@ final class SunburstPieces {
 	record Flight(Limbs limbs, Vector3f middle, float floor, Vector3f push, Vector3f viewer, boolean ownHands) {}
 
 	/**
+	 * The light on the pieces and in them, laid over them as bright as it is to be seen, whoever draws the pieces themselves.
+	 *
+	 * @param burst how much of the burst's light there is, 0 to 1
+	 * @param outside how much of it is seen on their outside: none where the place is as bright
+	 */
+	private record Shine(float burst, float outside, VertexConsumer vertices) {
+		private void vertex(Vector3f place, float r, float g, float b, float alpha, float u, float v) {
+			float distance = place.length();
+			float before = Math.min(LAID_BEFORE_BLOCKS + LAID_BEFORE_PER_BLOCK * distance, distance * 0.5F);
+			LightBrush.vertex(vertices, new Vector3f(place).mul(distance > 0.0F ? 1.0F - before / distance : 1.0F),
+					r * alpha, g * alpha, b * alpha, alpha, u, v);
+		}
+	}
+
+	/** How much of the burst's light is on the pieces, 1 for all of it. */
+	static float burstLight(float seconds) {
+		return CrackPainter.smooth(UNLIT_FROM_SECONDS, LIT_UNTIL_SECONDS, seconds);
+	}
+
+	/**
 	 * @param seconds since the body broke
 	 * @param light the light of the place
+	 * @param darkness how much the place lacks the light of day, 0 to 1
 	 * @param fine whether rims and insides can be told from here
+	 * @param shine takes the light that is laid over them, of the type SunburstLightType.surface
 	 */
-	static void draw(List<Piece> pieces, Predicate<Part> parts, Flight flight, float seconds, int light, boolean fine, VertexConsumer vertices,
-			LightBrush brush) {
-		int own = LightTexture.pack(Math.max(LightTexture.block(light), 13), LightTexture.sky(light));
+	static void draw(List<Piece> pieces, Predicate<Part> parts, Flight flight, float seconds, int light, float darkness, boolean fine,
+			VertexConsumer vertices, VertexConsumer shine, LightBrush brush) {
+		float burst = burstLight(seconds);
+		Shine laidOver = new Shine(burst, burst * darkness, shine);
+		int own = Math.round(Math.min(Math.max(LightTexture.block(light), BURST_BLOCK_LIGHT * burst), MOST_BLOCK_LIGHT) * 16.0F)
+				| LightTexture.sky(light) << 20;
 		Vector3f away = new Vector3f();
 		Vector3f out = new Vector3f();
 		Vector3f at = new Vector3f();
@@ -146,7 +189,7 @@ final class SunburstPieces {
 			float hot = piece.large() ? 1.0F - 0.25F * CrackPainter.smooth(0.3F, 0.8F, seconds) : chance[8] > 0.55F ? 0.75F : 0.0F;
 			hot = Math.max(hot, CrackPainter.smooth(0.75F, 0.25F, size));
 			Matrix3f shape = new Matrix3f(limb).mulLocal(spin).scale(size);
-			new Stone(piece, shape, spin.mul(turn), at, hot > 0.4F, own, fine, vertices).draw();
+			new Stone(piece, shape, spin.mul(turn), at, hot > 0.4F, own, fine, vertices, laidOver).draw();
 			if (hot > 0.5F) {
 				float glow = 0.26F * Math.min(hot, 1.0F) * (piece.large() ? 1.0F : 0.6F);
 				brush.glow(LightBrush.Cell.SOFT, at, (0.022F + 0.0085F * (float) Math.sqrt(piece.area()) * size) * 2.6F,
@@ -170,7 +213,8 @@ final class SunburstPieces {
 		return new Matrix3f().rotation(new Quaternionf().slerp(new Quaternionf().rotationTo(outside, viewer), turned));
 	}
 
-	private record Stone(Piece piece, Matrix3f shape, Matrix3f normals, Vector3f at, boolean hot, int light, boolean fine, VertexConsumer vertices) {
+	private record Stone(Piece piece, Matrix3f shape, Matrix3f normals, Vector3f at, boolean hot, int light, boolean fine, VertexConsumer vertices,
+			Shine shine) {
 		private Vector3f put(Vector3f place) {
 			return shape.transform(SunburstPlan.onModel(piece.part(), place).sub(SunburstPlan.onModel(piece.part(), piece.centre()))).add(at);
 		}
@@ -191,11 +235,16 @@ final class SunburstPieces {
 					outer[k] = put(face.point(corners[k * 2], corners[k * 2 + 1]));
 					inner[k] = fine ? put(face.point(ring[k * 2], ring[k * 2 + 1])) : outer[k];
 				}
+				float lit = shade(normal);
+				boolean outsideSeen = normal.dot(outer[0]) < 0.0F;
 				for (int k = 1; k < count - 1; k += 2) {
-					skin(face, ring, inner, 0, normal);
-					skin(face, ring, inner, k, normal);
-					skin(face, ring, inner, k + 1, normal);
-					skin(face, ring, inner, Math.min(k + 2, count - 1), normal);
+					for (int corner : new int[] { 0, k, k + 1, Math.min(k + 2, count - 1) }) {
+						skin(face, ring, inner, corner, normal, lit, outsideSeen);
+					}
+				}
+				Vector3f middle = new Vector3f();
+				for (Vector3f corner : outer) {
+					middle.fma(1.0F / count, corner);
 				}
 				for (int k = 0; k < count; k++) {
 					if (!sheet.walls()[k]) {
@@ -213,40 +262,70 @@ final class SunburstPieces {
 						int rim = hot ? HOT_RIM : COLD_RIM;
 						float u = (INSIDE_U + 0.5F) / SunburstPlan.SKIN;
 						float v = (INSIDE_V + INSIDE_ROWS + 0.5F) / SunburstPlan.SKIN;
-						vertex(outer[k], rim, u, v, normal);
-						vertex(outer[next], rim, u, v, normal);
-						vertex(inner[next], rim, u, v, normal);
-						vertex(inner[k], rim, u, v, normal);
+						for (Vector3f corner : new Vector3f[] { outer[k], outer[next], inner[next], inner[k] }) {
+							vertex(corner, rim, u, v, normal);
+							if (outsideSeen) {
+								// the cut edge cools with the burst's light: it is never a bright line round a dark piece
+								float bright = hot ? 1.0F : lit;
+								shine(corner, (rim >> 16 & 0xFF) / 255.0F * bright, (rim >> 8 & 0xFF) / 255.0F * bright, (rim & 0xFF) / 255.0F * bright,
+										hot ? shine.burst : shine.outside, u, v);
+							}
+						}
 					}
 					Inside wall = hot ? Inside.HOT_WALL : Inside.COLD_WALL;
-					vertex(outer[k], -1, wall.u(), Inside.v(0.0F), side);
-					vertex(outer[next], -1, wall.u(), Inside.v(0.0F), side);
-					vertex(nextDeep, -1, wall.u(), Inside.v(1.0F), side);
-					vertex(deep, -1, wall.u(), Inside.v(1.0F), side);
+					inside(wall, side, new Vector3f(outer[k]).lerp(outer[next], 0.5F).sub(middle), outer[k], outer[next], nextDeep, deep);
 					if (fine) {
-						Inside back = hot ? Inside.HOT_BACK : Inside.COLD_BACK;
 						Vector3f behind = new Vector3f(normal).negate();
-						vertex(deep, -1, back.u(), Inside.v(0.0F), behind);
-						vertex(nextDeep, -1, back.u(), Inside.v(0.0F), behind);
-						vertex(heart, -1, back.u(), Inside.v(1.0F), behind);
-						vertex(heart, -1, back.u(), Inside.v(1.0F), behind);
+						inside(hot ? Inside.HOT_BACK : Inside.COLD_BACK, behind, behind, deep, nextDeep, heart, heart);
 					}
 				}
 			}
 		}
 
-		private void skin(Face face, float[] ring, Vector3f[] places, int k, Vector3f normal) {
-			float u = Math.clamp(ring[k * 2], 0.02F, face.width() - 0.02F) + face.u();
-			float v = Math.clamp(ring[k * 2 + 1], 0.02F, face.height() - 0.02F) + face.v();
-			vertex(places[k], -1, u / SunburstPlan.SKIN, v / SunburstPlan.SKIN, normal);
+		private void skin(Face face, float[] ring, Vector3f[] places, int k, Vector3f normal, float lit, boolean seen) {
+			float u = (Math.clamp(ring[k * 2], 0.02F, face.width() - 0.02F) + face.u()) / SunburstPlan.SKIN;
+			float v = (Math.clamp(ring[k * 2 + 1], 0.02F, face.height() - 0.02F) + face.v()) / SunburstPlan.SKIN;
+			vertex(places[k], -1, u, v, normal);
+			if (seen) {
+				shine(places[k], lit, lit, lit, shine.outside, u, v);
+			}
+		}
+
+		/** A side of the break, its first two corners at the upper end of its colours. {@code outward}: roughly away from the piece. */
+		private void inside(Inside colours, Vector3f normal, Vector3f outward, Vector3f a, Vector3f b, Vector3f c, Vector3f d) {
+			Vector3f side = new Vector3f(b).sub(a).cross(new Vector3f(c).sub(a));
+			boolean seen = side.dot(outward) * side.dot(a) < 0.0F;
+			float shaded = side.dot(outward) < 0.0F ? shade(side.negate().normalize()) : shade(side.normalize());
+			int corner = 0;
+			for (Vector3f place : new Vector3f[] { a, b, c, d }) {
+				boolean upper = corner++ < 2;
+				float v = Inside.v(upper ? 0.0F : 1.0F);
+				vertex(place, -1, colours.u(), v, normal);
+				if (seen) {
+					// what is molten has no shaded side, and glows on when the burst is over
+					float bright = !hot ? shaded : upper && colours == Inside.HOT_WALL ? CrackPainter.lerp(COOLED_EDGE, 1.0F, shine.burst) : 1.0F;
+					shine(place, bright, bright, bright, hot ? 1.0F : shine.outside, colours.u(), v);
+				}
+			}
+		}
+
+		private void shine(Vector3f place, float r, float g, float b, float alpha, float u, float v) {
+			if (alpha > 0.0F) {
+				shine.vertex(place, r, g, b, alpha, u, v);
+			}
 		}
 
 		private void vertex(Vector3f place, int argb, float u, float v, Vector3f normal) {
-			boolean glows = hot && (u * SunburstPlan.SKIN >= INSIDE_U);
-			// what is molten has no shaded side
-			vertices.addVertex(place.x, place.y, place.z, argb, u, v, OverlayTexture.NO_OVERLAY, glows ? LightTexture.FULL_BRIGHT : light,
-					glows ? 0.0F : normal.x, glows ? 1.0F : normal.y, glows ? 0.0F : normal.z);
+			vertices.addVertex(place.x, place.y, place.z, argb, u, v, OverlayTexture.NO_OVERLAY, light, normal.x, normal.y, normal.z);
 		}
+	}
+
+	private static float shade(Vector3f normal) {
+		float light = 0.0F;
+		for (Vector3f from : FROM_ABOVE) {
+			light += Math.max(from.dot(normal), 0.0F);
+		}
+		return CrackPainter.lerp(SHADED, 1.0F, Math.min(light, 1.0F));
 	}
 
 	/** The polygon with its outline edges moved inwards by {@code wide} texels. */
