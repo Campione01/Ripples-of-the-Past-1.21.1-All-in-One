@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -76,14 +77,16 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 /**
- * The owner's uniqueness rules (R773). Rule 1: arrows and Stand-bearing mobs never give a mob a Stand a player holds.
- * Rule 2: in multiplayer no two players hold the same Stand, by any means. Players who already share one keep it until
- * one of them changes; a Stand of their own family (a form, an act, an evolution) is never a new one.
+ * The owner's uniqueness rules (R773; R778, room #860): never two true users of one Stand at the same time, by any means,
+ * players or creatures. Between players that holds in multiplayer. Those who already share one keep it until one of them
+ * changes; a Stand of their own family (a form, an act, an evolution) is never a new one. Which creatures count, and that
+ * those nobody has met give way, is {@link CreatureStands}' part.
  */
 public final class StandUniqueness {
 	public static final ResourceLocation VETO_ID = JojoMod.resLoc("stand_uniqueness");
 	private static final StandPowerTransitions.MutationVeto VETO = StandUniqueness::vetoes;
 	private static final ThreadLocal<int[]> OVERRIDES = ThreadLocal.withInitial(() -> new int[1]);
+	private static final Map<ResourceLocation, Function<MinecraftServer, UUID>> OUTSIDE_HOLDERS = new ConcurrentHashMap<>();
 	private static final long DAY_MILLIS = 24L * 60L * 60L * 1000L;
 
 	private StandUniqueness() {}
@@ -164,22 +167,67 @@ public final class StandUniqueness {
 		return holding.heldIds(true).anyMatch(id -> StandFamilies.identityOf(id).equals(identity));
 	}
 
-	/** Rule 2: the player who keeps this Stand from him, or null when he may get it. */
+	/** The player or creature who keeps this Stand from them, or null when they may get it. */
 	@Nullable
-	public static UUID blockingHolder(ServerPlayer player, ResourceLocation standId) {
-		return blockingHolder(player, standId, false);
+	public static UUID blockingHolder(LivingEntity user, ResourceLocation standId) {
+		return blockingHolder(user, standId, false);
 	}
 
 	@Nullable
-	private static UUID blockingHolder(ServerPlayer player, ResourceLocation standId, boolean exact) {
-		if (!config().uniquePlayerStands.get() || OVERRIDES.get()[0] > 0 || StandFamilies.isExempt(standId) || !isCounted(player)) {
+	private static UUID blockingHolder(LivingEntity user, ResourceLocation standId, boolean exact) {
+		if (user.level().isClientSide() || OVERRIDES.get()[0] > 0 || StandFamilies.isExempt(standId)
+				|| !(user instanceof ServerPlayer ? isCounted(user) : CreatureStands.isCounted(user))) {
 			return null;
 		}
-		MinecraftServer server = player.getServer();
-		if (!isMultiplayer(server) || (!exact && holdsFamily(server, player.getUUID(), standId))) {
+		if (!exact && (user instanceof ServerPlayer ? holdsFamily(user.getServer(), user.getUUID(), standId)
+				: CreatureStands.isAmong(CreatureStands.standsOf(user), standId, false))) {
 			return null;
 		}
-		return otherHolder(server, standId, Set.of(player.getUUID()), exact);
+		return otherHolder(user, standId, exact);
+	}
+
+	/**
+	 * Somebody else who has the Stand and counts against this player or creature, also when it is a form of their own.
+	 *
+	 * @param exact whether only this very form counts, not its family
+	 */
+	@Nullable
+	public static UUID otherHolder(LivingEntity user, ResourceLocation standId, boolean exact) {
+		MinecraftServer server = user.getServer();
+		Set<UUID> self = Set.of(user.getUUID());
+		UUID outside = outsideHolder(server, standId);
+		if (outside != null && !self.contains(outside)) {
+			return outside;
+		}
+		if (user instanceof ServerPlayer ? config().uniquePlayerStands.get() && isMultiplayer(server)
+				: config().mobsAvoidPlayerStands.get()) {
+			UUID player = otherHolder(server, standId, self, exact);
+			if (player != null) {
+				return player;
+			}
+		}
+		return CreatureStands.count() ? CreatureStands.holder(server, standId, self, exact) : null;
+	}
+
+	/** See {@link StandUniquenessApi#registerOutsideHolder}. */
+	public static void registerOutsideHolder(ResourceLocation standId, Function<MinecraftServer, UUID> holder) {
+		Objects.requireNonNull(holder, "holder");
+		if (OUTSIDE_HOLDERS.putIfAbsent(Objects.requireNonNull(standId, "standId"), holder) != null) {
+			throw new IllegalStateException("Whoever has " + standId + " outside of any power is told already");
+		}
+	}
+
+	@Nullable
+	private static UUID outsideHolder(MinecraftServer server, ResourceLocation standId) {
+		for (Map.Entry<ResourceLocation, Function<MinecraftServer, UUID>> entry : OUTSIDE_HOLDERS.entrySet()) {
+			if (StandUniquenessApi.isSameStand(entry.getKey(), standId)) {
+				UUID holder = entry.getValue().apply(server);
+				if (holder != null) {
+					return holder;
+				}
+			}
+		}
+		return null;
 	}
 
 	public static boolean canPlayerGain(ServerPlayer player, ResourceLocation standId) {
@@ -201,20 +249,21 @@ public final class StandUniqueness {
 	}
 
 	public static <T> List<T> filterForPlayer(Player player, List<T> pool, Function<T, ResourceLocation> standId) {
-		if (!(player instanceof ServerPlayer serverPlayer) || !config().uniquePlayerStands.get() || !isCounted(player)
-				|| !isMultiplayer(serverPlayer.getServer())) {
+		if (!(player instanceof ServerPlayer serverPlayer) || !isCounted(player)) {
 			return pool;
 		}
 		return pool.stream().filter(entry -> canPlayerGain(serverPlayer, standId.apply(entry))).toList();
 	}
 
-	/** Rule 1, which holds in single player and multiplayer alike. */
+	/** Whether a creature that has no Stand yet may get this one, in single player and multiplayer alike. */
 	public static boolean canMobGain(MinecraftServer server, ResourceLocation standId, MobStandSource source) {
 		JojoModConfig.Common config = config();
-		if (!config.mobsAvoidPlayerStands.get() || !inScope(config.mobRuleScope.get(), source)) {
+		if (!inScope(config.mobRuleScope.get(), source) || StandFamilies.isExempt(standId)) {
 			return true;
 		}
-		return otherHolder(server, standId, null) == null;
+		return outsideHolder(server, standId) == null
+				&& (!config.mobsAvoidPlayerStands.get() || otherHolder(server, standId, null) == null)
+				&& (!CreatureStands.count() || CreatureStands.holder(server, standId, Set.of(), false) == null);
 	}
 
 	static boolean inScope(MobRuleScope scope, MobStandSource source) {
@@ -242,11 +291,7 @@ public final class StandUniqueness {
 
 	public static <T> List<T> filterForMob(MinecraftServer server, List<T> pool, Function<T, ResourceLocation> standId,
 			MobStandSource source) {
-		JojoModConfig.Common config = config();
-		if (!config.mobsAvoidPlayerStands.get() || !inScope(config.mobRuleScope.get(), source)) {
-			return pool;
-		}
-		return pool.stream().filter(entry -> otherHolder(server, standId.apply(entry), null) == null).toList();
+		return pool.stream().filter(entry -> canMobGain(server, standId.apply(entry), source)).toList();
 	}
 
 	/**
@@ -294,30 +339,34 @@ public final class StandUniqueness {
 			JojoMod.getLogger().info("Kept {} from a Coco Jumbo: its only Stand is Mr. President", standId);
 			return true;
 		}
-		if (!(user instanceof ServerPlayer player) || player.level().isClientSide()) {
+		if (user == null || user.level().isClientSide()) {
 			return false;
 		}
-		UUID holder = blockingHolder(player, standId);
+		UUID holder = blockingHolder(user, standId);
 		if (holder == null) {
 			return false;
 		}
-		JojoMod.getLogger().info("Stand uniqueness: kept {} from {}, {} holds it", standId, player.getGameProfile().getName(),
-				holderName(player.getServer(), holder).getString());
+		JojoMod.getLogger().info("Stand uniqueness: kept {} from {}, {} holds it", standId, user.getScoreboardName(),
+				holderName(user.getServer(), holder).getString());
 		return true;
 	}
 
 	private static boolean vetoes(MutationQuery query) {
-		if (!(query.target() instanceof ServerPlayer player)) {
+		LivingEntity target = query.target();
+		// a creature that turns takes its own Stand along
+		if (target == null || StandPowerTransitions.TURNING_SOURCE.equals(query.context().source())) {
 			return false;
 		}
 		ResourceLocation standId = query.replacement().getStandId();
-		UUID holder = blockingHolder(player, standId);
+		UUID holder = blockingHolder(target, standId);
 		if (holder == null) {
 			return false;
 		}
-		MinecraftServer server = player.getServer();
-		player.displayClientMessage(heldMessage(server, standId, holder, revealsHolderTo(player)), true);
-		if (query.context().actor() instanceof ServerPlayer actor && actor != player) {
+		MinecraftServer server = target.getServer();
+		if (target instanceof ServerPlayer player) {
+			player.displayClientMessage(heldMessage(server, standId, holder, revealsHolderTo(player)), true);
+		}
+		if (query.context().actor() instanceof ServerPlayer actor && actor != target) {
 			actor.displayClientMessage(heldMessage(server, standId, holder, revealsHolderTo(actor)), true);
 		}
 		return true;
@@ -345,7 +394,15 @@ public final class StandUniqueness {
 			return online.getDisplayName();
 		}
 		Holding holding = PlayerStandRegistry.get(server).holding(holder);
-		return Component.literal(holding != null && !holding.name().isEmpty() ? holding.name() : holder.toString());
+		if (holding != null && !holding.name().isEmpty()) {
+			return Component.literal(holding.name());
+		}
+		Entity creature = CreatureStands.find(server, holder);
+		if (creature != null) {
+			return creature.getDisplayName();
+		}
+		CreatureStandRegistry.Row row = CreatureStandRegistry.get(server).row(holder);
+		return row != null ? Component.translatable(Util.makeDescriptionId("entity", row.kind())) : Component.literal(holder.toString());
 	}
 
 	/** Lets the Stand changes made inside it skip rule 2: an operator's forced grant. */
@@ -384,8 +441,13 @@ public final class StandUniqueness {
 			}
 			loanReserved = power.reservedStandDuringLoan();
 		}
-		PlayerStandRegistry.get(player.getServer()).update(player.getUUID(), player.getGameProfile().getName(),
-				System.currentTimeMillis(), equipped, loanReserved, StandFamilies::identityOf);
+		PlayerStandRegistry registry = PlayerStandRegistry.get(player.getServer());
+		registry.update(player.getUUID(), player.getGameProfile().getName(), System.currentTimeMillis(), equipped, loanReserved,
+				StandFamilies::identityOf);
+		Holding holding = registry.holding(player.getUUID());
+		if (holding != null) {
+			CreatureStands.unmetGiveWay(player, holding.heldIds(true).toList());
+		}
 	}
 
 	/**

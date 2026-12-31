@@ -1,0 +1,54 @@
+package rotp.core.gametest;
+
+import net.minecraft.gametest.framework.GameTestServer;
+import net.minecraft.server.MinecraftServer;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import rotp.core.core.JojoMod;
+import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
+import rotp.core.subsystems.uniqueness.CreatureStands;
+
+/**
+ * The cells of a game test server stand for worlds of their own, and many of them bring a creature with the same Stand. So
+ * there a creature's Stand is kept from nobody, as two players may share one in a world that is no multiplayer. The scenes of
+ * that rule ask for it ({@link #counted}). Add-on game test servers load this mod and are covered too.
+ */
+@EventBusSubscriber(modid = JojoMod.MOD_ID)
+public final class GameTestStandUsers {
+	private GameTestStandUsers() {}
+
+	// a game test server posts no ServerAboutToStartEvent
+	@SubscribeEvent
+	public static void onServerStarting(ServerStartingEvent event) {
+		if (event.getServer() instanceof GameTestServer) {
+			CreatureStands.setCountForTests(false);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onServerStopped(ServerStoppedEvent event) {
+		if (event.getServer() instanceof GameTestServer) {
+			CreatureStands.setCountForTests(true);
+		}
+	}
+
+	/** Creatures count as in the game, from an empty record, until this is closed. For a scene in a batch of its own. */
+	public static AutoCloseableScope counted(MinecraftServer server) {
+		CreatureStandRegistry before = CreatureStandRegistry.get(server);
+		server.overworld().getDataStorage().set(CreatureStandRegistry.FILE_NAME, new CreatureStandRegistry());
+		CreatureStands.setCountForTests(true);
+		return () -> {
+			CreatureStands.setCountForTests(false);
+			server.overworld().getDataStorage().set(CreatureStandRegistry.FILE_NAME, before);
+		};
+	}
+
+	/** Closing it fails with nothing. */
+	@FunctionalInterface
+	public interface AutoCloseableScope extends AutoCloseable {
+		@Override
+		void close();
+	}
+}
