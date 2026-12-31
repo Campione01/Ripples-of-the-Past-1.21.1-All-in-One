@@ -86,7 +86,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 	private static final float CLASSIC_CLOSED_POINTED_ALPHA = 0.375F;
 	/** A digit's own height, under the font's line height. */
 	private static final int DIGIT_ROWS = 7;
-	private static final int TOOLTIP_MARGIN = 4;
+	static final int TOOLTIP_MARGIN = 4;
 	private static final ClientTooltipPositioner TOOLTIP_POSITIONER = (screenWidth, screenHeight, mouseX, mouseY, tooltipWidth, tooltipHeight) -> {
 		Vector2ic pos = DefaultTooltipPositioner.INSTANCE.positionTooltip(screenWidth, screenHeight, mouseX, mouseY, tooltipWidth, tooltipHeight);
 		return new Vector2i(
@@ -94,7 +94,8 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				Mth.clamp(pos.y(), TOOLTIP_MARGIN, Math.max(TOOLTIP_MARGIN, screenHeight - tooltipHeight - TOOLTIP_MARGIN)));
 	};
 
-	private static Vector2ic positionTooltip(int screenWidth, int screenHeight,
+	/** Where a wheel's paper tooltip goes: beside the pointer, clear of the icons and numbers in {@code occupied} where that can be. */
+	static Vector2ic positionTooltip(int screenWidth, int screenHeight,
 			int mouseX, int mouseY, int tooltipWidth, int tooltipHeight,
 			List<ScreenRectangle> occupied) {
 		Vector2ic preferred = TOOLTIP_POSITIONER.positionTooltip(
@@ -1238,7 +1239,8 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		pushScaleAt(pose, anchorX, anchorY, wheelScale);
 	}
 
-	private static void pushScaleAt(PoseStack pose, int anchorX, int anchorY, float scale) {
+	/** Scales what is drawn next round a point; {@link #popScale(PoseStack, float)} ends it. */
+	static void pushScaleAt(PoseStack pose, int anchorX, int anchorY, float scale) {
 		if (scale != 1.0F) {
 			pose.pushPose();
 			pose.translate(anchorX, anchorY, 0);
@@ -1251,13 +1253,13 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		popScale(pose, wheelScale);
 	}
 
-	private static void popScale(PoseStack pose, float scale) {
+	static void popScale(PoseStack pose, float scale) {
 		if (scale != 1.0F) {
 			pose.popPose();
 		}
 	}
 
-	private static ScreenRectangle toRect(WheelPlacementRules.Box box) {
+	static ScreenRectangle toRect(WheelPlacementRules.Box box) {
 		return new ScreenRectangle(box.x(), box.y(), box.width(), box.height());
 	}
 
