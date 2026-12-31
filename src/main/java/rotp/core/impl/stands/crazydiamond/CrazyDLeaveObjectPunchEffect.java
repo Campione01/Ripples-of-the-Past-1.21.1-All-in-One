@@ -20,6 +20,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.vampirism.VampirismData;
 
@@ -258,7 +259,7 @@ public class CrazyDLeaveObjectPunchEffect extends StandEffectInstance {
 			double x;
 			double z;
 			if (user != null) {
-				Vec3 middlePos = target.position().add(user.getLookAngle().scale(12.0D));
+				Vec3 middlePos = target.position().add(ActionTargetRange.standLooker(user).getLookAngle().scale(12.0D));
 				x = middlePos.x + (target.getRandom().nextDouble() - 0.5D) * 8.0D;
 				z = middlePos.z + (target.getRandom().nextDouble() - 0.5D) * 8.0D;
 			}

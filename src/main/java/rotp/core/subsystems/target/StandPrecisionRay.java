@@ -97,7 +97,7 @@ public final class StandPrecisionRay {
 	public static ActionTarget pickBySize(LivingEntity user) {
 		ActionTarget pick = LivingComponentAction.getAimTarget(user);
 		if (ActionTargetRange.standPerformer(user) instanceof StandEntity out && !pickedMissingEntity(user)) {
-			pick = StandEntityPunchAbility.cameraStandAim(out, aimingEntity(user), pick);
+			pick = StandEntityPunchAbility.cameraStandAim(out, ActionTargetRange.standLooker(out, user), pick);
 		}
 		return furtherPick(user, pick, StandUserSize.stand(user).reachScale());
 	}
@@ -121,16 +121,12 @@ public final class StandPrecisionRay {
 		return aim != null && aim.isClientEntityMissing();
 	}
 
-	private static LivingEntity aimingEntity(LivingEntity user) {
-		return ActionTargetRange.standPerformer(user) instanceof StandEntity out && out.isManuallyControlled() ? out : user;
-	}
-
 	private static ActionTarget furtherPick(LivingEntity user, ActionTarget pick, double scale) {
 		AttributeInstance entityReach = user.getAttribute(Attributes.ENTITY_INTERACTION_RANGE);
 		if (pick.getType() != ActionTarget.TargetType.EMPTY || scale <= 1 || entityReach == null || pickedMissingEntity(user)) {
 			return pick;
 		}
-		LivingEntity aiming = aimingEntity(user);
+		LivingEntity aiming = ActionTargetRange.standLooker(user);
 		double reach = entityReach.getValue() * scale;
 		ActionTarget further = HitResultUtil.clip(aiming.getEyePosition(), aiming.getLookAngle(), reach, reach, aiming.level(),
 				entity -> !entity.isSpectator() && entity.isPickable() && entity.getRootVehicle() != aiming.getRootVehicle()

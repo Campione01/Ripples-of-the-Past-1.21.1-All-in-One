@@ -206,8 +206,10 @@ public final class StandItemUseGameTests {
 				scene.click(3, beyond);
 				helper.assertTrue(level.getBlockState(near).is(Blocks.COBBLESTONE)
 						&& scene.stand.getOffhandItem().getCount() == 1, "The off hand ignored the user's extended reach");
-				helper.assertTrue(source("client/input/StandVanillaClickInput.java").contains("mc.player.pick(mc.player.blockInteractionRange(),"),
-						"The placement pick must follow the player when the camera moves to the Stand");
+				String click = source("client/input/StandVanillaClickInput.java");
+				helper.assertTrue(click.contains("mc.player.pick(mc.player.blockInteractionRange(),")
+						&& click.contains("mc.getCameraEntity() != mc.player && !stand.isManuallyControlled() && (target"),
+						"The placement pick must follow the player when the camera is elsewhere, and the Stand itself while it is steered");
 			}
 			finally {
 				level.setBlockAndUpdate(near.north(), oldPlacement);

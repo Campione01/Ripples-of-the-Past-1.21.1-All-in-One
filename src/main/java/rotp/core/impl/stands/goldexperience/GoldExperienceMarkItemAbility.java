@@ -18,6 +18,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.itemtracking.ItemTracker;
 import rotp.core.subsystems.itemtracking.ItemTracking;
 import rotp.core.subsystems.itemtracking.KnownItemState;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.ItemUtil;
 
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -79,8 +80,9 @@ public class GoldExperienceMarkItemAbility extends GoldExperienceUtilityAbility 
             return null;
         }
         Level level = player.level();
-        Vec3 lookAngle = player.getLookAngle();
-        Vec3 eyePos = player.getEyePosition(1.0F);
+        LivingEntity looker = ActionTargetRange.standLooker(player);
+        Vec3 lookAngle = looker.getLookAngle();
+        Vec3 eyePos = looker.getEyePosition(1.0F);
         double rangeSqr = markedItemRangeSqr(player);
         return standPower.userStandEffects.getEffectsOfType(ModStandAbilities.EFFECT_GE_ITEM_MARK.get())
                 .map(effect -> {

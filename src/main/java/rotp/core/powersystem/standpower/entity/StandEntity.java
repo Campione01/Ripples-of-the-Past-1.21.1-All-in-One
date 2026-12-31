@@ -3085,6 +3085,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			return;
 		}
 
+		LivingEntity looker = ActionTargetRange.standLooker(this, playerUser);
 		int standKnives = Math.min(knivesStack.getCount(), KnifeItem.MAX_KNIVES_THROW);
 		for (int i = 0; i < standKnives; i++) {
 			ItemStack projectileStack = knivesStack.copy();
@@ -3092,7 +3093,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			KnifeEntity knife = new KnifeEntity(level, playerUser, projectileStack);
 			knife.setPos(this.getX(), this.getEyeY() - 0.1, this.getZ());
 			knife.setTimeStopFlightTicks(5);
-			knife.shootFromRotation(playerUser, playerUser.getXRot(), playerUser.getYRot(), 0.0F, 1.5F, i == 0 ? 1.0F : 16.0F);
+			knife.shootFromRotation(looker, looker.getXRot(), looker.getYRot(), 0.0F, 1.5F, i == 0 ? 1.0F : 16.0F);
 			level.addFreshEntity(knife);
 		}
 

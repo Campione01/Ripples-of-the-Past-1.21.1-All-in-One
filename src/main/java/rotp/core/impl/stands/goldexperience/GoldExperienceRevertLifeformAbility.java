@@ -15,6 +15,7 @@ import rotp.core.powersystem.ability.AbilityUsageGroup;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -172,15 +173,16 @@ public class GoldExperienceRevertLifeformAbility extends GoldExperienceUtilityAb
     }
 
     /**
-     * The lifeform the user points at: one his crosshair is on, give or take a few degrees, that he can see. Many in
+     * The lifeform the user points at, with their own eyes or those of the Stand they steer: one the crosshair is on, give or take a few degrees, that he can see. Many in
      * line: the one closest to the crosshair.
      */
     public static Optional<GECreatedLifeformEffect> findAimedLifeform(StandPower standPower, LivingEntity user) {
         if (user == null) {
             return Optional.empty();
         }
-        Vec3 eye = user.getEyePosition(1.0F);
-        Vec3 look = user.getLookAngle();
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 eye = looker.getEyePosition(1.0F);
+        Vec3 look = looker.getLookAngle();
         GECreatedLifeformEffect best = null;
         double bestRatio = Double.MAX_VALUE;
         for (GECreatedLifeformEffect effect : reachableLifeforms(standPower, user).toList()) {

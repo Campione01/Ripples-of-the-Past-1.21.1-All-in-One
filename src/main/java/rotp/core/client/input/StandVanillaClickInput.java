@@ -97,8 +97,8 @@ public class StandVanillaClickInput {
 		}
 
 		HitResult target = mc.hitResult;
-		// Vanilla already picks from the player's eyes unless another entity owns the camera.
-		if (mc.getCameraEntity() != mc.player && (target == null || target.getType() != HitResult.Type.ENTITY)
+		// Vanilla already picks from the player's eyes unless another entity owns the camera; a steered Stand places by its own.
+		if (mc.getCameraEntity() != mc.player && !stand.isManuallyControlled() && (target == null || target.getType() != HitResult.Type.ENTITY)
 				&& (stand.handItemForUse(InteractionHand.MAIN_HAND).getItem() instanceof BlockItem
 						|| stand.handItemForUse(InteractionHand.OFF_HAND).getItem() instanceof BlockItem)) {
 			target = mc.player.pick(mc.player.blockInteractionRange(), 1.0F, false);
