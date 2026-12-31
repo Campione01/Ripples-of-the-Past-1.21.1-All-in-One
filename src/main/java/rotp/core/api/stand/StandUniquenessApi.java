@@ -95,7 +95,7 @@ public final class StandUniquenessApi {
 
 	/**
 	 * For a Stand that can be in the world without being in anybody's power (on somebody's back, loose): while it is, nobody
-	 * else gets it, whatever the settings say. Called once a Stand while the mod is made.
+	 * else gets it, whatever the settings say and also when its family is exempt. Called once a Stand while the mod is made.
 	 *
 	 * @param holder asked on the server thread: the UUID of whoever has the Stand, or of the Stand's own body while it is with
 	 *               nobody; null while it is not in the world

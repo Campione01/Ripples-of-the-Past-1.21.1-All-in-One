@@ -181,7 +181,7 @@ public final class StandUniqueness {
 
 	@Nullable
 	private static UUID blockingHolder(LivingEntity user, ResourceLocation standId, boolean exact) {
-		if (user.level().isClientSide() || OVERRIDES.get()[0] > 0 || StandFamilies.isExempt(standId)
+		if (user.level().isClientSide() || OVERRIDES.get()[0] > 0
 				|| !(user instanceof ServerPlayer ? isCounted(user) : CreatureStands.isCounted(user))) {
 			return null;
 		}
@@ -209,6 +209,10 @@ public final class StandUniqueness {
 		UUID outside = outsideHolder(server, standId);
 		if (outside != null && !except.contains(outside)) {
 			return outside;
+		}
+		// asked only now: a Stand that is in nobody's power is exempt among those who have one in theirs
+		if (StandFamilies.isExempt(standId)) {
+			return null;
 		}
 		if (user instanceof ServerPlayer ? playersCount() : CreatureStands.count()) {
 			UUID player = otherHolder(server, standId, except, exact);
@@ -267,12 +271,12 @@ public final class StandUniqueness {
 
 	/** Whether a creature that has no Stand yet may get this one. */
 	public static boolean canMobGain(MinecraftServer server, ResourceLocation standId, MobStandSource source) {
-		if (source == MobStandSource.LIFEFORM_COPY || StandFamilies.isExempt(standId)) {
+		if (source == MobStandSource.LIFEFORM_COPY) {
 			return true;
 		}
-		return outsideHolder(server, standId) == null
-				&& (!config().mobsAvoidPlayerStands.get() || otherHolder(server, standId, null) == null)
-				&& (!CreatureStands.count() || CreatureStands.holder(server, standId, Set.of(), false) == null);
+		return outsideHolder(server, standId) == null && (StandFamilies.isExempt(standId)
+				|| (!config().mobsAvoidPlayerStands.get() || otherHolder(server, standId, null) == null)
+				&& (!CreatureStands.count() || CreatureStands.holder(server, standId, Set.of(), false) == null));
 	}
 
 	public static FixedStandMobPolicy fixedStandMobPolicy() {
