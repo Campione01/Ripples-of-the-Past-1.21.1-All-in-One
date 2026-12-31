@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.PlayerDataCarryOver;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.client.ClientProxy;
 import rotp.core.api.power.PowerEffectImmunity;
@@ -612,6 +613,7 @@ public final class BoyIIManTheft {
 	@SubscribeEvent
 	public static void onCommonSetup(FMLCommonSetupEvent event) {
 		AbilityRefusals.register(JojoMod.resLoc("boy_ii_man_theft"), BoyIIManTheft::refuseStolen);
+		PlayerDataCarryOver.register(TAG);
 	}
 
 	@SubscribeEvent

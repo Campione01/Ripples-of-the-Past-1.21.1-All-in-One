@@ -176,6 +176,7 @@ Pitfalls:
 - `CreatureTurning`: a creature that turns into another kind hands its Stand over, by `Mob.convertTo` or by the event of those that make the new body by hand. `CreatureTurnedEvent` ("api/creature") comes once after it, also where a mod posts no event of the game's: whatever an add-on keeps by a creature's UUID follows there. A `MutationVeto` for `StandPowerTransitions.TURNING_SOURCE` says no for a body.
 - `MobControl`: one controller at a time for target, movement and look of a mob.
 - `PlayerSteering`, `SteeredPlayer`, `SteeredMob`: another mind in a body. `PlayerVessels`, `PlayerForms`: a player bound to another body, or looking like one.
+- `PlayerDataCarryOver`: keys in a player's persistent data that go over to the new player the game makes without a death (leaving the End for the first time). Each module names its own; an entity's UUID or a speed kept to be put back does not belong there.
 - `ServerPlayerLivingWrapper` and `RemoteClientPlayerLivingWrapper` borrow the body's attributes through `WrapperAttributeMap`. Each wrapper keeps its own player defaults for attributes the body lacks.
 - `SoulEntity`, `SoulDescents`: souls that rise and come down. `SoulRespawnHold`: a dead player waits for the end of their soul, or skips it unless `soulAscensionSkip` is off; the soul then rises on, `getOriginEntity()` is null and `getForm()` still has the look. `ItemTracker`: where a marked item is now.
 - `TargetContacts`, `LimitBreakingHits`, `DefencePiercing`: hits on bodies of several parts, on bosses with a damage limit, and past a guard.

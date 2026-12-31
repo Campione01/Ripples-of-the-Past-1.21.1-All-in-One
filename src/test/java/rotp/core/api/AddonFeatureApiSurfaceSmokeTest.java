@@ -364,6 +364,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(standHands, "giveTo", stand, registries, proofItems);
 		requirePublicStatic("rotp.core.api.entity.EntityStateRestore", "restore", being,
 				"rotp.core.api.entity.EntityStateRestore$Snapshot", proofItems);
+		requirePublicStatic("rotp.core.api.entity.PlayerDataCarryOver", "register", String[].class);
 		requirePublicStatic("rotp.core.api.history.HistoryPreservation", "isWorldDataKept", server,
 				"net.minecraft.world.level.saveddata.SavedData");
 
