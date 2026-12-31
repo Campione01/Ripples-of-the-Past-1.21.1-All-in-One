@@ -864,9 +864,14 @@ public final class StandAuraFxIntegrationSmokeTest {
             require(shader, "const float HIDDEN_FROM_BLOCKS = 0.25;");
             require(compact(shader), "floatblocksAway(floatdepth){return"
                     + "uDepthRange.x/((1.0-depth)+depth*uDepthRange.y);}");
-            require(compact(shader), "if(nearestEntityDepth<VALID_DEPTH_MAX){alpha*=1.0-smoothstep(0.0,HIDDEN_FROM_BLOCKS,"
-                    + "blocksAway(nearestEntityDepth)-blocksAway(sceneDepth));}if(alpha<=0.001){discard;}");
         }
+        require(compact(fragment), "if(nearestEntityDepth<VALID_DEPTH_MAX){alpha*=1.0-smoothstep(0.0,HIDDEN_FROM_BLOCKS,"
+                + "blocksAway(nearestEntityDepth)-blocksAway(sceneDepth));}if(alpha<=0.001){discard;}");
+        // one pixel's depth alone made stripes beside a foot on the ground; the rays have no field to look beside in
+        require(compact(band), "if(nearestEntityDepth<VALID_DEPTH_MAX){"
+                + "floatbodyDepth=uRaysReach>0.0?nearestEntityDepth:outlineDepth(nearest,nearestEntityDepth);"
+                + "alpha*=1.0-smoothstep(0.0,HIDDEN_FROM_BLOCKS,blocksAway(bodyDepth)-blocksAway(sceneDepth));}"
+                + "if(alpha<=0.001){discard;}");
         require(fragment, "gl_FragDepth = alpha >= max(uDepthWriteAlpha, uDepthWriteFloor)");
         // No bright outer edge: nothing here brightens the outside of the band.
         check(!fragment.contains("uEdge") && !fragment.contains("uRim") && !fragment.contains("tongue"),

@@ -56,6 +56,7 @@ public final class StandAuraMotionSmokeTest {
 
         atRestAndSwitchedOffNothingDiffers();
         everyFrameRateGivesTheSameCurve();
+        eachSpeedHasItsShare();
         itAnswersSoonerThanItSettles();
         aTeleportANewBodyAndAPause();
         itStaysWithinItsBounds();
@@ -136,6 +137,35 @@ public final class StandAuraMotionSmokeTest {
         return kept;
     }
 
+    private static void eachSpeedHasItsShare() throws Exception {
+        float walk = lengthAt(0.2159);
+        float sprint = lengthAt(SPRINT_BLOCKS_PER_TICK);
+        check(walk > 0.21F && walk < 0.235F, "walking trails by " + walk);
+        check(sprint > 0.36F && sprint < 0.38F, "sprinting trails by " + sprint);
+        check(Math.abs(lengthAt(0.3929) - 0.42F) < 1.0E-5F && Math.abs(lengthAt(1.6) - 0.42F) < 1.0E-5F,
+                "Speed II trails by " + lengthAt(0.3929) + ", a flight by " + lengthAt(1.6));
+        check(lengthAt(0.0648) < 0.03F, "sneaking trails by " + lengthAt(0.0648));
+        float before = 0;
+        for (int thousandths = 0; thousandths <= 420; thousandths += 5) {
+            float length = lengthAt(thousandths / 1000.0);
+            check(length >= before - 1.0E-6F && length - before < 0.015F,
+                    "at " + thousandths / 1000.0 + " blocks a tick it goes from " + before + " to " + length);
+            before = length;
+        }
+    }
+
+    /** How much longer the band is behind a body that has long gone at this speed. */
+    private static float lengthAt(double blocksPerTick) throws Exception {
+        StandAuraSettings settings = new StandAuraSettings();
+        Entity body = body();
+        drawing(settings, body);
+        for (int tick = 0; tick < 60; tick++) {
+            step(body, RIGHT.scale(blocksPerTick));
+            drawing(settings, body);
+        }
+        return -trail(drawing(settings, body), 1.0F)[0];
+    }
+
     private static void itAnswersSoonerThanItSettles() throws Exception {
         StandAuraSettings settings = new StandAuraSettings();
         Entity body = body();
@@ -149,7 +179,6 @@ public final class StandAuraMotionSmokeTest {
             }
         }
         float whole = rising[39];
-        check(whole > 0.15F && whole < StandAuraMotion.STRENGTH, "a sprint trails by " + whole);
         int up = 0;
         while (rising[up] < whole / 2) {
             up++;
