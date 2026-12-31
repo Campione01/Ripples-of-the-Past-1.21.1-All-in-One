@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
+import rotp.core.customobjects.entity_projectile.PulledBodies;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -40,6 +41,7 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 	private static final int ORIGINAL_FIRE_SECONDS = 3;
 	private static final int ORIGINAL_FIRE_TICKS = ORIGINAL_FIRE_SECONDS * 20;
 	private static final Vec3 OFFSET = new Vec3(0.0D, -0.25D, 0.5D);
+	private final PulledBodies pulled = new PulledBodies();
 	private int ticksTargetClose = 0;
 	private double distance;
 	private boolean movingForward = true;
@@ -69,40 +71,47 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 			clearFire();
 			return;
 		}
+		pulled.letGo();
 		resolveAttachedEntity();
 		super.tick();
 		if (!isAlive()) {
 			return;
 		}
-		if (!level().isClientSide()) {
-			LivingEntity owner = getOwner();
-			if (!isInKickAttack() && !isOwnerStandUsingRedBind(owner)) {
-				discard();
-				return;
-			}
+		boolean server = !level().isClientSide();
+		LivingEntity owner = getOwner();
+		if (server && !isInKickAttack() && !isOwnerStandUsingRedBind(owner)) {
+			discard();
+			return;
 		}
 		LivingEntity bound = getEntityAttachedTo();
 		if (bound != null) {
 			updateAttachedPosition(bound);
-			if (!level().isClientSide()) {
-				LivingEntity owner = getOwner();
-				if (owner == null || !bound.isAlive()
-						|| owner.distanceToSqr(bound) > 100 * Mth.square(ownerSize(owner).rangeScale())) {
+			if (owner == null || !bound.isAlive()
+					|| owner.distanceToSqr(bound) > 100 * Mth.square(ownerSize(owner).rangeScale())) {
+				if (server) {
 					discard();
-					return;
 				}
+				return;
+			}
+			if (server) {
 				refreshTargetEffects(bound);
 				DamageUtil.suffocateTick(bound, isInKickAttack() ? 1 : 0.0025F);
-				Vec3 vecToOwner = owner.position().subtract(bound.position());
-				if (vecToOwner.lengthSqr() > 4 * Mth.square(ownerSize(owner).reachScale())) {
-					dragTarget(bound, vecToOwner.normalize().scale(0.2));
-					ticksTargetClose = 0;
-				}
-				else if (!isInKickAttack() && ticksTargetClose++ > 10) {
-					discard();
-				}
+			}
+			Vec3 vecToOwner = owner.position().subtract(bound.position());
+			if (vecToOwner.lengthSqr() > 4 * Mth.square(ownerSize(owner).reachScale())) {
+				pulled.pull(bound, vecToOwner.normalize().scale(0.2));
+				ticksTargetClose = 0;
+			}
+			else if (server && !isInKickAttack() && ticksTargetClose++ > 10) {
+				discard();
 			}
 		}
+	}
+
+	@Override
+	public void onRemovedFromLevel() {
+		super.onRemovedFromLevel();
+		pulled.letGo();
 	}
 
 	private boolean isOwnerStandUsingRedBind(@Nullable LivingEntity owner) {
@@ -357,11 +366,6 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 		if (!level().isClientSide() && bound != null) {
 			StandStatusOrigins.clearGrant(bound, getUUID());
 		}
-	}
-
-	private void dragTarget(LivingEntity bound, Vec3 impulse) {
-		bound.setDeltaMovement(bound.getDeltaMovement().add(impulse));
-		bound.hurtMarked = true;
 	}
 
 	private void updateAttachedPosition(LivingEntity bound) {

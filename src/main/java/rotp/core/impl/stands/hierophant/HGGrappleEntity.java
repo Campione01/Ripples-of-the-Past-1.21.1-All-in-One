@@ -1,36 +1,27 @@
 package rotp.core.impl.stands.hierophant;
 
-import java.util.HashSet;
-import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.entity.SteeredMotion;
-import rotp.core.api.time.EntityTimeRates;
-import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
+import rotp.core.customobjects.entity_projectile.PulledBodies;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
-import rotp.core.init.ModStatusEffects;
-import rotp.core.mechanics.ImmobilizeEffect;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
-import rotp.core.subsystems.time.TimeFlowPlayerActions;
 import rotp.core.util.functions.JojoModUtil;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.effect.MobEffect;
-import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -49,7 +40,7 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 	private double distance;
 	@Nullable
 	private UUID attachedEntityUUID;
-	private final Set<Entity> dragged = new HashSet<>();
+	private final PulledBodies pulled = new PulledBodies();
 
 	public HGGrappleEntity(LivingEntity shooter, Level level) {
 		super(ModEntityTypes.HG_GRAPPLE.get(), shooter, level);
@@ -109,7 +100,7 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 
 	@Override
 	public void tick() {
-		clearDraggedMotion();
+		pulled.letGo();
 		resolveAttachedEntity();
 		super.tick();
 		if (!isAlive()) {
@@ -135,8 +126,9 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 					}
 				}
 				else {
-					dragTarget(bound, vecToOwner.normalize().scale(1));
+					pulled.pull(bound, vecToOwner.normalize().scale(1));
 					bound.fallDistance = 0;
+					bound.getRootVehicle().fallDistance = 0;
 				}
 			}
 		}
@@ -202,7 +194,7 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 				}
 			}
 			entity = entity.getRootVehicle();
-			entity.setDeltaMovement(scalePull(entity, grappleVec, false));
+			entity.setDeltaMovement(PulledBodies.atRateOf(entity, grappleVec, false));
 			entity.fallDistance = 0;
 			SteeredMotion.tellClients(entity);
 		}
@@ -306,7 +298,7 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 
 	public void releaseAttachedTarget(LivingEntity target) {
 		// This pull may have moved the victim's mount. Only the selected body has its motion reset here.
-		dragged.removeIf(entity -> entity != target);
+		pulled.forgetAllBut(target);
 		discard();
 	}
 
@@ -359,65 +351,14 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 		setPos(target.getX(), target.getY(0.5D), target.getZ());
 	}
 
-	private void dragTarget(Entity target, Vec3 impulse) {
-		Entity entity = target.getRootVehicle();
-		doDragEntity(entity, impulse);
-		if (entity instanceof StandEntity stand) {
-			LivingEntity standUser = stand.getUser();
-			if (standUser != null) {
-				doDragEntity(entity, impulse);
-			}
-		}
-	}
-
-	private void doDragEntity(Entity entity, Vec3 impulse) {
-		if (entity instanceof LivingEntity living) {
-			for (Holder<MobEffect> effect : living.getActiveEffectsMap().keySet()) {
-				if (effect.is(ModStatusEffects.IMMOBILIZE) && effect.value() instanceof ImmobilizeEffect immobilize
-						&& immobilize.resetsDeltaMovement()) {
-					entity.move(MoverType.PLAYER, scalePull(living, impulse, true));
-					return;
-				}
-			}
-		}
-		if (entity instanceof LivingEntity living && TimeFlowPlayerActions.motionRate(living) != 1.0F) {
-			TimeFlowMotion.setImpulse(living, impulse);
-		}
-		else {
-			entity.setDeltaMovement(scalePull(entity, impulse, false));
-		}
-		dragged.add(entity);
-		entity.fallDistance = 0;
-		SteeredMotion.tellClients(entity);
-	}
-
-	private static Vec3 scalePull(Entity moved, Vec3 impulse, boolean bypassesEntityTick) {
-		if (!(moved instanceof LivingEntity)) {
-			return impulse;
-		}
-		float rate = EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, moved);
-		if (bypassesEntityTick) {
-			// A direct move is not held back by the target's skipped ticks.
-			rate = Math.min(rate, EntityTimeRates.rate(EntityTimeRates.Channel.BEING, moved));
-		}
-		return rate < 1.0F ? impulse.scale(rate) : impulse;
-	}
-
-	private void clearDraggedMotion() {
-		dragged.forEach(entity -> entity.setDeltaMovement(Vec3.ZERO));
-		dragged.clear();
-	}
-
 	private double movementSpeed() {
 		return 4.0D;
 	}
 
-	// 1.16 OwnerBoundProjectileEntity.onRemovedFromWorld, on both sides. A client takes an entity out of its level without
-	// a call of remove, and it alone moves a caught player.
 	@Override
 	public void onRemovedFromLevel() {
 		super.onRemovedFromLevel();
-		clearDraggedMotion();
+		pulled.letGo();
 	}
 
 	@Override
