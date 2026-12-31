@@ -99,7 +99,7 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 			}
 			Vec3 vecToOwner = owner.position().subtract(bound.position());
 			if (vecToOwner.lengthSqr() > 4 * Mth.square(ownerSize(owner).reachScale())) {
-				pulled.pull(bound, vecToOwner.normalize().scale(0.2));
+				pulled.pull(owner, bound, vecToOwner.normalize().scale(0.2));
 				ticksTargetClose = 0;
 			}
 			else if (server && !isInKickAttack() && ticksTargetClose++ > 10) {

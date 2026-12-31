@@ -8,10 +8,12 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 
 import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.entity.TargetContact;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.client.ClientProxy;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.subsystems.time.LevelTickRateState;
 import rotp.core.subsystems.time.PersonalTime;
 import rotp.core.util.functions.DamageUtil;
@@ -248,6 +250,35 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	@Override
 	public AABB getBoundingBoxForCulling() {
 		return getBoundingBox().expandTowards(getOriginPoint(1.0F).subtract(position()));
+	}
+
+	/**
+	 * Which way a string flies from the hand to what the crosshair meets, a block or whatever the string can hit: the
+	 * crosshair of its shooter, or of the user its shooter follows. Straight along the shooter's look if it meets nothing,
+	 * or something behind the hand, and for a Stand that is away from its user.
+	 *
+	 * @param reach how far the string can fly, in blocks
+	 * @return of length 1
+	 */
+	protected final Vec3 directionToCrosshair(LivingEntity shooter, Vec3 hand, double reach) {
+		Vec3 look = Vec3.directionFromRotation(shooter.getXRot(), shooter.getYRot());
+		LivingEntity aiming = shooter instanceof StandEntity stand ? stand.isFollowingUser() ? stand.getUser() : null : shooter;
+		if (aiming == null) {
+			return look;
+		}
+		Vec3 eyes = aiming.getEyePosition();
+		Vec3 end = eyes.add(Vec3.directionFromRotation(aiming.getXRot(), aiming.getYRot()).scale(reach));
+		HitResult block = HitResultUtil.clipBlocks(
+				new ClipContext(eyes, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, aiming), level());
+		Vec3 blockOrEnd = block.getLocation();
+		Vec3 met = TargetContacts.projectileRay(level(), aiming, eyes, blockOrEnd, new AABB(eyes, blockOrEnd).inflate(1.0D), 0,
+				(contact, body) -> canHitEntity(contact) && !contact.isPassengerOfSameVehicle(aiming))
+				.map(TargetContact::hitPoint).orElse(block.getType() == HitResult.Type.MISS ? null : blockOrEnd);
+		if (met == null) {
+			return look;
+		}
+		Vec3 way = met.subtract(hand);
+		return way.dot(look) > 0 ? way.normalize() : look;
 	}
 
 	@Override

@@ -3,6 +3,8 @@ package rotp.core.customobjects.entity_projectile;
 import java.util.HashSet;
 import java.util.Set;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.TimeFlowMotion;
@@ -23,10 +25,19 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class PulledBodies {
 	private final Set<Entity> pulled = new HashSet<>();
+	@Nullable private LivingEntity puller;
 
-	/** Draws the target, or what it rides, by {@code motion} in this tick, in blocks. */
-	public void pull(Entity target, Vec3 motion) {
+	/**
+	 * Draws the target, or what it rides, by {@code motion} in this tick, in blocks; not whoever is proof against it.
+	 *
+	 * @param puller whose string it is, or their Stand
+	 */
+	public void pull(@Nullable LivingEntity puller, Entity target, Vec3 motion) {
 		Entity body = target.getRootVehicle();
+		this.puller = puller;
+		if (SteeredMotion.isProof(body, puller)) {
+			return;
+		}
 		pullBody(body, motion);
 		if (body instanceof StandEntity stand && stand.getUser() != null) {
 			// 1.16 did so twice: a Stand that is held in place comes at twice the speed
@@ -48,6 +59,7 @@ public final class PulledBodies {
 		}
 		pulled.add(body);
 		SteeredMotion.tellClients(body);
+		SteeredMotion.tellWhoeverBelievesToBeProof(body, puller);
 	}
 
 	private static boolean isHeldInPlace(LivingEntity body) {
@@ -77,10 +89,14 @@ public final class PulledBodies {
 
 	/**
 	 * Takes the last tick's motion back. At the start of each tick, and in onRemovedFromLevel: a client takes an entity out of
-	 * its level without a call of remove.
+	 * its level without a call of remove. Whoever has become proof since keeps what motion they have.
 	 */
 	public void letGo() {
-		pulled.forEach(body -> body.setDeltaMovement(Vec3.ZERO));
+		pulled.forEach(body -> {
+			if (!SteeredMotion.isProof(body, puller)) {
+				body.setDeltaMovement(Vec3.ZERO);
+			}
+		});
 		pulled.clear();
 	}
 

@@ -69,6 +69,7 @@ import rotp.core.impl.stands.hierophant.HGBarriersNet;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -284,8 +285,14 @@ public final class ModDataAttachmentTypes {
 			() -> AttachmentType.<HeldPlayerState>builder(() -> null)
 					.sync((holder, recipient) -> holder == recipient, HeldPlayerState.STREAM_CODEC).build());
 
+	/** Whether a player is proof against being moved by others' powers (OwnMotionProof); told to them alone, never saved. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Boolean>> OWN_MOTION_PROOF = ATTACHMENT_TYPES.register("own_motion_proof",
+			() -> AttachmentType.builder(() -> false)
+					.sync((holder, recipient) -> holder == recipient, ByteBufCodecs.BOOL).build());
+
 	// Level
-	
+
 	public static final Supplier<AttachmentType<ServerBlockDestroyTracker>> BLOCK_DESTROY = ATTACHMENT_TYPES.register("block_destroy",
 			() -> AttachmentType.builder(obj -> obj instanceof ServerLevel level ? new ServerBlockDestroyTracker(level) : null).build());
 
