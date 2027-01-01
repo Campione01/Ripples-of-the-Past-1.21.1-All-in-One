@@ -90,7 +90,7 @@ public final class StandPastUserGameTests {
 	public static void theFirstArrowStandStillSetsItsAwakening(GameTestHelper helper) {
 		ServerPlayer user = spawn(helper, "StandPastUserArrow");
 		StandPower power = PowerClass.STAND.attachGet(user);
-		try {
+		try (var discs = new StandAwakeningOverrideGameTests.DiscsOfOthers(helper.getLevel().getServer())) {
 			StandType star = star(helper);
 			helper.assertTrue(StandArrowItem.giveStand(helper.getLevel(), user, star), "The Arrow gave no Stand");
 			helper.assertTrue(power.userStandAwakeningState.hadStandBefore

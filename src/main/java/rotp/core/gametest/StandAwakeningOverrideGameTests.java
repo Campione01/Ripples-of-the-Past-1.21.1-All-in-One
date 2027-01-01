@@ -354,7 +354,7 @@ public final class StandAwakeningOverrideGameTests {
 	}
 
 	/** Another scene may have a Stand of these on a disc at any moment. Here one always does, and no draw heeds it. */
-	private static final class DiscsOfOthers implements AutoCloseable {
+	static final class DiscsOfOthers implements AutoCloseable {
 		private final StandHolders holders;
 		private final Map<UUID, ResourceLocation> discs = Map.of(UUID.randomUUID(), ModStands.STAR_PLATINUM.get().getId(),
 				UUID.randomUUID(), ModStands.THE_WORLD.get().getId());
