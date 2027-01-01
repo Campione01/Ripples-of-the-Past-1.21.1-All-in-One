@@ -264,6 +264,24 @@ public final class NativeGifts {
 		}
 	}
 
+	/**
+	 * A being already in the world has had its modifiers taken off and other saved data loaded: puts on again what its nature
+	 * gives by that data, and what is lent to it. Server.
+	 */
+	@ApiStatus.Internal
+	public static void onModifiersGone(LivingEntity user) {
+		PlayerPower power = PlayerPower.get(user);
+		if (power != null) {
+			power.onNewBody();
+		}
+		NativeGiftState state = existing(user);
+		if (state != null) {
+			state.forgetApplied();
+			state.lentModifiers().forEach((loan, level) -> putOn(user, loan, level));
+		}
+		onJoin(user);
+	}
+
 	/** With the being's own effects, so that whatever stops or slows their time does the same here. Server. */
 	@ApiStatus.Internal
 	public static void tick(LivingEntity user) {
