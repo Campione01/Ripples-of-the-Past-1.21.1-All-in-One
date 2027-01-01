@@ -30,6 +30,7 @@ import rotp.core.api.client.render.HumanoidModelPostSetupSmokeTest;
 import rotp.core.api.client.render.ScopedHumanoidArmorVisibilitySmokeTest;
 import rotp.core.api.control.CarriedPassengerActionHooksSmokeTest;
 import rotp.core.api.control.CreeperFuseSuppressionProvidersSmokeTest;
+import rotp.core.api.control.LiquidWalkingProvidersSmokeTest;
 import rotp.core.api.control.LivingSwingDurationModifiersSmokeTest;
 import rotp.core.api.control.ControlledEntityCombatLeasesSmokeTest;
 import rotp.core.api.control.ControlledMobBehaviorLeasesSmokeTest;
@@ -559,6 +560,7 @@ public final class RotpAddonApiSmokeTest {
 		ItemMaterialTintPoliciesSmokeTest.run();
 		BlockRandomTickSuppressionProvidersSmokeTest.run();
 		LivingSwingDurationModifiersSmokeTest.run();
+		LiquidWalkingProvidersSmokeTest.run();
 		PlayerArmPoseProvidersSmokeTest.run();
 		FirstPersonStandRenderPoliciesSmokeTest.run();
 		StandMaterialTintPoliciesSmokeTest.run();

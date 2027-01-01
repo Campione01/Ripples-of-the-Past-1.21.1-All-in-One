@@ -51,6 +51,8 @@ public class JojoModLivingVariables implements INBTSerializable<CompoundTag>, Ti
 	public int findMoreArrowsTimer = -1;
 	public int arrowsInStreak;
 	public int knivesThrewTicks;
+	/** The entity's own tick in which an add-on's liquid walking carried it last; not saved, as tickCount is not. */
+	public int carriedOnLiquidTick = Integer.MIN_VALUE;
 	@Nullable private HamonSendoOverdriveEntity hurtFromSendoOverdrive;
 	private int sendoOverdriveWaveTicks;
 	

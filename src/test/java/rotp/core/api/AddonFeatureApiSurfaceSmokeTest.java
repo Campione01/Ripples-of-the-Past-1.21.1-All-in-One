@@ -279,6 +279,14 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(outsideForces + "$Provider", "shelter", "net.minecraft.server.level.ServerPlayer");
 		requirePublic(outsideForces + "$Provider", "show", "net.minecraft.server.level.ServerPlayer");
 
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_LIQUID_WALKING_PROVIDERS_V1),
+				"the liquid walking of add-ons is not advertised");
+		String liquidWalking = "rotp.core.api.control.LiquidWalkingProvider";
+		String fluidState = "net.minecraft.world.level.material.FluidState";
+		requirePublicStatic(liquidWalking + "s", "register", resourceLocation, liquidWalking);
+		requirePublic(liquidWalking, "carries", living, fluidState);
+		requirePublic(liquidWalking, "onCarried", living, fluidState);
+
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PHANTOM_MOMENTS_V1),
 				"the phantom moments are not advertised");
 		String moments = "rotp.core.api.phantom.PhantomMoments";

@@ -2,9 +2,13 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.control.LiquidWalkingProvider;
+import rotp.core.api.control.LiquidWalkingProviders;
 import rotp.core.core.EventHandler;
 import rotp.core.core.JojoMod;
 import rotp.core.gametest.TimeFlowSyncedBodies.Arena;
@@ -25,6 +29,7 @@ import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
@@ -34,6 +39,7 @@ import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.piston.MovingPistonBlock;
 import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Team;
@@ -542,6 +548,118 @@ public final class HamonLiquidWalkingMotionGameTests {
 		}
 	}
 
+	// An add-on's walker, who needs no Hamon: here whoever bears the tag and sprints.
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void anAddonsProviderCarriesOnBothSidesAndIsToldOnceATick(GameTestHelper helper) {
+		TaggedRunners runners = TaggedRunners.registered();
+		for (Block fluid : new Block[] { Blocks.WATER, Blocks.LAVA }) {
+			try (Arena arena = new Arena(helper)) {
+				double surface = pond(helper, arena, fluid);
+				try (Both player = new Both(helper, over(arena, surface + 0.5), false)) {
+					player.tagAndSprint();
+					player.landOn(surface);
+					double from = player.client.getZ();
+					for (int tick = 1; tick <= 40; tick++) {
+						player.client.zza = 1.0F;
+						int told = runners.told(player.server);
+						player.tick();
+						player.requireOn(surface, "running on " + fluid + ", tick " + tick);
+						helper.assertTrue(runners.told(player.server) == told + 1,
+								"The provider was told " + (runners.told(player.server) - told) + " times in tick " + tick);
+					}
+					helper.assertTrue(player.client.getZ() - from > 8.0, "Ran only " + (player.client.getZ() - from) + " blocks");
+					player.client.zza = 0.0F;
+
+					player.correct(0.02);
+					for (int tick = 1; tick <= 40; tick++) {
+						player.tick();
+						if (tick > Both.SENT_EVERY_TICKS + 1) {
+							player.requireOn(surface, "put 0.02 into " + fluid + ", tick " + tick);
+						}
+					}
+
+					player.client.setSprinting(false);
+					player.server.setSprinting(false);
+					int told = runners.told(player.server);
+					for (int tick = 0; tick < 20; tick++) {
+						player.tick();
+					}
+					helper.assertTrue(player.client.isInFluidType() && player.server.isInFluidType()
+							&& player.client.getY() < surface - 0.3 && runners.told(player.server) == told,
+							"No longer carried by " + fluid + ", the player did not sink: " + player);
+				}
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void whoeverHasHamonsLiquidWalkingPaysThatAlone(GameTestHelper helper) {
+		TaggedRunners runners = TaggedRunners.registered();
+		try (Arena arena = new Arena(helper)) {
+			double surface = pond(helper, arena, Blocks.WATER);
+			try (Both player = new Both(helper, over(arena, surface + 0.5), true)) {
+				player.tagAndSprint();
+				player.landOn(surface);
+				for (int tick = 1; tick <= 20; tick++) {
+					player.tick();
+					player.requireOn(surface, "with both, tick " + tick);
+					helper.assertTrue(player.paid == 1.0F && runners.told(player.server) == 0,
+							"With both, Hamon paid " + player.paid + " and the provider was told "
+									+ runners.told(player.server) + " times");
+				}
+				player.setEnergyOnce(0.0F);
+				player.serverHamon.setBreathStability(0.0F);
+				player.server.tickCount++;
+				helper.assertTrue(player.server.canStandOnFluid(Blocks.WATER.defaultBlockState().getFluidState()),
+						"Without the breath for Hamon's the provider did not carry");
+			}
+			// Hamon's answer for somebody burning is no, and the provider does not turn it into a yes.
+			try (Both burning = new Both(helper, over(arena, surface + 0.5), true)) {
+				burning.tagAndSprint();
+				burning.server.setRemainingFireTicks(400);
+				burning.client.setRemainingFireTicks(400);
+				boolean plunged = false;
+				for (int tick = 0; tick < 20; tick++) {
+					burning.tick();
+					plunged |= burning.client.isInWater();
+				}
+				helper.assertTrue(plunged && runners.told(burning.server) == 0, "Burning, the player did not go in: " + burning);
+			}
+			helper.succeed();
+		}
+	}
+
+	/** The provider of the two scenes above, registered once for the run. */
+	private static final class TaggedRunners implements LiquidWalkingProvider {
+		private static final String TAG = "jojo_ripples.gametest.liquid_runner";
+		@Nullable private static TaggedRunners registered;
+
+		private final Map<LivingEntity, Integer> told = new WeakHashMap<>();
+
+		static TaggedRunners registered() {
+			if (registered == null) {
+				registered = new TaggedRunners();
+				LiquidWalkingProviders.register(JojoMod.resLoc("gametest_liquid_runner"), registered);
+			}
+			return registered;
+		}
+
+		int told(LivingEntity entity) {
+			return told.getOrDefault(entity, 0);
+		}
+
+		@Override
+		public boolean carries(LivingEntity entity, FluidState fluid) {
+			return entity.isSprinting() && entity.getTags().contains(TAG);
+		}
+
+		@Override
+		public void onCarried(LivingEntity entity, FluidState fluid) {
+			told.merge(entity, 1, Integer::sum);
+		}
+	}
+
 	/** Fills the corridor above its floor and returns the height of the surface. */
 	private static double pond(GameTestHelper helper, Arena arena, Block fluid) {
 		arena.floor().fill(fluid, POND_DEPTH_BLOCKS);
@@ -631,6 +749,13 @@ public final class HamonLiquidWalkingMotionGameTests {
 		void setShift(boolean held) {
 			client.setShiftKeyDown(held);
 			server.setShiftKeyDown(held);
+		}
+
+		void tagAndSprint() {
+			for (Player body : new Player[] { client, server }) {
+				body.addTag(TaggedRunners.TAG);
+				body.setSprinting(true);
+			}
 		}
 
 		void pressDoubleShift() {
