@@ -19,8 +19,9 @@ import java.util.stream.Stream;
  * {@link ActionTargetRange#standLooker}. Every read of the user's look in the Stands' own sources is counted here with why it
  * is right; one more in a file fails, and so does an entry whose reads are gone. Counted are the direct reads, and the user
  * handed to a method of the core ("Class.method" or one of the same file) that reads the look of that parameter, whatever it
- * calls it, itself or through another such method. A read through a variable of another name, and a method called on an object,
- * are not seen.
+ * calls it, itself or through another such method. Not seen are a read through a variable of another name, a method called on an
+ * object, the callers of a method whose own parameter is called "user" (its reads are counted where they stand), a cast or
+ * "stand.getUser()" handed over, and the add-ons.
  */
 public final class SteeredStandLookRuleSmokeTest {
 	private static final Path ROOT = Path.of("src/main/java/rotp/core");
