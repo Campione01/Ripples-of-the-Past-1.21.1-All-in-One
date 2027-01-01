@@ -28,8 +28,10 @@ import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.entity.HamonSendoOverdriveEntity;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
@@ -218,7 +220,9 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 				return;
 			}
 			if (shouldStop(user)) {
-				sendLandingWave(user);
+				if (hasFlown()) {
+					sendLandingWave(user);
+				}
 				forceStop();
 				syncPhaseChanges();
 				return;
@@ -244,13 +248,23 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 		// The user's client leaps once the action has reached it. Until its first position off the ground arrives here, the
 		// server's own tick of a player finds them on the ground, which is no landing. 1.16's client leapt on the press.
 		private boolean shouldStop(LivingEntity user) {
-			if (positionWaitingTimer >= 0) {
+			if (!hasFlown()) {
 				if (user.onGround()) {
-					return ++positionWaitingTimer >= USUAL_SENDO_WAVE_KICK_DURATION;
+					return ++positionWaitingTimer >= USUAL_SENDO_WAVE_KICK_DURATION + leapDelayTicks(user);
 				}
 				positionWaitingTimer = -1;
 			}
 			return user.onGround() || !user.level().getFluidState(user.blockPosition()).isEmpty();
+		}
+
+		private boolean hasFlown() {
+			return positionWaitingTimer < 0;
+		}
+
+		// Twice what the game has measured: its latency is an average that starts at 0 when the player joins and follows slowly.
+		private static int leapDelayTicks(LivingEntity user) {
+			return user instanceof ServerPlayer player
+					? Mth.ceil(2.0F * player.connection.latency() / SharedConstants.MILLIS_PER_TICK) : 0;
 		}
 
 		private void hitTargets(LivingEntity user, Level level) {
