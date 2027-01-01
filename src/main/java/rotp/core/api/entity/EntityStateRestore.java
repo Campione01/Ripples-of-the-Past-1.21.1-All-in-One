@@ -185,6 +185,7 @@ public final class EntityStateRestore {
 			return player;
 		});
 		EntityCopies.dropUnnamed(player, tag);
+		AttachmentRestore.sync(player, tag.getCompound(Entity.ATTACHMENTS_NBT_KEY).getAllKeys());
 	}
 
 	private static void sync(ServerLevel level, Entity entity, Set<Holder<MobEffect>> oldEffects) {
