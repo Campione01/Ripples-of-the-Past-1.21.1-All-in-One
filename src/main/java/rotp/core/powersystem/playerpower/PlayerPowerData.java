@@ -37,6 +37,13 @@ public abstract class PlayerPowerData extends PowerData {
 	/** The user has got a new body that holds this data already (a death, the way back from the End). Server. */
 	protected void onNewBody(LivingEntity user) {}
 
+	/**
+	 * The user's living body has been put back to a moment without this power, and this data, which the body had until now, is
+	 * dropped: takes off it the modifiers this power has put on that no save holds. The saved ones, the health and the effects
+	 * are that moment's already, so nothing else may be changed here. By default nothing. Server.
+	 */
+	protected void onBodyPutBack(LivingEntity user) {}
+
 	/** The hidden vanilla effects this power can give; {@link PassiveEffects} puts them on and takes them off. */
 	protected List<Holder<MobEffect>> passiveEffects() {
 		return List.of();

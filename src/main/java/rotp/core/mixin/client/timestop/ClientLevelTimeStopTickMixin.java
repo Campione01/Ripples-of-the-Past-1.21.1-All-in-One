@@ -14,6 +14,7 @@ import rotp.core.subsystems.timestop.TimeStopState;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 
 @Mixin(ClientLevel.class)
 public class ClientLevelTimeStopTickMixin {
@@ -31,7 +32,7 @@ public class ClientLevelTimeStopTickMixin {
 		if (TimeStopState.shouldFreezeClientEntity(entity)) {
 			if (jojo_ripples$carriesOneWhoMoves(entity)) {
 				// Its riders sit at the end of its last step: drawn part of the way there, it would stand apart from them.
-				entity.setOldPosAndRot();
+				jojo_ripples$endLastStep(entity);
 				for (Entity passenger : entity.getPassengers()) tickPassenger(entity, passenger);
 			}
 			ci.cancel();
@@ -49,6 +50,15 @@ public class ClientLevelTimeStopTickMixin {
 		return false;
 	}
 
+	@Unique
+	private static void jojo_ripples$endLastStep(Entity held) {
+		held.setOldPosAndRot();
+		if (held instanceof LivingEntity living) {
+			living.yBodyRotO = living.yBodyRot;
+			living.yHeadRotO = living.yHeadRot;
+		}
+	}
+
 	@Inject(method = "tickPassenger", at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$holdPersonallyStoppedRider(Entity vehicle, Entity passenger, CallbackInfo ci) {
 		if (EntityTimeRates.isPersonallyFrozen(passenger)) {
@@ -58,7 +68,7 @@ public class ClientLevelTimeStopTickMixin {
 		}
 		else if (!passenger.isRemoved() && passenger.getVehicle() == vehicle) {
 			if (TimeStopState.shouldFreezeClientEntity(passenger)) {
-				passenger.setOldPosAndRot();
+				jojo_ripples$endLastStep(passenger);
 				if (!TimeStopState.shouldFreezeClientEntity(vehicle)) vehicle.positionRider(passenger);
 				for (Entity rider : passenger.getPassengers()) tickPassenger(passenger, rider);
 				ci.cancel();

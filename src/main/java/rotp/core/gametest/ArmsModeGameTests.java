@@ -10,15 +10,20 @@ import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.HandAnswers;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.client.firstperson.FirstPersonRender.HandVisibility;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.HamonData;
+import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 import rotp.core.impl.stands._entitybase.StandEntityUnsummonAction;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSpecialActions;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.network.c2s.ClNoParamsPacket;
 import rotp.core.network.s2c.StandEntitySoundPacket;
@@ -30,6 +35,7 @@ import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.ArmsModeMotion;
@@ -458,7 +464,16 @@ public final class ArmsModeGameTests {
 		at(scene, Blocks.PUMPKIN.defaultBlockState(), Items.DIAMOND_SWORD, false, wrong);
 		at(scene, Blocks.REDSTONE_ORE.defaultBlockState(), Items.DIAMOND_PICKAXE, false, wrong);
 		at(scene, Blocks.OAK_FENCE.defaultBlockState(), Items.STICK, false, wrong);
+		BlockState tripwire = Blocks.TRIPWIRE.defaultBlockState();
+		PowerClass.PLAYER_POWER.attachGet(scene.user).setPowerType(ModPlayerPowers.HAMON.get());
+		HamonData hamon = PlayerPower.getPowerData(scene.user, ModPlayerPowers.HAMON).orElseThrow();
+		at(scene, tripwire, Items.AIR, false, wrong);
+		helper.assertTrue(hamon.learnSkill(ModHamonSkills.ROPE_TRAP.get()), "Setup: Rope Trap not learned");
+		at(scene, tripwire, Items.AIR, true, wrong);
+		at(scene, tripwire, Items.DIAMOND_SWORD, false, wrong);
+		at(scene, Blocks.STONE.defaultBlockState(), Items.AIR, false, wrong);
 		scene.user.setShiftKeyDown(true);
+		at(scene, tripwire, Items.AIR, true, wrong);
 		at(scene, vault, Items.TRIAL_KEY, false, wrong);
 		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
 		helper.succeed();
@@ -610,6 +625,47 @@ public final class ArmsModeGameTests {
 		scene.user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
 		scene.user.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.STICK));
 		if (UsableInHand.takesRightClick(scene.user, coco)) wrong.add("Coco Jumbo, a stick in the off hand: his own");
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	private static final String ANSWERED_TAG = "arms_mode_test_answered";
+
+	static {
+		HandAnswers.register(JojoMod.resLoc("arms_mode_test"), (player, target) -> target.getTags().contains(ANSWERED_TAG));
+	}
+
+	/** R778 #851: what only an add-on's listener answers. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void whatAnAddOnAnswersKeepsTheRightClick(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 467);
+		Level level = helper.getLevel();
+		Pig pig = EntityType.PIG.create(level);
+		Pig after = EntityType.PIG.create(level);
+		after.setTarget(scene.user);
+		HungryZombieEntity own = new HungryZombieEntity(level);
+		own.setOwner(scene.user);
+		own.setAggressive(true);
+		HungryZombieEntity others = new HungryZombieEntity(level);
+		others.setOwner(scene.ground.player("Somebody", scene.ground.at(6, 0)));
+		Map<String, Entity> answered = new LinkedHashMap<>();
+		answered.put("a pig", pig);
+		answered.put("one's own hungry zombie", own);
+		Map<String, Entity> struck = new LinkedHashMap<>();
+		struck.put("a pig that is after the user", after);
+		struck.put("somebody else's hungry zombie", others);
+		struck.put("a zombie", EntityType.ZOMBIE.create(level));
+
+		List<String> wrong = new ArrayList<>();
+		answered.forEach((name, target) -> {
+			if (UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ", answered by nobody: its own");
+			target.addTag(ANSWERED_TAG);
+			if (!UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ": the arms'");
+		});
+		struck.forEach((name, target) -> {
+			target.addTag(ANSWERED_TAG);
+			if (UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ": its own");
+		});
 		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
 		helper.succeed();
 	}
@@ -899,7 +955,7 @@ public final class ArmsModeGameTests {
 		helper.succeed();
 	}
 
-	private static void assertHeard(Scene scene, String what, int times,CreatureScene.TestPlayer... listeners) {
+	private static void assertHeard(Scene scene, String what, int times, CreatureScene.TestPlayer... listeners) {
 		for (CreatureScene.TestPlayer listener : listeners) {
 			int heard = scene.summonSounds(listener);
 			scene.helper.assertTrue(heard == times, listener.getGameProfile().getName() + " hears the summon sound " + heard

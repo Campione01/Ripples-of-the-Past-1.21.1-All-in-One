@@ -7,9 +7,11 @@ import java.util.Map;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.entity.HamonBlockChargeEntity;
@@ -18,6 +20,7 @@ import com.google.common.collect.ImmutableMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.TripWireBlock;
@@ -39,6 +42,13 @@ public class HamonRopeTrapAbility extends Ability {
 	@Override
 	public boolean addToControlSchemeEditing() {
 		return false;
+	}
+
+	/** Whether a right click of this player charges this block, a tripwire. Asked for a Stand's arms' mode too, on either side. */
+	public static boolean answersAHand(Player player, BlockState state) {
+		return state.is(Blocks.TRIPWIRE) && !player.isSpectator() && player.getMainHandItem().isEmpty()
+				&& PlayerPower.getPowerData(player, ModPlayerPowers.HAMON)
+						.filter(hamon -> hamon.isSkillLearned(ModHamonSkills.ROPE_TRAP.get())).isPresent();
 	}
 
 	public static boolean ropeTrap(LivingEntity user, BlockPos pos, BlockState blockState, Level level, HamonData hamon) {

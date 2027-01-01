@@ -90,6 +90,20 @@ public final class StandPrecisionRay {
 	}
 
 	/**
+	 * Where the crosshair of a steered Stand rests: on the entity or the block its own look meets first, or at the end of
+	 * the reach in the open. For what its user sends out from their own body toward what they see through it. Both sides.
+	 * @param reach in blocks
+	 * @return in world coordinates, never null
+	 */
+	public static Vec3 steeredCrosshairPoint(StandEntity steered, double reach) {
+		return crosshair(steered, steered, reach, true).getClipPos().orElseGet(() -> {
+			Vec3 eyes = steered.getEyePosition();
+			return HitResultUtil.clipBlocks(new ClipContext(eyes, eyes.add(steered.getLookAngle().scale(reach)),
+					ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, steered), steered.level()).getLocation();
+		});
+	}
+
+	/**
 	 * For a Stand's skill that takes only what its user's client picked: that pick; where it met nothing and the Stand is
 	 * out, what the Stand's own aim meets on the same line (1.16 EntityStandType.clientHitResult); where that meets
 	 * nothing as well, the entity further on, as in {@link #powerPickBySize}, whose rules hold here too.

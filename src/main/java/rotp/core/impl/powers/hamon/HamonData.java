@@ -484,6 +484,11 @@ public class HamonData extends PlayerPowerData {
 	}
 
 	@Override
+	protected void onBodyPutBack(LivingEntity user) {
+		removeTrainingAttributeModifiers(user);
+	}
+
+	@Override
 	public void onTemporaryPowerSuspended(
 			PlayerPower power, PlayerPowerType<?> temporaryType) {
 		LivingEntity user = power.getUser();

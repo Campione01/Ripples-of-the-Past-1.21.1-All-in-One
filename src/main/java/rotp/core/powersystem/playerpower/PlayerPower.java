@@ -1222,13 +1222,7 @@ public class PlayerPower extends Power<PlayerPower> {
 	public void deserializeNBT(HolderLookup.Provider provider, CompoundTag nbt) {
 		// a rewind makes the power of a player anew, while their client goes on with its own
 		PlayerPower before = getOptional(user).orElse(this);
-		Map<PlayerPowerType<?>, PlayerPowerData> dataBefore = new LinkedHashMap<>();
-		for (PlayerPowerType<?> type : before.heldTypes()) {
-			Either<PowerData, CompoundTag> stored = before.powerData.get(type.getId());
-			if (stored != null) {
-				stored.ifLeft(data -> dataBefore.put(type, (PlayerPowerData) data));
-			}
-		}
+		Map<PlayerPowerType<?>, PlayerPowerData> dataBefore = before.dataInUse();
 		super.deserializeNBT(provider, nbt);
 		setHeld(HeldPowers.load(nbt, user.getScoreboardName()));
 		refreshMoveset();
@@ -1239,6 +1233,36 @@ public class PlayerPower extends Power<PlayerPower> {
 				dataOf(type).keepWhatClientTold(data);
 			}
 		});
+		dataBefore.keySet().removeIf(this::holds);
+		takeOffBody(dataBefore);
+	}
+
+	/**
+	 * For whoever drops this whole power because the user's body is put back to a moment before it had one: no load comes that
+	 * would take the modifiers of the held types off the body ({@link PlayerPowerData#onBodyPutBack}). To be called before the
+	 * drop; a second call does nothing more. Server; does nothing on a client.
+	 */
+	@ApiStatus.Internal
+	public void onBodyPutBack() {
+		takeOffBody(dataInUse());
+	}
+
+	private void takeOffBody(Map<PlayerPowerType<?>, PlayerPowerData> dropped) {
+		if (!user.level().isClientSide()) {
+			dropped.values().forEach(data -> data.onBodyPutBack(user));
+		}
+	}
+
+	/** Of the held types, those whose data has been asked for since the load: the others have done nothing to the body yet. */
+	private Map<PlayerPowerType<?>, PlayerPowerData> dataInUse() {
+		Map<PlayerPowerType<?>, PlayerPowerData> inUse = new LinkedHashMap<>();
+		for (PlayerPowerType<?> type : heldTypes()) {
+			Either<PowerData, CompoundTag> stored = powerData.get(type.getId());
+			if (stored != null) {
+				stored.ifLeft(data -> inUse.put(type, (PlayerPowerData) data));
+			}
+		}
+		return inUse;
 	}
 
 	/** Addons should call this through PlayerPowerTransitions. */

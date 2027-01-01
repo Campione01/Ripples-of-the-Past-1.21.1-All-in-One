@@ -122,6 +122,7 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 
 	public static class SendoWaveKickInstance extends HamonActionRuntimeAbility.HamonRuntimeActionInstance {
 		private static final int USUAL_SENDO_WAVE_KICK_DURATION = 10;
+		private static final int MAX_LEAP_DELAY_TICKS = 40;
 		private final Set<UUID> damagedEntities = new HashSet<>();
 		private int positionWaitingTimer = 0;
 		private boolean gavePoints;
@@ -262,9 +263,10 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 		}
 
 		// Twice what the game has measured: its latency is an average that starts at 0 when the player joins and follows slowly.
+		// A client can stretch it by late answers, and nobody strikes the user as long as the kick waits.
 		private static int leapDelayTicks(LivingEntity user) {
-			return user instanceof ServerPlayer player
-					? Mth.ceil(2.0F * player.connection.latency() / SharedConstants.MILLIS_PER_TICK) : 0;
+			return user instanceof ServerPlayer player ? Math.min(MAX_LEAP_DELAY_TICKS,
+					Mth.ceil(2.0F * player.connection.latency() / SharedConstants.MILLIS_PER_TICK)) : 0;
 		}
 
 		private void hitTargets(LivingEntity user, Level level) {

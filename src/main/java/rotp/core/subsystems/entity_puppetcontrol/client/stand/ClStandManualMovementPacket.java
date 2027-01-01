@@ -106,9 +106,15 @@ public record ClStandManualMovementPacket(double x, double y, double z, float xR
 			double diffY = posYcl - posY1; // d7
 			double diffZ = posZcl - posZ1; // d8
 			double diffSq = diffX * diffX + diffY * diffY + diffZ * diffZ; // d10
+			float xRot = Mth.wrapDegrees(msg.xRot());
+			float yRot = Mth.wrapDegrees(msg.yRot());
 			if (!canMoveManually) {
 				// A rejected packet must not erase the motion waiting for the stop to end.
-				if (!held) stand.setDeltaMovement(Vec3.ZERO);
+				if (!held) {
+					stand.setDeltaMovement(Vec3.ZERO);
+					// 1.16 took the look in every move; a move that locks the place locks no look
+					stand.absRotateTo(yRot, xRot);
+				}
 				PacketDistributor.sendToPlayer(player, new TrDirectEntityPosPacket(stand.getId(), stand.position()));
 				publishResult(
 						player, stand, msg, ServerDecision.MANUAL_LOCKED,
@@ -121,8 +127,6 @@ public record ClStandManualMovementPacket(double x, double y, double z, float xR
 				return;
 			}
 //			ServerLevel level = player.getLevel();
-			float xRot = Mth.wrapDegrees(msg.xRot());
-			float yRot = Mth.wrapDegrees(msg.yRot());
 //			double diffX = posXcl - firstGoodX;
 //			double diffY = posYcl - firstGoodY;
 //			double diffZ = posZcl - firstGoodZ;

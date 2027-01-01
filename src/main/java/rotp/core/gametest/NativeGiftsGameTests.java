@@ -33,11 +33,13 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -46,6 +48,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
@@ -101,6 +104,61 @@ public final class NativeGiftsGameTests {
 				drinker.discard();
 			}
 		});
+	}
+
+	/** 6 ticks a swing, less 1 for each level of Haste; whoever looks on knows the attributes alone. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void theArmSwingsAtThePaceOfItsHaste(GameTestHelper helper) {
+		onHard(helper, () -> {
+			Player vampire = player(helper);
+			Player seen = player(helper);
+			Player lent = player(helper);
+			try {
+				swingLasts(helper, "a human's", lent, 6);
+				becomeFullVampire(helper, vampire);
+				swingLasts(helper, "a full vampire's", vampire, 2);
+				showAttributes(vampire, seen);
+				swingLasts(helper, "a full vampire's, for those who look on,", seen, 2);
+				vampire.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 600, 0));
+				swingLasts(helper, "a full vampire's with Haste I", vampire, 2);
+				vampire.removeAllEffects();
+				PowerClass.PLAYER_POWER.attachGet(vampire).takePower(ModPlayerPowers.VAMPIRISM.get());
+				swingLasts(helper, "a former vampire's", vampire, 6);
+				showAttributes(vampire, seen);
+				swingLasts(helper, "a former vampire's, for those who look on,", seen, 6);
+
+				NativeGifts.lend(lent, WEAK_LENDER, NativeGift.HASTE, 1, 600);
+				swingLasts(helper, "the weakest haste's", lent, 5);
+				lent.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, 600, 0));
+				swingLasts(helper, "the weakest haste's with Mining Fatigue", lent, 5);
+				lent.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 600, 1));
+				swingLasts(helper, "the weakest haste's with Haste II", lent, 4);
+			}
+			finally {
+				vampire.discard();
+				seen.discard();
+				lent.discard();
+			}
+		});
+	}
+
+	private static void swingLasts(GameTestHelper helper, String whose, Player player, int ticks) {
+		player.swing(InteractionHand.MAIN_HAND);
+		int swung = -1;
+		for (; player.swinging && swung < 40; swung++) {
+			player.aiStep();
+		}
+		helper.assertTrue(swung == ticks, whose + " arm swings for " + swung + " ticks instead of " + ticks);
+	}
+
+	/** What a client is told of another player's attributes. */
+	private static void showAttributes(Player player, Player copy) {
+		for (var told : new ClientboundUpdateAttributesPacket(player.getId(), player.getAttributes().getSyncableAttributes()).getValues()) {
+			AttributeInstance instance = copy.getAttribute(told.attribute());
+			instance.setBaseValue(told.base());
+			instance.removeModifiers();
+			told.modifiers().forEach(instance::addTransientModifier);
+		}
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
@@ -542,7 +600,7 @@ public final class NativeGiftsGameTests {
 		helper.assertTrue(vampire.bloodLevel(user) == 7, "fixture: the vampire's blood level is " + vampire.bloodLevel(user));
 	}
 
-	static void becomePillarMan(Player user) {
+	static void becomePillarMan(LivingEntity user) {
 		PlayerPower power = PowerClass.PLAYER_POWER.attachGet(user);
 		power.givePower(ModPlayerPowers.PILLAR_MAN.get());
 		PlayerPower.getPowerData(user, ModPlayerPowers.PILLAR_MAN).orElseThrow().setEvolutionStage(PillarmanData.MAX_STAGE_LEVEL, user);

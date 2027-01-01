@@ -460,7 +460,7 @@ public class EntityStandType extends StandType {
 				standEntity.syncUserSize();
 				standEntity.placeForSummonUnlessPositioned(user);
 				level.addFreshEntity(standEntity);
-				if (!(ARMS_MODE_SOUNDS_ON_ENTERING && standEntity.isArmsOfMode())) {
+				if (!standEntity.comesUnheard()) {
 					standEntity.playStandSummonSound();
 				}
 				// action sounds played before the auto-summoned Stand was added (1.16 phase standSound)
@@ -490,7 +490,7 @@ public class EntityStandType extends StandType {
 		StandEntity body = bodyToAsk(user);
 		PacketDistributor2.sendToPlayersTrackingEntity(user,
 				hearer -> body.isVisibleForAll() || StandUtil.entityCanHearStands(hearer), true,
-				StandSkinSoundPacket.play(user.position(), MultiSoundEventResolver.resolve(getSummonSound()), standPower,
+				StandSkinSoundPacket.play(user.position(), MultiSoundEventResolver.resolve(getSummonSound(user)), standPower,
 						body.getSoundSource(), 1.0F, 1.0F));
 	}
 
