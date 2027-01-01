@@ -2,6 +2,7 @@ package rotp.core.mixin.client.timestop;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -27,9 +28,25 @@ public class ClientLevelTimeStopTickMixin {
 			return;
 		}
 		// after stopped time, which an entity's own time rate never overrides
-		if (TimeStopState.shouldFreezeClientEntity(entity) || !ClientEntityTimeFlow.beginTick(entity)) {
+		if (TimeStopState.shouldFreezeClientEntity(entity)) {
+			if (jojo_ripples$carriesOneWhoMoves(entity)) {
+				// Its riders sit at the end of its last step: drawn part of the way there, it would stand apart from them.
+				entity.setOldPosAndRot();
+				for (Entity passenger : entity.getPassengers()) tickPassenger(entity, passenger);
+			}
 			ci.cancel();
 		}
+		else if (!ClientEntityTimeFlow.beginTick(entity)) {
+			ci.cancel();
+		}
+	}
+
+	@Unique
+	private static boolean jojo_ripples$carriesOneWhoMoves(Entity held) {
+		for (Entity rider : held.getIndirectPassengers()) {
+			if (!TimeStopState.shouldFreezeClientEntity(rider)) return true;
+		}
+		return false;
 	}
 
 	@Inject(method = "tickPassenger", at = @At("HEAD"), cancellable = true)
@@ -39,10 +56,17 @@ public class ClientLevelTimeStopTickMixin {
 			for (Entity rider : passenger.getPassengers()) tickPassenger(passenger, rider);
 			ci.cancel();
 		}
-		else if (!passenger.isRemoved() && passenger.getVehicle() == vehicle
-				&& !ClientEntityTimeFlow.beginPassengerTick(passenger)) {
-			vehicle.positionRider(passenger);
-			ci.cancel();
+		else if (!passenger.isRemoved() && passenger.getVehicle() == vehicle) {
+			if (TimeStopState.shouldFreezeClientEntity(passenger)) {
+				passenger.setOldPosAndRot();
+				if (!TimeStopState.shouldFreezeClientEntity(vehicle)) vehicle.positionRider(passenger);
+				for (Entity rider : passenger.getPassengers()) tickPassenger(passenger, rider);
+				ci.cancel();
+			}
+			else if (!ClientEntityTimeFlow.beginPassengerTick(passenger)) {
+				vehicle.positionRider(passenger);
+				ci.cancel();
+			}
 		}
 	}
 }

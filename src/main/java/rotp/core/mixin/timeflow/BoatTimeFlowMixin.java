@@ -1,10 +1,12 @@
 package rotp.core.mixin.timeflow;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalFloatRef;
 
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -135,6 +137,16 @@ public abstract class BoatTimeFlowMixin implements TimeFlowVehicles.DriverPoses 
 				driver.connection.send(new ClientboundMoveVehiclePacket(boat));
 			}
 		}
+	}
+
+	// A boat stopped in its turn keeps the turn for when time resumes; a rider who moves in the stop is not turned by it.
+	@ModifyExpressionValue(method = "positionRider(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity$MoveFunction;)V",
+			at = @At(value = "FIELD", target = "Lnet/minecraft/world/entity/vehicle/Boat;deltaRotation:F", opcode = Opcodes.GETFIELD),
+			require = 2)
+	private float jojo_ripples$keepTurnInStoppedTime(float turn) {
+		Boat boat = (Boat) (Object) this;
+		boolean held = boat.level().isClientSide ? TimeStopState.shouldFreezeClientEntity(boat) : TimeStopState.shouldFreezeOnServer(boat);
+		return held ? 0.0F : turn;
 	}
 
 	@Override

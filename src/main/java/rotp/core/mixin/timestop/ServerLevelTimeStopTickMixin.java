@@ -83,6 +83,8 @@ public abstract class ServerLevelTimeStopTickMixin {
         if (state != null && !(entity instanceof ItemEntity) && state.interruptTickEarly(entity)) {
             if (EntityTimeRates.isPersonallyFrozen(entity)) TimeFlowEntitySync.beforeTick(entity);
             if (!TimeFlowFields.isStill(entity)) jojo_ripples$tickFrozenEntityData(entity);
+            // Vanilla reaches riders only through the tick refused here, and a rider may be one who moves in the stop.
+            for (Entity passenger : entity.getPassengers()) tickPassenger(entity, passenger);
             ci.cancel();
             return;
         }
@@ -105,6 +107,7 @@ public abstract class ServerLevelTimeStopTickMixin {
         if (state != null && state.interruptTickEarly(passengerEntity)) {
             if (EntityTimeRates.isPersonallyFrozen(passengerEntity)) TimeFlowEntitySync.beforeTick(passengerEntity);
             if (!TimeFlowFields.isStill(passengerEntity)) jojo_ripples$tickFrozenEntityData(passengerEntity);
+            for (Entity passenger : passengerEntity.getPassengers()) tickPassenger(passengerEntity, passenger);
             ci.cancel();
             return;
         }

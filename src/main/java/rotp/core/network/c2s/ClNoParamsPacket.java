@@ -18,6 +18,7 @@ import rotp.core.mechanics.standarrow.ArrowStandCount;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.util.functions.EnumUtil;
 import rotp.core.util.mod.IPlayerLeap;
@@ -195,6 +196,13 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 						player.displayClientMessage(noStandMessage(standPower), true);
 					}
 				}
+				case ARMS_MODE_ENTERED -> {
+					if (TimeStopRestrictions.blocksStandInput(player)) return;
+					StandPower standPower = StandPower.get(player);
+					if (standPower != null && standPower.canUsePower() && standPower.getPowerType() instanceof EntityStandType standType) {
+						standType.onArmsModeEntered(player, standPower);
+					}
+				}
 				case STAND_LEAP -> onStandLeap(player);
 				case PLAYER_POWER_LEAP -> onPlayerPowerLeap(player);
 				case OPEN_CLOTHES -> {
@@ -224,7 +232,9 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		/** The arms' mode, which the client alone keeps, is over ({@link StandPower#onArmsModeEnded}). */
 		ARMS_MODE_ENDED,
 		/** The player looks at an Arrow's tooltip ({@link ArrowStandCount}). */
-		ASK_ARROW_STAND_COUNT
+		ASK_ARROW_STAND_COUNT,
+		/** The player has entered the arms' mode ({@link EntityStandType#onArmsModeEntered}). */
+		ARMS_MODE_ENTERED
 	}
 
 	@Override

@@ -19,6 +19,8 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.network.c2s.ClNoParamsPacket;
+import rotp.core.network.s2c.StandEntitySoundPacket;
+import rotp.core.network.s2c.StandSkinSoundPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -27,6 +29,7 @@ import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.ArmsModeMotion;
 import rotp.core.powersystem.standpower.entity.StandCalledByPress;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -47,6 +50,8 @@ import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -137,6 +142,32 @@ public final class ArmsModeGameTests {
 
 		void release(short key) {
 			PuppetScene.send(user, ClAbilityInputPacket.releaseHold(key, pressOfKey.get(key)), ClAbilityInputPacket.Handler::new);
+		}
+
+		/** From now on {@link #summonSounds} knows what this player is sent of the user and the Stand. */
+		void listen(CreatureScene.TestPlayer listener) {
+			listener.recordPackets();
+			GameTestChunkSending.markSentAround(listener, user.chunkPosition());
+			if (listener != user) {
+				helper.getLevel().getChunkSource().chunkMap.entityMap.get(user.getId()).updatePlayer(listener);
+				GameTestChunkSending.assertTracks(helper, listener, user, "the Stand's user");
+			}
+		}
+
+		/** The Stand's summon sounds this listener was sent to be heard since this was asked last. */
+		int summonSounds(CreatureScene.TestPlayer listener) {
+			SoundEvent summon = power.getPowerType().getSummonSound().value();
+			boolean hearsStands = StandUtil.entityCanHearStands(listener);
+			int heard = 0;
+			for (CustomPacketPayload packet : listener.sent) {
+				if (packet instanceof StandEntitySoundPacket sound && sound.sound().value() == summon
+						&& (hearsStands || !sound.onlyForStandUsers())
+						|| packet instanceof StandSkinSoundPacket placed && placed.sound().value() == summon) {
+					heard++;
+				}
+			}
+			listener.sent.clear();
+			return heard;
 		}
 
 		private void watch() {
@@ -275,12 +306,15 @@ public final class ArmsModeGameTests {
 	@GameTest(template = "empty", timeoutTicks = 100)
 	public static void theSummonKeyMakesTheArmsTheWholeStand(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 441);
+		scene.listen(scene.user);
 		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
 		scene.release(LEFT);
 		StandEntity stand = scene.stand();
+		assertHeard(scene, "the arm of a punch", 0, scene.user);
 		scene.power.getPowerType().onUserSummonCommand(scene.user, scene.power);
 		helper.assertTrue(scene.stand() == stand && !stand.isArmsOnlyMode() && !stand.isArmsOfMode(),
 				"The summon key left the arms alone");
+		assertHeard(scene, "the body that the summon key calls to its arms", 1, scene.user);
 		helper.startSequence().thenIdle(60).thenExecute(() -> helper.assertTrue(scene.stand() == stand && !scene.goesBack(),
 				"The whole Stand went away as its arms do")).thenSucceed();
 	}
@@ -552,15 +586,18 @@ public final class ArmsModeGameTests {
 	public static void aSkillOfTheBodyCallsItToTheArmsInOnePress(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 453, "silver_chariot");
 		scene.power.setResolveLevel(scene.power.getMaxResolveLevel());
+		scene.listen(scene.user);
 		scene.press(LEFT, "light_attack", InputEventType.PRESS_CLICK, true);
 		scene.release(LEFT);
 		StandEntity stand = scene.stand();
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "Setup: the arm does not rest"))
 				.thenExecute(() -> {
 					helper.assertTrue(stand.isArmsOfMode() && stand.isArmsOnlyMode(), "Setup: no arm of the mode is out");
+					assertHeard(scene, "the arm of a light attack", 0, scene.user);
 					scene.press(BAR, "take_off_armor", InputEventType.PRESS_CLICK, false);
 					helper.assertTrue(scene.stand() == stand && !stand.isArmsOnlyMode() && scene.does("take_off_armor"),
 							"The press did not call the whole Stand and do it");
+					assertHeard(scene, "the body that a skill calls to its arms", 1, scene.user);
 				}).thenSucceed();
 	}
 
@@ -608,6 +645,47 @@ public final class ArmsModeGameTests {
 		}).thenSucceed();
 	}
 
+	/** R778 #992: the summon sound comes once, as the mode is entered, to everybody near who hears Stands. */
+	@GameTest(template = "empty", timeoutTicks = 300)
+	public static void theSummonSoundComesAsTheModeIsEnteredNotWithItsBlows(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 461);
+		CreatureScene.TestPlayer near = scene.ground.player("Near", scene.ground.at(2, 0));
+		CreatureScene.TestPlayer deaf = scene.ground.player("Deaf", scene.ground.at(-2, 0));
+		scene.ground.stand(near, JojoMod.resLoc("star_platinum"), false);
+		for (CreatureScene.TestPlayer listener : List.of(scene.user, near, deaf)) {
+			scene.listen(listener);
+		}
+		SummonKeyWithoutStandGameTests.press(scene.user, ClNoParamsPacket.PacketType.ARMS_MODE_ENTERED);
+		assertHeard(scene, "entering the mode", 1, scene.user, near);
+		assertHeard(scene, "entering the mode, without a Stand to hear it by", 0, deaf);
+
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		scene.assertArmsOut("punch", false);
+		GameTestChunkSending.assertTracks(helper, near, scene.stand(), "the arm");
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
+				.thenExecute(() -> {
+					scene.press(RIGHT, "guard", InputEventType.PRESS_HOLD, true);
+					scene.assertArmsOut("guard", true);
+				}).thenIdle(5).thenExecute(() -> scene.release(RIGHT))
+				.thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arms still guard"))
+				.thenExecute(() -> {
+					assertHeard(scene, "a punch and a guard by the arms", 0, scene.user, near);
+					// by a key of the bar the whole Stand comes, and is heard as ever
+					scene.press(BAR, "heavy_punch", InputEventType.PRESS_CLICK, false);
+					helper.assertTrue(scene.stand() != null && !scene.stand().isArmsOnlyMode(), "Setup: the whole Stand did not come");
+					assertHeard(scene, "the whole Stand called by a skill", 1, scene.user, near);
+				}).thenSucceed();
+	}
+
+	private static void assertHeard(Scene scene, String what, int times, CreatureScene.TestPlayer... listeners) {
+		for (CreatureScene.TestPlayer listener : listeners) {
+			int heard = scene.summonSounds(listener);
+			scene.helper.assertTrue(heard == times, listener.getGameProfile().getName() + " hears the summon sound " + heard
+					+ " times, not " + times + ", at " + what);
+		}
+	}
+
 	/** R778 #917: whoever has let go of a guard does not look guarded on. */
 	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void theArmsOfAGuardGoAsSoonAsItEnds(GameTestHelper helper) {
@@ -639,11 +717,13 @@ public final class ArmsModeGameTests {
 		helper.assertTrue(scene.stand() == null &&helper.getLevel().getEntitiesOfClass(StandEntity.class,
 				scene.user.getBoundingBox().inflate(4)).size() == before, "A refused skill left its Stand there");
 
+		scene.listen(scene.user);
 		scene.press(RIGHT, "guard", InputEventType.PRESS_HOLD, true);
 		StandEntity arms = scene.stand();
 		scene.assertArmsOut("guard", true);
 		scene.press(BAR, "barrier", InputEventType.PRESS_CLICK, false);
 		helper.assertTrue(scene.stand() == arms, "A refused skill took the arms away");
+		assertHeard(scene, "a guard and a refused skill", 0, scene.user);
 		scene.assertArmsOut("guard", true);
 		scene.release(RIGHT);
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
@@ -819,9 +899,11 @@ public final class ArmsModeGameTests {
 	@GameTest(template = "empty", timeoutTicks = 200)
 	public static void theArmsASkillBringsGoAsBefore(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 447);
+		scene.listen(scene.user);
 		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, false);
 		scene.release(LEFT);
 		StandEntity stand = scene.stand();
+		assertHeard(scene, "the arm a skill brings outside the mode", 1, scene.user);
 		helper.assertTrue(stand != null && stand.isArmsOnlyMode() && !stand.isArmsOfMode()
 				&& !HandVisibility.hidesHandsForStandArms(scene.user, stand), "Setup: the arm did not come as a skill's");
 		scene.assertComeWithoutGlide("a skill");

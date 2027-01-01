@@ -48,6 +48,7 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
     @Shadow public abstract void teleport(double x, double y, double z, float yaw, float pitch);
 
     @Unique private static final double MOVE_EPSILON = 1.0E-5;
+    @Unique private static final float HELD_TURN_TOLERANCE_DEGREES = 0.01F;
     @Unique private final AirMovementBudget jojo_ripples$airBudget = new AirMovementBudget();
     @Unique private MovePermit jojo_ripples$suppressedFloating;
 
@@ -186,9 +187,19 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
             @Local Entity vehicle) {
         if (TimeStopState.shouldFreezeOnServer(player) || TimeStopState.shouldFreezeOnServer(vehicle)
                 || EntityTimeRates.isPersonallyFrozen(player) || EntityTimeRates.isPersonallyFrozen(vehicle)) {
-            ((ServerGamePacketListenerImpl) (Object) this).send(new ClientboundMoveVehiclePacket(vehicle));
+            // The client answers a correction with a move of its own: one that agrees with the server ends the exchange.
+            if (jojo_ripples$isElsewhere(packet, vehicle)) {
+                ((ServerGamePacketListenerImpl) (Object) this).send(new ClientboundMoveVehiclePacket(vehicle));
+            }
             ci.cancel();
         }
+    }
+
+    @Unique
+    private static boolean jojo_ripples$isElsewhere(ServerboundMoveVehiclePacket packet, Entity vehicle) {
+        return packet.getX() != vehicle.getX() || packet.getY() != vehicle.getY() || packet.getZ() != vehicle.getZ()
+                || Mth.degreesDifferenceAbs(packet.getYRot(), vehicle.getYRot()) > HELD_TURN_TOLERANCE_DEGREES
+                || Mth.degreesDifferenceAbs(packet.getXRot(), vehicle.getXRot()) > HELD_TURN_TOLERANCE_DEGREES;
     }
 
     @Inject(method = "tick", at = @At(value = "FIELD",

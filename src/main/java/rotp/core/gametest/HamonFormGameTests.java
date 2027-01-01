@@ -182,6 +182,12 @@ public final class HamonFormGameTests {
 
 	private HamonFormGameTests() {}
 
+	/** Another class's scene: this Hamon user's body raises its Hamon as the ones here do. */
+	static void raise(Player user) {
+		user.addTag(RAISED);
+		PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).orElseThrow().updateForm(user);
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void raisingTrainsEverythingButTheTechniques(GameTestHelper helper) {
 		try (Fixture f = new Fixture(helper)) {

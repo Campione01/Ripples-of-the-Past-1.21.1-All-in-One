@@ -179,8 +179,12 @@ public final class TimeFlowClientLogicSmokeTest {
 			require(entities.contains(bound), "ClientEntityTimeFlow no longer reads: " + bound);
 		}
 		String held = compact(source("mixin/client/timestop/ClientLevelTimeStopTickMixin.java"));
-		require(held.contains("if(TimeStopState.shouldFreezeClientEntity(entity)||!ClientEntityTimeFlow.beginTick(entity)){ci.cancel();}"),
+		require(held.contains("if(TimeStopState.shouldFreezeClientEntity(entity)){if(jojo_ripples$carriesOneWhoMoves(entity)){")
+				&& held.contains("tickPassenger(entity,passenger);}ci.cancel();}elseif(!ClientEntityTimeFlow.beginTick(entity)){ci.cancel();}"),
 				"an entity waits for its rate after stopped time");
+		require(held.contains("if(TimeStopState.shouldFreezeClientEntity(passenger)){passenger.setOldPosAndRot();")
+				&& held.contains("ci.cancel();}elseif(!ClientEntityTimeFlow.beginPassengerTick(passenger)){"),
+				"a rider whom a stop holds stays held beside one who moves");
 		String ticked = compact(source("mixin/client/timeflow/ClientLevelTimeFlowMixin.java"));
 		require(ticked.contains("@Inject(method=\"tickEntities\",at=@At(\"HEAD\"),require=1)")
 				&& ticked.contains("ClientEntityTimeFlow.beginLevelTick((ClientLevel)(Object)this);")
