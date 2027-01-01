@@ -20,6 +20,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
@@ -99,6 +100,13 @@ public final class ControllerConsciousness {
 		Minecraft mc = Minecraft.getInstance();
 		if (isSplitActive() && mc.getCameraEntity() == consciousnessEntity) {
 			event.setCanceled(true);
+		}
+	}
+
+	@SubscribeEvent
+	public static void checkPlayerFrustum(RenderLevelStageEvent event) {
+		if (isSplitActive() && event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+			consciousnessEntity.checkPlayerFrustum(event.getFrustum());
 		}
 	}
 
