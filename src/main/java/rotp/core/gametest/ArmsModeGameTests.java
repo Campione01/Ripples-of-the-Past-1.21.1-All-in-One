@@ -10,10 +10,12 @@ import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.HandAnswers;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.client.firstperson.FirstPersonRender.HandVisibility;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 import rotp.core.impl.stands._entitybase.StandEntityUnsummonAction;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -614,6 +616,47 @@ public final class ArmsModeGameTests {
 		helper.succeed();
 	}
 
+	private static final String ANSWERED_TAG = "arms_mode_test_answered";
+
+	static {
+		HandAnswers.register(JojoMod.resLoc("arms_mode_test"), (player, target) -> target.getTags().contains(ANSWERED_TAG));
+	}
+
+	/** R778 #851: what only an add-on's listener answers. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void whatAnAddOnAnswersKeepsTheRightClick(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 467);
+		Level level = helper.getLevel();
+		Pig pig = EntityType.PIG.create(level);
+		Pig after = EntityType.PIG.create(level);
+		after.setTarget(scene.user);
+		HungryZombieEntity own = new HungryZombieEntity(level);
+		own.setOwner(scene.user);
+		own.setAggressive(true);
+		HungryZombieEntity others = new HungryZombieEntity(level);
+		others.setOwner(scene.ground.player("Somebody", scene.ground.at(6, 0)));
+		Map<String, Entity> answered = new LinkedHashMap<>();
+		answered.put("a pig", pig);
+		answered.put("one's own hungry zombie", own);
+		Map<String, Entity> struck = new LinkedHashMap<>();
+		struck.put("a pig that is after the user", after);
+		struck.put("somebody else's hungry zombie", others);
+		struck.put("a zombie", EntityType.ZOMBIE.create(level));
+
+		List<String> wrong = new ArrayList<>();
+		answered.forEach((name, target) -> {
+			if (UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ", answered by nobody: its own");
+			target.addTag(ANSWERED_TAG);
+			if (!UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ": the arms'");
+		});
+		struck.forEach((name, target) -> {
+			target.addTag(ANSWERED_TAG);
+			if (UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ": its own");
+		});
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
 	/** Stands for an add-on's bubble: a hand gets into it while it is empty; round somebody it answers nobody. */
 	private static final class Bubble extends Entity implements TraceableEntity {
 		private static final float SIZE_BLOCKS = 1.6F;
@@ -899,7 +942,7 @@ public final class ArmsModeGameTests {
 		helper.succeed();
 	}
 
-	private static void assertHeard(Scene scene, String what, int times,CreatureScene.TestPlayer... listeners) {
+	private static void assertHeard(Scene scene, String what, int times, CreatureScene.TestPlayer... listeners) {
 		for (CreatureScene.TestPlayer listener : listeners) {
 			int heard = scene.summonSounds(listener);
 			scene.helper.assertTrue(heard == times, listener.getGameProfile().getName() + " hears the summon sound " + heard
