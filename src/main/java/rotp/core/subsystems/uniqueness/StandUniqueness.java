@@ -30,6 +30,7 @@ import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.MutationQuery;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
@@ -179,10 +180,37 @@ public final class StandUniqueness {
 		return blockingHolder(user, standId, false);
 	}
 
+	/**
+	 * As {@link #blockingHolder}, asked before the Stand they have is cleared away for this one: a Stand they share with
+	 * somebody is theirs no more by then. What is reserved for a player, and a creature's extra slots, a clear leaves alone.
+	 */
+	@Nullable
+	public static UUID blockingHolderOnceCleared(LivingEntity user, ResourceLocation standId) {
+		if (!isBound(user)) {
+			return null;
+		}
+		Stream<ResourceLocation> staying;
+		if (user instanceof ServerPlayer) {
+			Holding holding = PlayerStandRegistry.get(user.getServer()).holding(user.getUUID());
+			staying = holding != null ? holding.reservations().stream().map(Reservation::standId) : Stream.empty();
+		}
+		else {
+			staying = StandSlots.powers(user).stream().filter(power -> power.getSlot() != 0)
+					.flatMap(power -> power.getStandInstance().stream()).map(StandInstance::getStandId);
+		}
+		ResourceLocation family = StandFamilies.identityOf(standId);
+		return staying.anyMatch(id -> StandFamilies.identityOf(id).equals(family)) ? null : otherHolder(user, standId, false);
+	}
+
+	/** Whether the rule asks about them now. */
+	private static boolean isBound(LivingEntity user) {
+		return !user.level().isClientSide() && OVERRIDES.get()[0] == 0
+				&& (user instanceof ServerPlayer ? isCounted(user) : CreatureStands.isCounted(user));
+	}
+
 	@Nullable
 	private static UUID blockingHolder(LivingEntity user, ResourceLocation standId, boolean exact) {
-		if (user.level().isClientSide() || OVERRIDES.get()[0] > 0
-				|| !(user instanceof ServerPlayer ? isCounted(user) : CreatureStands.isCounted(user))) {
+		if (!isBound(user)) {
 			return null;
 		}
 		if (!exact && (user instanceof ServerPlayer ? holdsFamily(user.getServer(), user.getUUID(), standId)
@@ -267,6 +295,11 @@ public final class StandUniqueness {
 			return pool;
 		}
 		return pool.stream().filter(entry -> canPlayerGain(serverPlayer, standId.apply(entry))).toList();
+	}
+
+	/** As {@link #filterForPlayer}, for a Stand that takes the place of the one they have, see {@link #blockingHolderOnceCleared}. */
+	public static List<StandType> filterForReplacement(Player player, List<StandType> pool) {
+		return pool.stream().filter(stand -> blockingHolderOnceCleared(player, stand.getId()) == null).toList();
 	}
 
 	/** Whether a creature that has no Stand yet may get this one. */
@@ -539,8 +572,8 @@ public final class StandUniqueness {
 
 	/**
 	 * Rebuilds every player's entry from the players' own data: an online player's from his power, an offline one's from
-	 * his saved player file, and adds the holders of a file the registry did not know. For whatever restores or edits the
-	 * players' files behind the registry's back; call it on the server thread once the files are back. A rewind of the
+	 * his saved player file, and adds the holders of a file the registry did not know (not in a single player world, where
+	 * they are entered as they join). For whatever restores or edits the players' files behind the registry's back; call it on the server thread once the files are back. A rewind of the
 	 * whole world does not need it and must not call it at once: it settles the registry itself, player by player
 	 * (WholeWorldRewind), because the files of players who are offline then still hold their later data. Reservations
 	 * stay, except those of a player who now holds a Stand of another family. A registry entry whose player has no file
@@ -565,6 +598,10 @@ public final class StandUniqueness {
 				for (Path file : files.filter(path -> path.getFileName().toString().endsWith(".dat")).toList()) {
 					UUID player = uuidOf(file);
 					if (player == null || !seen.add(player)) {
+						continue;
+					}
+					// as for a world that had no registry yet: the file may be of an earlier name of the host
+					if (server.isSingleplayer() && registry.holding(player) == null) {
 						continue;
 					}
 					try {
@@ -659,6 +696,23 @@ public final class StandUniqueness {
 		return type == null || !type.keepOnDeath(power);
 	}
 
+	/**
+	 * The host of a single player world gets the data the world was saved with, whatever name or account they play under now
+	 * (PlayerList.load). They are the one it was saved of, and what was held for that one is theirs.
+	 *
+	 * @param world the player data of the world, null if it has none
+	 */
+	@ApiStatus.Internal
+	public static void hostGoesOn(ServerPlayer host, @Nullable CompoundTag world) {
+		UUID before = world != null && world.hasUUID(Entity.UUID_TAG) ? world.getUUID(Entity.UUID_TAG) : null;
+		if (before == null || before.equals(host.getUUID())) {
+			return;
+		}
+		MinecraftServer server = host.getServer();
+		PlayerStandRegistry.get(server).goesOnAs(before, host.getUUID(), host.getGameProfile().getName(), System.currentTimeMillis());
+		StandHolders.get(server).setHeld(before, null);
+	}
+
 	public static void reserve(ServerPlayer owner, ResourceLocation standId, String key) {
 		if (isCounted(owner)) {
 			PlayerStandRegistry.get(owner.getServer()).reserve(owner.getUUID(), owner.getGameProfile().getName(),
@@ -709,7 +763,11 @@ public final class StandUniqueness {
 		@SubscribeEvent
 		public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
 			if (event.getEntity() instanceof ServerPlayer player && isCounted(player)) {
-				PlayerStandRegistry.get(player.getServer()).setOnline(player.getUUID(), true, System.currentTimeMillis());
+				MinecraftServer server = player.getServer();
+				if (server.isSingleplayerOwner(player.getGameProfile())) {
+					hostGoesOn(player, server.getWorldData().getLoadedPlayerTag());
+				}
+				PlayerStandRegistry.get(server).setOnline(player.getUUID(), true, System.currentTimeMillis());
 				sync(player);
 			}
 		}

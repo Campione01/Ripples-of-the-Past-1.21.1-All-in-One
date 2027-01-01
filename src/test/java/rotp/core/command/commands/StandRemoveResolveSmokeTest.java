@@ -27,8 +27,9 @@ public final class StandRemoveResolveSmokeTest {
 		check(!remove.contains("setStand(null)"), "/jojo_ripples stand remove only takes the Stand away again");
 
 		String give = between(command, "privatestaticintsetStand(", "privatestaticvoidclearBeforeReplace(");
-		check(give.contains("if(stand!=null&&(replace||!holdsAStand(stand))){clearBeforeReplace(stand);stand.setStand(standType);"),
-				"/jojo_ripples stand give ... true must clear the power first, as 1.16 did");
+		check(give.contains("if(stand==null||!replace&&holdsAStand(stand)){continue;}"
+				+ "if(isRefused(src,living,standType)){refused++;continue;}clearBeforeReplace(stand);stand.setStand(standType);"),
+				"/jojo_ripples stand give ... true must clear the power first, as 1.16 did, once nothing refuses the Stand");
 		String random = between(command, "privatestaticintsetRandomStand(", "privatestaticintremoveStand(");
 		check(random.contains("if(standType!=null){clearBeforeReplace(stand);stand.setStand(standType);"),
 				"/jojo_ripples stand random ... true must clear the power first, as 1.16 did");

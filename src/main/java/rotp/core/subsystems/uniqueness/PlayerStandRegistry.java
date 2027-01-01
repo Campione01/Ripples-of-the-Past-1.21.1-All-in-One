@@ -71,10 +71,23 @@ public final class PlayerStandRegistry extends SavedData {
 		if (!registry.onlineKnown && server.isSameThread()) {
 			// loaded at the first check, which may come after players joined
 			registry.onlineKnown = true;
+			if (!server.isDedicatedServer()) {
+				registry.forgetThoseNeverSeen();
+			}
 			server.getPlayerList().getPlayers().forEach(player -> registry.online.add(player.getUUID()));
 			registry.publish();
 		}
 		return registry;
+	}
+
+	/**
+	 * In a single player world a file can be of an earlier name of the host, who would never come back for its Stand: nobody
+	 * holds one there before they have joined, which gives their entry its name. So also in a world that was seeded before.
+	 */
+	private void forgetThoseNeverSeen() {
+		if (holdings.values().removeIf(holding -> holding.name().isEmpty())) {
+			setDirty();
+		}
 	}
 
 	/**
@@ -83,6 +96,10 @@ public final class PlayerStandRegistry extends SavedData {
 	 */
 	private static PlayerStandRegistry seeded(MinecraftServer server) {
 		PlayerStandRegistry registry = new PlayerStandRegistry();
+		if (!server.isDedicatedServer()) {
+			registry.setDirty();
+			return registry;
+		}
 		var playerData = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
 		int seeded = registry.seedFrom(StandHolders.get(server).heldStands(),
 				uuid -> Files.isRegularFile(playerData.resolve(uuid + ".dat")), System.currentTimeMillis());
@@ -156,6 +173,21 @@ public final class PlayerStandRegistry extends SavedData {
 		put(player, new Holding(old.name(), old.lastSeen(), old.equipped(), old.loanReserved(),
 				old.reservations().stream().filter(reservation -> !reservation.key().equals(key)).toList()));
 		return true;
+	}
+
+	/** Somebody goes on under another id: whatever was held for them is theirs under it, and nothing stays under the old one. */
+	void goesOnAs(UUID former, UUID player, String name, long now) {
+		Holding left = holdings.remove(former);
+		if (left == null) {
+			return;
+		}
+		Holding own = holdings.get(player);
+		Map<String, Reservation> reservations = new LinkedHashMap<>();
+		Stream.concat(own != null ? own.reservations().stream() : Stream.empty(), left.reservations().stream())
+				.forEach(reservation -> reservations.put(reservation.key(), reservation));
+		holdings.put(player, new Holding(name, now, left.equipped(), left.loanReserved(), List.copyOf(reservations.values())));
+		publish();
+		setDirty();
 	}
 
 	/** Makes the player's entry the one they had at another time; null for none. */
