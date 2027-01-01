@@ -40,7 +40,7 @@ public abstract class PlayerPowerData extends PowerData {
 	/**
 	 * The user's living body has been put back to a moment without this power, and this data, which the body had until now, is
 	 * dropped: takes off it the modifiers this power has put on that no save holds. The saved ones, the health and the effects
-	 * are that moment's already, so nothing else may be changed here. By default nothing. Server.
+	 * go back by themselves, so nothing else may be changed here. By default nothing. Server.
 	 */
 	protected void onBodyPutBack(LivingEntity user) {}
 

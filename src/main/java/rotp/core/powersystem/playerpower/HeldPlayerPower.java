@@ -16,6 +16,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
 /**
@@ -61,7 +62,7 @@ final class HeldPlayerPower extends PlayerPower {
 	@Override public void refreshMoveset() { root.refreshMoveset(); }
 	@Override public int nativeGiftLevel(NativeGift gift) { return root.nativeGiftLevel(gift); }
 	@Override public void onNewBody() { root.onNewBody(); }
-	@Override public void onBodyPutBack() { root.onBodyPutBack(); }
+	@Override public void onBodyPutBack(LivingEntity body) { root.onBodyPutBack(body); }
 
 	@Override public boolean isPausedInStoppedTime() { return root.isPausedInStoppedTime(); }
 	@Override public int getCooldownSteps() { return root.getCooldownSteps(); }
