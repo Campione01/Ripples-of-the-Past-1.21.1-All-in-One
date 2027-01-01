@@ -1238,6 +1238,9 @@ public class PlayerPower extends Power<PlayerPower> {
 			if (holds(type)) {
 				dataOf(type).keepWhatClientTold(data);
 			}
+			else if (!user.level().isClientSide()) {
+				data.onBodyPutBack(user);
+			}
 		});
 	}
 

@@ -9,8 +9,10 @@ import rotp.core.JojoModConfig;
 import rotp.core.config.StandUniquenessOldSettings;
 import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
 import rotp.core.PacketsRegister;
+import rotp.core.api.control.LivingSwingDurationModifiers;
 import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.history.HistoryPreservation;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.command.argument.ModCommandArguments;
 import rotp.core.init.ModArmorMaterials;
 import rotp.core.init.ModBlockEntities;
@@ -85,6 +87,8 @@ public class JojoMod {
 		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LivingDeathEvent.class, EventHandler::settleDeath);
 		TimeStopWorldEffects.register();
 		CoreWeaknesses.register();
+		// before an add-on's: they scale the duration this answers with
+		LivingSwingDurationModifiers.register(resLoc("native_haste"), NativeGifts::swingDuration);
 		// a possession is a live link to its target: a rewind neither puts it back nor takes it from the player
 		HistoryPreservation.keepPlayerAttachments(resLoc("possession").toString());
 		StandUniquenessOldSettings.migrate(FMLPaths.CONFIGDIR.get());
