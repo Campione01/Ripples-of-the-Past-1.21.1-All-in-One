@@ -144,7 +144,8 @@ public final class StandCalledByPress implements AutoCloseable {
 			enter();
 		}
 		else if (goesOff && stand != null && power.getPowerType() instanceof EntityStandType type) {
-			type.triggerFullSummonAdvancement(user, stand);
+			// no other arms count as a Stand that is away (isRefusedForIt)
+			type.onBodyJoinedArms(user, stand, true);
 		}
 	}
 

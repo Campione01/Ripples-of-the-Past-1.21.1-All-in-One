@@ -207,7 +207,7 @@ public class InputHandler {
 		tickOwnStandRecall();
 		tickStandLeavingForArms();
 		tickWholeStandInArmsMode();
-		tickEndOfArmsMode();
+		tickArmsModeChange();
 		discardBlockedPresses();
 		tickReleaseEventQueue();
 		tickPendingReleaseUse();
@@ -589,9 +589,12 @@ public class InputHandler {
 
 	private boolean armsModeWasOn;
 
-	// whatever ended it; the server keeps no mode, only what the arms leave behind for the next blow
-	private void tickEndOfArmsMode() {
+	// whatever ended it; the server keeps no mode, only what the arms leave behind for the next blow, and sounds its beginning
+	private void tickArmsModeChange() {
 		boolean on = getStandHud().armsMode();
+		if (!armsModeWasOn && on && mc.getConnection() != null) {
+			PacketDistributor.sendToServer(ClNoParamsPacket.of(ClNoParamsPacket.PacketType.ARMS_MODE_ENTERED));
+		}
 		if (armsModeWasOn && !on) {
 			StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
 			if (power != null) {

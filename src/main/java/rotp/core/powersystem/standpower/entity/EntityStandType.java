@@ -14,6 +14,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSpecialActions;
+import rotp.core.network.s2c.StandSkinSoundPacket;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -27,7 +28,9 @@ import rotp.core.powersystem.standpower.datapack.StandTypeClass;
 import rotp.core.powersystem.standpower.type.StandActionCancel;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
+import rotp.core.util.functions_network.PacketDistributor2;
 import rotp.core.util.objects_java.DefaultedValue;
+import rotp.core.util.sound.MultiSoundEventResolver;
 import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.impl.stands._entitybase.StandEntityUnsummonAction;
 import com.google.gson.JsonElement;
@@ -336,8 +339,9 @@ public class EntityStandType extends StandType {
 		
 		StandEntity standEntity = standPower.getSummonedStandEntity();
 		if (standEntity != null && standEntity.isArmsOnlyMode()) {
+			boolean armsOfMode = standEntity.isArmsOfMode();
 			standEntity.fullSummonFromArms();
-			triggerFullSummonAdvancement(user, standEntity);
+			onBodyJoinedArms(user, standEntity, armsOfMode);
 		}
 		else {
 			unsummon(user, standPower);
@@ -457,7 +461,9 @@ public class EntityStandType extends StandType {
 				standEntity.syncUserSize();
 				standEntity.placeForSummonUnlessPositioned(user);
 				level.addFreshEntity(standEntity);
-				standEntity.playStandSummonSound();
+				if (!(ARMS_MODE_SOUNDS_ON_ENTERING && standEntity.isArmsOfMode())) {
+					standEntity.playStandSummonSound();
+				}
 				// action sounds played before the auto-summoned Stand was added (1.16 phase standSound)
 				StandUtil.flushPendingStandEntitySounds(standEntity);
 				standPower.sendStandEntityLink(standEntity.getId());
@@ -470,6 +476,30 @@ public class EntityStandType extends StandType {
 		}
 	}
 	
+	/**
+	 * The arms' mode sounds as its user enters it, and the arms that come for each blow in it do not. False: these sound like
+	 * any other arms, and the entering is silent.
+	 */
+	private static final boolean ARMS_MODE_SOUNDS_ON_ENTERING = true;
+
+	/** The user's client has entered the arms' mode: the summon sound at the user, for all who would hear the Stand come. Server side. */
+	public void onArmsModeEntered(LivingEntity user, StandPower standPower) {
+		if (!ARMS_MODE_SOUNDS_ON_ENTERING) return;
+		StandEntity body = bodyToAsk(user);
+		PacketDistributor2.sendToPlayersTrackingEntity(user,
+				hearer -> body.isVisibleForAll() || StandUtil.entityCanHearStands(hearer), true,
+				StandSkinSoundPacket.play(user.position(), MultiSoundEventResolver.resolve(getSummonSound()), standPower,
+						body.getSoundSource(), 1.0F, 1.0F));
+	}
+
+	/** The rest of the Stand has come to its arms, which were silent if the arms' mode had them out. Server side. */
+	void onBodyJoinedArms(LivingEntity user, StandEntity standEntity, boolean wereArmsOfMode) {
+		if (ARMS_MODE_SOUNDS_ON_ENTERING && wereArmsOfMode) {
+			standEntity.playStandSummonSound();
+		}
+		triggerFullSummonAdvancement(user, standEntity);
+	}
+
 	public void triggerFullSummonAdvancement(LivingEntity user, StandEntity standEntity) {
 		if (user instanceof ServerPlayer player && standEntity != null && !standEntity.isArmsOnlyMode()) {
 			ModCriteriaTriggers.triggerSummonStand(player);
