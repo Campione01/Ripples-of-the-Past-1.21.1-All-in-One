@@ -113,9 +113,11 @@ public final class FirstPersonPostArmLayers {
 			MultiBufferSource buffer,
 			int packedLight,
 			float partialTick) {
-		render(entity, model, handSide, poseStack, buffer, packedLight, partialTick, false);
+		render(entity, model, handSide, poseStack, buffer, packedLight, partialTick, false,
+				FirstPersonModelLayer.getArm(model, handSide).storePose());
 	}
 
+	/** @param armAsDrawn the pose the arm was drawn in: an item in the other hand may turn both */
 	@ApiStatus.Internal
 	public static void render(
 			LivingEntity entity,
@@ -125,13 +127,21 @@ public final class FirstPersonPostArmLayers {
 			MultiBufferSource buffer,
 			int packedLight,
 			float partialTick,
-			boolean placedElsewhere) {
+			boolean placedElsewhere,
+			PartPose armAsDrawn) {
 		List<Entry> entries = snapshot;
 		if (entries.isEmpty()) {
 			return;
 		}
 		FirstPersonModelLayer.setupForFirstPersonRender(
 				model, entity, partialTick);
+		// an animation has just posed the arm as it was drawn, and with a scale, which a PartPose does not hold
+		if (!FirstPersonModelLayer.isRipplesAnimPlaying(model)) {
+			FirstPersonModelLayer.getArm(model, handSide).loadPose(armAsDrawn);
+			if (model instanceof PlayerModel<?> playerModel) {
+				FirstPersonModelLayer.getArmOuter(playerModel, handSide).loadPose(armAsDrawn);
+			}
+		}
 		renderPosed(entries, entity, model, handSide, poseStack, buffer, packedLight, partialTick, placedElsewhere);
 	}
 
