@@ -126,10 +126,19 @@ public final class FirstPersonPostArmLayers {
 			int packedLight,
 			float partialTick,
 			boolean placedElsewhere) {
-		render(snapshot, entity, model, handSide, poseStack, buffer, packedLight, partialTick, placedElsewhere);
+		List<Entry> entries = snapshot;
+		if (entries.isEmpty()) {
+			return;
+		}
+		FirstPersonModelLayer.setupForFirstPersonRender(
+				model, entity, partialTick);
+		renderPosed(entries, entity, model, handSide, poseStack, buffer, packedLight, partialTick, placedElsewhere);
 	}
 
-	/** Those of {@link #registerOnSkin}: called before the core's arm layers, as {@link #render} after them. */
+	/**
+	 * Those of {@link #registerOnSkin}: called before the core's arm layers, as {@link #render} after them. They take the model
+	 * as the arm was drawn with it, and it stays so: what is worn takes the arm's pose from it next.
+	 */
 	@ApiStatus.Internal
 	public static void renderOnSkin(
 			LivingEntity entity,
@@ -140,10 +149,10 @@ public final class FirstPersonPostArmLayers {
 			int packedLight,
 			float partialTick,
 			boolean placedElsewhere) {
-		render(onSkin, entity, model, handSide, poseStack, buffer, packedLight, partialTick, placedElsewhere);
+		renderPosed(onSkin, entity, model, handSide, poseStack, buffer, packedLight, partialTick, placedElsewhere);
 	}
 
-	private static void render(
+	private static void renderPosed(
 			List<Entry> entries,
 			LivingEntity entity,
 			HumanoidModel<?> model,
@@ -153,11 +162,6 @@ public final class FirstPersonPostArmLayers {
 			int packedLight,
 			float partialTick,
 			boolean placedElsewhere) {
-		if (entries.isEmpty()) {
-			return;
-		}
-		FirstPersonModelLayer.setupForFirstPersonRender(
-				model, entity, partialTick);
 		boolean preserveCurrentPose =
 				FirstPersonModelLayer.isRipplesAnimPlaying(model);
 		for (Entry entry : entries) {
