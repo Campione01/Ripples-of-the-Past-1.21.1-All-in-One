@@ -182,9 +182,13 @@ public final class TimeFlowClientLogicSmokeTest {
 		require(held.contains("if(TimeStopState.shouldFreezeClientEntity(entity)){if(jojo_ripples$carriesOneWhoMoves(entity)){")
 				&& held.contains("tickPassenger(entity,passenger);}ci.cancel();}elseif(!ClientEntityTimeFlow.beginTick(entity)){ci.cancel();}"),
 				"an entity waits for its rate after stopped time");
-		require(held.contains("if(TimeStopState.shouldFreezeClientEntity(passenger)){passenger.setOldPosAndRot();")
+		require(held.contains("if(TimeStopState.shouldFreezeClientEntity(passenger)){jojo_ripples$endLastStep(passenger);")
 				&& held.contains("ci.cancel();}elseif(!ClientEntityTimeFlow.beginPassengerTick(passenger)){"),
 				"a rider whom a stop holds stays held beside one who moves");
+		require(held.contains("jojo_ripples$endLastStep(entity);for(Entitypassenger:entity.getPassengers())tickPassenger(entity,passenger);}ci.cancel();}")
+				&& held.contains("held.setOldPosAndRot();if(heldinstanceofLivingEntityliving){"
+						+ "living.yBodyRotO=living.yBodyRot;living.yHeadRotO=living.yHeadRot;}"),
+				"who is held on a mount turns neither body nor head to and fro between two last steps");
 		String ticked = compact(source("mixin/client/timeflow/ClientLevelTimeFlowMixin.java"));
 		require(ticked.contains("@Inject(method=\"tickEntities\",at=@At(\"HEAD\"),require=1)")
 				&& ticked.contains("ClientEntityTimeFlow.beginLevelTick((ClientLevel)(Object)this);")
