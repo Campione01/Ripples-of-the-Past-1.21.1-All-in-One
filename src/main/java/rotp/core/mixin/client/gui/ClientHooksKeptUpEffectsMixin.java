@@ -5,6 +5,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.neoforged.neoforge.client.ClientHooks;
 import rotp.core.api.power.KeptUpEffects;
@@ -15,6 +16,6 @@ import rotp.core.api.power.KeptUpEffects;
 public abstract class ClientHooksKeptUpEffectsMixin {
 	@ModifyReturnValue(method = "shouldRenderEffect", at = @At("RETURN"), remap = false)
 	private static boolean jojo_ripples$leaveOutKeptUpEffects(boolean listed, MobEffectInstance effect) {
-		return listed && KeptUpEffects.isListed(effect);
+		return listed && KeptUpEffects.isListed(Minecraft.getInstance().player, effect);
 	}
 }
