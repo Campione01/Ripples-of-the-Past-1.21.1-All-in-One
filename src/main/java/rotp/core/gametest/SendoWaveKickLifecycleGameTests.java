@@ -98,6 +98,13 @@ public final class SendoWaveKickLifecycleGameTests {
 		helper.succeed();
 	}
 
+	/** The latency is the client's own to stretch, by late answers to the keep-alive packets. */
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void theKickWaitsNoLongerForAClientThatAnswersLate(GameTestHelper helper) {
+		assertKickWaitsForTheLeap(helper, 15000, 45);
+		helper.succeed();
+	}
+
 	private static void assertKickWaitsForTheLeap(GameTestHelper helper, int latencyMillis, int ticksUntilTheLeap) {
 		LeapJumpFlagGameTests.floor(helper);
 		ServerPlayer user = LeapJumpFlagGameTests.player(helper, "SendoRealPlayer", new BlockPos(2, 2, 0), packet -> {});
@@ -144,7 +151,7 @@ public final class SendoWaveKickLifecycleGameTests {
 			helper.assertTrue(HamonData.formOf(user).kickLandingWaves() > 0, "Fixture: the raised user's landing sends no wave");
 			EntityActionInstance held = ability.initActionOnAbilityUse(helper.getLevel(), user, user, null);
 			component.setAction(held, user, SyncType.NO_SYNC);
-			for (int tick = 0; tick < 20 + 2 * latencyMillis / 50; tick++) {
+			for (int tick = 0; tick < 20 + Math.min(40, 2 * latencyMillis / 50); tick++) {
 				serverTick(user, component);
 			}
 			helper.assertTrue(held.isOver(), "A kick whose leap never arrives goes on for ever");
