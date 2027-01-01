@@ -67,7 +67,6 @@ import rotp.core.impl.powers.vampirism.SunWeakness;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismUtil;
 import rotp.core.impl.powers.pillarman.PillarmanData;
-import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanBladeBarrageAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanBladeDashAttackAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanUnnaturalAgilityAbility;
@@ -823,23 +822,17 @@ public class EventHandler {
 			return;
 		}
 		Player player = event.getEntity();
-		if (player.isSpectator() || !player.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) {
-			return;
-		}
 		BlockPos pos = event.getHitVec().getBlockPos();
 		BlockState blockState = player.level().getBlockState(pos);
-		if (!blockState.is(Blocks.TRIPWIRE)) {
+		if (!HamonRopeTrapAbility.answersAHand(player, blockState)) {
 			return;
 		}
-		PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).ifPresent(hamon -> {
-			if (hamon.isSkillLearned(ModHamonSkills.ROPE_TRAP.get())) {
-				event.setCanceled(true);
-				event.setCancellationResult(InteractionResult.SUCCESS);
-				if (!player.level().isClientSide()) {
-					HamonRopeTrapAbility.ropeTrap(player, pos, blockState, player.level(), hamon);
-				}
-			}
-		});
+		event.setCanceled(true);
+		event.setCancellationResult(InteractionResult.SUCCESS);
+		if (!player.level().isClientSide()) {
+			HamonRopeTrapAbility.ropeTrap(player, pos, blockState, player.level(),
+					PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).orElseThrow());
+		}
 	}
 
 	static final int MAGICIANS_RED_FURNACE_LIT_TICKS = 12000;
@@ -905,18 +898,11 @@ public class EventHandler {
 			return;
 		}
 		Player player = event.getEntity();
-		if (player.isSpectator() || player.level().isClientSide() || !(player.level() instanceof ServerLevel level)
-				|| ModStatusEffects.isStunned(player)) {
-			return;
-		}
 		Entity target = event.getTarget();
-		if (!(target instanceof PrimedTnt) && !(target instanceof MinecartTNT)) {
+		if (!(player.level() instanceof ServerLevel level) || !PillarmanData.eatsPrimedTnt(player, target)) {
 			return;
 		}
-		PillarmanData pillarman = PlayerPower.getPowerData(player, ModPlayerPowers.PILLAR_MAN).orElse(null);
-		if (pillarman == null || pillarman.getMode() != PillarmanMode.HEAT) {
-			return;
-		}
+		PillarmanData pillarman = PlayerPower.getPowerData(player, ModPlayerPowers.PILLAR_MAN).orElseThrow();
 		int fuse = eatPrimedTntTarget(level, target);
 		if (fuse < 0) {
 			return;

@@ -7,6 +7,7 @@ import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.powersystem.standpower.type.UsableInHand;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -14,6 +15,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
@@ -44,8 +46,12 @@ public final class PillarmanHeatTntGameTests {
 			power.setPowerType(ModPlayerPowers.PILLAR_MAN.get());
 			var data = PlayerPower.getPowerData(user, ModPlayerPowers.PILLAR_MAN).orElseThrow();
 			data.setEvolutionStage(2, user);
-			data.setMode(PillarmanMode.HEAT, user);
 			helper.assertTrue(level.addFreshEntity(tnt), "Could not add the TNT");
+			EntityHitResult aim = new EntityHitResult(tnt);
+			boolean keptInNoMode = UsableInHand.takesRightClick(user, aim);
+			data.setMode(PillarmanMode.HEAT, user);
+			helper.assertTrue(UsableInHand.takesRightClick(user, aim) && !keptInNoMode,
+					"In a Stand's arms' mode the TNT is struck instead of eaten, or kept from the arms of one who does not eat it");
 			NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, false, PlayerInteractEvent.EntityInteract.class, veto);
 			try {
 				NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteract(user, InteractionHand.MAIN_HAND, tnt));

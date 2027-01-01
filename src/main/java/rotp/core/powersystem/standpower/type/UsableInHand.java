@@ -7,6 +7,8 @@ import javax.annotation.Nullable;
 import rotp.core.api.creature.AnswersUsersHand;
 import rotp.core.api.creature.HandAnswers;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.abilities.HamonRopeTrapAbility;
+import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 import rotp.core.init.ModBlockTags;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
@@ -164,7 +166,8 @@ public final class UsableInHand {
 			return false;
 		}
 		boolean ownPet = isOwnPet(user, target) || target instanceof AnswersUsersHand creature && creature.answersHandOf(user);
-		return (ownPet || user instanceof Player player && HandAnswers.answers(player, target)
+		return (ownPet || user instanceof Player player
+						&& (HandAnswers.answers(player, target) || PillarmanData.eatsPrimedTnt(player, target))
 				|| target instanceof ContainerEntity || target instanceof VehicleEntity
 				|| target instanceof Allay allay && allay.hasItemInHand() && user.getMainHandItem().isEmpty()
 				|| target instanceof CocoJumboTurtleEntity turtle && turtle.isPickedUpBy(user)
@@ -224,7 +227,8 @@ public final class UsableInHand {
 	public static boolean answersAHand(LivingEntity user, BlockState state) {
 		Block block = state.getBlock();
 		// an iron door or trapdoor does not open for a hand; a lit candle goes out for an empty one
-		return !passesBlocksBy(user) && (ANSWERS_A_HAND.get(block.getClass()) && !(block instanceof FenceBlock)
+		return user instanceof Player player && HamonRopeTrapAbility.answersAHand(player, state)
+				|| !passesBlocksBy(user) && (ANSWERS_A_HAND.get(block.getClass()) && !(block instanceof FenceBlock)
 				&& !(block instanceof DoorBlock door && !door.type().canOpenByHand()) && block != Blocks.IRON_TRAPDOOR
 				|| LOOKS_AT_THE_ITEM.get(block.getClass())
 				|| state.is(ModBlockTags.ANSWERS_AN_EMPTY_HAND) && user.getMainHandItem().isEmpty() && !user.isShiftKeyDown()

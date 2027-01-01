@@ -12,6 +12,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.UndeadBody;
 import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.powersystem.Power;
@@ -33,12 +34,15 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.MinecartTNT;
 import net.neoforged.neoforge.common.NeoForgeMod;
 
 public class PillarmanData extends PlayerPowerData {
@@ -386,6 +390,14 @@ public class PillarmanData extends PlayerPowerData {
 		}
 		setEnergy(user, getEnergy() - Math.max(amount, 0.0F));
 		return true;
+	}
+
+	/** Whether a right click of this player eats this, lit TNT, in heat mode. Asked for a Stand's arms' mode too, on either side. */
+	public static boolean eatsPrimedTnt(Player player, Entity target) {
+		return (target instanceof PrimedTnt || target instanceof MinecartTNT cart && cart.getFuse() > -1)
+				&& !player.isSpectator() && !ModStatusEffects.isStunned(player)
+				&& PlayerPower.getPowerData(player, ModPlayerPowers.PILLAR_MAN)
+						.filter(pillarman -> pillarman.getMode() == PillarmanMode.HEAT).isPresent();
 	}
 
 	public void addEatenTntFuse(int fuse) {
