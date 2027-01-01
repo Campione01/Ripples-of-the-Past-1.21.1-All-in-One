@@ -6,6 +6,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.control.LivingSwingDurationQuery;
 import rotp.core.api.power.NativeGiftState.ModifierLoan;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mixin.statuseffect.LivingEntityMobEffectStuffAccessor;
@@ -19,6 +20,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.neoforged.neoforge.common.CommonHooks;
 
 /**
@@ -34,6 +36,8 @@ public final class NativeGifts {
 	private static final byte NOTHING_SEEN = 0;
 	private static final int SEEN_NIGHT_VISION = 1;
 	private static final int SEEN_FIRE_PROOF = 1 << 1;
+	/** LivingEntity.getCurrentSwingDuration without an effect; each level of Haste takes 1 off. */
+	private static final int VANILLA_SWING_TICKS = 6;
 
 	private NativeGifts() {}
 
@@ -176,6 +180,28 @@ public final class NativeGifts {
 	public static int resistanceLevel(LivingEntity user) {
 		MobEffectInstance potion = user.getEffect(MobEffects.DAMAGE_RESISTANCE);
 		return Math.max(potion != null ? potion.getAmplifier() + 1 : 0, level(user, NativeGift.RESISTANCE));
+	}
+
+	/**
+	 * For LivingSwingDurationModifiers, before every other modifier there: vanilla's answer, which knows the effects of haste
+	 * alone, or the native haste's if that swings the arm faster. A client knows the level of anybody it sees by the modifier
+	 * of their attack speed; a creature without that attribute keeps vanilla's answer. Ticks; both sides.
+	 */
+	@ApiStatus.Internal
+	public static int swingDuration(LivingSwingDurationQuery query) {
+		AttributeInstance attackSpeed = query.entity().getAttribute(Attributes.ATTACK_SPEED);
+		if (attackSpeed == null) {
+			return query.currentDuration();
+		}
+		int[] duration = {query.currentDuration()};
+		NativeGift.HASTE.modifiers(1, (attribute, ofOneLevel) -> {
+			AttributeModifier haste = attackSpeed.getModifier(ofOneLevel.id());
+			if (attribute.equals(Attributes.ATTACK_SPEED) && haste != null) {
+				int level = (int) Math.round(haste.amount() / ofOneLevel.amount());
+				duration[0] = Math.min(duration[0], Math.max(VANILLA_SWING_TICKS - level, 1));
+			}
+		});
+		return duration[0];
 	}
 
 	/** Whether fire does nothing to the being, by a potion or by nature; what is immune by its kind is not asked. Both sides. */
