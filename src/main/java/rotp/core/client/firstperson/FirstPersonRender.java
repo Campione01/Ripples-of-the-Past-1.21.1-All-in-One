@@ -707,7 +707,9 @@ public class FirstPersonRender {
 	/** @param placedSleeve for an arm drawn at a place of its own, draws the sleeve there in the clothes layer's turn */
 	private static void renderLayers(LivingEntityRenderer renderer, LivingEntity entity, PoseStack poseStack,
 			MultiBufferSource buffer, int light, HumanoidArm handSide, float partialTick, @Nullable Runnable placedSleeve) {
+		PartPose armAsDrawn = PartPose.ZERO;
 		if (renderer.getModel() instanceof HumanoidModel<?> humanoidModel) {
+			armAsDrawn = FirstPersonModelLayer.getArm(humanoidModel, handSide).storePose();
 			FirstPersonPostArmLayers.renderOnSkin(entity, humanoidModel, handSide, poseStack, buffer, light, partialTick,
 					placedSleeve != null);
 		}
@@ -728,7 +730,8 @@ public class FirstPersonRender {
 					buffer,
 					light,
 					partialTick,
-					placedSleeve != null);
+					placedSleeve != null,
+					armAsDrawn);
 		}
 	}
 
