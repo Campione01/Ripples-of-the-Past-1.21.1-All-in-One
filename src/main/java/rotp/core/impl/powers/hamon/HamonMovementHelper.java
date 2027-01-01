@@ -63,7 +63,9 @@ public final class HamonMovementHelper {
 				return Carrier.NONE;
 			}
 			// Supporting-block queries can repeat after the movement's last affordable debit.
-			if (hamon.hasWaterWalkingContact(entity.tickCount) || hamon.hasEnergy(hamon.waterWalkingTickCost(), entity)) {
+			// A tick an add-on's walking has paid for stays its own, though the energy has come back since.
+			if (hamon.hasWaterWalkingContact(entity.tickCount) || !LiquidWalkingProviders.wasCarriedIn(entity, entity.tickCount)
+					&& hamon.hasEnergy(hamon.waterWalkingTickCost(), entity)) {
 				return fluidState.is(FluidTags.WATER) && entity.isOnFire() ? Carrier.NONE : Carrier.HAMON;
 			}
 		}
