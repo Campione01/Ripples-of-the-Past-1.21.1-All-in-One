@@ -916,6 +916,33 @@ public final class ArmsModeGameTests {
 				}).thenSucceed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void theArmsOfAHeavyPunchGoBackUnheard(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 468);
+		CreatureScene.TestPlayer near = scene.ground.player("Near", scene.ground.at(2, 0));
+		scene.ground.stand(near, JojoMod.resLoc("star_platinum"), false);
+		scene.listen(scene.user);
+		scene.listen(near);
+		SummonKeyWithoutStandGameTests.press(scene.user, ClNoParamsPacket.PacketType.ARMS_MODE_ENTERED);
+		assertHeard(scene, "entering the mode", 1, scene.user, near);
+		scene.press(RIGHT, "heavy_punch", InputEventType.PRESS_CLICK, true);
+		scene.release(RIGHT);
+		scene.assertArmsOut("heavy_punch", true);
+		StandEntity arms = scene.stand();
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.goesBack(), "The arms are not going back"))
+				.thenExecute(() -> helper.assertTrue(arms.tickCount > StandEntityUnsummonAction.MIN_TICKS_FOR_UNSUMMON_SOUND,
+						"Setup: the arms went back before a recall could be heard"))
+				.thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arms are still out"))
+				.thenExecute(() -> {
+					SoundEvent recall = scene.power.getPowerType().getUnsummonSound().value();
+					for (CreatureScene.TestPlayer listener : List.of(scene.user, near)) {
+						helper.assertTrue(listener.sent(StandEntitySoundPacket.class).stream().noneMatch(sound ->
+								sound.entityId() == arms.getId() && sound.sound().value() == recall),
+								listener.getGameProfile().getName() + " heard the arms go back after a heavy punch");
+					}
+				}).thenSucceed();
+	}
+
 	/** R778 #995: entered with the whole Stand out, its recall is heard and no summon sound on top of it. */
 	@GameTest(template = "empty", timeoutTicks = 200)
 	public static void enteredWithTheWholeStandOutOnlyItsRecallIsHeard(GameTestHelper helper) {
