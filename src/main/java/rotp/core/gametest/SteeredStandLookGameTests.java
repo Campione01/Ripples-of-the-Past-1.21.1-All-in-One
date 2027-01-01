@@ -40,7 +40,11 @@ import rotp.core.init.ModItems;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.EntityActionAbility;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -55,6 +59,7 @@ import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClStandManualMovementPacket;
 import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
 import rotp.core.subsystems.entity_useitem.HitResultSync;
+import rotp.core.subsystems.target.ActionTarget;
 
 /**
  * The owner, 2026-12-31: while a Stand is steered from afar its user's body stands level and still, and the Stand looks by its
@@ -68,6 +73,7 @@ public final class SteeredStandLookGameTests {
 	/** Every scene plays within one tick, one after the other: they all reach past their cells. */
 	private static final int STAND_ABOVE_USER_BLOCKS = 10;
 	private static final int PUPPET_LANE = 470;
+	private static final short KEY = 24;
 
 	private SteeredStandLookGameTests() {}
 
@@ -237,6 +243,36 @@ public final class SteeredStandLookGameTests {
 	}
 
 	@GameTest(template = "empty")
+	public static void crazyDiamondsFinisherTakesThePartItLooksAt(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "crazy_diamond")) {
+			scene.steerWest();
+			// the level line of the Stand's eyes meets the head; the user, far below, looks level under the cow's feet
+			Cow west = scene.cow(scene.stand.getEyePosition().add(-2, -1.3, 0));
+			LivingComponentAction.getComponent(scene.stand).entityAim.setTarget(new ActionTarget(west));
+			EntityActionInstance finisher = scene.press("finisher");
+			Vec3 turnsTo = finisher.getStandLookTargetPosition(scene.stand, new ActionTarget(west));
+			helper.assertTrue(turnsTo != null && turnsTo.distanceTo(new Vec3(west.getX(), west.getY(1.0D), west.getZ())) < 1.0E-6D,
+					"The finisher took the part at " + turnsTo + " and not the head the steered Stand looks at, the cow stands at " + west.position());
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void aMoveThatLocksTheSteeredStandsPlaceLeavesItItsLook(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "silver_chariot")) {
+			scene.steerWest();
+			scene.press("dash_attack");
+			helper.assertTrue(!scene.stand.canMoveManually(), "Fixture: the dash does not lock the movement of the Stand");
+			Vec3 at = scene.stand.position();
+			scene.send(new ClStandManualMovementPacket(at.x + 0.5, at.y, at.z, 20.0F, 130.0F, true));
+			helper.assertTrue(near(scene.stand.getYRot(), 130.0F) && near(scene.stand.getXRot(), 20.0F) && scene.stand.position().equals(at),
+					"While it dashes the Stand must turn with its player's look and not go by their keys: " + of(scene.stand)
+							+ ", from " + at + " to " + scene.stand.position());
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
 	public static void anOrderGoesToWhatTheSteeredStandLooksAt(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, "gold_experience")) {
 			scene.steerWest();
@@ -330,10 +366,24 @@ public final class SteeredStandLookGameTests {
 
 		/** As the mouse of its player turns it, through the packet of their client. */
 		void turnStand(float yRot, float xRot) {
-			ClStandManualMovementPacket turn = new ClStandManualMovementPacket(stand.getX(), stand.getY(), stand.getZ(), xRot, yRot, true);
-			new ClStandManualMovementPacket.Handler(turn.type().id()).handle(turn, context());
+			send(new ClStandManualMovementPacket(stand.getX(), stand.getY(), stand.getZ(), xRot, yRot, true));
 			// as the Stand's own next tick puts it, which would also bring it back within its range
 			stand.setYHeadRot(stand.getYRot());
+		}
+
+		void send(ClStandManualMovementPacket move) {
+			new ClStandManualMovementPacket.Handler(move.type().id()).handle(move, context());
+		}
+
+		EntityActionInstance press(String abilityName) {
+			power.setResolveLevel(4);
+			power.getCurTypeData()._lockedAbilities.remove(abilityName);
+			Ability ability = power.getAbility(abilityName);
+			AbilityInput.keyPress(KEY, ability, user, null, InputMethod.CLICK, 0, BufferingState.clickCanBuffer(), ability.getAbilityId());
+			AbilityInput.keyRelease(KEY, user);
+			EntityActionInstance action = LivingComponentAction.getComponent(stand).getAction();
+			helper.assertTrue(action != null && action.ability == ability, "Fixture: " + abilityName + " did not start, but " + action);
+			return action;
 		}
 
 		IPayloadContext context() {

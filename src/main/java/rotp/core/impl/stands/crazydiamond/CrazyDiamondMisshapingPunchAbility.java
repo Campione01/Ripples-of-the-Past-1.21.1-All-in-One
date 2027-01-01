@@ -10,6 +10,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -47,7 +48,8 @@ public class CrazyDiamondMisshapingPunchAbility extends StandEntityHeavyPunchAbi
 				Entity target = getTaskTarget(level()).getEntity();
 				if (target instanceof LivingEntity) {
 					LivingEntity user = getPowerUser();
-					setTargetHitPart(CrazyDTargetHitPart.getHitTarget(target, user != null ? user : stand));
+					setTargetHitPart(CrazyDTargetHitPart.getHitTarget(target,
+							user != null ? ActionTargetRange.standLooker(stand, user) : stand));
 				}
 			}
 		}
