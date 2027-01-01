@@ -135,6 +135,18 @@ public final class EntityStateRestore {
 		return over;
 	}
 
+	/**
+	 * Makes the bases and the saved modifiers of a live entity's attributes those of its saved data, for whoever loads that
+	 * data onto it by themselves: a load alone only adds modifiers, so what a form has added since would stay for good. To be
+	 * called right before the load, which reads the health by the maximum it finds. Modifiers that are not saved stay (worn
+	 * armor, native gifts), and so do those of an effect the entity still has. Server side.
+	 *
+	 * @param saved as {@link Entity#saveWithoutId} writes it; without attributes in it nothing changes
+	 */
+	public static void restoreAttributes(LivingEntity entity, CompoundTag saved) {
+		EntityCopies.makeAttributes(entity, saved);
+	}
+
 	private static ServerLevel levelOf(Entity entity) {
 		if (!(entity.level() instanceof ServerLevel level)) {
 			throw new IllegalStateException("An entity state may only be restored on the server");
@@ -163,6 +175,7 @@ public final class EntityStateRestore {
 		oldEffects.forEach(player::removeEffect);
 		tag.putUUID(Entity.UUID_TAG, player.getUUID());
 		tag.remove("id");
+		restoreAttributes(player, tag);
 		StandLinks.keepingOut(player, () -> {
 			player.load(tag);
 			return player;

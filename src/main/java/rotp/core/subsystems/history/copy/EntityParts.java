@@ -31,7 +31,8 @@ final class EntityParts {
 	static final String OWN_EFFECTS = "active_effects";
 	private static final String ABSORPTION = "absorption";
 	private static final String EFFECTS = "effects";
-	private static final String ATTRIBUTES = "attributes";
+	/** The attributes in the parts, and in what the game saves of a creature. */
+	static final String ATTRIBUTES = "attributes";
 	// as the game names them in an attribute's saved data
 	private static final String ATTRIBUTE_ID = "id";
 	private static final String MODIFIERS = "modifiers";
@@ -56,7 +57,7 @@ final class EntityParts {
 		if (copy.contains("Health", Tag.TAG_ANY_NUMERIC)) {
 			parts.putFloat(HEALTH, copy.getFloat("Health"));
 			parts.putFloat(ABSORPTION, copy.getFloat("AbsorptionAmount"));
-			parts.put(ATTRIBUTES, copy.getList("attributes", Tag.TAG_COMPOUND));
+			parts.put(ATTRIBUTES, copy.getList(ATTRIBUTES, Tag.TAG_COMPOUND));
 			parts.put(EFFECTS, copy.getList(OWN_EFFECTS, Tag.TAG_COMPOUND));
 		}
 		return parts;
@@ -99,7 +100,12 @@ final class EntityParts {
 		}
 	}
 
-	private static void makeAttributes(LivingEntity creature, ListTag marked) {
+	static void makeAttributes(LivingEntity creature, ListTag marked) {
+		Map<Holder<Attribute>, Set<ResourceLocation>> ofEffects = new HashMap<>();
+		for (MobEffectInstance effect : creature.getActiveEffects()) {
+			effect.getEffect().value().createModifiers(effect.getAmplifier(), (attribute, modifier) ->
+					ofEffects.computeIfAbsent(attribute, any -> new HashSet<>()).add(modifier.id()));
+		}
 		Map<String, CompoundTag> then = byId(marked);
 		Map<String, CompoundTag> now = byId(creature.getAttributes().save());
 		Set<String> ids = new HashSet<>(then.keySet());
@@ -116,10 +122,10 @@ final class EntityParts {
 			if (instance == null) {
 				continue;
 			}
-			// only these are saved; what worn armour adds stays with the armour
+			// only these are saved; what worn armour adds stays with the armour, and what an effect adds with the effect
 			for (Tag modifier : present != null ? present.getList(MODIFIERS, Tag.TAG_COMPOUND) : new ListTag()) {
 				ResourceLocation modifierId = ResourceLocation.tryParse(((CompoundTag) modifier).getString(MODIFIER_ID));
-				if (modifierId != null) {
+				if (modifierId != null && !ofEffects.getOrDefault(attribute, Set.of()).contains(modifierId)) {
 					instance.removeModifier(modifierId);
 				}
 			}

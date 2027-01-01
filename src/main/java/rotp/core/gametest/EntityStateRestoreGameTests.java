@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import java.util.UUID;
 
 import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
@@ -15,9 +16,13 @@ import rotp.core.powersystem.standpower.type.StandType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -32,7 +37,46 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class EntityStateRestoreGameTests {
 
+	private static final ResourceLocation OTHER_MODS_ARMOR = JojoMod.resLoc("game_test_saved_armor");
+
 	private EntityStateRestoreGameTests() {}
+
+	/** What a power or a form adds to the most health is saved with the player, and a load only adds to what lies on them. */
+	@GameTest(template = "empty", timeoutTicks = 60, batch = "rotp_state_restore_modifiers")
+	public static void aPlayerPutBackHasTheSavedModifiersOfThatMoment(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer player = scene.player(1.5D, 2.0D, 1.5D);
+		player.setHealth(18.0F);
+		EntityStateRestore.Snapshot human = EntityStateRestore.capture(player);
+
+		NativeGiftsGameTests.becomePillarMan(player);
+		player.getAttribute(Attributes.ARMOR).addPermanentModifier(
+				new AttributeModifier(OTHER_MODS_ARMOR, 5.0D, AttributeModifier.Operation.ADD_VALUE));
+		player.setHealth(75.0F);
+		EntityStateRestore.Snapshot pillarMan = EntityStateRestore.capture(player);
+
+		EntityStateRestore.restore(player, human, ProofItems.STAY);
+		check(helper, "put back to the human", player, 18.0F, 20.0F, 0.0D);
+		player.doTick();
+		helper.assertTrue(player.getMaxHealth() == 20.0F, "a tick later the human has " + player.getMaxHealth() + " health at most");
+
+		EntityStateRestore.restore(player, pillarMan, ProofItems.GO_BACK);
+		check(helper, "the step taken back", player, 75.0F, 80.0F, 5.0D);
+		player.doTick();
+		helper.assertTrue(player.getMaxHealth() == 80.0F && player.getHealth() >= 75.0F,
+				"a tick later the Pillar Man has " + player.getHealth() + " of " + player.getMaxHealth());
+
+		EntityStateRestore.restore(player, human);
+		check(helper, "put back to the human once more", player, 18.0F, 20.0F, 0.0D);
+		helper.succeed();
+	}
+
+	private static void check(GameTestHelper helper, String when, ServerPlayer player, float health, float maxHealth, double armor) {
+		helper.assertTrue(player.getHealth() == health && player.getMaxHealth() == maxHealth
+				&& player.getAttributeValue(Attributes.ARMOR) == armor, when + ": " + player.getHealth() + " of "
+						+ player.getMaxHealth() + " health and " + player.getAttributeValue(Attributes.ARMOR) + " armor instead of "
+						+ health + " of " + maxHealth + " and " + armor + "; attack " + player.getAttributeValue(Attributes.ATTACK_DAMAGE));
+	}
 
 	@GameTest(template = "empty")
 	public static void aStandUserIsPutBackAsItWasWithItsStandStillOut(GameTestHelper helper) {
