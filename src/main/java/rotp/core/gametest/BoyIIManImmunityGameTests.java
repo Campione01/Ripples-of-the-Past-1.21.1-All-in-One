@@ -1,9 +1,11 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 import rotp.core.ServerSavedData;
+import rotp.core.api.entity.EntityStateRestore;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Intent;
@@ -29,6 +31,7 @@ import rotp.core.impl.stands.boyiiman.BoyIIManMatches;
 import rotp.core.impl.stands.boyiiman.BoyIIManStandPartTakenEffect;
 import rotp.core.impl.stands.boyiiman.BoyIIManTheft;
 import rotp.core.impl.stands.boyiiman.BoyIIManTheft.StolenRef;
+import rotp.core.impl.stands.boyiiman.BoyIIManTheftSyncPacket;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -65,6 +68,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -75,6 +79,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -143,6 +148,54 @@ public final class BoyIIManImmunityGameTests {
 				new BoyIIManAbilityMessagePacket(Message.RETURNED_THIEF, stolen, Optional.empty()));
 
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void onlyTheRobbedPlayerHearsWhatIsLockedAfterARewind(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer thief = player(scene, 1.5, ModStands.BOY_II_MAN.get());
+		ServerPlayer victim = player(scene, 3.5, ModStands.STAR_PLATINUM.get());
+		winMatch(helper, scene, thief, victim, thief);
+		StolenRef stolen = BoyIIManTheft.heldRefs(thief).getFirst();
+		var robbed = EntityStateRestore.capture(victim);
+		var holding = EntityStateRestore.capture(thief);
+		helper.assertTrue(stolen.equals(BoyIIManTheft.returnOne(thief, victim)), "The thief did not give it back");
+		EntityStateRestore.restore(thief, holding);
+		EntityStateRestore.restore(victim, robbed);
+		List<String> taken = List.of(stolen.toString());
+		helper.assertTrue(BoyIIManTheft.lockedIds(victim).equals(taken), "The theft did not come back");
+		assertTracking(helper, thief, victim, taken, List.of());
+		assertTracking(helper, victim, thief, List.of(), List.of());
+		assertTracking(helper, victim, victim, List.of(), taken);
+		helper.succeed();
+	}
+
+	private static void assertTracking(GameTestHelper helper, ServerPlayer target, ServerPlayer viewer,
+			List<String> held, List<String> locked) {
+		List<CustomPacketPayload> sent = new ArrayList<>();
+		var connection = viewer.connection;
+		try {
+			new CreatureScene.RecordingListener(viewer, sent);
+			EventHooks.onStartEntityTracking(target, viewer);
+		}
+		finally {
+			viewer.connection = connection;
+		}
+		var thefts = sent.stream().filter(BoyIIManTheftSyncPacket.class::isInstance).toList();
+		helper.assertTrue(thefts.size() == 1, "Tracking sent " + thefts.size() + " theft packets");
+		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+		try {
+			((BoyIIManTheftSyncPacket) thefts.getFirst()).write(buf);
+			helper.assertTrue(buf.readVarInt() == target.getId(), "Tracking named the wrong player");
+			List<String> seenHeld = buf.readList(b -> b.readUtf());
+			List<String> seenLocked = buf.readList(b -> b.readUtf());
+			helper.assertTrue(seenHeld.equals(held) && seenLocked.equals(locked),
+					"Tracking told " + (viewer == target ? "the owner" : "another player") + " of held " + seenHeld
+							+ " and locked " + seenLocked + ", expected " + held + " and " + locked);
+		}
+		finally {
+			buf.release();
+		}
 	}
 
 	private static void winMatch(GameTestHelper helper, WorldHistoryScene scene, ServerPlayer challenger, ServerPlayer target,

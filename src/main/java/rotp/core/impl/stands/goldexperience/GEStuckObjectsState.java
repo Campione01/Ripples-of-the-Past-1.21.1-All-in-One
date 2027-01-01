@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.goldexperience;
 
+import rotp.core.api.history.BodyTraces;
 import rotp.core.entityattachment.SynchronizableEntityData;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -13,7 +14,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-public class GEStuckObjectsState implements TickingEntityData, SynchronizableEntityData, INBTSerializable<CompoundTag> {
+public class GEStuckObjectsState implements TickingEntityData, SynchronizableEntityData, BodyTraces, INBTSerializable<CompoundTag> {
 	private final LivingEntity entity;
 	private int stuckKnives;
 	private int stuckKnifeRemoveTime;
@@ -77,9 +78,14 @@ public class GEStuckObjectsState implements TickingEntityData, SynchronizableEnt
 
 	@Override
 	public void syncToTracking(ServerPlayer trackingPlayer) {
-		if (stuckKnives > 0) {
+		if (entity.getExistingDataOrNull(ModDataAttachmentTypes.GE_STUCK_OBJECTS_STATE) == this) {
 			PacketDistributor.sendToPlayer(trackingPlayer, new TrGEStuckObjectsPacket(entity.getId(), stuckKnives));
 		}
+	}
+
+	@Override
+	public void onBodyPutBack(LivingEntity body) {
+		setStuckKnives(0);
 	}
 
 	@Override

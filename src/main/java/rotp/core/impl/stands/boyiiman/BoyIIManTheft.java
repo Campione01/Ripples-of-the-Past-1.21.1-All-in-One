@@ -661,7 +661,7 @@ public final class BoyIIManTheft {
 	public static void onStartTracking(PlayerEvent.StartTracking event) {
 		if (event.getTarget() instanceof ServerPlayer target && event.getEntity() instanceof ServerPlayer tracker) {
 			PacketDistributor.sendToPlayer(tracker, new BoyIIManTheftSyncPacket(target.getId(),
-					ids(dataOrNull(target), H_ABILITIES), List.of()));
+					ids(dataOrNull(target), H_ABILITIES), tracker == target ? lockedIds(target) : List.of()));
 		}
 	}
 }

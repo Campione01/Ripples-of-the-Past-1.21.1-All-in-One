@@ -85,10 +85,14 @@ public final class OutsideCommandGameTests {
 			Vec3 above = new Vec3(player.getX(), scene.history.at(0, 4, 0).getY(), player.getZ());
 			scene.expect(run(server, "tp " + him + " " + coordinates(above)) == 1 && isAt(player, above),
 					"tp: he is at " + player.position());
-			int ground = scene.history.at(0, 2, 0).getY();
-			scene.expect(run(server, "spreadplayers " + plain(player.getX()) + " " + plain(player.getZ()) + " 0 1 under "
-					+ (int) above.y + " false " + him) == 1 && player.getY() == ground,
-					"spreadplayers: he is at " + player.position() + ", the ground at " + ground);
+			int spread = run(server, "spreadplayers " + plain(player.getX()) + " " + plain(player.getZ()) + " 0 1 under "
+					+ (int) above.y + " false " + him);
+			BlockPos ground = player.blockPosition().below();
+			var support = scene.history.level.getBlockState(ground);
+			scene.expect(spread == 1 && player.getY() == ground.getY() + 1
+					&& support.isCollisionShapeFullBlock(scene.history.level, ground)
+					&& scene.history.level.isEmptyBlock(ground.above()) && scene.history.level.isEmptyBlock(ground.above(2)),
+					"spreadplayers: he is at " + player.position() + ", below him " + support);
 
 			Cow cow = scene.cow(1.5, 2.0, 1.5);
 			scene.expect(run(server, "ride " + him + " mount " + cow.getUUID()) == 1 && player.getVehicle() == cow, "ride mount");
