@@ -64,7 +64,7 @@ public final class StandAssignmentGameTests {
 				.withEntity(player).withLevel(helper.getLevel()).withPermission(4).withSuppressedOutput();
 		StandType starPlatinum = ModStands.STAR_PLATINUM.get();
 		String spId = starPlatinum.getId().toString();
-		try {
+		try (var discs = new StandAwakeningOverrideGameTests.DiscsOfOthers(server)) {
 			List<StandType> pool = StandUtil.standsForPlayerArrow().toList();
 			helper.assertTrue(pool.contains(starPlatinum) && pool.size() > 1
 					&& starPlatinum.getStandStats().getRandomWeight() > 0,

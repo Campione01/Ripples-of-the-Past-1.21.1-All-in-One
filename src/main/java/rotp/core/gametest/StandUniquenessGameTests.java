@@ -224,6 +224,128 @@ public final class StandUniquenessGameTests {
 		helper.succeed();
 	}
 
+	/** A command that puts a Stand in the place of another asks before it takes that one: a shared one cannot be had again. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void aReplacingCommandTakesNoStandItCannotGive(GameTestHelper helper) {
+		List<LivingEntity> mobs = new ArrayList<>();
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
+			ServerPlayer a = f.join("UniqueSharedA");
+			ServerPlayer b = f.join("UniqueSharedB");
+			List<StandType> pool = f.arrowPool(2);
+			StandType x = pool.get(0);
+			StandType y = pool.get(1);
+			power(a).setStand(x);
+			try (var forced = StandUniqueness.override()) {
+				power(b).setStand(x);
+			}
+			StandInstance before = power(a).getStandInstance().orElseThrow().copy();
+			int given = f.run(a, 2, "stand give @s " + x.getId() + " true");
+			helper.assertTrue(given == 0 && power(a).getStandInstance().filter(before::equals).isPresent(),
+					"A shares it with B and is given it again: " + given + " given, A has " + power(a).getPowerType());
+			f.narrowPool(List.of(x));
+			given = f.run(a, 2, "stand random @s true");
+			helper.assertTrue(given == 0 && power(a).getStandInstance().filter(before::equals).isPresent(),
+					"The only Stand left to draw is the one A shares with B: " + given + " given, A has " + power(a).getPowerType());
+
+			power(b).setStand(null);
+			helper.assertTrue(f.run(a, 2, "stand give @s " + x.getId() + " true") == 1 && power(a).getPowerType() == x
+							&& f.run(a, 2, "stand random @s true") == 1 && power(a).getPowerType() == x,
+					"Alone with it, A is given their own Stand anew");
+			StandUniquenessApi.reserve(b, y.getId(), "rotp_gametest:erased");
+			f.narrowPool(List.of(x, y));
+			power(b).setStand(null);
+			helper.assertTrue(f.run(b, 2, "stand give @s " + y.getId() + " true") == 1 && power(b).getPowerType() == y,
+					"What is kept for B is theirs to be given");
+
+			LivingEntity turtle = f.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), mobs);
+			helper.getLevel().addFreshEntity(turtle);
+			power(turtle).setStand(ModStands.MR_PRESIDENT.get());
+			f.set(uniqueness("operatorOverride"), true);
+			power(b).setStand(null);
+			StandUniquenessApi.release(f.server, b.getUUID(), "rotp_gametest:erased");
+			// one that nobody has; which Stands the pool begins with differs from run to run, Mr. President among them
+			StandType free = f.type(x == f.type("crazy_diamond") ? "hierophant_green" : "crazy_diamond");
+			for (String word : List.of("true", "true force")) {
+				given = f.run(a, 4, "stand give " + turtle.getUUID() + " " + free.getId() + " " + word);
+				helper.assertTrue(given == 0 && power(turtle).getPowerType() == ModStands.MR_PRESIDENT.get(),
+						"A Coco Jumbo given another Stand (" + word + "): " + given + " given, it has " + power(turtle).getPowerType());
+			}
+		}
+		finally {
+			mobs.forEach(LivingEntity::discard);
+		}
+		helper.succeed();
+	}
+
+	/** The host of a single player world plays on with the data it was saved with, under another name or account too. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void theHostUnderAnotherNameIsTheSamePerson(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
+			StandType x = f.type("star_platinum");
+			StandType y = f.type("crazy_diamond");
+			StandType z = f.type("hierophant_green");
+			ServerPlayer friend = f.join("UniqueHostFriend");
+			power(friend).setStand(z);
+			f.leave(friend);
+			ServerPlayer before = f.join("UniqueHostBefore");
+			power(before).setStand(x);
+			StandUniquenessApi.reserve(before, y.getId(), "rotp_gametest:erased");
+			CompoundTag world = before.saveWithoutId(new CompoundTag());
+			f.leave(before);
+
+			ServerPlayer host = f.joinAsHost("UniqueHostNow", world);
+			helper.assertTrue(power(host).getPowerType() == x, "Fixture: the host does not have the world's data");
+			helper.assertTrue(f.registry.holding(host.getUUID()).heldIds().toList().equals(List.of(x.getId(), y.getId())),
+					"What was kept for the host did not go along: " + f.registry.holding(host.getUUID()));
+			power(host).setStand(null);
+			helper.assertTrue(StandPowerTransitions.insert(power(host), new StandInstance(x), f.context(host)).applied(),
+					"The host cannot have their own Stand back: it is held under the name they had before");
+			helper.assertTrue(f.registry.holding(before.getUUID()) == null && StandHolders.get(f.server).getHeld(before.getUUID()) == null,
+					"Something is still held under the name the host had before: " + f.registry.holding(before.getUUID()));
+			helper.assertFalse(StandUniqueness.canPlayerGain(host, z.getId()), "The host could have the Stand of a friend who is away");
+		}
+		helper.succeed();
+	}
+
+	/** A game test server is no dedicated one, as the server of a single player world is none. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void aSinglePlayerWorldKnowsWhomItHasSeenJoin(GameTestHelper helper) throws IOException {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
+			StandType x = f.type("star_platinum");
+			StandType z = f.type("hierophant_green");
+			ServerPlayer friend = f.join("UniqueSeenFriend");
+			power(friend).setStand(z);
+			f.leave(friend);
+			ServerPlayer host = f.join("UniqueSeenHost");
+			var registries = helper.getLevel().registryAccess();
+			PlayerStandRegistry old = PlayerStandRegistry.load(f.registry.save(new CompoundTag(), registries), registries);
+			UUID earlierName = UUID.randomUUID();
+			old.seedFrom(Map.of(earlierName, x.getId()), id -> true, System.currentTimeMillis());
+			var storage = f.server.overworld().getDataStorage();
+			storage.set(PlayerStandRegistry.FILE_NAME, old);
+			GameProfile ownerBefore = f.server.getSingleplayerProfile();
+			Path file = f.server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(earlierName + ".dat");
+			try {
+				helper.assertTrue(StandUniqueness.canPlayerGain(host, x.getId()) && old.holding(earlierName) == null,
+						"A Stand is held by somebody whom this world only knows by a file");
+				helper.assertTrue(!StandUniqueness.canPlayerGain(host, z.getId()) && old.holding(friend.getUUID()) != null,
+						"A friend who has played here and is away holds their Stand no more");
+				NbtIo.writeCompressed(playerFile(x, null, 20.0F), file);
+				f.server.setSingleplayerProfile(host.getGameProfile());
+				StandUniquenessApi.resyncFromPlayerData(f.server);
+				helper.assertTrue(StandUniqueness.canPlayerGain(host, x.getId()) && old.holding(earlierName) == null,
+						"The resync gave a Stand to somebody whom this world only knows by a file");
+				helper.assertTrue(!StandUniqueness.canPlayerGain(host, z.getId()), "The resync took a friend's Stand from them");
+			}
+			finally {
+				f.server.setSingleplayerProfile(ownerBefore);
+				Files.deleteIfExists(file);
+				storage.set(PlayerStandRegistry.FILE_NAME, f.registry);
+			}
+		}
+		helper.succeed();
+	}
+
 	/** R2-delayed: the Stand chosen at the pierce is checked again at the grant: another roll, else the levels come back. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule2DelayedArrowGrantRerollsOrRefunds(GameTestHelper helper) {
@@ -1153,10 +1275,23 @@ public final class StandUniquenessGameTests {
 		}
 
 		TestPlayer join(String name) {
+			return joinAsHost(name, null);
+		}
+
+		/** @param world what a single player world has saved of its host, whom a game test server does not have; null for a guest */
+		TestPlayer joinAsHost(String name, @Nullable CompoundTag world) {
 			TestPlayer player = new TestPlayer(helper, new GameProfile(UUID.randomUUID(), name), players.size());
+			if (world != null) {
+				player.load(world);
+			}
 			byUuid.put(player.getUUID(), player);
 			players.add(player);
-			StandUniqueness.Events.onLoggedIn(new PlayerEvent.PlayerLoggedInEvent(player));
+			if (world != null) {
+				StandUniqueness.hostGoesOn(player, world);
+			}
+			PlayerEvent.PlayerLoggedInEvent login = new PlayerEvent.PlayerLoggedInEvent(player);
+			StandUniqueness.Events.onLoggedIn(login);
+			StandUtil.TakenStandEvents.onPlayerLoggedIn(login);
 			return player;
 		}
 

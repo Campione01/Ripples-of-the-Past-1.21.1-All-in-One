@@ -95,7 +95,7 @@ public class StandUtil {
 	public static final String ALL_STANDS_HELD = "jojo.arrow.all_stands_held";
 
 	private enum Draw {
-		/** By an operator's word: discs do not count. */
+		/** By an operator's word, in the place of whatever Stand they have: discs do not count. */
 		COMMAND,
 		/** Whatever else awakens a player. */
 		AWAKENING,
@@ -198,7 +198,8 @@ public class StandUtil {
 			return Either.right(Component.translatable("jojo.arrow.assigned_banned", player.getName()));
 		}
 		// before the ranking by taken Stands: one that cannot be had could win it alone
-		stands = StandUniqueness.filterForPlayer(player, stands, StandType::getId);
+		stands = draw == Draw.COMMAND ? StandUniqueness.filterForReplacement(player, stands)
+				: StandUniqueness.filterForPlayer(player, stands, StandType::getId);
 		MinecraftServer server = player.getServer();
 		if (draw == Draw.ARROW) {
 			stands = stands.stream().filter(stand -> !AppearedStands.isKeptFromArrows(server, stand.getId())).toList();

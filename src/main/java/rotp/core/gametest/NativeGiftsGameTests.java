@@ -1,9 +1,14 @@
 package rotp.core.gametest;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.power.NativeGift;
 import rotp.core.api.power.NativeGifts;
 import rotp.core.core.JojoMod;
@@ -30,6 +35,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.damagesource.DamageSource;
@@ -43,10 +49,14 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 import net.neoforged.neoforge.common.EffectCures;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
@@ -267,6 +277,99 @@ public final class NativeGiftsGameTests {
 		helper.assertTrue(afterDeath.getMaxHealth() == 80.0F && afterDeath.getHealth() == 80.0F, "after a death "
 				+ afterDeath.getHealth() + " of " + afterDeath.getMaxHealth() + " health instead of all of 80");
 		helper.succeed();
+	}
+
+	/** A rewind gives a player a new body, takes every modifier off it and loads the saved data, which holds the health's alone. */
+	@GameTest(template = "empty", timeoutTicks = 60, batch = "rotp_native_gifts_rewind")
+	public static void aRewindLeavesEverybodyAsStrongAsTheirNatureMakesThem(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		// a roof against the sun
+		scene.floor(5);
+		Difficulty before = scene.level.getDifficulty();
+		scene.afterTest(() -> scene.server.setDifficulty(before, true));
+		scene.server.setDifficulty(Difficulty.HARD, true);
+		ServerPlayer human = scene.player(0.5D, 2.0D, 0.5D);
+		Strength plain = Strength.of(human);
+
+		Map<String, ServerPlayer> users = new LinkedHashMap<>();
+		users.put("vampire", scene.player(2.5D, 2.0D, 0.5D));
+		users.put("zombie", scene.player(0.5D, 2.0D, 2.5D));
+		users.put("Pillar Man", scene.player(2.5D, 2.0D, 2.5D));
+		becomeFullVampire(helper, users.get("vampire"));
+		PlayerPower zombie = PowerClass.PLAYER_POWER.attachGet(users.get("zombie"));
+		zombie.givePower(ModPlayerPowers.ZOMBIE.get());
+		zombie.tick();
+		becomePillarMan(users.get("Pillar Man"));
+		Map<String, Strength> atTheMark = new LinkedHashMap<>();
+		users.forEach((who, user) -> {
+			user.setHealth(user.getMaxHealth());
+			Strength strength = Strength.of(user);
+			helper.assertTrue(strength.attack > plain.attack && strength.speed > plain.speed && strength.health > plain.health
+					&& strength.seesInTheDark, "fixture: a " + who + " is no stronger than a human, " + strength + ", " + plain);
+			atTheMark.put(who, strength);
+		});
+		helper.assertTrue(atTheMark.get("vampire").dig > plain.dig && atTheMark.get("vampire").jump > plain.jump
+				&& atTheMark.get("zombie").dig > plain.dig && atTheMark.get("zombie").jump > plain.jump,
+				"fixture: " + atTheMark + " dig and jump no better than a human, " + plain);
+		WholeWorldSession session = scene.open("native_gifts");
+
+		// whoever is as at the mark keeps their body
+		helper.runAfterDelay(1, () -> users.values().forEach(user -> {
+			user.giveExperienceLevels(5);
+			user.setHealth(3.0F);
+		}));
+		UUID vampireId = users.get("vampire").getUUID();
+		helper.runAfterDelay(2, () -> {
+			// lent while the new body comes into the world: it has to outlast the load that follows
+			Consumer<EntityJoinLevelEvent> lender = event -> {
+				if (event.getEntity() instanceof ServerPlayer fresh && fresh.getUUID().equals(vampireId)) {
+					NativeGifts.lendModifiers(fresh, WEAK_LENDER, MobEffects.LUCK, 2, 40);
+				}
+			};
+			NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, EntityJoinLevelEvent.class, lender);
+			scene.afterTest(() -> NeoForge.EVENT_BUS.unregister(lender));
+			scene.rewind(session, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			ServerLevel nether = scene.server.getLevel(Level.NETHER);
+			users.forEach((who, old) -> {
+				ServerPlayer user = scene.online(old.getUUID());
+				helper.assertTrue(user != null && user != old && user.experienceLevel == 0, "fixture: the " + who + " has no new body");
+				Strength then = atTheMark.get(who);
+				then.check(helper, "the " + who + " after the rewind", user);
+				user.doTick();
+				then.check(helper, "the " + who + " a tick later", user);
+				if (who.equals("vampire")) {
+					same(helper, "luck lent to the new body", user.getAttributeValue(Attributes.LUCK), 2.0D);
+				}
+				// above the roof of the Nether
+				user.teleportTo(nether, 0.5D, 130.0D, 0.5D, 0.0F, 0.0F);
+				user.doTick();
+				helper.assertTrue(user.level() == nether, "fixture: the " + who + " is not in the Nether");
+				then.check(helper, "the " + who + " in another level", user);
+			});
+			helper.succeed();
+		});
+	}
+
+	private record Strength(double attack, double speed, double dig, double jump, double health, double maxHealth, boolean seesInTheDark) {
+		static Strength of(Player user) {
+			// digging in the air takes five times as long
+			user.setOnGround(true);
+			return new Strength(user.getAttributeValue(Attributes.ATTACK_DAMAGE), user.getAttributeValue(Attributes.MOVEMENT_SPEED),
+					NativeGiftsGameTests.dig(user), NativeGiftsGameTests.jump(user), user.getHealth(), user.getMaxHealth(),
+					NativeGifts.seesInTheDark(user));
+		}
+
+		void check(GameTestHelper helper, String who, Player user) {
+			Strength now = of(user);
+			helper.assertTrue(Math.abs(now.attack - attack) < EPSILON && Math.abs(now.speed - speed) < EPSILON
+					&& Math.abs(now.dig - dig) < EPSILON && Math.abs(now.jump - jump) < EPSILON
+					&& Math.abs(now.health - health) < EPSILON && Math.abs(now.maxHealth - maxHealth) < EPSILON
+					&& now.seesInTheDark == seesInTheDark, who + ": " + now + " instead of " + this);
+		}
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)

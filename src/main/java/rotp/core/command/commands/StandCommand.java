@@ -146,21 +146,24 @@ public class StandCommand {
 			return 0;
 		}
 		int i = 0;
-		int held = 0;
+		int refused = 0;
 		// a forced grant gives every target the Stand whoever has it, logged
 		try (StandUniqueness.OverrideScope scope = force ? StandUniqueness.override() : null) {
 			for (Entity entity : targets) {
 				if (entity instanceof LivingEntity living) {
 					PowerClass.STAND.attachPower(living);
 					StandPower stand = PowerClass.STAND.get(living);
-					// before the clear, so a refusal leaves the target's Stand as it was
-					if (stand != null && (replace || !holdsAStand(stand)) && !force && refusedAsHeld(src, living, standType)) {
-						held++;
+					if (stand == null || !replace && holdsAStand(stand)) {
 						continue;
 					}
-					if (stand != null && (replace || !holdsAStand(stand))) {
-						clearBeforeReplace(stand);
-						stand.setStand(standType);
+					// before the clear, so a refusal leaves the target's Stand as it was
+					if (isRefused(src, living, standType)) {
+						refused++;
+						continue;
+					}
+					clearBeforeReplace(stand);
+					stand.setStand(standType);
+					if (stand.getPowerType() == standType) {
 						i++;
 						if (force) {
 							JojoMod.getLogger().info("{} forced {} on {} past the Stand uniqueness rules", src.getTextName(),
@@ -172,15 +175,20 @@ public class StandCommand {
 		}
 
 		// each refusal said why; "already has a Stand" would not be true
-		if (i == 0 && held > 0) {
+		if (i == 0 && refused > 0) {
 			return 0;
 		}
 		return GIVE_MSG.trySend(src, true, targets, i, standType.name.get());
 	}
 
-	// an operator learns who holds it, the first target given the Stand blocks the rest
-	private static boolean refusedAsHeld(CommandSourceStack src, LivingEntity target, StandType standType) {
-		UUID holder = StandUniqueness.blockingHolder(target, standType.getId());
+	// an operator learns who holds it, the first target given the Stand blocks the rest; a forced grant asks nobody
+	private static boolean isRefused(CommandSourceStack src, LivingEntity target, StandType standType) {
+		if (StandUniqueness.refusesCocoJumboStand(target, standType.getId())) {
+			// the game's own words for a command that has nothing to do with its target
+			src.sendFailure(Component.translatable("commands.attribute.failed.entity", target.getDisplayName()));
+			return true;
+		}
+		UUID holder = StandUniqueness.blockingHolderOnceCleared(target, standType.getId());
 		if (holder == null) {
 			return false;
 		}
@@ -232,7 +240,9 @@ public class StandCommand {
 			if (standType != null) {
 				clearBeforeReplace(stand);
 				stand.setStand(standType);
-				i++;
+				if (stand.getPowerType() == standType) {
+					i++;
+				}
 			}
 		}
 		

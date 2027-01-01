@@ -640,6 +640,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		if (usedThisFrame) {
 			compositeAndReset(null);
 		}
+		EntityMaskPostEffect.afterStands();
 	}
 
 	public void finishFrame() {
