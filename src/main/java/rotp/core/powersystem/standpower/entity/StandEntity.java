@@ -1633,6 +1633,14 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return (b & 1) != 0 && (b & ARMS_OF_MODE_BIT) != 0;
 	}
 
+	/**
+	 * Whether this comes without its summon sound, which was heard as the user entered the arms' mode. A Stand that plays more
+	 * of its own as it comes asks this first; {@link #playStandSummonSound} is called if the whole of it follows.
+	 */
+	public boolean comesUnheard() {
+		return EntityStandType.ARMS_MODE_SOUNDS_ON_ENTERING && isArmsOfMode();
+	}
+
 	/** The arms alone as they are, for {@link #restoreArmsState}; 0 for the whole Stand. */
 	byte armsState() {
 		return isArmsOnlyMode() ? entityData.get(ARMS_ONLY_MODE) : 0;
@@ -2219,7 +2227,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		StandType standType = StandType.fromId(standId);
 		PacketDistributor.sendToPlayersTrackingEntityAndSelf(this, new StandEntitySoundPacket(
-				this, MultiSoundEventResolver.resolve(standType != null ? standType.getSummonSound() : ModSoundEvents.STAND_SUMMON), 1.0F, 1.0F));
+				this, MultiSoundEventResolver.resolve(standType != null ? standType.getSummonSound(getUser()) : ModSoundEvents.STAND_SUMMON), 1.0F, 1.0F));
 	}
 
 	public int getUnsummonDuration() {
