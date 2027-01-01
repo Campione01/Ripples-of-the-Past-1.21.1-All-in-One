@@ -447,6 +447,13 @@ public final class EntityCopies {
 		}
 	}
 
+	/** {@link rotp.core.api.entity.EntityStateRestore#restoreAttributes}. */
+	public static void makeAttributes(LivingEntity being, CompoundTag saved) {
+		if (saved.contains(EntityParts.ATTRIBUTES, Tag.TAG_LIST)) {
+			EntityParts.makeAttributes(being, saved.getList(EntityParts.ATTRIBUTES, Tag.TAG_COMPOUND));
+		}
+	}
+
 	@Nullable
 	private static CompoundTag compound(@Nullable CompoundTag tag, String key) {
 		return tag != null && tag.contains(key, Tag.TAG_COMPOUND) ? tag.getCompound(key) : null;
