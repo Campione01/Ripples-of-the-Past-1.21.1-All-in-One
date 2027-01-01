@@ -2729,7 +2729,6 @@
   "jojo.config.soulAscension": "Ascensión del alma",
   "jojo.config.soulAscension.tooltip": "Usuarios con Determinación ascienden como alma al morir.",
   "jojo.config.soulAscensionSkip": "Permitir omitir la ascensión del alma",
-  "jojo.config.soulAscensionSkip.tooltip": "Saltar durante la ascensión del alma permite reaparecer antes; el alma termina de ascender donde moriste.",
   "jojo.config.standAbilityFatigueOverrides": "Fatiga sin enfriamiento: valores a mano",
   "jojo.config.standAbilityFatigueOverrides.tooltip": "Una habilidad por línea; fija su fatiga sin enfriamiento.",
   "jojo.config.saveDestroyedBlocks": "Guardar bloques restaurables",

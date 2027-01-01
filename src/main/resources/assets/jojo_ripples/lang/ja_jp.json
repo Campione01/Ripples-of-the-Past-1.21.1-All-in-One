@@ -2729,7 +2729,6 @@
   "jojo.config.soulAscension": "魂の昇天",
   "jojo.config.soulAscension.tooltip": "覚悟のあるスタンド使いは死亡時に魂となって昇天する。",
   "jojo.config.soulAscensionSkip": "魂の昇天のスキップを許可",
-  "jojo.config.soulAscensionSkip.tooltip": "有効なら、魂の昇天中にジャンプキーを押すと早くリスポーンでき、魂は死亡した場所で最後まで昇天する。",
   "jojo.config.standAbilityFatigueOverrides": "クールダウンなしの疲労の手動設定",
   "jojo.config.standAbilityFatigueOverrides.tooltip": "1行に1能力でクールダウンなしの疲労を設定。",
   "jojo.config.saveDestroyedBlocks": "修復対象ブロックの記録保存",
