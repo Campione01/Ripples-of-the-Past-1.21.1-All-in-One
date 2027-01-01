@@ -431,6 +431,7 @@
 	"client.text.tooltip.GuiGraphicsMixin",
 	"client.text.tooltip.ClientTextTooltipMixin",
 	"client.gui.ClientHooksGuiDepthHeadroomMixin",
+	"client.gui.ClientHooksKeptUpEffectsMixin",
 	"client.EntityClMixin",
 	"client.SpectatorGuiPossessionMixin",
 	"client.LivingEntityClMixin",
