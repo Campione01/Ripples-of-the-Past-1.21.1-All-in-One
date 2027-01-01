@@ -16,6 +16,7 @@ import rotp.core.client.firstperson.FirstPersonRender.HandVisibility;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.network.c2s.ClNoParamsPacket;
@@ -49,12 +50,21 @@ import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.IronGolem;
@@ -66,6 +76,8 @@ import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.world.entity.animal.horse.Llama;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -75,13 +87,17 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CandleBlock;
 import net.minecraft.world.level.block.VaultBlock;
 import net.minecraft.world.level.block.entity.vault.VaultState;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.registries.RegisterEvent;
 
 /**
  * The arms' mode (owner, R778 #802 and #812): the summon key with the variation key gives the mouse buttons to the Stand's
@@ -415,7 +431,8 @@ public final class ArmsModeGameTests {
 				wrong.add(block + ": the arms'");
 			}
 		}
-		for (Block block : List.of(Blocks.STONE, Blocks.DIRT, Blocks.OAK_LOG, Blocks.OAK_FENCE, Blocks.IRON_DOOR, Blocks.TORCH)) {
+		for (Block block : List.of(Blocks.STONE, Blocks.DIRT, Blocks.OAK_LOG, Blocks.OAK_FENCE, Blocks.IRON_DOOR, Blocks.IRON_TRAPDOOR,
+				Blocks.TORCH)) {
 			if (UsableInHand.answersAHand(scene.user, block.defaultBlockState())) {
 				wrong.add(block + ": the block's");
 			}
@@ -442,6 +459,46 @@ public final class ArmsModeGameTests {
 		at(scene, Blocks.OAK_FENCE.defaultBlockState(), Items.STICK, false, wrong);
 		scene.user.setShiftKeyDown(true);
 		at(scene, vault, Items.TRIAL_KEY, false, wrong);
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	/** Other mods' boards and depots take off what lies on them in useItemOn, which the game calls for an empty hand as well. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aBlockThatLooksAtTheItemAnswersABareHand(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 462);
+		List<String> wrong = new ArrayList<>();
+		BlockState board = ModdedBoard.block.defaultBlockState();
+		at(scene, board, Items.AIR, true, wrong);
+		at(scene, board, Items.DIAMOND_SWORD, true, wrong);
+		at(scene, Blocks.PUMPKIN.defaultBlockState(), Items.AIR, false, wrong);
+		at(scene, Blocks.CAULDRON.defaultBlockState(), Items.AIR, false, wrong);
+		scene.user.setShiftKeyDown(true);
+		at(scene, board, Items.AIR, true, wrong);
+		at(scene, board, Items.DIAMOND_SWORD, false, wrong);
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aFenceTakesTheUsersOwnLead(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 463);
+		List<String> wrong = new ArrayList<>();
+		BlockState fence = Blocks.OAK_FENCE.defaultBlockState();
+		Vec3 post = Vec3.atCenterOf(helper.absolutePos(new BlockPos(0, 1, 0)));
+		Cow cow = scene.ground.mob(EntityType.COW, post.add(2, 0, 0), false);
+		cow.setLeashedTo(scene.ground.player("Somebody", scene.ground.at(2, 0)), true);
+		at(scene, fence, Items.AIR, false, wrong);
+		cow.setLeashedTo(scene.user, true);
+		at(scene, fence, Items.AIR, true, wrong);
+		at(scene, fence, Items.DIAMOND_SWORD, true, wrong);
+		at(scene, Blocks.NETHER_BRICK_FENCE.defaultBlockState(), Items.AIR, true, wrong);
+		at(scene, Blocks.STONE.defaultBlockState(), Items.AIR, false, wrong);
+		scene.user.setShiftKeyDown(true);
+		at(scene, fence, Items.DIAMOND_SWORD, false, wrong);
+		scene.user.setShiftKeyDown(false);
+		cow.setPos(post.add(12, 0, 0));
+		at(scene, fence, Items.AIR, false, wrong);
 		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
 		helper.succeed();
 	}
@@ -512,6 +569,126 @@ public final class ArmsModeGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void ourOwnPeopleAndThingsKeepTheRightClick(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 464);
+		Level level = helper.getLevel();
+		Map<String, Entity> players = new LinkedHashMap<>();
+		for (EntityType<?> type : List.of(ModEntityTypes.HAMON_MASTER.get(), ModEntityTypes.RPS_KID.get(),
+				ModEntityTypes.LEAVES_GLIDER.get(), ModEntityTypes.ANGELO_ROCK.get(), ModEntityTypes.MANNEQUIN.get(),
+				ModEntityTypes.COCO_JUMBO_TURTLE.get())) {
+			players.put(type.toShortString(), type.create(level));
+		}
+		players.put("a bubble nobody is in", new Bubble(level));
+		players.put("the user's own shot that comes back to a hand", new Shot(level, scene.user));
+
+		Map<String, Entity> arms = new LinkedHashMap<>();
+		Mob after = ModEntityTypes.HAMON_MASTER.get().create(level);
+		after.setTarget(scene.user);
+		arms.put("a Hamon master who is after the user", after);
+		arms.put("somebody else's shot", new Shot(level, scene.ground.player("Somebody", scene.ground.at(6, 0))));
+		for (EntityType<? extends Mob> type : List.of(EntityType.ZOMBIE, EntityType.COW)) {
+			arms.put("a bubble round a " + type.toShortString(), new Bubble(level).round(scene.ground.mob(type, scene.ground.at(3, 3), false)));
+		}
+		arms.put("the bubble round the user", new Bubble(level).round(scene.user));
+
+		List<String> wrong = new ArrayList<>();
+		players.forEach((name, target) -> {
+			if (!UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ": the arms'");
+		});
+		arms.forEach((name, target) -> {
+			if (UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ": its own");
+		});
+
+		EntityHitResult coco = new EntityHitResult(ModEntityTypes.COCO_JUMBO_TURTLE.get().create(level));
+		scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD));
+		if (!UsableInHand.takesRightClick(scene.user, coco)) wrong.add("Coco Jumbo, a sword in the main hand: the arms'");
+		scene.user.setShiftKeyDown(true);
+		if (UsableInHand.takesRightClick(scene.user, coco)) wrong.add("Coco Jumbo, sneaking: his own");
+		scene.user.setShiftKeyDown(false);
+		scene.user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+		scene.user.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.STICK));
+		if (UsableInHand.takesRightClick(scene.user, coco)) wrong.add("Coco Jumbo, a stick in the off hand: his own");
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
+	/** Stands for an add-on's bubble: a hand gets into it while it is empty; round somebody it answers nobody. */
+	private static final class Bubble extends Entity implements TraceableEntity {
+		private static final float SIZE_BLOCKS = 1.6F;
+
+		Bubble(Level level) {
+			super(EntityType.INTERACTION, level);
+			refreshDimensions();
+		}
+
+		Bubble round(Entity somebody) {
+			setPos(somebody.getX(), somebody.getY() + (somebody.getBbHeight() - SIZE_BLOCKS) / 2, somebody.getZ());
+			return this;
+		}
+
+		@Override
+		public EntityDimensions getDimensions(Pose pose) {
+			return EntityDimensions.fixed(SIZE_BLOCKS, SIZE_BLOCKS);
+		}
+
+		@Override
+		public InteractionResult interact(Player player, InteractionHand hand) {
+			return InteractionResult.SUCCESS;
+		}
+
+		// a client does not know it
+		@Override
+		@Nullable
+		public Entity getOwner() {
+			return null;
+		}
+
+		@Override protected void defineSynchedData(SynchedEntityData.Builder builder) {}
+		@Override protected void readAdditionalSaveData(CompoundTag tag) {}
+		@Override protected void addAdditionalSaveData(CompoundTag tag) {}
+	}
+
+	/** Stands for an add-on's shot that whoever sent it takes back by hand. */
+	private static final class Shot extends Projectile {
+		Shot(Level level, Entity owner) {
+			super(EntityType.SNOWBALL, level);
+			setOwner(owner);
+		}
+
+		@Override
+		public InteractionResult interact(Player player, InteractionHand hand) {
+			return player == getOwner() ? InteractionResult.SUCCESS : InteractionResult.PASS;
+		}
+
+		@Override protected void defineSynchedData(SynchedEntityData.Builder builder) {}
+	}
+
+	/** A cutting board of "another mod". Only in the core's GameTest server. */
+	@EventBusSubscriber(modid = JojoMod.MOD_ID)
+	public static final class ModdedBoard {
+		private static Block block;
+
+		private ModdedBoard() {}
+
+		@SubscribeEvent
+		public static void register(RegisterEvent event) {
+			if (!HistoryDoubles.enabled()) {
+				return;
+			}
+			event.register(Registries.BLOCK, blocks -> {
+				block = new Block(BlockBehaviour.Properties.of().strength(0.5F)) {
+					@Override
+					protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player,
+							InteractionHand hand, BlockHitResult hit) {
+						return ItemInteractionResult.SUCCESS;
+					}
+				};
+				blocks.register(ResourceLocation.fromNamespaceAndPath("arms_mode_doubles", "board"), block);
+			});
+		}
+	}
+
 	/** With a plain item in a hand, or for an allay without one, whatever takes it keeps the click; a blow at the same creature stays the arms'. */
 	private static void checkWhatCreaturesTake(Scene scene, Llama hasHurtTheUser, List<String> wrong) {
 		Level level = scene.helper.getLevel();
@@ -564,6 +741,10 @@ public final class ArmsModeGameTests {
 		held(scene, Items.AIR, EntityType.ALLAY.create(level), false, wrong);
 		held(scene, Items.IRON_INGOT, EntityType.IRON_GOLEM.create(level), false, wrong);
 		held(scene, Items.FLINT_AND_STEEL, after, false, wrong);
+		Creeper swelling = EntityType.CREEPER.create(level);
+		swelling.setSwellDir(1);
+		held(scene, Items.FLINT_AND_STEEL, swelling, false, wrong);
+		held(scene, Items.BREAD, swelling, true, wrong);
 		// with the main hand empty it gives back what it carries, whatever the other holds
 		scene.user.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
 		scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND));

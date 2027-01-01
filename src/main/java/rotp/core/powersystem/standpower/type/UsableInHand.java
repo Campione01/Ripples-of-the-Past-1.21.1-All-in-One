@@ -5,19 +5,22 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModBlockTags;
+import rotp.core.mrpresident.CocoJumboTurtleEntity;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HasCustomInventoryScreen;
-import net.minecraft.world.entity.Interaction;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.Saddleable;
+import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.animal.MushroomCow;
@@ -25,23 +28,24 @@ import net.minecraft.world.entity.animal.Parrot;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.animal.allay.Allay;
 import net.minecraft.world.entity.animal.frog.Tadpole;
-import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.entity.decoration.ItemFrame;
-import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.npc.Npc;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.vehicle.ContainerEntity;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.LeadItem;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.item.trading.Merchant;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CandleBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceBlock;
@@ -52,24 +56,30 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.entity.PartEntity;
 
 /**
  * The right clicks the arms' mode leaves to the player: with an item in either hand that has a use of its own (owner, R778
  * #808: food, a shield, a bow, a potion, a block), and at a block that answers a hand (#819: a door, a chest, a button, a
- * lever), whatever mod they are from; likewise at a trader, a mount, a boat, an armour stand or the user's own pet, and with a
- * plain item at whatever takes it: wheat at a cow, a lead at an animal, a key at a vault.
+ * lever), whatever mod they are from; likewise at a trader or teacher, a mount, a boat, an armour stand or the user's own pet,
+ * and with a plain item at whatever takes it: wheat at a cow, a lead at an animal, a key at a vault.
  * With any bar open, a move that is refused says nothing over a click such an item takes (InputHandler#isLeftToItemInHand).
  * No client class here, so server gametests can run it.
  */
 public final class UsableInHand {
-	private static final ClassValue<Boolean> USED_IN_THE_AIR = itemOverrides("use", Level.class, Player.class, InteractionHand.class);
-	private static final ClassValue<Boolean> USED_ON_BLOCKS = itemOverrides("useOn", UseOnContext.class);
-	private static final ClassValue<Boolean> USED_ON_MOBS = itemOverrides("interactLivingEntity",
+	private static final ClassValue<Boolean> USED_IN_THE_AIR = overrides(Item.class, "use", Level.class, Player.class, InteractionHand.class);
+	private static final ClassValue<Boolean> USED_ON_BLOCKS = overrides(Item.class, "useOn", UseOnContext.class);
+	private static final ClassValue<Boolean> USED_ON_MOBS = overrides(Item.class, "interactLivingEntity",
 			ItemStack.class, Player.class, LivingEntity.class, InteractionHand.class);
+	private static final ClassValue<Boolean> THING_ANSWERS = overrides(Entity.class, "interact", Player.class, InteractionHand.class);
+	private static final ClassValue<Boolean> THING_ANSWERS_AT_A_POINT = overrides(Entity.class, "interactAt",
+			Player.class, Vec3.class, InteractionHand.class);
 	private static final ClassValue<Boolean> ANSWERS_A_HAND = blockOverrides("useWithoutItem", 5, type -> true);
 	/**
-	 * Other mods' blocks that look at the item. Of the game's own only the vault takes one without a use of its own: the
-	 * others would keep the click from the arms for nothing, a pumpkin with a sword.
+	 * Other mods' blocks that look at the item, and the core's and its add-ons'; the game asks them with an empty hand too, and
+	 * a board or depot then gives back what lies on it. Of the game's own only the vault takes an item without a use of its
+	 * own: the others would keep the click from the arms for nothing, a pumpkin with a sword.
 	 */
 	private static final ClassValue<Boolean> LOOKS_AT_THE_ITEM = blockOverrides("useItemOn", 7,
 			type -> !type.getName().startsWith("net.minecraft."));
@@ -78,9 +88,13 @@ public final class UsableInHand {
 
 	/** @param aim what the user has under the crosshair in reach, null for nothing */
 	public static boolean takesRightClick(LivingEntity user, @Nullable HitResult aim) {
+		if (aim instanceof EntityHitResult met && met.getEntity() instanceof Creeper creeper && creeper.getSwellDir() > 0) {
+			// about to go off: it is struck, not lit
+			return hasUse(user, HitResult.Type.ENTITY);
+		}
 		return itemTakesRightClick(user, aim)
 				|| aim instanceof BlockHitResult block && aim.getType() == HitResult.Type.BLOCK
-						&& answersAHand(user, user.level().getBlockState(block.getBlockPos()))
+						&& (answersAHand(user, user.level().getBlockState(block.getBlockPos())) || tiesALead(user, block.getBlockPos()))
 				|| aim instanceof EntityHitResult met && answersAHand(user, met.getEntity());
 	}
 
@@ -136,10 +150,10 @@ public final class UsableInHand {
 	}
 
 	/**
-	 * Whether a right click with an empty hand trades with it, mounts it, opens it, dresses it, unties it, has it sit or
-	 * takes back what it carries (R778 #851). Asked by what it is, so for other mods' creatures too: nearly every animal has a
-	 * use of its own for some item, and for an empty hand none, so there the arms strike. They always do at an enemy and at
-	 * whoever attacks the user.
+	 * Whether a right click with an empty hand trades with it, learns from it, mounts it, opens it, dresses it, unties it, has
+	 * it sit, picks it up or takes back what it carries (R778 #851). Asked by what it is, so for other mods' creatures too:
+	 * nearly every animal has a use of its own for some item, and for an empty hand none, so there the arms strike. They
+	 * always do at an enemy and at whoever attacks the user.
 	 */
 	public static boolean answersAHand(LivingEntity user, Entity target) {
 		if (!target.isAlive() || target instanceof Enemy) {
@@ -148,10 +162,29 @@ public final class UsableInHand {
 		boolean ownPet = isOwnPet(user, target);
 		return (ownPet || target instanceof ContainerEntity || target instanceof VehicleEntity
 				|| target instanceof Allay allay && allay.hasItemInHand() && user.getMainHandItem().isEmpty()
-				|| target instanceof ArmorStand || target instanceof ItemFrame || target instanceof LeashFenceKnotEntity
-				|| target instanceof Interaction || target instanceof MenuProvider
+				|| target instanceof CocoJumboTurtleEntity turtle && turtle.isPickedUpBy(user)
+				|| target instanceof MenuProvider || isThingForAHand(target, user)
 				|| target instanceof Leashable led && led.getLeashHolder() == user
 				|| tradesOrCarries(target)) && !attacks(target, user, ownPet);
+	}
+
+	/**
+	 * A thing, no creature, that has an answer of its own to a hand: an armour stand, an item frame, a glider. What somebody
+	 * sent out answers neither as another's shot nor while it is closed round somebody, as a bubble is.
+	 */
+	private static boolean isThingForAHand(Entity target, LivingEntity user) {
+		// a part is its creature, and every creature has an answer of its own to some item
+		return !(target instanceof Mob || target instanceof Player || target instanceof PartEntity<?>)
+				&& (THING_ANSWERS.get(target.getClass()) || THING_ANSWERS_AT_A_POINT.get(target.getClass()))
+				&& !(target instanceof Projectile shot && shot.getOwner() != user)
+				&& !(target instanceof TraceableEntity && isClosedRoundSomebody(target));
+	}
+
+	/** Told by their middles, for a client is not told who is inside: a bubble is carried along with them. */
+	private static boolean isClosedRoundSomebody(Entity thing) {
+		Vec3 middle = thing.getBoundingBox().getCenter();
+		return !thing.level().getEntitiesOfClass(LivingEntity.class, thing.getBoundingBox(),
+				being -> being.getBoundingBox().getCenter().closerThan(middle, thing.getBbWidth() / 4)).isEmpty();
 	}
 
 	private static boolean isOwnPet(LivingEntity user, Entity target) {
@@ -160,7 +193,7 @@ public final class UsableInHand {
 
 	private static boolean tradesOrCarries(Entity target) {
 		return !(target instanceof LivingEntity living && living.isBaby())
-				&& (target instanceof Merchant || target instanceof HasCustomInventoryScreen
+				&& (target instanceof Merchant || target instanceof Npc || target instanceof HasCustomInventoryScreen
 						|| target instanceof Saddleable mount && mount.isSaddled());
 	}
 
@@ -179,15 +212,29 @@ public final class UsableInHand {
 		return hasUse(user.getMainHandItem(), user, aimedAt) || hasUse(user.getOffhandItem(), user, aimedAt);
 	}
 
-	/** Whether a right click opens or works this block. Sneaking with something in a hand passes it by, as in vanilla. */
+	/**
+	 * Whether a right click opens or works this block. Sneaking with something in a hand passes it by, as in vanilla. A fence,
+	 * which only ties leads, is asked for with its place ({@link #takesRightClick}).
+	 */
 	public static boolean answersAHand(LivingEntity user, BlockState state) {
-		boolean passedBy = user.isShiftKeyDown() && !(user.getMainHandItem().isEmpty() && user.getOffhandItem().isEmpty());
 		Block block = state.getBlock();
-		// a fence only ties leads, and an iron door does not open for a hand; a lit candle goes out for an empty one
-		return !passedBy && (ANSWERS_A_HAND.get(block.getClass()) && !(block instanceof FenceBlock)
-				&& !(block instanceof DoorBlock door && !door.type().canOpenByHand())
+		// an iron door or trapdoor does not open for a hand; a lit candle goes out for an empty one
+		return !passesBlocksBy(user) && (ANSWERS_A_HAND.get(block.getClass()) && !(block instanceof FenceBlock)
+				&& !(block instanceof DoorBlock door && !door.type().canOpenByHand()) && block != Blocks.IRON_TRAPDOOR
+				|| LOOKS_AT_THE_ITEM.get(block.getClass())
+				|| state.is(ModBlockTags.ANSWERS_AN_EMPTY_HAND) && user.getMainHandItem().isEmpty() && !user.isShiftKeyDown()
 				|| block instanceof CandleBlock && state.getValue(CandleBlock.LIT)
 						&& (user.getMainHandItem().isEmpty() || user.getOffhandItem().isEmpty()));
+	}
+
+	private static boolean passesBlocksBy(LivingEntity user) {
+		return user.isShiftKeyDown() && !(user.getMainHandItem().isEmpty() && user.getOffhandItem().isEmpty());
+	}
+
+	/** Whether it is a fence and the user leads somebody near enough to be tied to it, as the game looks for them. */
+	private static boolean tiesALead(LivingEntity user, BlockPos pos) {
+		return user.level().getBlockState(pos).getBlock() instanceof FenceBlock && !passesBlocksBy(user)
+				&& !LeadItem.leashableInArea(user.level(), pos, led -> led.getLeashHolder() == user).isEmpty();
 	}
 
 	private static boolean hasUse(ItemStack stack, LivingEntity user, HitResult.Type aimedAt) {
@@ -200,13 +247,13 @@ public final class UsableInHand {
 				|| aimedAt == HitResult.Type.ENTITY && USED_ON_MOBS.get(item);
 	}
 
-	private static ClassValue<Boolean> itemOverrides(String method, Class<?>... parameters) {
-		return classValue(item -> {
+	private static ClassValue<Boolean> overrides(Class<?> base, String method, Class<?>... parameters) {
+		return classValue(type -> {
 			try {
-				return item.getMethod(method, parameters).getDeclaringClass() != Item.class;
+				return type.getMethod(method, parameters).getDeclaringClass() != base;
 			}
 			catch (NoSuchMethodException e) {
-				throw new IllegalStateException("Item has no " + method, e);
+				throw new IllegalStateException(base.getSimpleName() + " has no " + method, e);
 			}
 		});
 	}

@@ -218,9 +218,8 @@ public class CocoJumboTurtleEntity extends Turtle {
 			}
 			return InteractionResult.sidedSuccess(level().isClientSide());
 		}
-		ItemStack heldItem = player.getItemInHand(hand);
-		if (hand == InteractionHand.MAIN_HAND && !player.isShiftKeyDown() && !isPassenger() && !(heldItem.getItem() instanceof ProjectileWeaponItem)) {
-			if (player.getOffhandItem().isEmpty()) {
+		if (hand == InteractionHand.MAIN_HAND && isReachedFor(player)) {
+			if (isPickedUpBy(player)) {
 				if (startRiding(player, true) && !level().isClientSide()) {
 					setCarried(true);
 					player.displayClientMessage(Component.translatable("coco_jumbo.hint.release",
@@ -234,6 +233,15 @@ public class CocoJumboTurtleEntity extends Turtle {
 			return InteractionResult.PASS;
 		}
 		return super.mobInteract(player, hand);
+	}
+
+	private boolean isReachedFor(LivingEntity user) {
+		return !user.isShiftKeyDown() && !isPassenger() && !(user.getMainHandItem().getItem() instanceof ProjectileWeaponItem);
+	}
+
+	/** Whether a right click of theirs takes him into their free off hand. Both sides. */
+	public boolean isPickedUpBy(LivingEntity user) {
+		return isReachedFor(user) && user.getOffhandItem().isEmpty();
 	}
 
 	public LivingEntity getCarrier() {
