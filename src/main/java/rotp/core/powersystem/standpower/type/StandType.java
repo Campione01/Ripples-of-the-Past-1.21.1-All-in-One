@@ -222,6 +222,11 @@ public class StandType extends PowerType {
 		return sound != null ? sound : ModSoundEvents.STAND_SUMMON;
 	}
 
+	/** The summon sound for this user as they are now: for a Stand that comes with another one at times. Server side. */
+	public Holder<SoundEvent> getSummonSound(@Nullable LivingEntity user) {
+		return getSummonSound();
+	}
+
 	public Holder<SoundEvent> getUnsummonSound() {
 		Holder<SoundEvent> sound = unsummonSoundSupplier.get();
 		return sound != null ? sound : ModSoundEvents.STAND_UNSUMMON;
@@ -388,7 +393,7 @@ public class StandType extends PowerType {
 				playSummonShout(user);
 				PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrNonEntityStandSummonPacket(user.getId(), true));
 				if (playSummonSound) {
-					sendStandEffectSound(user, standPower, getSummonSound());
+					sendStandEffectSound(user, standPower, getSummonSound(user));
 				}
 				if (user instanceof net.minecraft.server.level.ServerPlayer player) {
 					ModCriteriaTriggers.triggerSummonStand(player);
