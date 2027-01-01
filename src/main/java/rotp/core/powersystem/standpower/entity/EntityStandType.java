@@ -339,9 +339,8 @@ public class EntityStandType extends StandType {
 		
 		StandEntity standEntity = standPower.getSummonedStandEntity();
 		if (standEntity != null && standEntity.isArmsOnlyMode()) {
-			boolean armsOfMode = standEntity.isArmsOfMode();
 			standEntity.fullSummonFromArms();
-			onBodyJoinedArms(user, standEntity, armsOfMode);
+			triggerFullSummonAdvancement(user, standEntity);
 		}
 		else {
 			unsummon(user, standPower);
@@ -480,24 +479,19 @@ public class EntityStandType extends StandType {
 	 * The arms' mode sounds as its user enters it, and the arms that come for each blow in it do not. False: these sound like
 	 * any other arms, and the entering is silent.
 	 */
-	private static final boolean ARMS_MODE_SOUNDS_ON_ENTERING = true;
+	static final boolean ARMS_MODE_SOUNDS_ON_ENTERING = true;
 
-	/** The user's client has entered the arms' mode: the summon sound at the user, for all who would hear the Stand come. Server side. */
+	/**
+	 * The user's client has entered the arms' mode: the summon sound at the user, for all who would hear the Stand come. With
+	 * the whole Stand out its recall is heard and nothing on top of it. Server side.
+	 */
 	public void onArmsModeEntered(LivingEntity user, StandPower standPower) {
-		if (!ARMS_MODE_SOUNDS_ON_ENTERING) return;
+		if (!ARMS_MODE_SOUNDS_ON_ENTERING || standPower.isWholeStandOut()) return;
 		StandEntity body = bodyToAsk(user);
 		PacketDistributor2.sendToPlayersTrackingEntity(user,
 				hearer -> body.isVisibleForAll() || StandUtil.entityCanHearStands(hearer), true,
 				StandSkinSoundPacket.play(user.position(), MultiSoundEventResolver.resolve(getSummonSound()), standPower,
 						body.getSoundSource(), 1.0F, 1.0F));
-	}
-
-	/** The rest of the Stand has come to its arms, which were silent if the arms' mode had them out. Server side. */
-	void onBodyJoinedArms(LivingEntity user, StandEntity standEntity, boolean wereArmsOfMode) {
-		if (ARMS_MODE_SOUNDS_ON_ENTERING && wereArmsOfMode) {
-			standEntity.playStandSummonSound();
-		}
-		triggerFullSummonAdvancement(user, standEntity);
 	}
 
 	public void triggerFullSummonAdvancement(LivingEntity user, StandEntity standEntity) {

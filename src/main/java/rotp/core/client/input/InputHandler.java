@@ -592,11 +592,12 @@ public class InputHandler {
 	// whatever ended it; the server keeps no mode, only what the arms leave behind for the next blow, and sounds its beginning
 	private void tickArmsModeChange() {
 		boolean on = getStandHud().armsMode();
-		if (!armsModeWasOn && on && mc.getConnection() != null) {
+		StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
+		// asked here too: by the time the server hears of it, a whole Stand recalled for the mode may be gone
+		if (!armsModeWasOn && on && mc.getConnection() != null && !(power != null && power.isWholeStandOut())) {
 			PacketDistributor.sendToServer(ClNoParamsPacket.of(ClNoParamsPacket.PacketType.ARMS_MODE_ENTERED));
 		}
 		if (armsModeWasOn && !on) {
-			StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
 			if (power != null) {
 				power.onArmsModeEnded();
 			}

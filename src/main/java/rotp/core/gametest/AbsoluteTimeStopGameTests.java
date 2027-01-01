@@ -181,7 +181,7 @@ public final class AbsoluteTimeStopGameTests {
 	}
 
 	/** The player's own client floats by the same rule; a motion sent on top came a tick late and took their steps back. */
-	@GameTest(template = "empty", batch = GameTestBatches.ABSOLUTE_TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
 	public static void theFloatInOnesOwnStopIsNotSentToThePlayer(GameTestHelper helper) {
 		ModConfigSpec.ConfigValue<JojoModConfig.TimeStopMovementMode> mode = JojoModConfig.COMMON_SPEC.getValues()
 				.get(List.of("Stand settings", "Time Stop", "ownerMovementMode"));

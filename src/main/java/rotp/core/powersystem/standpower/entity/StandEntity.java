@@ -1803,7 +1803,17 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return only;
 	}
 
+	/** The arms alone become the whole Stand, which is heard if the arms' mode had brought them out unheard. Server side. */
 	public void fullSummonFromArms() {
+		boolean unheard = isArmsOfMode();
+		joinBodyToArms();
+		if (unheard) {
+			playSoundOfBodyAtArmsOfMode();
+		}
+	}
+
+	/** {@link #fullSummonFromArms} without its sound, for a press that may be refused yet and take the body back. */
+	void joinBodyToArms() {
 		if (isArmsOnlyMode()) {
 			entityData.set(ARMS_ONLY_MODE, (byte) 2);
 			setStandFlag(StandFlag.ARMS_ONLY_MODE, false);
@@ -2193,6 +2203,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		else if (!isSilent()) {
 			StandUtil.playSoundToStandHearers(serverLevel, this, position(), BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound),
 					getSoundSource(), volume, pitch);
+		}
+	}
+
+	/** The rest of the Stand has come to the arms of the arms' mode. Server side. */
+	void playSoundOfBodyAtArmsOfMode() {
+		if (EntityStandType.ARMS_MODE_SOUNDS_ON_ENTERING) {
+			playStandSummonSound();
 		}
 	}
 

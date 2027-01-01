@@ -638,6 +638,12 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		return summonedStand != null;
 	}
 
+	/** Whether the Stand is there with its body, on its way back too, and not with its arms alone. On either side. */
+	public boolean isWholeStandOut() {
+		StandEntity stand = getSummonedStandEntity();
+		return isSummoned() && !(stand != null && stand.isArmsOnlyMode());
+	}
+
 	private boolean unsummonedByItsUser;
 
 	/** Server: the unsummon under way is its user's own (StandType#unsummon), not one a skill or a rule forces. */

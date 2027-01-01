@@ -4,6 +4,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.AnswersUsersHand;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModBlockTags;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
@@ -159,7 +160,7 @@ public final class UsableInHand {
 		if (!target.isAlive() || target instanceof Enemy) {
 			return false;
 		}
-		boolean ownPet = isOwnPet(user, target);
+		boolean ownPet = isOwnPet(user, target) || target instanceof AnswersUsersHand creature && creature.answersHandOf(user);
 		return (ownPet || target instanceof ContainerEntity || target instanceof VehicleEntity
 				|| target instanceof Allay allay && allay.hasItemInHand() && user.getMainHandItem().isEmpty()
 				|| target instanceof CocoJumboTurtleEntity turtle && turtle.isPickedUpBy(user)
