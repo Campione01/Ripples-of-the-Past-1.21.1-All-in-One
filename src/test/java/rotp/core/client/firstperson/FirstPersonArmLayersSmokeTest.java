@@ -86,6 +86,7 @@ public final class FirstPersonArmLayersSmokeTest {
 		List<String> faults = new ArrayList<>();
 		layersLieOnTheArm(faults);
 		contextTellsThePlace(faults);
+		skinTakesTheArmAsItWasDrawn(faults);
 		noAnimationOnAPlacedArm(faults);
 		hurtTintOnAPlacedArm(faults);
 		try {
@@ -251,6 +252,37 @@ public final class FirstPersonArmLayersSmokeTest {
 		}
 		check(faults, told.equals(List.of("false true", "true true", "skin true")),
 				"[context] vanilla's hand and an arm drawn elsewhere, and a layer that is the skin, were told apart as " + told);
+	}
+
+	/**
+	 * A charged crossbow in the other hand turns the bare arm, and the sleeve drawn after the skin takes the pose the model has
+	 * then: a layer that is the skin must lie on that arm and leave it as it was drawn.
+	 */
+	private static void skinTakesTheArmAsItWasDrawn(List<String> faults) {
+		HumanoidModel<LivingEntity> model = new HumanoidModel<>(LayerDefinition.create(
+				HumanoidModel.createMesh(CubeDeformation.NONE, 0.0F), 64, 64).bakeRoot(), texture -> null) {
+			@Override
+			public void setupAnim(LivingEntity entity, float limbSwing, float limbSwingAmount, float ageInTicks,
+					float netHeadYaw, float headPitch) {
+				rightArm.setRotation(0.0F, 0.0F, 0.1F);
+			}
+		};
+		model.rightArm.setRotation(0.0F, -0.6F, 0.05F);
+		model.rightArmPose = HumanoidModel.ArmPose.CROSSBOW_HOLD;
+		List<Vector3f> arm = new ArrayList<>();
+		model.rightArm.render(new PoseStack(), new PlaceRecorder(arm), 0, OverlayTexture.NO_OVERLAY, -1);
+		List<Vector3f> skin = new ArrayList<>();
+		try (FirstPersonPostArmLayers.Registration registration = FirstPersonPostArmLayers.registerOnSkin(
+				ResourceLocation.fromNamespaceAndPath("rotp_test", "arm_skin"), 0,
+				context -> context.renderArm(new PlaceRecorder(skin)))) {
+			FirstPersonPostArmLayers.renderOnSkin(null, model, HumanoidArm.RIGHT, new PoseStack(), null, 0, 0.0F, false);
+		}
+		check(faults, !arm.isEmpty() && skin.equals(arm), "[skin] a layer that is the skin lies at " + skin
+				+ " and not on the arm as it was drawn, " + arm);
+		check(faults, model.rightArm.yRot == -0.6F && model.rightArm.zRot == 0.05F
+						&& model.rightArmPose == HumanoidModel.ArmPose.CROSSBOW_HOLD,
+				"[skin] the sleeve after it finds the arm turned by " + model.rightArm.yRot + ", " + model.rightArm.zRot + " in the pose "
+						+ model.rightArmPose);
 	}
 
 	/** The arm that stands elsewhere is straight: an animation that plays on its owner's body must not bend the sleeve. */
@@ -596,6 +628,21 @@ public final class FirstPersonArmLayersSmokeTest {
 		@Override
 		public VertexConsumer setNormal(float normalX, float normalY, float normalZ) {
 			throw new UnsupportedOperationException();
+		}
+	}
+
+	private static final class PlaceRecorder extends OverlayRecorder {
+		private final List<Vector3f> places;
+
+		private PlaceRecorder(List<Vector3f> places) {
+			super(new ArrayList<>());
+			this.places = places;
+		}
+
+		@Override
+		public void addVertex(float x, float y, float z, int color, float u, float v, int packedOverlay, int packedLight,
+				float normalX, float normalY, float normalZ) {
+			places.add(new Vector3f(x, y, z));
 		}
 	}
 
