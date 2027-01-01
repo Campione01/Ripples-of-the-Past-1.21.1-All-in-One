@@ -26,6 +26,7 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.datafixers.util.Either;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.entity.HostIdChangedEvent;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -74,6 +75,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -711,6 +713,7 @@ public final class StandUniqueness {
 		MinecraftServer server = host.getServer();
 		PlayerStandRegistry.get(server).goesOnAs(before, host.getUUID(), host.getGameProfile().getName(), System.currentTimeMillis());
 		StandHolders.get(server).setHeld(before, null);
+		NeoForge.EVENT_BUS.post(new HostIdChangedEvent(host, before));
 	}
 
 	public static void reserve(ServerPlayer owner, ResourceLocation standId, String key) {
@@ -760,13 +763,19 @@ public final class StandUniqueness {
 			event.addListener(new SinnerQuotas.Loader());
 		}
 
+		// ahead of everybody who looks at their login for what is kept by their id
+		@SubscribeEvent(priority = EventPriority.HIGHEST)
+		public static void onHostLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+			if (event.getEntity() instanceof ServerPlayer player && isCounted(player)
+					&& player.getServer().isSingleplayerOwner(player.getGameProfile())) {
+				hostGoesOn(player, player.getServer().getWorldData().getLoadedPlayerTag());
+			}
+		}
+
 		@SubscribeEvent
 		public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
 			if (event.getEntity() instanceof ServerPlayer player && isCounted(player)) {
 				MinecraftServer server = player.getServer();
-				if (server.isSingleplayerOwner(player.getGameProfile())) {
-					hostGoesOn(player, server.getWorldData().getLoadedPlayerTag());
-				}
 				PlayerStandRegistry.get(server).setOnline(player.getUUID(), true, System.currentTimeMillis());
 				sync(player);
 			}
