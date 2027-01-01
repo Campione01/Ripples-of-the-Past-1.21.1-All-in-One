@@ -1,5 +1,7 @@
 package rotp.core.gametest;
 
+import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -8,10 +10,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.level.ChunkPos;
@@ -21,10 +26,16 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
 import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 @GameTestHolder(JojoMod.MOD_ID)
@@ -188,6 +199,105 @@ public final class TimeStopVehicleGameTests {
 			JojoModConfig.resetSyncedConfig();
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void whoMayMoveTicksOnAHeldMountAndGetsOff(GameTestHelper helper) {
+		ModConfigSpec.ConfigValue<Object> setting = vehicleSetting();
+		Object previous = useDefault(setting);
+		try {
+			for (EntityType<?> mountType : List.of(EntityType.BOAT, EntityType.MINECART, EntityType.HORSE)) {
+				assertMoverOnHeldMount(helper, mountType);
+			}
+		}
+		finally {
+			if (setting != null) setting.set(previous);
+		}
+		helper.succeed();
+	}
+
+	private static void assertMoverOnHeldMount(GameTestHelper helper, EntityType<?> mountType) {
+		Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(2, 6, 2)));
+		TimeStopState state = state(helper);
+		int stop = nextStopId--;
+		List<Entity> scene = new ArrayList<>();
+		String on = " on a held " + EntityType.getKey(mountType).getPath();
+		try {
+			Entity mount = mountType.create(helper.getLevel());
+			ServerPlayer caster = GameTestPlayers.addServerPlayer(helper, "StopRider", at, packet -> {});
+			scene.add(caster);
+			Zombie held = EntityType.ZOMBIE.create(helper.getLevel());
+			Zombie upper = EntityType.ZOMBIE.create(helper.getLevel());
+			for (Entity entity : List.of(mount, held, upper)) {
+				placeAt(entity, at);
+				scene.add(entity);
+				helper.assertTrue(helper.getLevel().addFreshEntity(entity), "Fixture: could not add " + entity);
+			}
+			StandPower power = PowerClass.STAND.attachGet(caster);
+			StandType star = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(star)).status()
+					== StandPowerTransitions.Status.APPLIED, "Fixture: could not grant Star Platinum");
+			helper.assertTrue(caster.startRiding(mount, true) && held.startRiding(mount, true) && upper.startRiding(held, true),
+					"Fixture: could not seat the riders" + on);
+			mount.positionRider(caster);
+			mount.positionRider(held);
+			held.positionRider(upper);
+			if (mount instanceof Boat boat) {
+				setTurn(boat, 5.0F);
+			}
+			allowTimeStopMovement(caster);
+			allowTimeStopMovement(upper);
+			start(helper, stop, mount, caster.getId());
+			helper.assertTrue(state.shouldFreeze(mount) && state.shouldFreeze(held) && !state.shouldFreeze(caster)
+					&& !state.shouldFreeze(upper), "Fixture: the stop holds the wrong ones" + on);
+
+			power.restoreAbilityCooldown("punch", 100);
+			Vec3 mountAt = mount.position();
+			Vec3 casterAt = caster.position();
+			Vec3 heldAt = held.position();
+			float casterYaw = caster.getYRot();
+			int mountAge = mount.tickCount;
+			int casterAge = caster.tickCount;
+			int heldAge = held.tickCount;
+			int upperAge = upper.tickCount;
+			for (int i = 0; i < 3; i++) {
+				tick(helper, mount);
+			}
+			helper.assertTrue(power.getAbilityCooldown("punch") == 97, "The power of one who may move stood still" + on
+					+ ": cooldown " + power.getAbilityCooldown("punch"));
+			helper.assertTrue(caster.tickCount > casterAge && upper.tickCount == upperAge + 3,
+					"Riders who may move did not tick" + on + ": " + (caster.tickCount - casterAge) + ", " + (upper.tickCount - upperAge));
+			helper.assertTrue(caster.getVehicle() == mount && caster.position().equals(casterAt) && caster.getYRot() == casterYaw,
+					"The rider who may move did not sit still" + on + ": " + caster.position() + ", yaw " + caster.getYRot());
+			assertHeld(helper, mount, mountAt, mountAge, held, heldAt, heldAge, on);
+
+			caster.connection.handlePlayerInput(new ServerboundPlayerInputPacket(0, 0, false, true));
+			tick(helper, mount);
+			helper.assertFalse(caster.isPassenger(), "Sneaking did not get the rider off" + on);
+			assertHeld(helper, mount, mountAt, mountAge, held, heldAt, heldAge, on);
+		}
+		finally {
+			state.removeInstance(stop);
+			scene.forEach(Entity::discard);
+		}
+	}
+
+	private static void assertHeld(GameTestHelper helper, Entity mount, Vec3 mountAt, int mountAge, Entity rider, Vec3 riderAt,
+			int riderAge, String on) {
+		helper.assertTrue(mount.position().equals(mountAt) && mount.tickCount == mountAge, "The stop let the mount go" + on);
+		helper.assertTrue(rider.getVehicle() == mount && rider.position().equals(riderAt) && rider.tickCount == riderAge,
+				"The stop let the held rider go" + on);
+	}
+
+	private static void setTurn(Boat boat, float degreesPerTick) {
+		try {
+			Field turn = Boat.class.getDeclaredField("deltaRotation");
+			turn.setAccessible(true);
+			turn.setFloat(boat, degreesPerTick);
+		}
+		catch (ReflectiveOperationException error) {
+			throw new AssertionError("Could not turn the boat", error);
+		}
 	}
 
 	private static ModConfigSpec.ConfigValue<Object> vehicleSetting() {
