@@ -239,14 +239,18 @@ public final class FirstPersonArmLayersSmokeTest {
 		Matrix4f place = armPlaces().get(3).last().pose();
 		try (FirstPersonPostArmLayers.Registration registration = FirstPersonPostArmLayers.register(
 				ResourceLocation.fromNamespaceAndPath("rotp_test", "arm_place"), 0, context -> told.add(
-						context.placedElsewhere() + " " + context.poseStack().last().pose().equals(place, 0.0F)))) {
+						context.placedElsewhere() + " " + context.poseStack().last().pose().equals(place, 0.0F)));
+				FirstPersonPostArmLayers.Registration skin = FirstPersonPostArmLayers.registerOnSkin(
+				ResourceLocation.fromNamespaceAndPath("rotp_test", "arm_skin"), 0, context -> told.add(
+						"skin " + context.placedElsewhere()))) {
 			PoseStack stack = new PoseStack();
 			stack.last().pose().set(place);
 			FirstPersonPostArmLayers.render(null, model, HumanoidArm.RIGHT, stack, null, 0, 0.0F);
 			FirstPersonPostArmLayers.render(null, model, HumanoidArm.RIGHT, stack, null, 0, 0.0F, true);
+			FirstPersonPostArmLayers.renderOnSkin(null, model, HumanoidArm.RIGHT, stack, null, 0, 0.0F, true);
 		}
-		check(faults, told.equals(List.of("false true", "true true")),
-				"[context] vanilla's hand and an arm drawn elsewhere were told apart as " + told);
+		check(faults, told.equals(List.of("false true", "true true", "skin true")),
+				"[context] vanilla's hand and an arm drawn elsewhere, and a layer that is the skin, were told apart as " + told);
 	}
 
 	/** The arm that stands elsewhere is straight: an animation that plays on its owner's body must not bend the sleeve. */
@@ -644,6 +648,9 @@ public final class FirstPersonArmLayersSmokeTest {
 						+ " else { layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick); }")
 						&& render.contains("partialTick, placedSleeve != null); }"),
 				"[route] the sleeve of an arm drawn elsewhere must be drawn in the clothes layer's turn");
+		check(faults, inOrder(body(render, "private static void renderLayers("), "FirstPersonPostArmLayers.renderOnSkin(",
+						"for (FirstPersonModelLayer layer", "FirstPersonPostArmLayers.render("),
+				"[route] a changed skin must come before the clothes and whatever else lies on the skin");
 		check(faults, body(render, "public static void renderLayers(").contains(
 						"renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, null);"),
 				"[route] vanilla's own hand must keep telling the layers that it stands at its own place");
