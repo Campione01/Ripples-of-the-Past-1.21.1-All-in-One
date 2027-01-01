@@ -44,22 +44,34 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.animal.MushroomCow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.animal.allay.Allay;
 import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.world.entity.animal.horse.Llama;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CandleBlock;
+import net.minecraft.world.level.block.VaultBlock;
+import net.minecraft.world.level.block.entity.vault.VaultState;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -382,8 +394,33 @@ public final class ArmsModeGameTests {
 		if (UsableInHand.answersAHand(scene.user, Blocks.CHEST.defaultBlockState())) {
 			wrong.add("a chest, sneaking with a sword: the block's");
 		}
+		scene.user.setShiftKeyDown(false);
+		BlockState vault = Blocks.VAULT.defaultBlockState().setValue(VaultBlock.STATE, VaultState.ACTIVE);
+		at(scene, vault, Items.TRIAL_KEY, true, wrong);
+		at(scene, Blocks.CANDLE.defaultBlockState().setValue(CandleBlock.LIT, true), Items.AIR, true, wrong);
+		at(scene, Blocks.WATER_CAULDRON.defaultBlockState(), Items.GLASS_BOTTLE, true, wrong);
+		at(scene, Blocks.PUMPKIN.defaultBlockState(), Items.SHEARS, true, wrong);
+		at(scene, vault, Items.AIR, false, wrong);
+		at(scene, Blocks.VAULT.defaultBlockState(), Items.TRIAL_KEY, false, wrong);
+		at(scene, Blocks.CANDLE.defaultBlockState(), Items.AIR, false, wrong);
+		at(scene, Blocks.PUMPKIN.defaultBlockState(), Items.DIAMOND_SWORD, false, wrong);
+		at(scene, Blocks.REDSTONE_ORE.defaultBlockState(), Items.DIAMOND_PICKAXE, false, wrong);
+		at(scene, Blocks.OAK_FENCE.defaultBlockState(), Items.STICK, false, wrong);
+		scene.user.setShiftKeyDown(true);
+		at(scene, vault, Items.TRIAL_KEY, false, wrong);
 		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
 		helper.succeed();
+	}
+
+	/** A right click with that in the main hand and nothing in the other at such a block. */
+	private static void at(Scene scene, BlockState state, Item item, boolean blocks, List<String> wrong) {
+		BlockPos pos = scene.helper.absolutePos(new BlockPos(0, 1, 0));
+		scene.helper.getLevel().setBlock(pos, state, Block.UPDATE_CLIENTS);
+		scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(item));
+		if (UsableInHand.takesRightClick(scene.user, new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false)) != blocks) {
+			wrong.add(item + " at " + state + (scene.user.isShiftKeyDown() ? ", sneaking" : "") + (blocks ? ": the arms'" : ": the block's"));
+		}
+		scene.helper.getLevel().setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
@@ -436,8 +473,78 @@ public final class ArmsModeGameTests {
 		arms.forEach((name, target) -> {
 			if (UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ": its own");
 		});
+		checkWhatCreaturesTake(scene, spits, wrong);
 		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
 		helper.succeed();
+	}
+
+	/** With a plain item in a hand, or for an allay without one, whatever takes it keeps the click; a blow at the same creature stays the arms'. */
+	private static void checkWhatCreaturesTake(Scene scene, Llama hasHurtTheUser, List<String> wrong) {
+		Level level = scene.helper.getLevel();
+		Cow calf = EntityType.COW.create(level);
+		calf.setBaby(true);
+		MushroomCow brown = EntityType.MOOSHROOM.create(level);
+		brown.setVariant(MushroomCow.MushroomType.BROWN);
+		IronGolem hurt = EntityType.IRON_GOLEM.create(level);
+		hurt.setHealth(hurt.getMaxHealth() / 2);
+		Allay laden = EntityType.ALLAY.create(level);
+		laden.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COBBLESTONE));
+		held(scene, Items.WHEAT, EntityType.COW.create(level), true, wrong);
+		held(scene, Items.WHEAT, calf, true, wrong);
+		held(scene, Items.WHEAT_SEEDS, EntityType.CHICKEN.create(level), true, wrong);
+		held(scene, Items.POPPY, EntityType.BEE.create(level), true, wrong);
+		held(scene, Items.LEAD, EntityType.COW.create(level), true, wrong);
+		held(scene, Items.BONE, EntityType.WOLF.create(level), true, wrong);
+		held(scene, Items.WHEAT_SEEDS, EntityType.PARROT.create(level), true, wrong);
+		held(scene, Items.BOWL, EntityType.MOOSHROOM.create(level), true, wrong);
+		held(scene, Items.POPPY, brown, true, wrong);
+		held(scene, Items.SLIME_BALL, EntityType.TADPOLE.create(level), true, wrong);
+		held(scene, Items.COD, EntityType.DOLPHIN.create(level), true, wrong);
+		held(scene, Items.WATER_BUCKET, EntityType.AXOLOTL.create(level), true, wrong);
+		held(scene, Items.DIAMOND, EntityType.ALLAY.create(level), true, wrong);
+		held(scene, Items.AIR, laden, true, wrong);
+		held(scene, Items.IRON_INGOT, hurt, true, wrong);
+		held(scene, Items.GOLDEN_APPLE, EntityType.ZOMBIE_VILLAGER.create(level), true, wrong);
+		held(scene, Items.FLINT_AND_STEEL, EntityType.CREEPER.create(level), true, wrong);
+		held(scene, Items.GOLD_INGOT, EntityType.PIGLIN.create(level), true, wrong);
+
+		Wolf angry = EntityType.WOLF.create(level);
+		angry.setAggressive(true);
+		Wolf others = EntityType.WOLF.create(level);
+		others.setTame(true, false);
+		others.setOwnerUUID(UUID.randomUUID());
+		MushroomCow calfMooshroom = EntityType.MOOSHROOM.create(level);
+		calfMooshroom.setBaby(true);
+		Creeper after = EntityType.CREEPER.create(level);
+		after.setTarget(scene.user);
+		held(scene, Items.DIAMOND_SWORD, EntityType.COW.create(level), false, wrong);
+		held(scene, Items.STICK, EntityType.COW.create(level), false, wrong);
+		held(scene, Items.WHEAT, EntityType.WOLF.create(level), false, wrong);
+		held(scene, Items.WHEAT, EntityType.ZOMBIE.create(level), false, wrong);
+		held(scene, Items.LEAD, EntityType.ZOMBIE.create(level), false, wrong);
+		held(scene, Items.WHEAT, hasHurtTheUser, false, wrong);
+		held(scene, Items.BONE, angry, false, wrong);
+		held(scene, Items.BONE, others, false, wrong);
+		held(scene, Items.BOWL, calfMooshroom, false, wrong);
+		held(scene, Items.POPPY, EntityType.MOOSHROOM.create(level), false, wrong);
+		held(scene, Items.AIR, EntityType.ALLAY.create(level), false, wrong);
+		held(scene, Items.IRON_INGOT, EntityType.IRON_GOLEM.create(level), false, wrong);
+		held(scene, Items.FLINT_AND_STEEL, after, false, wrong);
+		// with the main hand empty it gives back what it carries, whatever the other holds
+		scene.user.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+		scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND));
+		if (UsableInHand.takesRightClick(scene.user, new EntityHitResult(laden))) wrong.add("a diamond at a laden allay: its own");
+	}
+
+	private static void held(Scene scene, Item item, Entity target, boolean taken, List<String> wrong) {
+		for (InteractionHand hand : InteractionHand.values()) {
+			scene.user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+			scene.user.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+			scene.user.setItemInHand(hand, new ItemStack(item));
+			if (UsableInHand.takesRightClick(scene.user, new EntityHitResult(target)) != taken) {
+				wrong.add(item + " in the " + hand + " at " + target.getType().toShortString() + (taken ? ": the arms'" : ": its own"));
+			}
+		}
 	}
 
 	/** Silver Chariot sheds its armour as a whole: with its arm alone out it refuses, and the press calls the rest of it. */
