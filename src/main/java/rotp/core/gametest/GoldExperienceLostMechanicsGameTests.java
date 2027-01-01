@@ -18,23 +18,31 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
+import rotp.core.impl.stands.goldexperience.GEStuckObjectsState;
 import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mechanics.resolve.ResolveCounter;
+import rotp.core.network.s2c.TrGEStuckObjectsPacket;
 import rotp.core.powersystem.standpower.StandAwakening;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagFile;
@@ -52,6 +60,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -73,6 +82,59 @@ public final class GoldExperienceLostMechanicsGameTests {
 	private static final String SAINTS_CORPSE_TAG = "rotp_d4c:saint_corpse_parts";
 
 	private GoldExperienceLostMechanicsGameTests() {}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aBodyPutBackWithoutKnivesTellsThePlayer(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer player = scene.player(1.5, 2.0, 1.5);
+		var knives = ModDataAttachmentTypes.GE_STUCK_OBJECTS_STATE;
+		var before = EntityStateRestore.capture(player);
+		scene.sentToPlayers.clear();
+		EventHooks.onStartEntityTracking(player, player);
+		helper.assertTrue(!player.hasData(knives) && knifePackets(scene).isEmpty(),
+				"Tracking a fresh body gave it a knife attachment or sent a count");
+
+		GEStuckObjectsState.get(player);
+		var empty = EntityStateRestore.capture(player);
+		GEStuckObjectsState.get(player).incrementStuckKnife();
+		EntityStateRestore.restore(player, empty);
+		scene.sentToPlayers.clear();
+		EventHooks.onStartEntityTracking(player, player);
+		List<TrGEStuckObjectsPacket> tracked = knifePackets(scene);
+
+		GEStuckObjectsState removed = GEStuckObjectsState.get(player);
+		removed.incrementStuckKnife();
+		scene.sentToPlayers.clear();
+		EntityStateRestore.restore(player, before, ProofItems.GO_BACK);
+		List<TrGEStuckObjectsPacket> cleared = knifePackets(scene);
+		var zero = List.of(new TrGEStuckObjectsPacket(player.getId(), 0));
+		helper.assertTrue(tracked.equals(zero) && cleared.equals(zero) && removed.getStuckKnives() == 0,
+				"Expected zero on tracking and removal, got " + tracked + " and " + cleared
+						+ ", removed count " + removed.getStuckKnives());
+		scene.sentToPlayers.clear();
+		EventHooks.onStartEntityTracking(player, player);
+		helper.assertTrue(!player.hasData(knives) && knifePackets(scene).isEmpty(), "The removed state still answered tracking");
+
+		Pig pig = helper.spawn(EntityType.PIG, new BlockPos(3, 2, 3));
+		GEStuckObjectsState.get(pig).setStuckKnives(30);
+		var full = EntityStateRestore.capture(pig);
+		GEStuckObjectsState.get(pig).setStuckKnives(0);
+		EntityStateRestore.restore(pig, full);
+		scene.sentToPlayers.clear();
+		EventHooks.onStartEntityTracking(pig, player);
+		helper.assertTrue(knifePackets(scene).equals(List.of(new TrGEStuckObjectsPacket(pig.getId(), 30))),
+				"Tracking missed the pig's restored knives");
+		pig.getData(ModDataAttachmentTypes.DATA_EVENT_HELPER).onTick();
+		helper.assertTrue(GEStuckObjectsState.stuckKnives(pig) == 29, "The pig's restored knives stopped falling out");
+		helper.succeed();
+	}
+
+	private static List<TrGEStuckObjectsPacket> knifePackets(WorldHistoryScene scene) {
+		return scene.sentToPlayers.stream()
+				.filter(ClientboundCustomPayloadPacket.class::isInstance).map(ClientboundCustomPayloadPacket.class::cast)
+				.map(ClientboundCustomPayloadPacket::payload)
+				.filter(TrGEStuckObjectsPacket.class::isInstance).map(TrGEStuckObjectsPacket.class::cast).toList();
+	}
 
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 40)
 	public static void aLifeformDropsNoExperience(GameTestHelper helper) {
