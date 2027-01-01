@@ -104,7 +104,7 @@ public final class StandCalledByPress implements AutoCloseable {
 		StandCalledByPress called;
 		if (arms != null) {
 			called = new StandCalledByPress(user, power, arms, arms.armsState());
-			arms.fullSummonFromArms();
+			arms.joinBodyToArms();
 		}
 		else if (type instanceof EntityStandType entityType && entityType.handsOverItsTool()) {
 			if (!type.onTrySummon(user, power) || !type.summon(user, power)) {
@@ -145,7 +145,8 @@ public final class StandCalledByPress implements AutoCloseable {
 		}
 		else if (goesOff && stand != null && power.getPowerType() instanceof EntityStandType type) {
 			// no other arms count as a Stand that is away (isRefusedForIt)
-			type.onBodyJoinedArms(user, stand, true);
+			stand.playSoundOfBodyAtArmsOfMode();
+			type.triggerFullSummonAdvancement(user, stand);
 		}
 	}
 

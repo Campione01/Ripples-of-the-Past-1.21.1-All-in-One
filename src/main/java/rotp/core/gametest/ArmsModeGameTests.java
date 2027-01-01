@@ -14,6 +14,7 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.client.firstperson.FirstPersonRender.HandVisibility;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands._entitybase.StandEntityUnsummonAction;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypes;
@@ -859,7 +860,46 @@ public final class ArmsModeGameTests {
 				}).thenSucceed();
 	}
 
-	private static void assertHeard(Scene scene, String what, int times, CreatureScene.TestPlayer... listeners) {
+	/** R778 #995: entered with the whole Stand out, its recall is heard and no summon sound on top of it. */
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void enteredWithTheWholeStandOutOnlyItsRecallIsHeard(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 465);
+		helper.assertTrue(scene.power.getPowerType().summon(scene.user, scene.power), "Setup: no whole Stand");
+		helper.startSequence().thenIdle(StandEntityUnsummonAction.MIN_TICKS_FOR_UNSUMMON_SOUND + 5).thenExecute(() -> {
+			scene.listen(scene.user);
+			// what the client sends, one after the other
+			SummonKeyWithoutStandGameTests.press(scene.user, ClNoParamsPacket.PacketType.SUMMON_STAND);
+			helper.assertTrue(scene.goesBack(), "Setup: the whole Stand is not recalled");
+			SummonKeyWithoutStandGameTests.press(scene.user, ClNoParamsPacket.PacketType.ARMS_MODE_ENTERED);
+		}).thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The Stand is still out")).thenExecute(() -> {
+			SoundEvent recall = scene.power.getPowerType().getUnsummonSound().value();
+			helper.assertTrue(scene.user.sent.stream().filter(packet -> packet instanceof StandEntitySoundPacket sound
+					&& sound.sound().value() == recall).count() == 1, "The recall is not heard once");
+			assertHeard(scene, "entering the mode with the whole Stand out", 0, scene.user);
+			// the signal may reach the server when the Stand is gone: the client does not send it then
+			helper.assertTrue(HeldReadyToFireSlot116GameTests.codeRefs(helper, "rotp/core/client/input/InputHandler", "tickArmsModeChange")
+					.stream().anyMatch(ref -> ref.startsWith("rotp/core/powersystem/standpower/StandPower.isWholeStandOut")),
+					"The client tells of the mode without asking whether its whole Stand is out");
+		}).thenSucceed();
+	}
+
+	/** R778 #992: a skill that calls the body to the arms by itself, in no action of the Stand, is heard as any other. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aBodyThatASkillCallsByItselfIsHeard(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 466, "magicians_red");
+		scene.power.setResolveLevel(scene.power.getMaxResolveLevel());
+		scene.listen(scene.user);
+		scene.press(RIGHT, "guard", InputEventType.PRESS_HOLD, true);
+		scene.assertArmsOut("guard", true);
+		assertHeard(scene, "the arms of a guard", 0, scene.user);
+		scene.press(BAR, "mr_detector", InputEventType.PRESS_CLICK, false);
+		helper.assertTrue(scene.stand() != null && !scene.stand().isArmsOnlyMode(), "Setup: the detector did not call the body");
+		assertHeard(scene, "the body that the detector calls to its arms", 1, scene.user);
+		scene.release(RIGHT);
+		helper.succeed();
+	}
+
+	private static void assertHeard(Scene scene, String what, int times,CreatureScene.TestPlayer... listeners) {
 		for (CreatureScene.TestPlayer listener : listeners) {
 			int heard = scene.summonSounds(listener);
 			scene.helper.assertTrue(heard == times, listener.getGameProfile().getName() + " hears the summon sound " + heard

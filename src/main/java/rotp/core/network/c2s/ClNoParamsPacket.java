@@ -233,7 +233,7 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		ARMS_MODE_ENDED,
 		/** The player looks at an Arrow's tooltip ({@link ArrowStandCount}). */
 		ASK_ARROW_STAND_COUNT,
-		/** The player has entered the arms' mode ({@link EntityStandType#onArmsModeEntered}). */
+		/** The player has entered the arms' mode, not with the whole Stand out ({@link EntityStandType#onArmsModeEntered}). */
 		ARMS_MODE_ENTERED
 	}
 

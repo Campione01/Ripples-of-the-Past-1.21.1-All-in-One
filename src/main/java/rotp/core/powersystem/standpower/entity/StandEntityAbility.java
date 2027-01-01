@@ -216,10 +216,9 @@ public class StandEntityAbility extends EntityActionAbility {
 			standEntity.addToArmsOnly(InteractionHand.OFF_HAND);
 			break;
 		case FULL:
-			boolean armsOfMode = standEntity.isArmsOfMode();
 			standEntity.fullSummonFromArms();
 			if (power.getPowerType() instanceof EntityStandType entityStandType) {
-				entityStandType.onBodyJoinedArms(user, standEntity, armsOfMode);
+				entityStandType.triggerFullSummonAdvancement(user, standEntity);
 			}
 			break;
 		case DISABLED:
