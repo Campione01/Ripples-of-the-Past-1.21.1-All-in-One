@@ -9,11 +9,13 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.PlayerModelPart;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForgeMod;
 
@@ -93,6 +95,19 @@ public class ClientConsciousnessEntity extends RemotePlayer {
 		LocalPlayer player = minecraft.player;
 		if (player != null && (player.isOnFire() || tickCount > 2 && player.hurtTime >= hurtTimerStart)) {
 			cancelPlayerRender = false;
+		}
+	}
+
+	void checkPlayerFrustum(Frustum frustum) {
+		LocalPlayer player = minecraft.player;
+		if (cancelPlayerRender && tickCount > 5 && player != null && player.level() == level()) {
+			AABB box = player.getBoundingBoxForCulling().inflate(0.5);
+			if (box.hasNaN() || box.getSize() == 0.0) {
+				box = AABB.ofSize(player.position(), 4, 4, 4);
+			}
+			if (!frustum.isVisible(box)) {
+				cancelPlayerRender = false;
+			}
 		}
 	}
 
