@@ -35,7 +35,8 @@ import net.neoforged.api.distmarker.OnlyIn;
  * <p>Each contributor receives an isolated pose stack and a bounded context
  * that can render only the entity's arms. Lower order values run first; ties are
  * resolved by the registration ID, so ordering does not depend on addon load
- * order.</p>
+ * order. Only a layer that changes the skin itself comes before the core's, see
+ * {@link #registerOnSkin}.</p>
  */
 @OnlyIn(Dist.CLIENT)
 public final class FirstPersonPostArmLayers {
@@ -46,6 +47,7 @@ public final class FirstPersonPostArmLayers {
 			Comparator.comparingInt(Entry::order)
 					.thenComparing(entry -> entry.id().toString());
 	private static volatile List<Entry> snapshot = List.of();
+	private static volatile List<Entry> onSkin = List.of();
 
 	/**
 	 * Registers one addon-owned post-arm contributor.
@@ -56,10 +58,33 @@ public final class FirstPersonPostArmLayers {
 			ResourceLocation id,
 			int order,
 			Contributor contributor) {
+		return register(id, order, contributor, false);
+	}
+
+	/**
+	 * As {@link #register}, for a layer that changes the skin itself: it is rendered right after the arm and before every core
+	 * arm layer, so that clothes and whatever else lies on the skin cover it. It belongs at the arm's own depth, in a type
+	 * like {@code RenderType.entityTranslucent}; one of {@link SkinOverlays} would come through what has to cover it.
+	 *
+	 * @throws IllegalStateException if the ID is already registered, here or with {@link #register}
+	 */
+	public static Registration registerOnSkin(
+			ResourceLocation id,
+			int order,
+			Contributor contributor) {
+		return register(id, order, contributor, true);
+	}
+
+	private static Registration register(
+			ResourceLocation id,
+			int order,
+			Contributor contributor,
+			boolean isOnSkin) {
 		Entry entry = new Entry(
 				Objects.requireNonNull(id, "id"),
 				order,
-				Objects.requireNonNull(contributor, "contributor"));
+				Objects.requireNonNull(contributor, "contributor"),
+				isOnSkin);
 		synchronized (LOCK) {
 			if (REGISTERED.putIfAbsent(id, entry) != null) {
 				throw new IllegalStateException(
@@ -75,7 +100,8 @@ public final class FirstPersonPostArmLayers {
 	private static void publishSnapshot() {
 		List<Entry> next = new ArrayList<>(REGISTERED.values());
 		next.sort(ORDERING);
-		snapshot = List.copyOf(next);
+		snapshot = next.stream().filter(entry -> !entry.isOnSkin()).toList();
+		onSkin = next.stream().filter(Entry::isOnSkin).toList();
 	}
 
 	@ApiStatus.Internal
@@ -100,7 +126,33 @@ public final class FirstPersonPostArmLayers {
 			int packedLight,
 			float partialTick,
 			boolean placedElsewhere) {
-		List<Entry> entries = snapshot;
+		render(snapshot, entity, model, handSide, poseStack, buffer, packedLight, partialTick, placedElsewhere);
+	}
+
+	/** Those of {@link #registerOnSkin}: called before the core's arm layers, as {@link #render} after them. */
+	@ApiStatus.Internal
+	public static void renderOnSkin(
+			LivingEntity entity,
+			HumanoidModel<?> model,
+			HumanoidArm handSide,
+			PoseStack poseStack,
+			MultiBufferSource buffer,
+			int packedLight,
+			float partialTick,
+			boolean placedElsewhere) {
+		render(onSkin, entity, model, handSide, poseStack, buffer, packedLight, partialTick, placedElsewhere);
+	}
+
+	private static void render(
+			List<Entry> entries,
+			LivingEntity entity,
+			HumanoidModel<?> model,
+			HumanoidArm handSide,
+			PoseStack poseStack,
+			MultiBufferSource buffer,
+			int packedLight,
+			float partialTick,
+			boolean placedElsewhere) {
 		if (entries.isEmpty()) {
 			return;
 		}
@@ -326,7 +378,8 @@ public final class FirstPersonPostArmLayers {
 	private record Entry(
 			ResourceLocation id,
 			int order,
-			Contributor contributor) {}
+			Contributor contributor,
+			boolean isOnSkin) {}
 
 	private FirstPersonPostArmLayers() {}
 }

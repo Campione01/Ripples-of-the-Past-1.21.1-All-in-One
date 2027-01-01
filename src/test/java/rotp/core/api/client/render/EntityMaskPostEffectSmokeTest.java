@@ -643,6 +643,8 @@ public final class EntityMaskPostEffectSmokeTest {
 				"under Fabulous the picture so far has no Stands, or its depth none: an effect would be drawn over them");
 		// Under a pack a Stand is not in the picture before its own late composite, and the frame's last one must not stay queued.
 		check(source.contains("(standsComeLater&&request.overStands()?later:now).add(request);")
+						&& source.contains("enqueue(entity,newQueuedRequest(entity,null,groupKey,reach,true));")
+						&& source.contains("enqueue(subject,newQueuedRequest(null,subject,groupKey,reach,true));")
 						&& source.contains("FrameOverStandsframe=frameOverStands;frameOverStands=null;if(frame!=null){")
 						&& compact(read(root.resolve("src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java")))
 								.contains("publicvoidcompositeIfPending(){if(usedThisFrame){compositeAndReset(null);}"

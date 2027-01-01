@@ -259,6 +259,21 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		return enqueue(subject, new QueuedRequest(null, subject, groupKey, reach, false));
 	}
 
+	/**
+	 * As {@link #queueOverStands(Entity, Object, Reach)}, for what is no entity: where it is nearer than the Stands. They are
+	 * tested against the pack's own depth, which does not know it, and would be laid over it.
+	 *
+	 * @param groupKey what the compositor gets as {@link EntityMaskCompositeContext#groupKey()}, never null
+	 * @return as {@link #queue(Entity, Object, Reach)}
+	 */
+	public boolean queueOverStands(
+			MaskSubject subject,
+			Object groupKey,
+			Reach reach) {
+		Objects.requireNonNull(subject, "subject");
+		return enqueue(subject, new QueuedRequest(null, subject, groupKey, reach, true));
+	}
+
 	private boolean enqueue(Object subject, QueuedRequest request) {
 		requireOpen();
 		Objects.requireNonNull(request.groupKey(), "groupKey");
