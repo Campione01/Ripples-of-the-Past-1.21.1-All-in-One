@@ -94,7 +94,6 @@ public final class FirstPersonArmLayersSmokeTest {
 		List<String> faults = new ArrayList<>();
 		layersLieOnTheArm(faults);
 		contextTellsThePlace(faults);
-		skinTakesTheArmAsItWasDrawn(faults);
 		noAnimationOnAPlacedArm(faults);
 		hurtTintOnAPlacedArm(faults);
 		try {
@@ -249,49 +248,14 @@ public final class FirstPersonArmLayersSmokeTest {
 		Matrix4f place = armPlaces().get(3).last().pose();
 		try (FirstPersonPostArmLayers.Registration registration = FirstPersonPostArmLayers.register(
 				ResourceLocation.fromNamespaceAndPath("rotp_test", "arm_place"), 0, context -> told.add(
-						context.placedElsewhere() + " " + context.poseStack().last().pose().equals(place, 0.0F)));
-				FirstPersonPostArmLayers.Registration skin = FirstPersonPostArmLayers.registerOnSkin(
-				ResourceLocation.fromNamespaceAndPath("rotp_test", "arm_skin"), 0, context -> told.add(
-						"skin " + context.placedElsewhere()))) {
+						context.placedElsewhere() + " " + context.poseStack().last().pose().equals(place, 0.0F)))) {
 			PoseStack stack = new PoseStack();
 			stack.last().pose().set(place);
 			FirstPersonPostArmLayers.render(null, model, HumanoidArm.RIGHT, stack, null, 0, 0.0F);
 			FirstPersonPostArmLayers.render(null, model, HumanoidArm.RIGHT, stack, null, 0, 0.0F, true, model.rightArm.storePose());
-			FirstPersonPostArmLayers.renderOnSkin(null, model, HumanoidArm.RIGHT, stack, null, 0, 0.0F, true);
 		}
-		check(faults, told.equals(List.of("false true", "true true", "skin true")),
-				"[context] vanilla's hand and an arm drawn elsewhere, and a layer that is the skin, were told apart as " + told);
-	}
-
-	/**
-	 * A charged crossbow in the other hand turns the bare arm, and the sleeve drawn after the skin takes the pose the model has
-	 * then: a layer that is the skin must lie on that arm and leave it as it was drawn.
-	 */
-	private static void skinTakesTheArmAsItWasDrawn(List<String> faults) {
-		HumanoidModel<LivingEntity> model = new HumanoidModel<>(LayerDefinition.create(
-				HumanoidModel.createMesh(CubeDeformation.NONE, 0.0F), 64, 64).bakeRoot(), texture -> null) {
-			@Override
-			public void setupAnim(LivingEntity entity, float limbSwing, float limbSwingAmount, float ageInTicks,
-					float netHeadYaw, float headPitch) {
-				rightArm.setRotation(0.0F, 0.0F, 0.1F);
-			}
-		};
-		model.rightArm.setRotation(0.0F, -0.6F, 0.05F);
-		model.rightArmPose = HumanoidModel.ArmPose.CROSSBOW_HOLD;
-		List<Vector3f> arm = new ArrayList<>();
-		model.rightArm.render(new PoseStack(), new PlaceRecorder(arm), 0, OverlayTexture.NO_OVERLAY, -1);
-		List<Vector3f> skin = new ArrayList<>();
-		try (FirstPersonPostArmLayers.Registration registration = FirstPersonPostArmLayers.registerOnSkin(
-				ResourceLocation.fromNamespaceAndPath("rotp_test", "arm_skin"), 0,
-				context -> context.renderArm(new PlaceRecorder(skin)))) {
-			FirstPersonPostArmLayers.renderOnSkin(null, model, HumanoidArm.RIGHT, new PoseStack(), null, 0, 0.0F, false);
-		}
-		check(faults, !arm.isEmpty() && skin.equals(arm), "[skin] a layer that is the skin lies at " + skin
-				+ " and not on the arm as it was drawn, " + arm);
-		check(faults, model.rightArm.yRot == -0.6F && model.rightArm.zRot == 0.05F
-						&& model.rightArmPose == HumanoidModel.ArmPose.CROSSBOW_HOLD,
-				"[skin] the sleeve after it finds the arm turned by " + model.rightArm.yRot + ", " + model.rightArm.zRot + " in the pose "
-						+ model.rightArmPose);
+		check(faults, told.equals(List.of("false true", "true true")),
+				"[context] vanilla's hand and an arm drawn elsewhere were told apart as " + told);
 	}
 
 	/**
@@ -836,11 +800,8 @@ public final class FirstPersonArmLayersSmokeTest {
 				"[route] an arm drawn elsewhere must take the layers through the same first-person arm pose, undone first");
 		check(faults, render.contains("if (placedSleeve != null && layer instanceof HumanoidClothesLayer) { placedSleeve.run(); }"
 						+ " else { layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick); }")
-						&& render.contains("partialTick, placedSleeve != null); }"),
+						&& render.contains("partialTick, placedSleeve != null, armAsDrawn); }"),
 				"[route] the sleeve of an arm drawn elsewhere must be drawn in the clothes layer's turn");
-		check(faults, inOrder(body(render, "private static void renderLayers("), "FirstPersonPostArmLayers.renderOnSkin(",
-						"for (FirstPersonModelLayer layer", "FirstPersonPostArmLayers.render("),
-				"[route] a changed skin must come before the clothes and whatever else lies on the skin");
 		check(faults, body(render, "public static void renderLayers(").contains(
 						"renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, null);"),
 				"[route] vanilla's own hand must keep telling the layers that it stands at its own place");
