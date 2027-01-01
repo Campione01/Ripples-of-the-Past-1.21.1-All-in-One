@@ -89,6 +89,41 @@ public final class EntityStateRestoreGameTests {
 		helper.succeed();
 	}
 
+	/** A creature has no attachment for powers until it gets one, so the whole of it goes, not a type out of it. */
+	@GameTest(template = "empty", timeoutTicks = 60, batch = "rotp_state_restore_modifiers")
+	public static void aCreaturePutBackToBeforeItsFirstPowerIsAsStrongAsThen(GameTestHelper helper) {
+		Zombie zombie = EntityType.ZOMBIE.create(helper.getLevel());
+		helper.assertTrue(zombie != null, "fixture: could not create the zombie");
+		zombie.setNoAi(true);
+		zombie.setNoGravity(true);
+		zombie.moveTo(Vec3.atCenterOf(helper.absolutePos(new BlockPos(1, 2, 1))));
+		helper.assertTrue(helper.getLevel().addFreshEntity(zombie), "fixture: could not add the zombie");
+		try {
+			EntityStateRestore.Snapshot before = EntityStateRestore.capture(zombie);
+			double attack = zombie.getAttributeValue(Attributes.ATTACK_DAMAGE);
+			double speed = zombie.getAttributeValue(Attributes.MOVEMENT_SPEED);
+			List<Runnable> ways = List.of(() -> EntityStateRestore.restore(zombie, before),
+					() -> EntityStateRestore.restore(zombie, before, ProofItems.STAY));
+			for (int i = 0; i < ways.size(); i++) {
+				helper.assertTrue(PlayerPower.get(zombie) == null, "fixture: the zombie holds powers already, way " + i);
+				NativeGiftsGameTests.becomePillarMan(zombie);
+				helper.assertTrue(zombie.getAttributeValue(Attributes.ATTACK_DAMAGE) > attack
+						&& zombie.getAttributeValue(Attributes.MOVEMENT_SPEED) > speed, "fixture: the Pillar Man is no stronger, way " + i);
+				ways.get(i).run();
+				helper.assertTrue(PlayerPower.get(zombie) == null, "the zombie put back still holds powers, way " + i);
+				helper.assertTrue(zombie.getAttributeValue(Attributes.ATTACK_DAMAGE) == attack
+						&& zombie.getAttributeValue(Attributes.MOVEMENT_SPEED) == speed, "the zombie put back has "
+								+ zombie.getAttributeValue(Attributes.ATTACK_DAMAGE) + " attack and "
+								+ zombie.getAttributeValue(Attributes.MOVEMENT_SPEED) + " speed instead of " + attack + " and "
+								+ speed + ", way " + i);
+			}
+		}
+		finally {
+			zombie.discard();
+		}
+		helper.succeed();
+	}
+
 	/** The level's tick, in which powers tick, and the connection's. */
 	private static void tick(ServerPlayer player) {
 		player.serverLevel().tickNonPassenger(player);

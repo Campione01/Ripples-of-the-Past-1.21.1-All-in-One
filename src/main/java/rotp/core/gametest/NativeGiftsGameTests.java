@@ -600,7 +600,7 @@ public final class NativeGiftsGameTests {
 		helper.assertTrue(vampire.bloodLevel(user) == 7, "fixture: the vampire's blood level is " + vampire.bloodLevel(user));
 	}
 
-	static void becomePillarMan(Player user) {
+	static void becomePillarMan(LivingEntity user) {
 		PlayerPower power = PowerClass.PLAYER_POWER.attachGet(user);
 		power.givePower(ModPlayerPowers.PILLAR_MAN.get());
 		PlayerPower.getPowerData(user, ModPlayerPowers.PILLAR_MAN).orElseThrow().setEvolutionStage(PillarmanData.MAX_STAGE_LEVEL, user);
