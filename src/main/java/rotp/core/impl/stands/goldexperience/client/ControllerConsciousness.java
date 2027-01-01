@@ -10,6 +10,7 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceEntityLifeshotAbility;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -58,6 +59,9 @@ public final class ControllerConsciousness {
 			return;
 		}
 
+		if (consciousnessEntity != null && consciousnessEntity.level() != mc.level) {
+			stop(mc);
+		}
 		spawnConsciousness(mc, player);
 		if (consciousnessEntity != null) {
 			if (!consciousnessEntity.isAlive()) {
@@ -106,7 +110,11 @@ public final class ControllerConsciousness {
 	@SubscribeEvent
 	public static void checkPlayerFrustum(RenderLevelStageEvent event) {
 		if (isSplitActive() && event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
-			consciousnessEntity.checkPlayerFrustum(event.getFrustum());
+			// the event's own frustum may be wider than the picture
+			Frustum picture = new Frustum(event.getModelViewMatrix(), event.getProjectionMatrix());
+			Vec3 eye = event.getCamera().getPosition();
+			picture.prepare(eye.x, eye.y, eye.z);
+			consciousnessEntity.checkPlayerFrustum(picture);
 		}
 	}
 
