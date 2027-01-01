@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.timestop.TimeStopRedstoneHold;
 
 import net.minecraft.server.level.ServerLevel;
@@ -69,6 +70,9 @@ public final class AttachmentRestore {
 			if ((target == null || !target.contains(id)) && !skip.test(id)) {
 				AttachmentType<?> type = typeOf(id);
 				if (type != null) {
+					if (holder.getExistingDataOrNull(type) instanceof PlayerPower powers) {
+						powers.onBodyPutBack();
+					}
 					holder.removeData(type);
 					changed = true;
 				}
