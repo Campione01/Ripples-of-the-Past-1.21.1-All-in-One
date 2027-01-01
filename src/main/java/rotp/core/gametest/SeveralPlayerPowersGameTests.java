@@ -18,6 +18,8 @@ import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismState;
+import rotp.core.impl.stands.crazydiamond.CrazyDBloodCutterEntity;
+import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.UndeadBody;
 import rotp.core.network.s2c.TrPowerTypePacket;
@@ -47,9 +49,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -444,6 +448,82 @@ public final class SeveralPlayerPowersGameTests {
 		}
 	}
 
+
+	// 1.16.5 CDBloodCutterEntity.hurtTarget
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aBloodCutterFeedsWhoeverHoldsVampirism(GameTestHelper helper) {
+		Player user = user(helper);
+		Player creative = GameTestPlayers.makeServerMockPlayer(helper, GameType.CREATIVE);
+		try {
+			PlayerPower power = PowerClass.PLAYER_POWER.attachGet(user);
+			power.setPowerType(hamon());
+			helper.assertTrue(cutterHits(helper, user) == 0 && user.getHealth() < user.getMaxHealth(),
+					"the cutter does not hurt a Hamon user, the scene shows nothing");
+
+			power.setPowerType(vampirism());
+			fedBy(helper, user, 100.0F, 105.0F);
+			power.givePower(pillarMan());
+			power.choosePower(pillarMan());
+			fedBy(helper, user, 100.0F, 105.0F);
+			float full = VampirismState.get(user).blood().max();
+			fedBy(helper, user, full - 2.0F, full);
+			fedBy(helper, user, full, full);
+
+			creative.getAbilities().instabuild = true;
+			creative.getAbilities().invulnerable = true;
+			user.discard();
+			place(helper, creative);
+			PowerClass.PLAYER_POWER.attachGet(creative).setPowerType(vampirism());
+			fedBy(helper, creative, 100.0F, 105.0F);
+			helper.succeed();
+		}
+		finally {
+			user.discard();
+			creative.discard();
+		}
+	}
+
+	private static void fedBy(GameTestHelper helper, Player vampire, float before, float after) {
+		VampirismData data = PlayerPower.getPowerData(vampire, ModPlayerPowers.VAMPIRISM).orElseThrow();
+		VampirismState.get(vampire).blood().setCurrent(before);
+		data.setBloodLevel(before);
+		vampire.setHealth(vampire.getMaxHealth());
+		int drains = cutterHits(helper, vampire);
+		float blood = VampirismState.get(vampire).blood().current();
+		helper.assertTrue(vampire.getHealth() == vampire.getMaxHealth() && blood == after && data.getBloodLevel() == after && drains == 1,
+				"a vampire with " + before + " blood has " + blood + " (shown " + data.getBloodLevel() + ") after the cutter, health "
+						+ vampire.getHealth() + " of " + vampire.getMaxHealth() + ", " + drains + " drain sounds");
+	}
+
+	/** Lets one fly into the target and returns how many drain sounds were heard. */
+	private static int cutterHits(GameTestHelper helper, Player target) {
+		Player shooter = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		shooter.setPos(target.position().add(3.0, 0.0, 0.0));
+		CrazyDBloodCutterEntity cutter = new CrazyDBloodCutterEntity(shooter, helper.getLevel());
+		cutter.setPos(target.position().add(2.0, 1.0, 0.0));
+		cutter.shoot(-1.0, 0.0, 0.0, 1.0F, 0.0F);
+		int[] drains = { 0 };
+		Consumer<PlayLevelSoundEvent.AtPosition> heard = event -> {
+			if (event.getSound() != null && event.getSound().value() == ModSoundEvents.VAMPIRE_BLOOD_DRAIN.get()
+					&& event.getPosition().distanceTo(target.position()) < 1.0) {
+				drains[0]++;
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, PlayLevelSoundEvent.AtPosition.class, heard);
+		try {
+			helper.assertTrue(helper.getLevel().addFreshEntity(cutter), "Could not add the cutter");
+			for (int tick = 0; tick < 5 && !cutter.isRemoved(); tick++) {
+				cutter.tick();
+			}
+			helper.assertTrue(cutter.isRemoved(), "the cutter did not meet "
+					+ PowerClass.PLAYER_POWER.attachGet(target).heldTypes() + ", creative " + target.isCreative());
+			return drains[0];
+		}
+		finally {
+			NeoForge.EVENT_BUS.unregister(heard);
+			cutter.discard();
+		}
+	}
 
 	// a closed screen asks for this: what it had marked would else stay on the powers that are not chosen until their next tick
 	@GameTest(template = "empty", timeoutTicks = 40)

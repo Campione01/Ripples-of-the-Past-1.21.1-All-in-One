@@ -1151,7 +1151,8 @@ public class PlayerPower extends Power<PlayerPower> {
 	}
 
 	/**
-	 * @deprecated Placeholder. Energy will be kept in PowerData subclasses (Hamon energy in HamonData, vampire energy in VampirismData)
+	 * @deprecated Does nothing and is called by nobody, kept for add-ons built against it. Energy is kept in the PowerData
+	 * subclasses: HamonData#addEnergy, VampirismData#addBlood, ZombieData#addEnergy, PillarmanData#addEnergy.
 	 */
 	@Deprecated
 	public void addEnergy(float energy) {}
