@@ -15,6 +15,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.history.BodyTraces;
 import rotp.core.api.playerpower.PlayerPowerDelegations;
 import rotp.core.api.playerpower.PlayerPowerTransitions;
 import rotp.core.api.playerpower.PlayerPowerTransitions.SlotSnapshot;
@@ -56,7 +57,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * of them is the main one, the one last got or last chosen; what is asked here without naming a type is asked of it. The
  * code of one certain power gets that power's view instead ({@link #heldPower}, AbilityId#userPower).
  */
-public class PlayerPower extends Power<PlayerPower> {
+public class PlayerPower extends Power<PlayerPower> implements BodyTraces {
 	private HeldPowers held = HeldPowers.NONE;
 	// made when first asked for: most entities never hold a power
 	@Nullable private Map<PlayerPowerType<?>, HeldPlayerPower> heldViews;
@@ -1237,13 +1238,9 @@ public class PlayerPower extends Power<PlayerPower> {
 		takeOffBody(dataBefore);
 	}
 
-	/**
-	 * For whoever drops this whole power because the user's body is put back to a moment before it had one: no load comes that
-	 * would take the modifiers of the held types off the body ({@link PlayerPowerData#onBodyPutBack}). To be called before the
-	 * drop; a second call does nothing more. Server; does nothing on a client.
-	 */
-	@ApiStatus.Internal
-	public void onBodyPutBack() {
+	/** The body had no power then: no load comes that would take the modifiers of the held types off it, as one does above. */
+	@Override
+	public void onBodyPutBack(LivingEntity body) {
 		takeOffBody(dataInUse());
 	}
 
