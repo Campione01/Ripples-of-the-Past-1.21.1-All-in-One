@@ -613,6 +613,16 @@ public final class HamonLiquidWalkingMotionGameTests {
 				player.server.tickCount++;
 				helper.assertTrue(player.server.canStandOnFluid(Blocks.WATER.defaultBlockState().getFluidState()),
 						"Without the breath for Hamon's the provider did not carry");
+				// A server player moves twice in one tick, by its own and by the client's packet; the energy may come back between.
+				player.server.move(MoverType.SELF, new Vec3(0.0, -0.05, 0.0));
+				helper.assertTrue(runners.told(player.server) == 1, "Fixture: the provider was not told of the first move");
+				Both.refill(player.serverHamon);
+				player.server.move(MoverType.SELF, new Vec3(0.0, -0.05, 0.0));
+				helper.assertTrue(player.server.onGround() && Math.abs(player.server.getY() - surface) < SURFACE_TOLERANCE
+						&& runners.told(player.server) == 1
+						&& player.serverHamon.getEnergy() == player.serverHamon.getMaxEnergy(),
+						"In the tick the provider had paid for, Hamon took "
+								+ (player.serverHamon.getMaxEnergy() - player.serverHamon.getEnergy()) + " too: " + player);
 			}
 			// Hamon's answer for somebody burning is no, and the provider does not turn it into a yes.
 			try (Both burning = new Both(helper, over(arena, surface + 0.5), true)) {
