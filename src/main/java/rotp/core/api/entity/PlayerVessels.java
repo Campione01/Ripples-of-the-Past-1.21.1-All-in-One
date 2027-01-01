@@ -297,6 +297,22 @@ public final class PlayerVessels {
         sync(player, View.FREE);
     }
 
+    // Whoever holds them would ask for the former id, so the binding ends here. A body that is no spectator was bound under
+    // neither name: what the new one still has was kept for an earlier body of that name.
+    @SubscribeEvent
+    public static void onHostIdChanged(HostIdChangedEvent event) {
+        ServerPlayer host = event.getHost();
+        Data data = Data.get(host.server);
+        Entry former = data.entries.get(event.getFormerId());
+        Entry entry = former != null ? former : host.isSpectator() ? data.entries.get(host.getUUID()) : null;
+        data.remove(event.getFormerId());
+        data.remove(host.getUUID());
+        if (entry != null) {
+            data.put(host.getUUID(), new Entry(entry.binding, entry.release != null ? entry.release
+                    : new Release(entry.binding.anchor.location, true)));
+        }
+    }
+
     @SubscribeEvent
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) recover(player);

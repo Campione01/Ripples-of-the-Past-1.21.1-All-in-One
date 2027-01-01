@@ -66,6 +66,7 @@ import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClStandManualMovementPacket;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -232,6 +233,43 @@ public final class PlayerVesselsGameTests {
         helper.assertTrue(player.gameMode.getGameModeForPlayer() == GameType.ADVENTURE && player.position().equals(before.position())
                 && !PlayerVessels.isBound(player), "Login did not restore the saved mode and release position");
         helper.assertFalse(PlayerVessels.release(player, token, null), "The terminal binding was consumed twice");
+        helper.succeed();
+    }
+
+    // A world that is played alone is loaded by its host under another name; a game test server has no host of its own.
+    @GameTest(template = "empty", batch = BATCH)
+    public static void vesselLetsGoOfAHostUnderAnotherName(GameTestHelper helper) {
+        CreatureScene scene = CreatureScene.open(helper, 365);
+        Vec3 vessel = scene.at(4, 0);
+        var before = scene.player("VesselHostBefore", scene.at(0, 0));
+        var host = scene.player("VesselHostNow", scene.at(0, 1));
+        UUID token = UUID.randomUUID();
+        scene.onClose(() -> {
+            for (var player : List.of(before, host)) PlayerVessels.release(player, token, null);
+        });
+        before.setGameMode(GameType.ADVENTURE);
+        helper.assertTrue(PlayerVessels.bind(before, token, SOURCE, UUID.randomUUID(), Anchor.item(scene.level, vessel), Options.PINNED),
+                "Item vessel could not bind test player");
+        CompoundTag world = before.saveWithoutId(new CompoundTag());
+        // the body the world was saved with
+        host.setGameMode(GameType.SPECTATOR);
+        StandUniqueness.hostGoesOn(host, world);
+        PlayerVessels.onLogin(new PlayerEvent.PlayerLoggedInEvent(host));
+        helper.assertTrue(host.gameMode.getGameModeForPlayer() == GameType.ADVENTURE && !PlayerVessels.isBound(host),
+                "The host stays what the vessel made them: " + host.gameMode.getGameModeForPlayer());
+        helper.assertTrue(host.position().equals(vessel), "The host was not let go at the vessel but at " + host.position());
+        helper.assertTrue(PlayerVessels.binding(host.server, before.getUUID()).isEmpty(), "The former name is still bound");
+
+        // back under the first name, whose own binding is that of a body nobody has any more
+        helper.assertTrue(PlayerVessels.bind(before, token, SOURCE, null, Anchor.item(scene.level, vessel), Options.PINNED),
+                "Setup: the first name could not be bound again");
+        PlayerVessels.importBinding(host.server, host.getUUID(), PlayerVessels.binding(host.server, before.getUUID()).orElseThrow());
+        PlayerVessels.release(before, token, null);
+        host.setPos(scene.at(0, 1));
+        StandUniqueness.hostGoesOn(host, before.saveWithoutId(new CompoundTag()));
+        PlayerVessels.onLogin(new PlayerEvent.PlayerLoggedInEvent(host));
+        helper.assertTrue(!host.isSpectator() && !PlayerVessels.isBound(host) && host.position().equals(scene.at(0, 1)),
+                "A free host was bound by what was kept of an earlier body of that name");
         helper.succeed();
     }
 

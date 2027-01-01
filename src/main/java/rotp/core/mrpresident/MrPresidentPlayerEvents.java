@@ -1,5 +1,6 @@
 package rotp.core.mrpresident;
 
+import rotp.core.api.entity.HostIdChangedEvent;
 import rotp.core.api.stand.StandDamageAuthorizers;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModStatusEffects;
@@ -112,6 +113,12 @@ public final class MrPresidentPlayerEvents {
 		if (event.getLevel() instanceof ServerLevel level && reason != null && reason.shouldDestroy()) {
 			MrPresidentRoomStateOwner.get(level.getServer()).forgetEnded(event.getEntity());
 		}
+	}
+
+	@SubscribeEvent
+	public static void onHostIdChanged(HostIdChangedEvent event) {
+		ServerPlayer host = event.getHost();
+		MrPresidentRoomStateOwner.get(host.server).playerGoesOnAs(event.getFormerId(), host.getUUID());
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)

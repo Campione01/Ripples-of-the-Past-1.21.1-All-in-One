@@ -313,6 +313,41 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		setDirty();
 	}
 
+	/**
+	 * A player has another UUID from now on. The room of the former one and all that goes with it is theirs; whatever was kept
+	 * under the new one is kept under the former, so that going back to it brings that again.
+	 */
+	void playerGoesOnAs(UUID former, UUID now) {
+		changePlaces(roomsByTurtle, former, now);
+		roomsByTurtle.replaceAll((owner, room) -> room.of(owner).naming(former, now));
+		changePlaces(markerByOwner, former, now);
+		changePlaces(kidnappedByOwner, former, now);
+		for (Kidnappings kidnapped : kidnappedByOwner.values()) {
+			Integer ticks = kidnapped.ticksLeft.remove(former);
+			if (ticks != null) kidnapped.ticksLeft.put(now, ticks);
+			if (kidnapped.players.remove(former)) kidnapped.players.add(now);
+		}
+		changePlaces(queuedRoomWork, former, now);
+		changePlaces(roomWorkRetryAfter, former, now);
+		changePlaces(lockedRooms, former, now);
+		changePlaces(retiringCopyRooms, former, now);
+		setDirty();
+	}
+
+	private static <V> void changePlaces(Map<UUID, V> byOwner, UUID one, UUID other) {
+		V ofOne = byOwner.remove(one);
+		V ofOther = byOwner.remove(other);
+		if (ofOne != null) byOwner.put(other, ofOne);
+		if (ofOther != null) byOwner.put(one, ofOther);
+	}
+
+	private static void changePlaces(Set<UUID> owners, UUID one, UUID other) {
+		boolean hadOne = owners.remove(one);
+		boolean hadOther = owners.remove(other);
+		if (hadOne) owners.add(other);
+		if (hadOther) owners.add(one);
+	}
+
 	public RoomRecord getForTurtle(UUID turtleUuid) {
 		return roomsByTurtle.get(turtleUuid);
 	}
@@ -1592,6 +1627,20 @@ public class MrPresidentRoomStateOwner extends SavedData {
 
 		public RoomRecord {
 			enteredEntities = enteredEntities != null ? List.copyOf(enteredEntities) : List.of();
+		}
+
+		private RoomRecord of(UUID owner) {
+			return owner.equals(turtleUuid) ? this : new RoomRecord(owner, roomId, generated, roomLevel,
+					roomSectionX, roomSectionY, roomSectionZ, occupyingPlayer, enteredEntities,
+					returnLevel, returnX, returnY, returnZ, turtleLevel, turtleX, turtleY, turtleZ);
+		}
+
+		private RoomRecord naming(UUID former, UUID now) {
+			if (!isNamedIn(this, former)) return this;
+			return new RoomRecord(turtleUuid, roomId, generated, roomLevel, roomSectionX, roomSectionY, roomSectionZ,
+					former.equals(occupyingPlayer) ? now : occupyingPlayer,
+					enteredEntities.stream().map(id -> id.equals(former) ? now : id).distinct().toList(),
+					returnLevel, returnX, returnY, returnZ, turtleLevel, turtleX, turtleY, turtleZ);
 		}
 
 		public CompoundTag toNbt() {
