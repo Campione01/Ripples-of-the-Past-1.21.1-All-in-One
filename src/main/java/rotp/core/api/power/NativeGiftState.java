@@ -1,6 +1,7 @@
 package rotp.core.api.power;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -58,12 +59,20 @@ public final class NativeGiftState {
 	/** Takes over what another being is lent, for the time that is left there; names the modifiers to be put on, with their level. */
 	Map<ModifierLoan, Integer> copyLoans(NativeGiftState other) {
 		other.loans.forEach((loan, lent) -> loans.put(loan, new Lent(lent.level, lent.ticksLeft)));
+		other.modifierLoans.forEach((loan, lent) -> modifierLoans.put(loan, new Lent(lent.level, lent.ticksLeft)));
+		return other.lentModifiers();
+	}
+
+	/** The modifiers that are lent at this moment, with their level. */
+	Map<ModifierLoan, Integer> lentModifiers() {
 		Map<ModifierLoan, Integer> levels = new HashMap<>();
-		other.modifierLoans.forEach((loan, lent) -> {
-			modifierLoans.put(loan, new Lent(lent.level, lent.ticksLeft));
-			levels.put(loan, lent.level);
-		});
+		modifierLoans.forEach((loan, lent) -> levels.put(loan, lent.level));
 		return levels;
+	}
+
+	/** Nothing is known to lie on the being any more; what is lent and what is withheld stay. */
+	void forgetApplied() {
+		Arrays.fill(applied, UNKNOWN);
 	}
 
 	int lentLevel(Holder<MobEffect> effect) {
