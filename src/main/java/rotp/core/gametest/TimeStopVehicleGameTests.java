@@ -21,6 +21,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -33,6 +35,7 @@ import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -214,6 +217,58 @@ public final class TimeStopVehicleGameTests {
 			if (setting != null) setting.set(previous);
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void aMovingCartWaitsForTimeToResumeWhenItsRiderGetsOff(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 469);
+		ModConfigSpec.ConfigValue<Object> setting = vehicleSetting();
+		Object previous = useDefault(setting);
+		scene.onClose(() -> setting.set(previous));
+		for (int z = -1; z <= 2; z++) {
+			BlockPos rail = scene.blockAt(0, z);
+			scene.block(rail.below(), Blocks.REDSTONE_BLOCK.defaultBlockState());
+			scene.block(rail, Blocks.POWERED_RAIL.defaultBlockState().setValue(PoweredRailBlock.POWERED, true));
+		}
+		Vec3 at = scene.at(0, 0).add(0, 0.0625, 0);
+		var cart = scene.entity(EntityType.MINECART, at);
+		ServerPlayer caster = GameTestPlayers.addServerPlayer(helper, "CartRider", at, packet -> {});
+		int stop = caster.getId();
+		scene.onClose(() -> state(helper).removeInstance(stop));
+		scene.onClose(() -> GameTestPlayers.discardAfterFailedSetup(caster));
+		StandPower power = PowerClass.STAND.attachGet(caster);
+		StandType star = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+		helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(star)).applied(), "Fixture: no Star Platinum");
+		power.skipProgression();
+		helper.assertTrue(power.getAbility("time_stop").isAbilityUnlocked(power), "Fixture: time stop is locked");
+		helper.assertTrue(caster.startRiding(cart, true), "Fixture: could not board the cart");
+		cart.setDeltaMovement(0, 0, 0.6);
+		tick(helper, cart);
+		Vec3 stopped = cart.position();
+		Vec3 speed = cart.getDeltaMovement();
+		helper.assertTrue(Math.abs(stopped.z - at.z - 0.4) < 1.0E-6, "Fixture: the ridden cart did not reach rail speed");
+		allowTimeStopMovement(caster);
+		start(helper, stop, cart, caster.getId());
+		GameTestClientPackets.press(caster, (short) 88, power.getAbility("punch"), InputEventType.PRESS_CLICK);
+		GameTestClientPackets.release(caster, (short) 88);
+		var stand = power.getSummonedStandEntity();
+		helper.assertTrue(stand != null && stand.getCurStandAction() != null && stand.getCurStandAction().ability == power.getAbility("punch"),
+				"Fixture: no punch from the cart");
+		helper.startSequence().thenIdle(3).thenExecute(() -> {
+			helper.assertTrue(state(helper).shouldFreeze(cart) && caster.getVehicle() == cart, "Fixture: no stop with the rider aboard");
+			helper.assertTrue(cart.position().equals(stopped), "The ridden cart moved from " + stopped + " to " + cart.position());
+			caster.connection.handlePlayerInput(new ServerboundPlayerInputPacket(0, 0, false, true));
+		}).thenWaitUntil(() -> helper.assertFalse(caster.isPassenger(), "Sneaking did not get the rider off the cart"))
+				.thenExecute(() -> {
+					helper.assertTrue(state(helper).shouldFreeze(cart), "The stop ended during dismount");
+					helper.assertTrue(cart.position().equals(stopped), "Dismount moved the cart from " + stopped + " to " + cart.position());
+				}).thenIdle(1).thenExecute(() -> {
+					helper.assertTrue(cart.position().equals(stopped), "The empty cart moved to " + cart.position() + " in the stop");
+					helper.assertTrue(cart.getDeltaMovement().equals(speed), "Dismount changed the cart's waiting motion");
+					state(helper).removeInstance(stop);
+					tick(helper, cart);
+					helper.assertTrue(Math.abs(cart.getZ() - stopped.z - 0.4) < 1.0E-6, "The cart did not resume at rail speed");
+				}).thenSucceed();
 	}
 
 	private static void assertMoverOnHeldMount(GameTestHelper helper, EntityType<?> mountType) {
