@@ -16,6 +16,7 @@ import rotp.core.mrpresident.MrPresidentRoomStateOwner.RoomRecord;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import com.mojang.authlib.GameProfile;
 
@@ -28,11 +29,13 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
@@ -214,6 +217,63 @@ public final class MrPresidentRoomReuseGameTests {
 			}
 		}
 		helper.succeed();
+	}
+
+	// A world that is played alone is loaded by its host under another name; a game test server has no host of its own.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = "mr_president_room_host_renamed")
+	public static void theRoomStaysWithTheHostUnderAnotherNameAndBackAgain(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer first = scene.player(1.5D, 2.0D, 1.5D);
+		ServerPlayer second = scene.player(3.5D, 2.0D, 1.5D);
+		try (var fixture = MrPresidentRoomFixture.reserved(helper, first.getUUID(), UUID.randomUUID(), 17)) {
+			MrPresidentRoomStateOwner rooms = fixture.rooms;
+			BlockPos chest = fixture.corner.offset(5, 8, 5);
+			try {
+				pressEnterRoom(helper, first);
+				helper.assertTrue(rooms.isInRoom(scene.server, first.getUUID(), first), "Setup: the owner is not in the room");
+				UUID room = rooms.getForTurtle(first.getUUID()).roomId();
+				fixture.level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+				((Container) fixture.level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+				UUID marker = rooms.getMarker(first.getUUID());
+				UUID held = UUID.randomUUID();
+				rooms.addKidnapped(first.getUUID(), held, 100);
+				// the other name has had a room of its own, never entered
+				UUID others = rooms.getOrCreateForTurtle(second.getUUID()).roomId();
+				leaveByCommand(helper, first);
+
+				StandUniqueness.hostGoesOn(second, first.saveWithoutId(new CompoundTag()));
+				RoomRecord now = rooms.getForTurtle(second.getUUID());
+				helper.assertTrue(now.roomId().equals(room) && now.turtleUuid().equals(second.getUUID()),
+						"The room stayed with the name the host had before");
+				helper.assertTrue(now.enteredEntities().equals(List.of(second.getUUID()))
+						&& second.getUUID().equals(now.occupyingPlayer()), "The room still waits for the former name: " + now);
+				helper.assertTrue(marker != null && marker.equals(rooms.getMarker(second.getUUID()))
+						&& rooms.kidnapTicksLeft(second.getUUID(), held) == 100 && rooms.kidnapTicksLeft(first.getUUID(), held) == 0,
+						"The marker or whoever is held in the room stayed with the former name");
+				RoomRecord left = rooms.getForTurtle(first.getUUID());
+				helper.assertTrue(left != null && left.roomId().equals(others) && left.turtleUuid().equals(first.getUUID()),
+						"The new name's own room is gone");
+				assertChestInOwnRoom(helper, rooms, second, chest);
+				leaveByCommand(helper, second);
+
+				StandUniqueness.hostGoesOn(first, second.saveWithoutId(new CompoundTag()));
+				helper.assertTrue(rooms.getForTurtle(second.getUUID()).roomId().equals(others), "The names did not change places again");
+				assertChestInOwnRoom(helper, rooms, first, chest);
+			}
+			finally {
+				leaveByCommand(helper, first);
+				leaveByCommand(helper, second);
+			}
+		}
+		helper.succeed();
+	}
+
+	private static void assertChestInOwnRoom(GameTestHelper helper, MrPresidentRoomStateOwner rooms, ServerPlayer owner, BlockPos chest) {
+		pressEnterRoom(helper, owner);
+		helper.assertTrue(rooms.isInRoom(owner.server, owner.getUUID(), owner), "The host did not get into their room");
+		helper.assertTrue(rooms.findRoomByBlockPos(chest) == rooms.getForTurtle(owner.getUUID())
+				&& owner.level().getBlockEntity(chest) instanceof Container inside
+				&& inside.getItem(0).is(Items.DIAMOND) && inside.getItem(0).getCount() == 5, "The host's room is not the one with their chest");
 	}
 
 	private static void assertBackInside(GameTestHelper helper, MrPresidentRoomStateOwner rooms, ServerPlayer owner,
