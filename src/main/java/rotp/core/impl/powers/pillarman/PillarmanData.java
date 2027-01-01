@@ -521,6 +521,11 @@ public class PillarmanData extends PlayerPowerData {
 		updatePillarmanBuffs(user);
 	}
 
+	@Override
+	protected void onBodyPutBack(LivingEntity user) {
+		removeUnsavedBuffs(user);
+	}
+
 	private static PillarmanMode parseMode(String modeName) {
 		if (modeName == null || modeName.isEmpty()) {
 			return PillarmanMode.NONE;
@@ -550,13 +555,17 @@ public class PillarmanData extends PlayerPowerData {
 		if (user.level().isClientSide()) {
 			return;
 		}
+		removeUnsavedBuffs(user);
+		removeAttributeModifier(user, Attributes.MAX_HEALTH, MAX_HEALTH);
+		PassiveEffects.withdraw(this, user);
+		lastAppliedBuffStage = Integer.MIN_VALUE;
+	}
+
+	private static void removeUnsavedBuffs(LivingEntity user) {
 		removeAttributeModifier(user, Attributes.ATTACK_DAMAGE, ATTACK_DAMAGE);
 		removeAttributeModifier(user, Attributes.ATTACK_SPEED, ATTACK_SPEED);
 		removeAttributeModifier(user, Attributes.MOVEMENT_SPEED, MOVEMENT_SPEED);
 		removeAttributeModifier(user, NeoForgeMod.SWIM_SPEED, SWIMMING_SPEED);
-		removeAttributeModifier(user, Attributes.MAX_HEALTH, MAX_HEALTH);
-		PassiveEffects.withdraw(this, user);
-		lastAppliedBuffStage = Integer.MIN_VALUE;
 	}
 
 	private int getPillarmanBuffLevel() {
