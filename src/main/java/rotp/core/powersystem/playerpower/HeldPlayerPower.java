@@ -61,6 +61,7 @@ final class HeldPlayerPower extends PlayerPower {
 	@Override public void refreshMoveset() { root.refreshMoveset(); }
 	@Override public int nativeGiftLevel(NativeGift gift) { return root.nativeGiftLevel(gift); }
 	@Override public void onNewBody() { root.onNewBody(); }
+	@Override public void onBodyPutBack() { root.onBodyPutBack(); }
 
 	@Override public boolean isPausedInStoppedTime() { return root.isPausedInStoppedTime(); }
 	@Override public int getCooldownSteps() { return root.getCooldownSteps(); }
