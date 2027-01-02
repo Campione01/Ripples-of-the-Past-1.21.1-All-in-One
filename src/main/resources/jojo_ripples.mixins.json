@@ -227,6 +227,7 @@
 	"creature.TargetingConditionsBondMixin",
 	"creature.CreatureHidingPickabilityMixin",
 	"creature.EntityIsAlliedToBondMixin",
+	"creature.EntityTurningMixin",
 	"creature.MobTurningMixin",
 	"creature.MobStandRecordMixin",
 	"modcompat.MthInitBeforeLithium",
