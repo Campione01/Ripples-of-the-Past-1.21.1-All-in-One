@@ -20,7 +20,9 @@ public abstract class InventoryAbilityGuardMixin {
 
 	@Inject(method = "removeItem(II)Lnet/minecraft/world/item/ItemStack;", at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$guardRemoveByIndex(int slot, int count, CallbackInfoReturnable<ItemStack> cir) {
-		if (GuardedWrites.refusesRemoval(jojo_ripples$self(), slot, "Inventory#removeItem")) cir.setReturnValue(ItemStack.EMPTY);
+		if (count > 0 && GuardedWrites.refusesRemoval(jojo_ripples$self(), slot, "Inventory#removeItem")) {
+			cir.setReturnValue(ItemStack.EMPTY);
+		}
 	}
 
 	@Inject(method = "removeItem(Lnet/minecraft/world/item/ItemStack;)V", at = @At("HEAD"), cancellable = true)
