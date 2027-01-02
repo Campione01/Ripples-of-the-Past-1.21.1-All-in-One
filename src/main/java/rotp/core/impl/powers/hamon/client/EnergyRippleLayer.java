@@ -56,6 +56,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T>> extends RenderLayer<T, M> {
 	private static final RandomSource RANDOM = RandomSource.create();
@@ -128,6 +129,11 @@ public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T
 	// a handler holds its entity, the key, so the weak keys never let it go
 	@EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 	public static class LogoutEvents {
+		@SubscribeEvent
+		static void onLevelUnload(LevelEvent.Unload event) {
+			if (event.getLevel().isClientSide()) SPARK_HANDLERS.keySet().removeIf(entity -> entity.level() == event.getLevel());
+		}
+
 		@SubscribeEvent
 		public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
 			SPARK_HANDLERS.clear();

@@ -85,6 +85,7 @@ import net.neoforged.neoforge.event.entity.player.CanPlayerSleepEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerSetSpawnEvent;
 import net.neoforged.neoforge.event.level.SleepFinishedTimeEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public class WoodenCoffinBlock extends HorizontalDirectionalBlock {
@@ -411,6 +412,11 @@ public class WoodenCoffinBlock extends HorizontalDirectionalBlock {
 
 		// hits let through the lid as lethal before armor and the other reductions, which may leave them survivable
 		private static final Map<LivingEntity, DamageContainer> LETHAL_THROUGH_LID = new WeakHashMap<>();
+
+		@SubscribeEvent
+		static void onServerStopped(ServerStoppedEvent event) {
+			LETHAL_THROUGH_LID.keySet().removeIf(sleeper -> sleeper.getServer() == event.getServer());
+		}
 
 		// 1.16 onLivingHurtStart: a sleeper in a closed coffin takes no damage from any source, /kill and the void included
 		@SubscribeEvent(priority = EventPriority.HIGHEST)

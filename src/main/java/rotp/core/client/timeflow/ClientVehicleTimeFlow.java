@@ -16,6 +16,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.TrTimeFlowVehiclePacket;
@@ -154,6 +155,11 @@ public final class ClientVehicleTimeFlow {
 			RATES.remove(event.getEntity().getId());
 			HANDOFFS.remove(event.getEntity().getId());
 		}
+	}
+
+	@SubscribeEvent
+	static void onLevelUnload(LevelEvent.Unload event) {
+		if (level == event.getLevel()) level = null;
 	}
 
 	@SubscribeEvent

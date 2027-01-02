@@ -29,6 +29,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class StandCrySoundHandler {
@@ -74,6 +75,11 @@ public final class StandCrySoundHandler {
 				iter.remove();
 			}
 		}
+	}
+
+	@SubscribeEvent
+	static void onLevelUnload(LevelEvent.Unload event) {
+		if (event.getLevel().isClientSide()) TICKING_HANDLERS.removeIf(handler -> handler.stand.level() == event.getLevel());
 	}
 
 	// a handler holds its Stand, and one whose stop condition never comes true would keep the world left

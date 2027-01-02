@@ -9,6 +9,7 @@ import rotp.core.client.sound.resolvebgm.ResolveBgmSound;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.api.client.render.AddonPostEffect;
 import rotp.core.api.client.render.EntityMaskPostEffect;
+import rotp.core.api.client.render.OpaqueScene;
 import rotp.core.api.control.ClientFlightTransit;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.utils.FadeOut;
@@ -130,6 +131,7 @@ public class ClientTickHandler {
 		frozenRainLevel = -1f;
 		frozenThunderLevel = -1f;
 		ClientGlobals.reset();
+		OpaqueScene.beginFrame();
 		ClientTickables.tickables.clear();
 		ClientFlightTransit.reset();
 		ClientProxy.clientTrackedItems.forgetAll();
