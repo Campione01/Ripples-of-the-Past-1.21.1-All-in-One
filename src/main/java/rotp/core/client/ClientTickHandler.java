@@ -13,6 +13,7 @@ import rotp.core.api.client.render.OpaqueScene;
 import rotp.core.api.control.ClientFlightTransit;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.utils.FadeOut;
+import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.custom_effect.ClientCustomEffectSyncQueue;
 import rotp.core.init.ModStatusEffects;
@@ -137,6 +138,8 @@ public class ClientTickHandler {
 		ClientProxy.clientTrackedItems.forgetAll();
 		PowerHud.resetHamonOutOfBreath();
 		ClientArrowStandCount.forget();
+		TrSetStandEntityPacket.Handler.forgetPendingLinks();
+		PlayerClientBroadcastedSettings.forgetRemoteSettings();
 	}
 
 	private static void disconnectEntityActionSync(

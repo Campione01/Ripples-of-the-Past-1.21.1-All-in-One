@@ -35,6 +35,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
@@ -81,6 +82,12 @@ public final class CreatureTurning {
 
 	@SubscribeEvent
 	public static void endTick(ServerTickEvent.Post event) {
+		BEFORE_POST.clear();
+	}
+
+	// a turning that is played again in the last tick comes after its end
+	@SubscribeEvent
+	public static void onServerStopped(ServerStoppedEvent event) {
 		BEFORE_POST.clear();
 	}
 

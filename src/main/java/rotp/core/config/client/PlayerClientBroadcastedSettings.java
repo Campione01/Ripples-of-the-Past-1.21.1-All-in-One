@@ -241,4 +241,9 @@ public class PlayerClientBroadcastedSettings implements SynchronizablePlayerData
 	public static void putRemoteSettings(int entityId, PlayerClientBroadcastedSettings settings) {
 		REMOTE_SETTINGS.put(entityId, settings);
 	}
+
+	/** The ids are given anew in the next world. */
+	public static void forgetRemoteSettings() {
+		REMOTE_SETTINGS.clear();
+	}
 }

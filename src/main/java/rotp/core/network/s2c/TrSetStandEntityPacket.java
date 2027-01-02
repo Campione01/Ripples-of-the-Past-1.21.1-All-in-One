@@ -61,6 +61,11 @@ public record TrSetStandEntityPacket(int userId, int standEntityId) implements C
 			return payload.standEntityId > 0;
 		}
 
+		/** The ids are given anew in the next world. */
+		public static void forgetPendingLinks() {
+			PENDING_LINKS.clear();
+		}
+
 		public static void tickPendingLinks() {
 			if (PENDING_LINKS.isEmpty()) {
 				return;
