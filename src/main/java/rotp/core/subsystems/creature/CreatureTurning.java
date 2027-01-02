@@ -90,6 +90,10 @@ public final class CreatureTurning {
 	 * the handover was refused or the new body came with a Stand of its own.
 	 */
 	public static CompoundTag dataForTurnedBody(Mob body, CompoundTag data) {
+		// world generation loads creatures on threads of its own
+		if (!(body.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) {
+			return data;
+		}
 		UUID former = BEFORE_POST.get(body);
 		if (former == null || !data.hasUUID("UUID") || !former.equals(data.getUUID("UUID"))) {
 			return data;
@@ -98,14 +102,14 @@ public final class CreatureTurning {
 		CompoundTag loaded = data.copy();
 		String power = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.STAND_POWER.get()).toString();
 		loaded.getCompound(Entity.ATTACHMENTS_NBT_KEY).remove(power);
-		// The birth stamp, the Stand record and any natural draw on joining belong to this body.
+		// The birth stamp, the Stand record and any natural draw on joining belong to this body, the add-ons' (rotp_…) too.
 		CompoundTag own = body.getPersistentData();
 		CompoundTag persistent = loaded.getCompound("NeoForgeData");
 		if (persistent.contains(AppearedStands.UNMET_KEY)) {
 			persistent.putString(AppearedStands.UNMET_KEY, "");
 		}
 		for (String key : own.getAllKeys()) {
-			if (key.startsWith(JojoMod.MOD_ID + ":") || key.equals(AppearedStands.UNMET_KEY) || key.equals("rotp_mwp:processed")) {
+			if (key.startsWith(JojoMod.MOD_ID + ":") || key.startsWith("rotp_")) {
 				persistent.put(key, own.get(key).copy());
 			}
 		}
