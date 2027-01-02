@@ -263,6 +263,7 @@ public final class CreatureStands {
 
 	@SubscribeEvent
 	public static void onServerStopped(ServerStoppedEvent event) {
+		AppearedStandsData.forgetPlaces(event.getServer());
 		COMING_BACK.clear();
 		creaturesBefore = Map.of();
 		playersBefore = Map.of();
