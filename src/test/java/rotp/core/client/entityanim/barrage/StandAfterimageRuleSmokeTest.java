@@ -727,7 +727,9 @@ public final class StandAfterimageRuleSmokeTest {
 			verifyTheGuardStaysInOnePlace(row, root, guard, seconds, size, errors);
 		}
 		check(errors.isEmpty(), "Guards: " + errors.size() + "\n" + String.join("\n", errors));
-		check(brought >= 3, "Setup: no guard had to be brought into the view");
+		// the guards that lie out of it are all add-ons'
+		boolean tree = addons != null && Files.isDirectory(addons);
+		check(!tree || brought >= 3, "Setup: no guard had to be brought into the view");
 	}
 
 	private static ArmsModePlace guardsPlace(Row row, RotpAnimDefinition guard, float[] size, float pitch) {
