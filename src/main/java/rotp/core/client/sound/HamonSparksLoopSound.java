@@ -20,6 +20,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public class HamonSparksLoopSound {
@@ -95,6 +96,11 @@ public class HamonSparksLoopSound {
 	}
 
 	// the entities of the world left stay alive to the tick above, which would keep them and their world
+	@SubscribeEvent
+	static void onLevelUnload(LevelEvent.Unload event) {
+		if (event.getLevel().isClientSide()) SOUND_DELAYS.keySet().removeIf(entity -> entity.level() == event.getLevel());
+	}
+
 	@SubscribeEvent
 	public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
 		SOUND_DELAYS.clear();

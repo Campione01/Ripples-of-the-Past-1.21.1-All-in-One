@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 
 /**
  * The beings the server marked for this client's player alone (TrTargetMarksPacket: Scout's spotted foes), by network id
@@ -60,6 +61,10 @@ public final class ClientTargetMarks {
 			}
 			marked.accept(entity, mark.getValue().rgb());
 		}
+	}
+
+	static void unload(LevelAccessor level) {
+		if (markedIn == level) clear();
 	}
 
 	public static void clear() {

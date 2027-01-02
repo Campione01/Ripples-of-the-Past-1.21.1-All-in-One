@@ -30,6 +30,7 @@ import net.neoforged.neoforge.client.event.RenderNameTagEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerForms.Form;
 import rotp.core.core.JojoMod;
@@ -130,6 +131,11 @@ public final class PlayerFormRenderer {
         if (event.getLevel().isClientSide() && event.getEntity() instanceof Player player) {
             PROXIES.remove(player.getUUID());
         }
+    }
+
+    @SubscribeEvent
+    static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) PROXIES.values().removeIf(proxy -> proxy.body.level() == event.getLevel());
     }
 
     @SubscribeEvent

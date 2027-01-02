@@ -39,6 +39,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 /**
  * Server-authoritative one-way combat restrictions keyed by addon owner.
@@ -251,6 +252,12 @@ public final class ControlledEntityCombatLeases {
 				&& event.getEntity().level() instanceof ServerLevel) {
 			releaseInvolving(event.getEntity().getUUID());
 		}
+	}
+
+	@SubscribeEvent
+	static void onServerStopped(ServerStoppedEvent event) {
+		LEASES.values().stream().filter(record -> record.endpoints.subject instanceof ServerEntityEndpoint subject
+				&& subject.server == event.getServer()).toList().forEach(ControlledEntityCombatLeases::remove);
 	}
 
 	@SubscribeEvent

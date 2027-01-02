@@ -16,6 +16,7 @@ import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.controlscheme.ClientControlScheme.AbilityControlsEntry;
 import rotp.core.client.input.controlscheme.ClientControlScheme.InputsByKeyModifier;
 import rotp.core.client.input.controlscheme.VariationKey;
+import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -29,8 +30,13 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.settings.KeyModifier;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
+@EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class TemporalSuspensionClientState {
 	private static final Map<AbilityId, Snapshot> SNAPSHOTS = new HashMap<>();
 	@Nullable private static LocalPlayer owner;
@@ -55,6 +61,11 @@ public final class TemporalSuspensionClientState {
 			owner = mc.player;
 			level = mc.level;
 		}
+	}
+
+	@SubscribeEvent
+	static void onLevelUnload(LevelEvent.Unload event) {
+		if (level == event.getLevel()) clear();
 	}
 
 	public static void clear() {
