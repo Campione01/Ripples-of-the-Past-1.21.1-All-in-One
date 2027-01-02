@@ -87,6 +87,9 @@ final class GameTestBatches {
 	/** The arms' mode charges a time stop while an arm rests, some ticks after its blow. */
 	static final String TIME_STOP_ARMS_MODE = "jojo_ripples_arms_mode_time_stop";
 
+	/** A cart's rider gets off some ticks after the stop began, and the cart waits in it for some more. */
+	static final String TIME_STOP_MOVING_CART = "jojo_ripples_moving_cart_time_stop";
+
 	/** A level's tick rates act on the whole level, so the test that sets them runs alone. */
 	static final String LEVEL_TICK_RATES = "jojo_ripples_level_tick_rates";
 

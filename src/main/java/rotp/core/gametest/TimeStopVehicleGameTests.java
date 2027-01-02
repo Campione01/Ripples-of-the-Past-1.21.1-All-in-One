@@ -219,7 +219,7 @@ public final class TimeStopVehicleGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP_MOVING_CART)
 	public static void aMovingCartWaitsForTimeToResumeWhenItsRiderGetsOff(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 469);
 		ModConfigSpec.ConfigValue<Object> setting = vehicleSetting();

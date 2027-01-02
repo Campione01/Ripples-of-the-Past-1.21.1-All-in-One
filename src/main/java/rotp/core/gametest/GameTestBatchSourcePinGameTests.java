@@ -109,6 +109,8 @@ public final class GameTestBatchSourcePinGameTests {
 					GameTestBatches.TIME_STOP_NATURAL_FLORA),
 			Map.entry("ArmsModeGameTests.aTimeStopThatNeedsNoStandStartsWithAnArmOut",
 					GameTestBatches.TIME_STOP_ARMS_MODE),
+			Map.entry("TimeStopVehicleGameTests.aMovingCartWaitsForTimeToResumeWhenItsRiderGetsOff",
+					GameTestBatches.TIME_STOP_MOVING_CART),
 			Map.entry("FateLedgerGameTests.aFrozenSubjectsNodeWaitsForHisRelease",
 					GameTestBatches.HELD_TIME_STOP_FATE_LEDGER),
 			Map.entry("FateCapGameTests.aTimeStopHoldingHimKeepsTheCapPastItsEnd",
