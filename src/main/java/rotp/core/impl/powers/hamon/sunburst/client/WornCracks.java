@@ -38,14 +38,18 @@ import net.neoforged.neoforge.client.ClientHooks;
 public final class WornCracks {
 	private WornCracks() {}
 
-	/** After a piece of armour. {@code armour}: the game's own model for the slot. */
-	public static void onArmour(LivingEntity wearer, EquipmentSlot slot, HumanoidModel<?> armour, PoseStack poseStack,
+	/**
+	 * After a piece of armour.
+	 *
+	 * @param stack  what was drawn, which need not be what the wearer has on
+	 * @param armour the game's own model for the slot
+	 */
+	public static void onArmour(LivingEntity wearer, ItemStack stack, EquipmentSlot slot, HumanoidModel<?> armour, PoseStack poseStack,
 			MultiBufferSource buffers, int light) {
 		CrackSheets sheets = sheets(wearer);
 		if (sheets == null) {
 			return;
 		}
-		ItemStack stack = wearer.getItemBySlot(slot);
 		if (!(stack.getItem() instanceof ArmorItem armor) || armor.getEquipmentSlot() != slot
 				|| !(ClientHooks.getArmorModel(wearer, stack, slot, armour) instanceof HumanoidModel<?> model)) {
 			return;
