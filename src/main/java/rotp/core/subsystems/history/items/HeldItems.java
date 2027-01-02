@@ -15,6 +15,7 @@ import rotp.core.api.history.HistoryPreservation;
 import rotp.core.api.history.ItemForm;
 import rotp.core.api.history.WorldCopies;
 import rotp.core.core.JojoMod;
+import rotp.core.customobjects.entity_projectile.ClackersEntity;
 import rotp.core.mechanics.clothes.EntityClothesInventory;
 import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.image.AttachmentHistory;
@@ -111,6 +112,7 @@ final class HeldItems {
 		if (entity instanceof ItemEntity item) {
 			return item.getItem();
 		}
+		if (entity instanceof ClackersEntity clackers) return clackers.pickupStack();
 		return entity instanceof AbstractArrow arrow && arrow.pickup == AbstractArrow.Pickup.ALLOWED
 				? arrow.getPickupItemStackOrigin() : null;
 	}

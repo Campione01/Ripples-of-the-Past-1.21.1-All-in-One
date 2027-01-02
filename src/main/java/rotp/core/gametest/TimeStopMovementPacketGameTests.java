@@ -459,6 +459,11 @@ public final class TimeStopMovementPacketGameTests {
                 helper.assertTrue(boat.position().equals(anchor) && driver.player.position().equals(riderPosition)
                                 && driver.outbound.stream().anyMatch(ClientboundMoveVehiclePacket.class::isInstance),
                         "The native vehicle handler failed to hold and correct the frozen boat");
+                driver.outbound.clear();
+                driver.player.connection.handleMoveVehicle(vehicleMove(anchor));
+                helper.assertTrue(boat.position().equals(anchor)
+                                && driver.outbound.stream().noneMatch(ClientboundMoveVehiclePacket.class::isInstance),
+                        "A client that has the frozen boat in its place was corrected, and answers each correction with another move");
 
                 setting.set(TimeStopVehicles.Mode.CONTROLLED_MOUNTS);
                 helper.assertFalse(state.shouldFreeze(boat), "Fixture: the opt-in boat must be mobile");

@@ -452,6 +452,7 @@ public class JojoModConfig {
 		public final ConfigValue<Integer> vampirismCuringDuration;
 		public final ConfigValue<Boolean> standStamina;
 		public final ConfigValue<Boolean> soulAscension;
+		public final ConfigValue<Boolean> soulAscensionSkip;
 		public final ConfigValue<Boolean> saveDestroyedBlocks;
 		public final ConfigValue<Boolean> endermenBeyondTimeSpace;
 		// server-side only
@@ -459,6 +460,10 @@ public class JojoModConfig {
 		public final ConfigValue<Double> plantSpreadRate;
 		public final ConfigValue<Boolean> powerAbilityGuards;
 		public final ConfigValue<List<? extends String>> bannedStands;
+		/** Stand ids that only the players' random pool leaves out, unlike {@link #bannedStands}. */
+		public final ConfigValue<List<? extends String>> playerArrowPoolBlacklist;
+		private static final List<String> DEFAULT_PLAYER_ARROW_POOL_BLACKLIST =
+				List.of("cheaptrickaddon:cheap_trick", "survivor:survivor");
 		public final ConfigValue<List<? extends String>> standAbilityFatigueOverrides;
 		public final ConfigValue<StandUtil.StandRandomPoolFilter> standArrowMode;
 		public final ConfigValue<Integer> standXpCostInitial;
@@ -469,12 +474,11 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> mobsAvoidPlayerStands;
 		public final ConfigValue<Boolean> uniquePlayerStands;
 		public final ConfigValue<Boolean> excludeDiscStands;
-		public final ConfigValue<StandUniquenessApi.MultiplayerMode> multiplayerMode;
+		public final ConfigValue<Boolean> arrowsSkipAppearedStands;
+		private static final boolean ARROWS_SKIP_APPEARED_STANDS_BY_DEFAULT = true;
 		public final ConfigValue<StandUniquenessApi.Identity> standIdentity;
 		public final ConfigValue<Boolean> offlinePlayersHold;
 		public final ConfigValue<Integer> offlineHoldExpiryDays;
-		public final ConfigValue<Boolean> reservationsCountAsHeld;
-		public final ConfigValue<StandUniquenessApi.MobRuleScope> mobRuleScope;
 		public final ConfigValue<StandUniquenessApi.FixedStandMobPolicy> fixedStandMobsWhenBlocked;
 		public final ConfigValue<Boolean> revealHolderToPlayers;
 		public final ConfigValue<Boolean> operatorOverride;
@@ -574,6 +578,14 @@ public class JojoModConfig {
 			// the settings screen shows the game's Stands as tick boxes, each with its head, instead of ids to type
 			rotp.core.config.editor.ConfigChoices.register(bannedStandsSpec, rotp.core.config.editor.ConfigChoices.stands());
 			bannedStands = ConfigValue.fromSpec(bannedStandsSpec, List.<String>of());
+			ModConfigSpec.ConfigValue<List<? extends String>> playerArrowPoolBlacklistSpec =
+					builder.comment("Stands a player never gets from a Stand Arrow or a random roll, in the format of bannedStands.",
+							"Discs, the Creative tab and the Stands of creatures are not affected.")
+					.translation("jojo.config.playerArrowPoolBlacklist")
+					.defineListAllowEmpty("playerArrowPoolBlacklist", DEFAULT_PLAYER_ARROW_POOL_BLACKLIST,
+							() -> JojoMod.MOD_ID + ":star_platinum", JojoModConfig::isStandIdString);
+			rotp.core.config.editor.ConfigChoices.register(playerArrowPoolBlacklistSpec, rotp.core.config.editor.ConfigChoices.stands());
+			playerArrowPoolBlacklist = ConfigValue.fromSpec(playerArrowPoolBlacklistSpec, DEFAULT_PLAYER_ARROW_POOL_BLACKLIST);
 
 			// 1.16 Arrow section; server-side only
 			standXpCostInitial = ConfigValue.fromSpec(
@@ -605,25 +617,22 @@ public class JojoModConfig {
 					builder.comment("Keep Stands stored on discs out of player and creature awakening pools.")
 					.translation("jojo.config.excludeDiscStands")
 					.define("excludeDiscStands", true), true);
+			arrowsSkipAppearedStands = ConfigValue.fromSpec(
+					builder.comment("Keep Stands that have appeared by nature (the list appearedStands of the world) out of what a Stand Arrow draws,",
+							"for players and creatures. Those erased for good are out of it in any case.")
+					.translation("jojo.config.arrowsSkipAppearedStands")
+					.define("arrowsSkipAppearedStands", ARROWS_SKIP_APPEARED_STANDS_BY_DEFAULT), ARROWS_SKIP_APPEARED_STANDS_BY_DEFAULT);
 			mobsAvoidPlayerStands = ConfigValue.fromSpec(
-					builder.comment("Rule 1, in single player and multiplayer: Stand Arrows and Stand-bearing mobs never give a mob",
-							"a Stand a player holds. A Stand a mob holds never keeps it from a player.")
+					builder.comment("Creatures hold their Stands as players do: no creature gets a Stand a player or another creature holds,",
+							"and no player gets one a creature holds. A creature no player has met yet gives its Stand up instead.")
 					.translation("jojo.config.mobsAvoidPlayerStands")
 					.define("mobsAvoidPlayerStands", true), true);
 			uniquePlayerStands = ConfigValue.fromSpec(
-					builder.comment("Rule 2, in multiplayer: no two players hold the same Stand, by any means.",
+					builder.comment("No two players hold the same Stand, by any means.",
 							"Players who already share a Stand keep it until one of them changes; forms and evolutions of a",
 							"player's own Stand are never refused.")
 					.translation("jojo.config.uniquePlayerStands")
 					.define("uniquePlayerStands", true), true);
-			multiplayerMode = ConfigValue.fromSpec(
-					builder.comment("When rule 2 applies.",
-							"AUTO - on a dedicated server, and in a world open to LAN while it is open",
-							"ALWAYS - also in single player",
-							"NEVER - never")
-					.translation("jojo.config.multiplayerMode")
-					.defineEnum("multiplayerMode", StandUniquenessApi.MultiplayerMode.AUTO),
-					StandUniquenessApi.MultiplayerMode.AUTO);
 			standIdentity = ConfigValue.fromSpec(
 					builder.comment("What one Stand is.",
 							"FAMILY - a Stand with its forms, acts and evolution line, as the data's stand_families say",
@@ -640,25 +649,11 @@ public class JojoModConfig {
 					builder.comment("Days offline after which a player's Stand no longer counts as held. 0: never.")
 					.translation("jojo.config.offlineHoldExpiryDays")
 					.defineInRange("offlineHoldExpiryDays", 0, 0, 36500), 0);
-			reservationsCountAsHeld = ConfigValue.fromSpec(
-					builder.comment("Whether a Stand a player gave up for a time still counts as his: the original during a",
-							"Temporary Stand Disc loan, the Stand Boy II Man took.")
-					.translation("jojo.config.reservationsCountAsHeld")
-					.define("reservationsCountAsHeld", true), true);
-			mobRuleScope = ConfigValue.fromSpec(
-					builder.comment("Where rule 1 applies.",
-							"ARROW_AND_SPAWN - Stand Arrows and every spawn of a Stand-bearing mob",
-							"WITH_RANDOM_COMMANDS - also commands that give a mob a random Stand",
-							"ALL_RANDOM - also Stand abilities that give a mob a random Stand")
-					.translation("jojo.config.mobRuleScope")
-					.defineEnum("mobRuleScope", StandUniquenessApi.MobRuleScope.WITH_RANDOM_COMMANDS),
-					StandUniquenessApi.MobRuleScope.WITH_RANDOM_COMMANDS);
 			fixedStandMobsWhenBlocked = ConfigValue.fromSpec(
-					builder.comment("A mob whose Stand is fixed (the kid with Boy II Man, the turtle with Mr. President) while a",
-							"player holds that Stand.",
+					builder.comment("A mob whose Stand is fixed (the kid with Boy II Man, the turtle with Mr. President) while",
+							"somebody else holds that Stand.",
 							"SKIP - no such mob is made and the Stand is not given",
-							"NO_STAND - the mob comes without its Stand",
-							"EXEMPT - rule 1 does not apply to them")
+							"NO_STAND - the mob comes without its Stand")
 					.translation("jojo.config.fixedStandMobsWhenBlocked")
 					.defineEnum("fixedStandMobsWhenBlocked", StandUniquenessApi.FixedStandMobPolicy.SKIP),
 					StandUniquenessApi.FixedStandMobPolicy.SKIP);
@@ -672,7 +667,7 @@ public class JojoModConfig {
 					.translation("jojo.config.operatorOverride")
 					.define("operatorOverride", false), false);
 			refundArrowLevelsOnRefusal = ConfigValue.fromSpec(
-					builder.comment("Whether a Stand Arrow whose Stand another player took during the virus, with no other one",
+					builder.comment("Whether a Stand Arrow whose Stand somebody else got during the virus, with no other one",
 							"left to give, returns the experience levels it took.")
 					.translation("jojo.config.refundArrowLevelsOnRefusal")
 					.define("refundArrowLevelsOnRefusal", true), true);
@@ -884,6 +879,9 @@ public class JojoModConfig {
 			soulAscension = ConfigValue.fromSpec(
 					builder.translation("jojo.config.soulAscension")
 					.define("soulAscension", true), true);
+			soulAscensionSkip = ConfigValue.fromSpec(
+					builder.translation("jojo.config.soulAscensionSkip")
+					.define("soulAscensionSkip", true), true);
 			// server-side only: the fatigue of the no-cooldown mode is the server's
 			standAbilityFatigueOverrides = ConfigValue.fromSpec(
 					builder.comment("Hand-set fatigue of Stand abilities in a player's no-cooldown mode, by Stand id and ability name.",
@@ -1017,12 +1015,14 @@ public class JojoModConfig {
 			vampirismCuringDuration = ConfigValue.synced(48000);
 			standStamina = ConfigValue.synced(true);
 			soulAscension = ConfigValue.synced(true);
+			soulAscensionSkip = ConfigValue.synced(true);
 			saveDestroyedBlocks = ConfigValue.synced(false);
 			endermenBeyondTimeSpace = ConfigValue.synced(true);
 			plantSpread = ConfigValue.synced(true);
 			plantSpreadRate = ConfigValue.synced(1.0D);
 			powerAbilityGuards = ConfigValue.synced(true);
 			bannedStands = ConfigValue.synced(List.<String>of());
+			playerArrowPoolBlacklist = ConfigValue.synced(DEFAULT_PLAYER_ARROW_POOL_BLACKLIST);
 			standAbilityFatigueOverrides = ConfigValue.synced(AbilityFatigueOverrides.DEFAULTS);
 			standArrowMode = ConfigValue.synced(StandUtil.StandRandomPoolFilter.NONE);
 			standXpCostInitial = ConfigValue.synced(30);
@@ -1032,12 +1032,10 @@ public class JojoModConfig {
 			mobsAvoidPlayerStands = ConfigValue.synced(true);
 			uniquePlayerStands = ConfigValue.synced(true);
 			excludeDiscStands = ConfigValue.synced(true);
-			multiplayerMode = ConfigValue.synced(StandUniquenessApi.MultiplayerMode.AUTO);
+			arrowsSkipAppearedStands = ConfigValue.synced(ARROWS_SKIP_APPEARED_STANDS_BY_DEFAULT);
 			standIdentity = ConfigValue.synced(StandUniquenessApi.Identity.FAMILY);
 			offlinePlayersHold = ConfigValue.synced(true);
 			offlineHoldExpiryDays = ConfigValue.synced(0);
-			reservationsCountAsHeld = ConfigValue.synced(true);
-			mobRuleScope = ConfigValue.synced(StandUniquenessApi.MobRuleScope.WITH_RANDOM_COMMANDS);
 			fixedStandMobsWhenBlocked = ConfigValue.synced(StandUniquenessApi.FixedStandMobPolicy.SKIP);
 			revealHolderToPlayers = ConfigValue.synced(false);
 			operatorOverride = ConfigValue.synced(false);
@@ -1076,8 +1074,17 @@ public class JojoModConfig {
 		}
 
 		public List<String> bannedStandIds() {
+			return standIds(bannedStands);
+		}
+
+		/** Whether a player's Stand Arrow and random rolls leave this Stand out; false for null. */
+		public boolean isOnPlayerArrowPoolBlacklist(@Nullable ResourceLocation standId) {
+			return standId != null && standIds(playerArrowPoolBlacklist).contains(standId.toString());
+		}
+
+		private static List<String> standIds(ConfigValue<List<? extends String>> list) {
 			List<String> ids = new ArrayList<>();
-			for (String entry : bannedStands.get()) {
+			for (String entry : list.get()) {
 				ResourceLocation id = normalizeStandId(entry);
 				if (id != null) {
 					ids.add(id.toString());
@@ -1123,9 +1130,11 @@ public class JojoModConfig {
 			vampirismCuringDuration.set(values.vampirismCuringDuration);
 			standStamina.set(values.standStamina);
 			soulAscension.set(values.soulAscension);
+			soulAscensionSkip.set(values.soulAscensionSkip);
 			saveDestroyedBlocks.set(values.saveDestroyedBlocks);
 			endermenBeyondTimeSpace.set(values.endermenBeyondTimeSpace);
 			bannedStands.set(values.bannedStands);
+			playerArrowPoolBlacklist.set(values.playerArrowPoolBlacklist);
 			standArrowMode.set(values.standArrowMode);
 			arrowDurability.set(values.arrowDurability);
 			arrowDurabilityBeetle.set(values.arrowDurabilityBeetle);
@@ -1169,9 +1178,11 @@ public class JojoModConfig {
 			vampirismCuringDuration.clearCache();
 			standStamina.clearCache();
 			soulAscension.clearCache();
+			soulAscensionSkip.clearCache();
 			saveDestroyedBlocks.clearCache();
 			endermenBeyondTimeSpace.clearCache();
 			bannedStands.clearCache();
+			playerArrowPoolBlacklist.clearCache();
 			standArrowMode.clearCache();
 			arrowDurability.clearCache();
 			arrowDurabilityBeetle.clearCache();
@@ -1217,11 +1228,14 @@ public class JojoModConfig {
 			private final int vampirismCuringDuration;
 			private final boolean standStamina;
 			private final boolean soulAscension;
+			private final boolean soulAscensionSkip;
 			private final boolean saveDestroyedBlocks;
 			private final boolean endermenBeyondTimeSpace;
 			private static final int MAX_SYNCED_STAND_IDS = 1024;
 			private static final int MAX_STAND_ID_LENGTH = 256;
 			private final List<String> bannedStands;
+			// the arrow tooltip counts the Stands of the pool
+			private final List<String> playerArrowPoolBlacklist;
 			// the arrow tooltip names the pool mode on multiplayer
 			private final StandUtil.StandRandomPoolFilter standArrowMode;
 			private final int arrowDurability;
@@ -1267,13 +1281,11 @@ public class JojoModConfig {
 				this.vampirismCuringDuration = config.vampirismCuringDuration.get();
 				this.standStamina = config.standStamina.get();
 				this.soulAscension = config.soulAscension.get();
+				this.soulAscensionSkip = config.soulAscensionSkip.get();
 				this.saveDestroyedBlocks = config.saveDestroyedBlocks.get();
 				this.endermenBeyondTimeSpace = config.endermenBeyondTimeSpace.get();
-				this.bannedStands = config.bannedStandIds().stream()
-						.filter(id -> id.length() <= MAX_STAND_ID_LENGTH)
-						.distinct()
-						.limit(MAX_SYNCED_STAND_IDS)
-						.toList();
+				this.bannedStands = sentStandIds(config.bannedStands);
+				this.playerArrowPoolBlacklist = sentStandIds(config.playerArrowPoolBlacklist);
 				this.standArrowMode = config.standArrowMode.get();
 				this.arrowDurability = Math.max(1, config.arrowDurability.get());
 				this.arrowDurabilityBeetle = Math.max(1, config.arrowDurabilityBeetle.get());
@@ -1331,13 +1343,8 @@ public class JojoModConfig {
 				this.bloodDrainMultiplier = readDoubleList(buf, defaultBloodDrainMultiplier(), false);
 				this.bloodTickDown = readDoubleList(buf, defaultBloodTickDown(), false);
 				this.vampirismCuringDuration = Math.max(1, buf.readVarInt());
-				int bannedCount = NetworkPayloadValidation.requireCollectionSize(
-						buf.readVarInt(), MAX_SYNCED_STAND_IDS, "banned Stand");
-				List<String> banned = new ArrayList<>(bannedCount);
-				for (int i = 0; i < bannedCount; i++) {
-					banned.add(buf.readUtf(MAX_STAND_ID_LENGTH));
-				}
-				this.bannedStands = List.copyOf(banned);
+				this.bannedStands = readStandIds(buf, "banned Stand");
+				this.playerArrowPoolBlacklist = readStandIds(buf, "blacklisted Stand");
 				StandUtil.StandRandomPoolFilter[] poolFilters = StandUtil.StandRandomPoolFilter.values();
 				this.standArrowMode = poolFilters[Mth.clamp(buf.readVarInt(), 0, poolFilters.length - 1)];
 				this.arrowDurability = Math.max(1, buf.readVarInt());
@@ -1345,6 +1352,7 @@ public class JojoModConfig {
 				this.standBodyThroughBlocks = buf.readBoolean();
 				this.strictMeleeStandDistance = buf.readBoolean();
 				this.limitMeleeStandReach = buf.readBoolean();
+				this.soulAscensionSkip = buf.readBoolean();
 				standBodyScale = BodyScale.read(buf);
 			}
 
@@ -1394,19 +1402,41 @@ public class JojoModConfig {
 				writeDoubleList(buf, bloodDrainMultiplier);
 				writeDoubleList(buf, bloodTickDown);
 				buf.writeVarInt(vampirismCuringDuration);
-				NetworkPayloadValidation.requireOutboundCollectionSize(
-						bannedStands.size(), MAX_SYNCED_STAND_IDS, "banned Stand");
-				buf.writeVarInt(bannedStands.size());
-				for (String id : bannedStands) {
-					buf.writeUtf(id, MAX_STAND_ID_LENGTH);
-				}
+				writeStandIds(buf, bannedStands, "banned Stand");
+				writeStandIds(buf, playerArrowPoolBlacklist, "blacklisted Stand");
 				buf.writeVarInt(standArrowMode.ordinal());
 				buf.writeVarInt(arrowDurability);
 				buf.writeVarInt(arrowDurabilityBeetle);
 				buf.writeBoolean(standBodyThroughBlocks);
 				buf.writeBoolean(strictMeleeStandDistance);
 				buf.writeBoolean(limitMeleeStandReach);
+				buf.writeBoolean(soulAscensionSkip);
 				standBodyScale.write(buf);
+			}
+
+			private static List<String> sentStandIds(ConfigValue<List<? extends String>> list) {
+				return standIds(list).stream()
+						.filter(id -> id.length() <= MAX_STAND_ID_LENGTH)
+						.distinct()
+						.limit(MAX_SYNCED_STAND_IDS)
+						.toList();
+			}
+
+			private static List<String> readStandIds(RegistryFriendlyByteBuf buf, String what) {
+				int count = NetworkPayloadValidation.requireCollectionSize(buf.readVarInt(), MAX_SYNCED_STAND_IDS, what);
+				List<String> ids = new ArrayList<>(count);
+				for (int i = 0; i < count; i++) {
+					ids.add(buf.readUtf(MAX_STAND_ID_LENGTH));
+				}
+				return List.copyOf(ids);
+			}
+
+			private static void writeStandIds(RegistryFriendlyByteBuf buf, List<String> ids, String what) {
+				NetworkPayloadValidation.requireOutboundCollectionSize(ids.size(), MAX_SYNCED_STAND_IDS, what);
+				buf.writeVarInt(ids.size());
+				for (String id : ids) {
+					buf.writeUtf(id, MAX_STAND_ID_LENGTH);
+				}
 			}
 
 			private static List<Double> readDoubleList(RegistryFriendlyByteBuf buf, List<Double> defaults,

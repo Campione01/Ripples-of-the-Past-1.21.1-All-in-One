@@ -8,6 +8,7 @@ import java.util.function.Function;
 import rotp.core.JojoModConfig;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter;
+import rotp.core.subsystems.uniqueness.CreatureStands;
 import rotp.core.subsystems.uniqueness.StandFamilies;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
@@ -18,26 +19,18 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
- * The Stand uniqueness rules for add-ons (RotpAddonApi.FEATURE_STAND_UNIQUENESS_V1).
- * <ul>
- * <li>Rule 1, single player and multiplayer: a mob's random or arrow-given Stand is never one a player holds. A mob's Stand
- * never keeps a player from a Stand.</li>
- * <li>Rule 2, on a dedicated server or a world open to LAN: no two players hold the same Stand. The core enforces it at
- * every Stand change of a player (the mutation veto {@code jojo_ripples:stand_uniqueness}, then a last check inside the
- * power); an add-on asks first so that it spends nothing and says why.</li>
- * </ul>
- * One Stand is one family: data/&lt;namespace&gt;/stand_families/&lt;name&gt;.json, {"members": [Stand ids]}, merged
+ * The Stand uniqueness rules for add-ons (RotpAddonApi.FEATURE_STAND_UNIQUENESS_V1): no two users of one Stand at the same
+ * time, by any means, be they players or creatures. The core enforces it at every Stand change (the mutation veto
+ * {@code jojo_ripples:stand_uniqueness}, then a last check inside the power) and when a creature comes into the world with a
+ * Stand; an add-on asks first so that it spends nothing and says why.
+ *
+ * <p>One Stand is one family: data/&lt;namespace&gt;/stand_families/&lt;name&gt;.json, {"members": [Stand ids]}, merged
  * across packs like a tag ("replace": true starts over, "unique": false exempts the members). Players count online and
- * offline; fake players never count. A Stand a player has given up for a time stays his while it is reserved.
+ * offline; fake players never count. A Stand a player has given up for a time stays his while it is reserved. Creatures
+ * count in unloaded chunks too, copies, likenesses ({@link ShowsAnothersStand}) and simulations never; one that nobody has
+ * met yet ({@link AppearedStands#isUnmet}) loses its Stand to whoever gets it.</p>
  */
 public final class StandUniquenessApi {
-	public enum MultiplayerMode {
-		/** A dedicated server, or an integrated one while it is open to LAN. */
-		AUTO,
-		ALWAYS,
-		NEVER
-	}
-
 	public enum Identity {
 		/** One Stand per family (forms, acts, evolutions). */
 		FAMILY,
@@ -45,22 +38,16 @@ public final class StandUniquenessApi {
 		STAND_ID
 	}
 
-	/** Where rule 1 applies. Arrows and spawns always; random mob commands and Stand abilities by the setting. */
-	public enum MobRuleScope {
-		ARROW_AND_SPAWN,
-		WITH_RANDOM_COMMANDS,
-		ALL_RANDOM
-	}
-
-	/** A mob whose Stand is fixed (Boy II Man's kid, Coco Jumbo's Mr. President) when a player holds that Stand. */
+	/** A mob whose Stand is fixed (Boy II Man's kid, Coco Jumbo's Mr. President) when somebody else holds that Stand. */
 	public enum FixedStandMobPolicy {
 		/** No conversion into such a mob and no grant. */
 		SKIP,
 		/** The mob comes, without its Stand. */
-		NO_STAND,
-		/** Rule 1 does not apply to it. */
-		EXEMPT
+		NO_STAND
 	}
+
+	/** For an entity's class: its Stand is somebody else's, shown on it (a decoy). It is no second user and keeps it from nobody. */
+	public interface ShowsAnothersStand {}
 
 	/** What gives a mob its Stand. */
 	public enum MobStandSource {
@@ -68,6 +55,7 @@ public final class StandUniquenessApi {
 		SPAWN,
 		RANDOM_COMMAND,
 		STAND_ABILITY,
+		/** Never refused: a copy is no second user. */
 		LIFEFORM_COPY
 	}
 
@@ -76,10 +64,6 @@ public final class StandUniquenessApi {
 	}
 
 	private StandUniquenessApi() {}
-
-	public static boolean isMultiplayer(MinecraftServer server) {
-		return StandUniqueness.isMultiplayer(server);
-	}
 
 	/** The identity uniqueness compares: the Stand's family, or the id itself with standIdentity STAND_ID. */
 	public static ResourceLocation identityOf(ResourceLocation standId) {
@@ -96,17 +80,51 @@ public final class StandUniquenessApi {
 				&& ServerDuplicateCounter.StandHolders.get(server).getOnDisc(standId) > 0;
 	}
 
-	/** Rule 2: whether this player may get this Stand now. True for a Stand of his own family, an evolution or a form. */
+	/** Whether this player may get this Stand now. True for a Stand of his own family, an evolution or a form. */
 	public static boolean canPlayerGain(ServerPlayer player, ResourceLocation standId) {
 		return StandUniqueness.canPlayerGain(player, standId);
 	}
 
-	/** The refusal to show the player when rule 2 keeps the Stand from him; empty when he may get it. */
+	/**
+	 * Whether this player or creature, whatever Stand it has now, may get this one: nobody else has it, or it is of its own
+	 * family. Server thread. True for whoever the rules do not count (a fake player, a copy).
+	 */
+	public static boolean canGain(LivingEntity user, ResourceLocation standId) {
+		return StandUniqueness.blockingHolder(user, standId) == null;
+	}
+
+	/**
+	 * For a Stand that can be in the world without being in anybody's power (on somebody's back, loose): while it is, nobody
+	 * else gets it, whatever the settings say and also when its family is exempt. Called once a Stand while the mod is made.
+	 *
+	 * @param holder asked on the server thread: the UUID of whoever has the Stand, or of the Stand's own body while it is with
+	 *               nobody; null while it is not in the world
+	 * @throws IllegalStateException if somebody has told that of this Stand already
+	 */
+	public static void registerOutsideHolder(ResourceLocation standId, Function<MinecraftServer, UUID> holder) {
+		StandUniqueness.registerOutsideHolder(standId, holder);
+	}
+
+	/**
+	 * For a rewind of one's own: called right before a player or creature gets the state of another moment. At the end of the
+	 * tick the rules know what Stand they have again, and whoever has got one so that somebody else has by now, who was not
+	 * told of here, goes without it. Whom the core puts back (WorldHistory, WorldCopies, EntityStateRestore) it tells itself.
+	 */
+	public static void comesBack(LivingEntity being) {
+		CreatureStands.comesBack(being);
+	}
+
+	/** Whether a creature's Stand is kept from others, and theirs from it: the server's setting. */
+	public static boolean creaturesCount() {
+		return CreatureStands.count();
+	}
+
+	/** The refusal to show the player when somebody else has the Stand; empty when he may get it. */
 	public static Optional<Component> refusal(ServerPlayer player, ResourceLocation standId) {
 		return StandUniqueness.refusal(player, standId);
 	}
 
-	/** Rule 2 for an exact destination form, even when the player already holds its family. */
+	/** As {@link #refusal} for an exact destination form, even when the player already holds its family. */
 	public static Optional<Component> exactStandRefusal(ServerPlayer player, ResourceLocation standId) {
 		return StandUniqueness.exactStandRefusal(player, standId);
 	}
@@ -119,16 +137,12 @@ public final class StandUniquenessApi {
 		return filterForPlayer(player, pool, StandType::getId);
 	}
 
-	/** Rule 1: whether a mob may get this Stand from this source. */
+	/** Whether a mob that has no Stand may get this one from this source; for one that has, see {@link #canGain}. */
 	public static boolean canMobGain(MinecraftServer server, ResourceLocation standId, MobStandSource source) {
 		return StandUniqueness.canMobGain(server, standId, source);
 	}
 
-	/** Rule 1 for a mob whose Stand is fixed, after fixedStandMobsWhenBlocked. */
-	public static boolean canFixedStandMobGain(MinecraftServer server, ResourceLocation standId, MobStandSource source) {
-		return StandUniqueness.canFixedStandMobGain(server, standId, source);
-	}
-
+	/** What becomes of a mob whose fixed Stand {@link #canMobGain} refuses. */
 	public static FixedStandMobPolicy fixedStandMobPolicy() {
 		return StandUniqueness.fixedStandMobPolicy();
 	}
@@ -166,7 +180,7 @@ public final class StandUniquenessApi {
 		return StandUniqueness.resyncFromPlayerData(server);
 	}
 
-	/** Whether another player holds the Stand: a counted holder rule 1 keeps mobs from. */
+	/** Whether a counted player, online or offline, holds the Stand. */
 	public static boolean isHeldByAPlayer(MinecraftServer server, ResourceLocation standId) {
 		return StandUniqueness.otherHolder(server, standId, null) != null;
 	}

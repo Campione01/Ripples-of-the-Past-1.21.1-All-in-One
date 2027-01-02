@@ -8,9 +8,11 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.history.BodyTraces;
 import rotp.core.subsystems.timestop.TimeStopRedstoneHold;
 
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -54,7 +56,10 @@ public final class AttachmentRestore {
 		return changed;
 	}
 
-	/** Removes the saved attachments the holder has now and the target does not name. */
+	/**
+	 * Removes the saved attachments the holder has now and the target does not name; what one of them put on a living body
+	 * goes first ({@link BodyTraces}).
+	 */
 	public static boolean removeAbsent(IAttachmentHolder holder, @Nullable CompoundTag now, @Nullable CompoundTag target) {
 		return removeAbsent(holder, now, target, id -> false);
 	}
@@ -69,6 +74,9 @@ public final class AttachmentRestore {
 			if ((target == null || !target.contains(id)) && !skip.test(id)) {
 				AttachmentType<?> type = typeOf(id);
 				if (type != null) {
+					if (holder instanceof LivingEntity body && body.getExistingDataOrNull(type) instanceof BodyTraces traces) {
+						traces.onBodyPutBack(body);
+					}
 					holder.removeData(type);
 					changed = true;
 				}

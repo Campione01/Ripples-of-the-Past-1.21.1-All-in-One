@@ -27,8 +27,10 @@ import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModSpecialActions;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
@@ -44,15 +46,16 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandIdleSway;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_useitem.VanillaItemUseAsAction;
+import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.entity.HamonMasterEntity;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.pillarman.PillarmanPowerType;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility.StandEntityBarrage;
 import rotp.core.impl.stands._entitybase.StandEntityGrabAbility.StandEntityGrab;
+import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility.StandEntityHeavyPunch;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility.StandEntityPunch;
 
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -60,7 +63,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.TickRateManager;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
@@ -104,13 +106,11 @@ public class PreFrameEntityAnimCalc {
 	private static final ActionAnimIdentifier GENERIC_BARRAGE_ANIM = ActionAnimIdentifier.getOrCreate("barrage", false);
 	private static final AnimFramePose RECOVERY_IDLE_POSE = new AnimFramePose();
 	private static final Vector3f RECOVERY_IDLE_TARGET = new Vector3f();
+	private static final AnimFramePose BARRAGE_REST_POSE = new AnimFramePose();
 	private static final AnimFramePose CUT_WINDUP_POSE = new AnimFramePose();
 	private static final Vector3f CUT_WINDUP_TARGET = new Vector3f();
 
 	public static void onBeforeEntitiesRender(ClientLevel level) {
-		Minecraft mc = Minecraft.getInstance();
-		DeltaTracker deltaTracker = mc.getTimer();
-		TickRateManager tickRateManager = level.tickRateManager();
 		UserBipedPoses.beforeEntities();
 		AfterimageWeapons.beginFrame();
 		for (Entity entity : level.entitiesForRendering()) {
@@ -118,7 +118,7 @@ public class PreFrameEntityAnimCalc {
 			if (HitStop.holds(entity.getId())) {
 				continue;
 			}
-			float partialTick = deltaTracker.getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity));
+			float partialTick = ClientUtil.partialTick(entity);
 			@Nullable AnimFramePose pose = null;
 			if (entity instanceof LivingEntity living) {
 				pose = getLivingPose(living, partialTick, true);
@@ -300,8 +300,11 @@ public class PreFrameEntityAnimCalc {
 					// OFFPOSES: a user's JoJo pose may name the summon clip its Stand appears with
 					int summonVariant = ClientJojoPoseLoader.standSummonVariant(stand).orElse(stand.getSummonPoseRandomByte());
 					ActionAnimIdentifier summonId = ActionAnimIdentifier.getOrCreate(SUMMON_ANIM.name(), summonVariant, false);
-					RotpAnimDefinition summonAnim = weaponClips != null ? weaponClips.variant(summonId, null, hasClip -> null) : null;
-					if (summonAnim == null && standSkin != null) {
+					// 1.16 StandEntity.getCurPose: a Stand that came as arms alone never takes its summon pose
+					boolean posesAsSummoned = !stand.wasSummonedAsArms();
+					RotpAnimDefinition summonAnim = posesAsSummoned && weaponClips != null
+							? weaponClips.variant(summonId, null, hasClip -> null) : null;
+					if (summonAnim == null && posesAsSummoned && standSkin != null) {
 						summonAnim = standSkin.getStandAnimation(anims -> anims.getSummonAnim(SUMMON_ANIM.name(), summonVariant));
 					}
 					if (summonAnim != null && standTicks <= summonAnim.lengthInSeconds * 20) {
@@ -356,6 +359,19 @@ public class PreFrameEntityAnimCalc {
 					stand.endPerformPose();
 					timeSeconds = anim.instructionTimelines.phases == null ? 0 : anim.lengthInSeconds;
 				}
+				@Nullable ArmsModePose armsModePose = stand != null && stand.isArmsOfMode() && stand.clientStuff != null
+						? stand.clientStuff.armsModePose : null;
+				boolean blowOfArms = armsModePose != null && (action instanceof StandEntityPunch || action instanceof StandEntityHeavyPunch);
+				if (blowOfArms && !Float.isNaN(anim.blowSeconds()) && timeSeconds > anim.blowSeconds()) {
+					timeSeconds = anim.blowSeconds();
+					animVariables.recoveryIdleBlend = 0;
+				}
+				float clipSeconds = timeSeconds;
+				boolean barrageOfArms = armsModePose != null && action instanceof StandEntityBarrage;
+				if (barrageOfArms && action.getPhase() == ActionPhase.RECOVERY) {
+					timeSeconds = anim.furthestOutSeconds();
+					animVariables.recoveryIdleBlend = 0;
+				}
 				float tailElapsed = rebuffTail != null ? rebuffTail.elapsedTicks(living.tickCount, rebuffPartialTick) : 0;
 				if (rebuffTail != null) {
 					// 1.16 advances the old clip throughout its OUTCUBIC stop fade.
@@ -372,6 +388,12 @@ public class PreFrameEntityAnimCalc {
 				if (windupPose != null && animVariables.cutWindupShare > 0) {
 					// before the frame's own pose: each pose leaves the clip's queries evaluated at its time
 					cutWindupFirst = cutWindupFirst(anim, molangVariables, windupPose, animVariables.cutWindupStart, headLookLimit);
+				}
+				if (barrageOfArms && newFrame) {
+					// it can end at any stroke, its arms drawn back too; before the frame's own pose, as above
+					AnimFramePose rest = anim.calcAnimPose(molangVariables, null, anim.furthestOutSeconds(), 1, BARRAGE_REST_POSE, RECOVERY_IDLE_TARGET);
+					keepOnlyTheTrunksTurn(rest);
+					armsModePose.keep(rest, ArmsModePose.Move.BARRAGE, anim, true, null);
 				}
 				pose = anim.calcAnimPose(molangVariables, windupPose, timeSeconds, 1);
 				pose.movesHeldItem = stand != null && VanillaItemUseAsAction.movesHeldItem(animVariables.animId);
@@ -423,11 +445,15 @@ public class PreFrameEntityAnimCalc {
 						&& AnimationSet.copiesUserPoseInArmsOnly(animVariables.animId.name())
 						&& copyUserBipedPose(stand, pose);
 				if (stand != null && stand.isArmsOnlyMode()) {
-					for (String trunkBone : ArmsOnlyTrunk.BONES) {
-						AnimFramePose.ModelPartFrame trunk = pose.getIfPresent(trunkBone);
-						if (trunk != null) {
-							ArmsOnlyTrunk.keepOnlyTheTurn(trunk.positionOffset, trunk.rotationOffset);
-						}
+					keepOnlyTheTrunksTurn(pose);
+				}
+				if (armsModePose != null && !userPoseCopied) {
+					if (action == null || action.ability == ModSpecialActions.STAND_UNSUMMON.get()) {
+						armsModePose.show(pose, action != null, stand.getArmsExtent(partialTick));
+					}
+					else if (newFrame && !barrageOfArms) {
+						armsModePose.keep(pose, JojoModUtil.isStandGuardAbility(action.ability) ? ArmsModePose.Move.GUARD : ArmsModePose.Move.OTHER,
+								anim, action.getPhase() == ActionPhase.PERFORM || action.getPhase() == ActionPhase.RECOVERY, blowOfArms ? anim.strikingArm() : null);
 					}
 				}
 				((AnimatedEntity) living).jojo_ripples$setModelPose(AnimatedEntity.PoseType.UNMODIFIED, pose);
@@ -435,7 +461,7 @@ public class PreFrameEntityAnimCalc {
 				if (newFrame) {
 					BarrageSwings barrageSwings = getBarrageSwings(living);
 					if (barrageSwings != null) {
-						barrageSwings.frameStandBarrage(Minecraft.getInstance(), anim, timeSeconds, living, living.tickCount + partialTick,
+						barrageSwings.frameStandBarrage(Minecraft.getInstance(), anim, barrageOfArms ? clipSeconds : timeSeconds, living, living.tickCount + partialTick,
 								stand != null && action instanceof StandEntityBarrage);
 					}
 					swingsFramed = true;
@@ -472,6 +498,15 @@ public class PreFrameEntityAnimCalc {
 			}
 		}
 		return pose;
+	}
+
+	static void keepOnlyTheTrunksTurn(AnimFramePose pose) {
+		for (String trunkBone : ArmsOnlyTrunk.BONES) {
+			AnimFramePose.ModelPartFrame trunk = pose.getIfPresent(trunkBone);
+			if (trunk != null) {
+				ArmsOnlyTrunk.keepOnlyTheTurn(trunk.positionOffset, trunk.rotationOffset);
+			}
+		}
 	}
 
 	/**

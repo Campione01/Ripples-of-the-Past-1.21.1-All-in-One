@@ -578,6 +578,14 @@ public final class ScreenTypingSmokeTest {
 		require(keyboard.presses(LETTER, 0), "an ability key does nothing after F3 was let go");
 		keyboard.press(GLFW.GLFW_KEY_G, 0);
 		require(keybinds.barTurns == 1, "G alone does not turn to the bar of the other power");
+		keyboard.repeat(GLFW.GLFW_KEY_G);
+		keyboard.repeat(GLFW.GLFW_KEY_G);
+		require(keybinds.barTurns == 1 && !keybinds.playerPowerHUD.consumeClick(), "G held down turns the bars on and on");
+		keyboard.release(GLFW.GLFW_KEY_G);
+		require(keybinds.barTurns == 1, "letting go of G turns the bar a second time");
+		keyboard.press(GLFW.GLFW_KEY_G, 0);
+		require(keybinds.barTurns == 2, "G pressed again does nothing");
+		keyboard.release(GLFW.GLFW_KEY_G);
 	}
 
 	private static void holdForAnotherField(Client client, Keyboard keyboard, int... keys) throws Exception {

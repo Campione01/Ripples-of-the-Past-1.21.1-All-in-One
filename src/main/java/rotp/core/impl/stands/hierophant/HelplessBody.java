@@ -1,6 +1,7 @@
 package rotp.core.impl.stands.hierophant;
 
-import net.minecraft.world.effect.MobEffects;
+import rotp.core.api.power.NativeGifts;
+
 import net.minecraft.world.entity.LivingEntity;
 
 /**
@@ -40,6 +41,6 @@ final class HelplessBody {
 	}
 
 	private static boolean burns(LivingEntity body) {
-		return body.isOnFire() && !body.fireImmune() && !body.hasEffect(MobEffects.FIRE_RESISTANCE);
+		return body.isOnFire() && !body.fireImmune() && !NativeGifts.isFireProof(body);
 	}
 }

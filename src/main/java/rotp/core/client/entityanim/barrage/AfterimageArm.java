@@ -8,6 +8,7 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -17,10 +18,14 @@ import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
 import rotp.core.client.entityanim.molang.animelement.AnimationChannelQuery;
 import rotp.core.client.entityanim.molang.animelement.IAnimationChannel;
 import rotp.core.client.entityanim.molang.animelement.KeyframeQuery;
+import rotp.core.client.entityrender.stand.ArmsModePlace;
+import rotp.core.client.entityrender.stand.GuardInView;
+import rotp.core.compat.v1_21_4.missingmethods._PartPose;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.animation.AnimationChannel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.util.Mth;
 
 /**
@@ -40,6 +45,12 @@ public final class AfterimageArm {
 	private final Map<RotpAnimDefinition, ClipChannels> clips = new IdentityHashMap<>();
 	private final Quaternionf parentRotation = new Quaternionf();
 	private final Quaternionf localPitch = new Quaternionf();
+	private final Quaternionf partRotation = new Quaternionf();
+	/** The arm's joint in the model with every bone at rest, in pixels. */
+	private final Vector3f restJoint;
+	/** And where {@link #moveToPlace} has set it. */
+	private final Vector3f joint = new Vector3f();
+	@Nullable private ArmsModePlace place;
 
 	private AfterimageArm(ModelPart arm, List<ModelPart> toArm, List<ModelPart> parts, List<String> names,
 			@Nullable Collection<ModelPart> initiallyHidden) {
@@ -47,6 +58,7 @@ public final class AfterimageArm {
 		this.toArm = toArm.toArray(ModelPart[]::new);
 		this.parts = parts.toArray(ModelPart[]::new);
 		this.names = names.toArray(String[]::new);
+		this.restJoint = restJoint(this.toArm, arm);
 		this.hidden = new boolean[this.parts.length];
 		for (int i = 0; i < this.parts.length; i++) {
 			hidden[i] = initiallyHidden != null && initiallyHidden.contains(this.parts[i]);
@@ -95,6 +107,109 @@ public final class AfterimageArm {
 
 	public ModelPart arm() {
 		return arm;
+	}
+
+	/** Where the arms of the arms' mode have their joints from now on, for the arm itself and its afterimages; null for in the body. */
+	public void setPlace(@Nullable ArmsModePlace place) {
+		this.place = place;
+	}
+
+	/**
+	 * Moves the posed arm to its {@link #setPlace place}, its joint there whatever the bones above it do, and turns it as
+	 * the place says. Nothing without a place. Once after each pose.
+	 */
+	public void moveToPlace() {
+		if (place == null) return;
+		place.joint(restJoint, joint);
+		moveAndTurn(joint, place.aim(joint, localPitch));
+	}
+
+	/** The joint to this point of the model, in pixels, and the arm turned about it in the model's axes. */
+	private void moveAndTurn(Vector3f to, Quaternionf turn) {
+		Vector3f inParent = SCRATCH.set(to);
+		Quaternionf parent = parentRotation.identity();
+		for (ModelPart part : toArm) {
+			inParent.sub(part.x, part.y, part.z);
+			partRotation.rotationZYX(part.zRot, part.yRot, part.xRot);
+			partRotation.transformInverse(inParent);
+			inParent.div(part.xScale, part.yScale, part.zScale);
+			parent.mul(partRotation);
+		}
+		arm.setPos(inParent.x, inParent.y, inParent.z);
+		// as in alignBarragePitch: P * (P^-1 * turn * P) = turn * P, and ZYX angles by the inverted XYZ
+		partRotation.set(parent).conjugate().mul(turn).mul(parent)
+				.rotateZYX(arm.zRot, arm.yRot, arm.xRot).conjugate().getEulerAnglesXYZ(SCRATCH);
+		arm.setRotation(-SCRATCH.x, -SCRATCH.y, -SCRATCH.z);
+	}
+
+	/** What is drawn of the arm at its place, in the model. */
+	public GuardInView.Arm drawn() {
+		PoseStack pose = new PoseStack();
+		enter(pose);
+		List<Vector3f[]> boxes = new ArrayList<>();
+		Forearm forearm = new Forearm();
+		collectBoxes(arm, false, pose, boxes, forearm);
+		return new GuardInView.Arm(new Vector3f(joint), forearm.box, boxes);
+	}
+
+	private static final class Forearm {
+		boolean onItsBone;
+		float volume;
+		@Nullable Vector3f[] box;
+	}
+
+	private void collectBoxes(ModelPart part, boolean isForearm, PoseStack poseStack, List<Vector3f[]> boxes, Forearm forearm) {
+		if (!part.visible) return;
+		poseStack.pushPose();
+		part.translateAndRotate(poseStack);
+		Matrix4f pose = poseStack.last().pose();
+		for (ModelPart.Cube cube : part.cubes) {
+			Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
+			Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
+			for (ModelPart.Polygon face : cube.polygons) {
+				for (ModelPart.Vertex vertex : face.vertices) {
+					min.min(vertex.pos);
+					max.max(vertex.pos);
+				}
+			}
+			if (min.x > max.x) continue;
+			Vector3f[] box = new Vector3f[8];
+			for (int i = 0; i < box.length; i++) {
+				Vector3f corner = new Vector3f((i & 1) == 0 ? min.x : max.x, (i & 2) == 0 ? min.y : max.y, (i & 4) == 0 ? min.z : max.z);
+				box[i] = pose.transformPosition(corner.div(16)).mul(16);
+			}
+			boxes.add(box);
+			// the largest box of the forearm's bone, or of the arm where a rig has no such bone
+			float volume = (max.x - min.x) * (max.y - min.y) * (max.z - min.z);
+			if (isForearm && !forearm.onItsBone || isForearm == forearm.onItsBone && (forearm.box == null || volume > forearm.volume)) {
+				forearm.onItsBone = isForearm;
+				forearm.volume = volume;
+				forearm.box = box;
+			}
+		}
+		for (Map.Entry<String, ModelPart> child : part.children.entrySet()) {
+			// some rigs keep its boxes in groups under the bone
+			collectBoxes(child.getValue(), isForearm || child.getKey().endsWith("_arm_bend") || child.getKey().endsWith("ForeArm"),
+					poseStack, boxes, forearm);
+		}
+		poseStack.popPose();
+	}
+
+	/** Brings the arm at its place into its user's view, or a share of the way there. */
+	public void bringIntoView(GuardInView.Move move, float share) {
+		joint.fma(share, move.shift());
+		moveAndTurn(joint, localPitch.identity().slerp(move.turn(), share));
+	}
+
+	private static Vector3f restJoint(ModelPart[] toArm, ModelPart arm) {
+		PartPose own = arm.getInitialPose();
+		Vector3f joint = new Vector3f(own.x, own.y, own.z);
+		for (int i = toArm.length - 1; i >= 0; i--) {
+			PartPose rest = toArm[i].getInitialPose();
+			joint.mul(_PartPose.xScale(rest), _PartPose.yScale(rest), _PartPose.zScale(rest));
+			new Quaternionf().rotationZYX(rest.zRot, rest.yRot, rest.xRot).transform(joint).add(rest.x, rest.y, rest.z);
+		}
+		return joint;
 	}
 
 	/**
@@ -167,6 +282,7 @@ public final class AfterimageArm {
 		arm.yRot = Mth.lerp(swingAmount, arm.yRot, 0);
 		arm.zRot = Mth.lerp(swingAmount, arm.zRot, arm.zRot + coneRoll);
 		alignBarragePitch(molang != null ? molang.xRot : 0);
+		moveToPlace();
 	}
 
 	/** Moves the pose to the arm's parent. Render the arm next, inside the caller's pushed pose. */

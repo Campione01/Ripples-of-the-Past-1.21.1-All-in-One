@@ -6,9 +6,11 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.api.client.render.ScopedHumanoidArmorVisibility;
+import rotp.core.impl.powers.hamon.sunburst.client.WornCracks;
 import rotp.core.item.StoneMaskItem;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.model.HumanoidModel;
@@ -71,7 +73,9 @@ public abstract class HumanoidArmorLayerAddonVisibilityMixin {
 			float ageInTicks,
 			float netHeadYaw,
 			float headPitch,
-			CallbackInfo ci) {
+			CallbackInfo ci,
+			@Local(ordinal = 0) ItemStack drawn) {
+		WornCracks.onArmour(entity, drawn, slot, armorModel, poseStack, buffer, packedLight);
 		ScopedHumanoidArmorVisibility.restoreAfterArmorPiece(armorModel);
 	}
 

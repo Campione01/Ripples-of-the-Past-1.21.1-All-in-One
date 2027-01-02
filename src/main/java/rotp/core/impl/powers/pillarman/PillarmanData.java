@@ -7,14 +7,18 @@ import java.util.List;
 import java.util.Map;
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.NativeGift;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.mechanics.UndeadBody;
 import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.PowerType;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
@@ -28,19 +32,23 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.MinecartTNT;
 import net.neoforged.neoforge.common.NeoForgeMod;
 
 public class PillarmanData extends PlayerPowerData {
 	public static final int MAX_STAGE_LEVEL = 4;
+	/** From this stage on he sees in the dark. */
+	public static final int NIGHT_VISION_STAGE = 2;
 	public static final float BASE_MAX_ENERGY = 1000.0F;
 	private static final int MAX_ABILITY_NAME_LENGTH = 256;
 	private static final int MAX_ABILITY_COOLDOWNS = 1024;
@@ -245,22 +253,13 @@ public class PillarmanData extends PlayerPowerData {
 		tickEatenTntFuse(user);
 		updatePillarmanBuffs(user);
 		if (stage > 1) {
-			if (user instanceof Player player) {
-				player.getFoodData().setFoodLevel(17);
-			}
+			UndeadBody.keepFed(user);
 			user.setAirSupply(user.getMaxAirSupply());
-			refreshHiddenEffect(user, MobEffects.NIGHT_VISION, Integer.MAX_VALUE, 0);
-			updatePillarmanRegeneration(user);
 		}
-		else {
-			removeHiddenPassiveEffect(user, MobEffects.NIGHT_VISION);
-			removeHiddenPassiveEffect(user, MobEffects.REGENERATION);
-		}
+		PassiveEffects.refresh(this, user);
 		if (isStoneFormEnabled()) {
 			user.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 20, 0, false, false, true));
-			user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 40, 3, false, false, true));
 			user.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, false, true));
-			user.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 40, 0, false, false, true));
 		}
 	}
 
@@ -393,6 +392,14 @@ public class PillarmanData extends PlayerPowerData {
 		return true;
 	}
 
+	/** Whether a right click of this player eats this, lit TNT, in heat mode. Asked for a Stand's arms' mode too, on either side. */
+	public static boolean eatsPrimedTnt(Player player, Entity target) {
+		return (target instanceof PrimedTnt || target instanceof MinecartTNT cart && cart.getFuse() > -1)
+				&& !player.isSpectator() && !ModStatusEffects.isStunned(player)
+				&& PlayerPower.getPowerData(player, ModPlayerPowers.PILLAR_MAN)
+						.filter(pillarman -> pillarman.getMode() == PillarmanMode.HEAT).isPresent();
+	}
+
 	public void addEatenTntFuse(int fuse) {
 		if (fuse > 0) {
 			eatenTntFuse.add(fuse);
@@ -486,12 +493,6 @@ public class PillarmanData extends PlayerPowerData {
 	}
 
 	@Override
-	public void tickWhileTemporarilySuspended(
-			PlayerPower power) {
-		tickAbilityCooldowns(power.getCooldownSteps());
-	}
-
-	@Override
 	public void syncCooldownsAtRate(ServerPlayer user) {
 		if (!abilityCooldowns.isEmpty()) {
 			syncToPlayer(user);
@@ -513,18 +514,28 @@ public class PillarmanData extends PlayerPowerData {
 		}
 	}
 
-	private int getPassiveRegenerationAmplifier(LivingEntity user) {
-		if (stage == 1) {
-			return -1;
-		}
-		float energyRatio = getEnergyRatio(user);
-		if (energyRatio >= 0.3F) {
-			return 1;
-		}
-		if (energyRatio >= 0.1F) {
-			return 0;
-		}
-		return -1;
+	@Override
+	protected int nativeGiftLevel(LivingEntity user, NativeGift gift) {
+		return switch (gift) {
+			case NIGHT_VISION -> stage >= NIGHT_VISION_STAGE ? 1 : 0;
+			case HEALING -> {
+				float energyRatio = getEnergyRatio(user);
+				yield stage == 1 || energyRatio < 0.1F ? 0 : energyRatio < 0.3F ? 1 : 2;
+			}
+			case RESISTANCE -> stoneForm ? 4 : 0;
+			case FIRE_PROOF -> stoneForm ? 1 : 0;
+			default -> 0;
+		};
+	}
+
+	@Override
+	protected void onNewBody(LivingEntity user) {
+		updatePillarmanBuffs(user);
+	}
+
+	@Override
+	protected void onBodyPutBack(LivingEntity user) {
+		removeUnsavedBuffs(user);
 	}
 
 	private static PillarmanMode parseMode(String modeName) {
@@ -556,24 +567,17 @@ public class PillarmanData extends PlayerPowerData {
 		if (user.level().isClientSide()) {
 			return;
 		}
+		removeUnsavedBuffs(user);
+		removeAttributeModifier(user, Attributes.MAX_HEALTH, MAX_HEALTH);
+		PassiveEffects.withdraw(this, user);
+		lastAppliedBuffStage = Integer.MIN_VALUE;
+	}
+
+	private static void removeUnsavedBuffs(LivingEntity user) {
 		removeAttributeModifier(user, Attributes.ATTACK_DAMAGE, ATTACK_DAMAGE);
 		removeAttributeModifier(user, Attributes.ATTACK_SPEED, ATTACK_SPEED);
 		removeAttributeModifier(user, Attributes.MOVEMENT_SPEED, MOVEMENT_SPEED);
 		removeAttributeModifier(user, NeoForgeMod.SWIM_SPEED, SWIMMING_SPEED);
-		removeAttributeModifier(user, Attributes.MAX_HEALTH, MAX_HEALTH);
-		removeHiddenPassiveEffect(user, MobEffects.NIGHT_VISION);
-		removeHiddenPassiveEffect(user, MobEffects.REGENERATION);
-		lastAppliedBuffStage = Integer.MIN_VALUE;
-	}
-
-	private void updatePillarmanRegeneration(LivingEntity user) {
-		int amplifier = getPassiveRegenerationAmplifier(user);
-		if (amplifier >= 0) {
-			refreshHiddenEffect(user, MobEffects.REGENERATION, Integer.MAX_VALUE, amplifier);
-		}
-		else {
-			removeHiddenPassiveEffect(user, MobEffects.REGENERATION);
-		}
 	}
 
 	private int getPillarmanBuffLevel() {
@@ -589,30 +593,20 @@ public class PillarmanData extends PlayerPowerData {
 			return;
 		}
 		instance.removeModifier(modifier.id());
-		instance.addTransientModifier(new AttributeModifier(
-				modifier.id(), modifier.amount() * multiplier, modifier.operation()));
+		AttributeModifier scaled = new AttributeModifier(modifier.id(), modifier.amount() * multiplier, modifier.operation());
+		if (modifier == MAX_HEALTH) {
+			// saved: the game cuts the health to the most there is as it loads
+			instance.addPermanentModifier(scaled);
+		}
+		else {
+			instance.addTransientModifier(scaled);
+		}
 	}
 
 	private static void removeAttributeModifier(LivingEntity user, Holder<Attribute> attribute, AttributeModifier modifier) {
 		AttributeInstance instance = user.getAttribute(attribute);
 		if (instance != null) {
 			instance.removeModifier(modifier.id());
-		}
-	}
-
-	private static void refreshHiddenEffect(LivingEntity user, Holder<MobEffect> effect, int duration, int amplifier) {
-		MobEffectInstance current = user.getEffect(effect);
-		boolean currentHidden = current != null && !current.isVisible() && !current.showIcon();
-		if (current == null || currentHidden && current.getAmplifier() != amplifier || !currentHidden && current.getAmplifier() < amplifier) {
-			user.removeEffectNoUpdate(effect);
-			user.addEffect(new MobEffectInstance(effect, duration, amplifier, false, false, false));
-		}
-	}
-
-	private static void removeHiddenPassiveEffect(LivingEntity user, Holder<MobEffect> effect) {
-		MobEffectInstance current = user.getEffect(effect);
-		if (current != null && !current.isVisible() && !current.showIcon()) {
-			user.removeEffect(effect);
 		}
 	}
 }

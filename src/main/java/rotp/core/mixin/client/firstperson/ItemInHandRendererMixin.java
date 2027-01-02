@@ -7,9 +7,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+
+import rotp.core.client.ClientGlobals;
 import rotp.core.client.firstperson.FirstPersonRender;
 import rotp.core.client.firstperson.FirstPersonItemRendererAccess;
 import rotp.core.client.polaroid.PolaroidHelper;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.init.ModItems;
 import rotp.core.impl.powers.hamon.HamonZoomPunchState;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -63,6 +67,19 @@ public class ItemInHandRendererMixin
 				&& offHandItem.isEmpty();
 	}
 
+	// Lowered and raised as vanilla does it for a rower, so whatever draws the hands by their height goes with them; down at
+	// once, since vanilla's three ticks are as long as the Stand's arms take to come out (ArmsModeMotion).
+	@ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/player/LocalPlayer;isHandsBusy()Z"))
+	private boolean jojo_ripples$lowerHandsForStandArms(boolean handsBusy) {
+		if (!FirstPersonRender.HandVisibility.hidesHandsForStandArms(minecraft.player, ClientGlobals.playerStandEntity)) {
+			return handsBusy;
+		}
+		mainHandHeight = 0.0F;
+		offHandHeight = 0.0F;
+		return true;
+	}
+
 	@Inject(method = "tick", at = @At("TAIL"))
 	public void jojo_ripples$on1stPersonRendererTick(CallbackInfo ci) {
 		FirstPersonRender.getInstance().tick();
@@ -94,13 +111,14 @@ public class ItemInHandRendererMixin
 				&& player == minecraft.getCameraEntity()
 				&& FirstPersonRender.HandVisibility.drawsBareMainArmForGloves(stack, player.getOffhandItem())) {
 			FirstPersonRender.renderGlovedMainArm(player, poseStack, buffer, combinedLight,
-					partialTicks, equippedProgress, swingProgress);
+					ClientUtil.ownPartialTick(player, partialTicks), equippedProgress, swingProgress);
 			ci.cancel();
 			return;
 		}
 		if (stack.is(ModItems.PHOTO.get())) {
 			HumanoidArm handSide = hand == InteractionHand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
-			PolaroidHelper.renderPhotoInHand(player, poseStack, buffer, combinedLight, equippedProgress, handSide, swingProgress, stack, partialTicks);
+			PolaroidHelper.renderPhotoInHand(player, poseStack, buffer, combinedLight, equippedProgress, handSide, swingProgress, stack,
+					ClientUtil.ownPartialTick(player, partialTicks));
 			ci.cancel();
 		}
 	}

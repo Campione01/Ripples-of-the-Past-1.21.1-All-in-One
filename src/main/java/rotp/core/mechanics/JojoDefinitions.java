@@ -3,9 +3,7 @@ package rotp.core.mechanics;
 import rotp.core.JojoModLivingVariables;
 import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.init.ModEntityTypeTags;
-import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.modcompat.OptionalDependencyHelper;
-import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 
 import net.minecraft.tags.EntityTypeTags;
@@ -46,18 +44,7 @@ public class JojoDefinitions {
 
 	/** Core vampiric races use the same power data on players and on other living entities. */
 	public static boolean isJojoVampiric(LivingEntity entity) {
-		PlayerPower power = PlayerPower.get(entity);
-		if (power != null) {
-			return power.getCurTypeData(
-					ModPlayerPowers.VAMPIRISM).isPresent()
-					|| power.getCurTypeData(
-							ModPlayerPowers.PILLAR_MAN)
-							.isPresent()
-					|| power.getCurTypeData(
-							ModPlayerPowers.ZOMBIE)
-							.isPresent();
-		}
-		return false;
+		return UndeadBody.of(entity) != null;
 	}
 
 	public static boolean isAffectedByHamon(LivingEntity entity) {
@@ -89,11 +76,19 @@ public class JojoDefinitions {
 		return entity instanceof Player
 				|| entity instanceof PowerUserMobEntity
 				|| entity instanceof AgeableMob
+				|| entity instanceof WaterAnimal
+				|| isPerson(entity)
+				|| entity.getType().is(ModEntityTypeTags.CAN_BLEED);
+	}
+
+	/** A person for whoever drinks blood: more of it than from an animal, and one more in the count of people drained. */
+	public static boolean isPerson(LivingEntity entity) {
+		return entity instanceof Player
 				|| entity instanceof Npc
 				|| entity instanceof AbstractIllager
-				|| entity instanceof WaterAnimal;
+				|| entity.getType().is(ModEntityTypeTags.PEOPLE);
 	}
-	
+
 	public static boolean isDyingBody(LivingEntity entity) {
 		return JojoModLivingVariables.get(entity).isDyingBody();
 	}

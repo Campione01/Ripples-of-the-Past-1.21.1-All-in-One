@@ -61,12 +61,7 @@ public final class ArmsOnlyTrunkSmokeTest {
 		for (float time = 0; time <= end; time += 0.02F) {
 			AnimFramePose pose = anim.calcAnimPose(AnimMolangVariables.set(0, 0, 0), null, time, 1, new AnimFramePose(), new Vector3f());
 			written = Math.max(written, Math.abs(shoulderHeight(geo, pose) - rest));
-			for (String bone : ArmsOnlyTrunk.BONES) {
-				ModelPartFrame trunk = pose.getIfPresent(bone);
-				if (trunk != null) {
-					ArmsOnlyTrunk.keepOnlyTheTurn(trunk.positionOffset, trunk.rotationOffset);
-				}
-			}
+			PreFrameEntityAnimCalc.keepOnlyTheTrunksTurn(pose);
 			ruled = Math.max(ruled, Math.abs(shoulderHeight(geo, pose) - rest));
 		}
 		String what = stand + "'s " + clipName;

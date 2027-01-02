@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -62,6 +63,7 @@ import rotp.core.powersystem.standpower.StandAwakening.AwakeningStage;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
+import rotp.core.powersystem.standpower.entity.KeptFinisherMeter;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.powersystem.standpower.packet.TrStandAbilityCooldownPacket;
@@ -76,6 +78,7 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.soul.SoulRespawnHold;
 import rotp.core.subsystems.time.RateStepper;
+import rotp.core.subsystems.uniqueness.CreatureStands;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.MathUtil;
@@ -175,6 +178,16 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		}
 		if (summonedStand != null) {
 			summonedStand.tickStand(getUser(), this);
+			StandEntity stand = getSummonedStandEntity();
+			if (stand != null && !stand.isArmsOfMode()) {
+				keptFinisherMeter.clear();
+			}
+		}
+		else if (!user.isAlive()) {
+			keptFinisherMeter.clear();
+		}
+		else if (!paused) {
+			keptFinisherMeter.tick(user);
 		}
 	}
 
@@ -283,7 +296,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		if (!restoring && !standInstanceChanged(this.standInstance, newStandInstance)) {
 			return;
 		}
-		// rule 2 "by any means": the grants that skip the mutation veto (commands, add-ons' setStand) stop here
+		// one user "by any means": the grants that skip the mutation veto (commands, add-ons' setStand) stop here
 		if (change == StandChange.ORDINARY && newStandInstance.isPresent()
 				&& StandUniqueness.refusesDirectGain(user, newStandInstance.get().getStandId())) {
 			return;
@@ -303,7 +316,8 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		if (oldStand != null) {
 			oldStand.forceUnsummon(user, this);
 		}
-		
+		keptFinisherMeter.clear();
+
 		this.standInstance = newStandInstance;
 		StandType newStand = getPowerType();
 		
@@ -339,6 +353,9 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				// server-wide taken count for standArrowMode
 				StandUtil.trackTakenStand(holder, newStand);
 				StandUniqueness.sync(holder);
+			}
+			else if (user instanceof Mob creature) {
+				CreatureStands.sync(creature);
 			}
 			if (!restoring && newStand != null && user instanceof ServerPlayer player) {
 				if (standChanged) {
@@ -621,6 +638,12 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		return summonedStand != null;
 	}
 
+	/** Whether the Stand is there with its body, on its way back too, and not with its arms alone. On either side. */
+	public boolean isWholeStandOut() {
+		StandEntity stand = getSummonedStandEntity();
+		return isSummoned() && !(stand != null && stand.isArmsOnlyMode());
+	}
+
 	private boolean unsummonedByItsUser;
 
 	/** Server: the unsummon under way is its user's own (StandType#unsummon), not one a skill or a rule forces. */
@@ -634,8 +657,57 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		this.unsummonedByItsUser = byUser;
 	}
 	
+	/**
+	 * Puts a question to this power as if this Stand were out. Nobody hears of it: it is told only whose it is, and what was
+	 * out before, or nothing, is out again afterwards. The available moves are worked out anew before and after. Server side.
+	 */
+	@ApiStatus.Internal
+	public <T> T askAsIfOut(SummonedStand asker, Supplier<T> question) {
+		SummonedStand before = summonedStand;
+		asker.setUserAndPower(getUser(), this);
+		summonedStand = asker;
+		try {
+			recomputeAvailableMoves();
+			return question.get();
+		}
+		finally {
+			summonedStand = before;
+			recomputeAvailableMoves();
+		}
+	}
+
+	/** The finisher meter of the arms' mode while no arms are out. */
+	public final KeptFinisherMeter keptFinisherMeter = new KeptFinisherMeter();
+
+	/** The kept meter as the Stand's own would read: 0 until the mechanic is unlocked. */
+	public float getKeptFinisherMeter() {
+		return keptFinisherMeter.value() > 0 && StandEntity.isFinisherMechanicUnlocked(this) ? keptFinisherMeter.value() : 0;
+	}
+
+	/** The arms' mode is over: on its user's client, which tells the server. */
+	public void onArmsModeEnded() {
+		keptFinisherMeter.clear();
+		StandEntity stand = getSummonedStandEntity();
+		if (stand != null) {
+			stand.onArmsModeEnded();
+		}
+	}
+
 	public void setSummonedStand(@Nullable SummonedStand summonedStand) {
+		StandEntity before = getSummonedStandEntity();
+		if (summonedStand == null && before != null) {
+			if (before.leavesFinisherMeter(user)) {
+				keptFinisherMeter.takeFrom(before);
+			}
+			else {
+				keptFinisherMeter.clear();
+			}
+		}
 		this.summonedStand = summonedStand;
+		if (user.level().isClientSide() && getSummonedStandEntity() != null && getSummonedStandEntity().isArmsOfMode()) {
+			// the server gives it as it marks the arms
+			keptFinisherMeter.giveTo(getSummonedStandEntity());
+		}
 		if (summonedStand != null) {
 			summonedStand.setUserAndPower(getUser(), this);
 			summonedStand.setSelectedSkin(standInstance.flatMap(StandInstance::getSelectedSkin));
@@ -890,16 +962,12 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 
 	private float getPlayerPowerStandMaxStaminaFactor() {
 		PlayerPower playerPower = PlayerPower.get(getUser());
-		return playerPower != null && playerPower.hasPower()
-				? playerPower.getPowerType().getStandMaxStaminaFactor(playerPower, this)
-				: 1.0F;
+		return playerPower != null ? playerPower.getStandMaxStaminaFactor(this) : 1.0F;
 	}
 
 	private float getPlayerPowerStandStaminaRegenFactor() {
 		PlayerPower playerPower = PlayerPower.get(getUser());
-		return playerPower != null && playerPower.hasPower()
-				? playerPower.getPowerType().getStandStaminaRegenFactor(playerPower, this)
-				: 1.0F;
+		return playerPower != null ? playerPower.getStandStaminaRegenFactor(this) : 1.0F;
 	}
 
 	@Nullable private RateStepper cooldownClock;
@@ -1535,6 +1603,65 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	public void refillStaminaAfterClone() {
 		if (hasPower()) {
 			staminaLerp.set(getMaxStamina(), false);
+		}
+	}
+
+	/** Whether the user has a Stand, or has grown with one that is elsewhere now. */
+	@ApiStatus.Internal
+	public boolean hasAnythingToHandOver() {
+		return standInstance.isPresent() || !powerData.isEmpty() || userStandAwakeningState.hadStandBefore
+				|| !userStandEffects.getEffects().isEmpty();
+	}
+
+	/**
+	 * Server: hands all of this power over to the one of the body its user, a creature, goes on as. The Stand is called
+	 * back first; then nothing is left here. It is no loss and no grant: nobody is asked, nothing is trained or announced.
+	 *
+	 * @param into without a Stand
+	 */
+	@ApiStatus.Internal
+	public void handOver(StandPower into) {
+		if (into.standInstance.isPresent()) {
+			throw new IllegalStateException(into.user + " has a Stand of its own");
+		}
+		interruptHeldInputs();
+		StandType standType = getPowerType();
+		if (standType != null) {
+			standType.forceUnsummon(user, this);
+		}
+
+		into.standInstance = standInstance;
+		into.powerData = powerData;
+		into.staminaLerp = staminaLerp;
+		into.staminaAddNextTick = staminaAddNextTick;
+		into.leapCooldown = leapCooldown;
+		into.abilityCooldowns.clear();
+		into.abilityCooldowns.putAll(abilityCooldowns);
+		into.abilityFatigue.copyFrom(abilityFatigue);
+		into.resolveCounter = resolveCounter;
+		into.userStandEffects.transferFrom(userStandEffects, into);
+		into.userStandAwakeningState = userStandAwakeningState;
+		into.healingDamageFromArrow = healingDamageFromArrow;
+		into.skippedProgression = skippedProgression;
+		staminaAddNextTick = 0;
+		clearClonedStandData(this, false);
+
+		into.onHandedOver();
+		if (user instanceof Mob mob) {
+			onMobStandChanged(mob, false);
+		}
+	}
+
+	private void onHandedOver() {
+		onSetPowerType(null, getPowerType(), false);
+		cachedMovesThisTick = false;
+		applyStandStatsToUser();
+		if (user instanceof Mob mob) {
+			onMobStandChanged(mob, hasPower());
+		}
+		// a body that is not in its level yet has no watchers: whoever comes to see it is told then
+		if (user.level() instanceof ServerLevel level) {
+			level.getChunkSource().chunkMap.getPlayersWatching(user).forEach(this::syncToTracking);
 		}
 	}
 

@@ -69,7 +69,7 @@ public final class MrPresidentClientEffects {
 
 	@SubscribeEvent
 	public static void onClientTick(ClientTickEvent.Post event) {
-		if (shakeTicksLeft > 0) {
+		if (shakeTicksLeft > 0 && !Minecraft.getInstance().isPaused()) {
 			shakeTicksLeft--;
 		}
 	}

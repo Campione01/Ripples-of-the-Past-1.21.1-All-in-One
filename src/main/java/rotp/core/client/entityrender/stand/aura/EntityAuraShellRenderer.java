@@ -17,10 +17,11 @@ final class EntityAuraShellRenderer
         StandAuraSettings settings =
                 ClientModSettings.getSettingsReadOnly().standAura;
         Entity entity = context.entity();
-        if (!settings.enabled
+        if (!settings.visible()
                 || EntityMaskPostEffect.isCapturePass()
                 || entity instanceof LivingEntity
-                || isInvisibleToLocalPlayer(entity)) {
+                || isInvisibleToLocalPlayer(entity)
+                || !StandAuraRenderRequests.inTheWorldsPass()) {
             return;
         }
         StandAuraRenderRequests.Decision decision =
@@ -31,7 +32,7 @@ final class EntityAuraShellRenderer
         int color = decision.color() != null
                 ? decision.color() & 0xFFFFFF
                 : StandAuraSettings.FALLBACK_COLOR;
-        StandAuraMaskCompositor.queue(entity, color, decision.strength(), decision.style());
+        StandAuraMaskCompositor.queue(entity, color, decision.strength(), decision);
     }
 
     @Override

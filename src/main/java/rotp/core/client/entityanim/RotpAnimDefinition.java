@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import javax.annotation.Nonnull;
@@ -64,6 +65,8 @@ public class RotpAnimDefinition {
 	private float armStrokeLoopSeconds;
 	// null until it is asked for
 	@Nullable private Optional<HumanoidArm> strikingArm;
+	@Nullable private Float blowSeconds;
+	@Nullable private Float furthestOutSeconds;
 	@Nullable private RotpAnimDefinition mirrored;
 	private final RotpAnimDefinition[] withSecondSword = new RotpAnimDefinition[HumanoidArm.values().length];
 	@Nullable private Map<OtherArm, RotpAnimDefinition> withOtherArm;
@@ -451,8 +454,45 @@ public class RotpAnimDefinition {
 
 	private static final float BLOW_STEP_SECONDS = 0.05F;
 	private static final int BLOW_SAMPLES = 40;
+	private static final float STILL_GOING_OUT_PX = 0.1F;
 	/** How much stronger the blow of the one striking arm is at least; a finisher with both fists stays below. */
 	private static final float ONE_ARMED_BLOW = 1.25F;
+
+	private static final String[] LEFT_LOOK_BONES = { "left_arm_xrot", "leftArmXRot", "left_arm", "leftArm" };
+	private static final String[] RIGHT_LOOK_BONES = { "right_arm_xrot", "rightArmXRot", "right_arm", "rightArm" };
+	@Nullable private Boolean leftArmFollowsLook;
+	@Nullable private Boolean rightArmFollowsLook;
+
+	/**
+	 * Whether this clip turns that arm by itself as its Stand looks up and down; most blows of whole Stands do not. Read once
+	 * from the clip's keys, before the frame's own pose: the queries are left evaluated for no look.
+	 */
+	public boolean armFollowsLook(HumanoidArm side) {
+		boolean left = side == HumanoidArm.LEFT;
+		Boolean follows = left ? leftArmFollowsLook : rightArmFollowsLook;
+		if (follows == null) {
+			follows = Arrays.stream(left ? LEFT_LOOK_BONES : RIGHT_LOOK_BONES).map(boneAnimations::get)
+					.filter(Objects::nonNull).flatMap(List::stream)
+					.filter(channel -> channel.target() == AnimationChannel.Targets.ROTATION)
+					.flatMap(channel -> Arrays.stream(((AnimationChannelQuery) channel).rotpKeyframes()))
+					.anyMatch(RotpAnimDefinition::readsLookUpAndDown);
+			if (left) leftArmFollowsLook = follows;
+			else rightArmFollowsLook = follows;
+		}
+		return follows;
+	}
+
+	private static boolean readsLookUpAndDown(KeyframeQuery keyframe) {
+		if (keyframe.isNumericLiteral()) {
+			return false;
+		}
+		AnimMolangQuery.instance.fillLook(45);
+		keyframe.evaluate();
+		Vector3f down = new Vector3f(keyframe.getKeyframe().target());
+		AnimMolangQuery.instance.fillLook(0);
+		keyframe.evaluate();
+		return !down.equals(keyframe.getKeyframe().target(), 1);
+	}
 
 	/**
 	 * The arm a blow's clip strikes with: the one whose fist makes the stronger blow ({@link AfterimageRule#blow}) around the
@@ -500,6 +540,83 @@ public class RotpAnimDefinition {
 			return null;
 		}
 		return left > right ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+	}
+
+	/**
+	 * When the thrust of a blow's {@link #strikingArm} has ended, not before its PERFORM, in seconds of the clip; NaN for a clip
+	 * without one such arm or without PERFORM.
+	 */
+	public float blowSeconds() {
+		if (blowSeconds == null) {
+			blowSeconds = readBlowSeconds();
+		}
+		return blowSeconds;
+	}
+
+	private float readBlowSeconds() {
+		HumanoidArm arm = strikingArm();
+		if (arm == null || instructionTimelines.phases == null) {
+			return Float.NaN;
+		}
+		float perform = Float.NaN;
+		for (Float2ObjectMap.Entry<AnimActionPhase> entry : instructionTimelines.phases.getEntries()) {
+			if (entry.getValue().phase == ActionPhase.PERFORM) {
+				perform = entry.getFloatKey();
+			}
+		}
+		if (Float.isNaN(perform)) {
+			return Float.NaN;
+		}
+		for (String[] names : arm == HumanoidArm.LEFT ? LEFT_ARM_BONES : RIGHT_ARM_BONES) {
+			List<IAnimationChannel> upper = boneAnimations.get(names[0]);
+			List<IAnimationChannel> bend = boneAnimations.get(names[1]);
+			if (upper != null || bend != null) {
+				// the end of the strongest thrust, then on for as long as the fist still goes out
+				float strongest = 0;
+				float seconds = perform;
+				for (int i = 0; i <= BLOW_SAMPLES; i++) {
+					float time = (lengthInSeconds - BLOW_STEP_SECONDS) * i / BLOW_SAMPLES;
+					float blow = AfterimageRule.blow(fistAt(upper, bend, time), fistAt(upper, bend, time + BLOW_STEP_SECONDS));
+					if (blow > strongest) {
+						strongest = blow;
+						seconds = time + BLOW_STEP_SECONDS;
+					}
+				}
+				seconds = Math.max(seconds, perform);
+				while (seconds + BLOW_STEP_SECONDS <= lengthInSeconds
+						&& fistAt(upper, bend, seconds + BLOW_STEP_SECONDS).z < fistAt(upper, bend, seconds).z - STILL_GOING_OUT_PX) {
+					seconds += BLOW_STEP_SECONDS;
+				}
+				return seconds;
+			}
+		}
+		return Float.NaN;
+	}
+
+	/** When a fist of a barrage's clip is furthest out, in seconds of the clip: where its arms stay once it is over. */
+	public float furthestOutSeconds() {
+		if (furthestOutSeconds == null) {
+			float furthest = Float.POSITIVE_INFINITY;
+			float seconds = 0;
+			for (String[][] boneNames : List.of(LEFT_ARM_BONES, RIGHT_ARM_BONES)) {
+				for (String[] names : boneNames) {
+					List<IAnimationChannel> upper = boneAnimations.get(names[0]);
+					List<IAnimationChannel> bend = boneAnimations.get(names[1]);
+					if (upper == null && bend == null) continue;
+					for (int i = 0; i <= BLOW_SAMPLES; i++) {
+						float time = lengthInSeconds * i / BLOW_SAMPLES;
+						float ahead = fistAt(upper, bend, time).z;
+						if (ahead < furthest) {
+							furthest = ahead;
+							seconds = time;
+						}
+					}
+					break;
+				}
+			}
+			furthestOutSeconds = seconds;
+		}
+		return furthestOutSeconds;
 	}
 
 	private float strongestBlow(String[][] boneNames, float from, float to) {

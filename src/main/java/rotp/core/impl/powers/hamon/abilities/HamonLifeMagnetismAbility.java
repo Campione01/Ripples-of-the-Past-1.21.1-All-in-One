@@ -10,6 +10,8 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
+import rotp.core.init.ModSoundEvents;
+import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonPowerType;
 import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.entity.LeavesGliderEntity;
@@ -135,7 +137,8 @@ public class HamonLifeMagnetismAbility extends HamonActionRuntimeAbility {
 			if (mount) {
 				user.startRiding(glider);
 			}
-			HamonUtil.emitHamonSparkParticles(level, null, new Vec3(pos.x, glider.getY(1.0D), pos.z), 0.1F);
+			HamonUtil.emitHamonSparkParticles(level, null, new Vec3(pos.x, glider.getY(1.0D), pos.z), 0.1F,
+					ModSoundEvents.HAMON_SPARK.get(), 1.0F, HamonData.sparkOf(user));
 		}
 	}
 }

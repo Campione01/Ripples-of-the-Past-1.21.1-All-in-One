@@ -48,6 +48,7 @@ import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
 import rotp.core.client.input.controlscheme.WheelPressRules;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.AbilitySelectionWheel;
+import rotp.core.client.ui.BarSelectionWheel;
 import rotp.core.client.ui.ScreenLetsUseWASD;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.screen_jojomenu.ControlSchemeEditorInput;
@@ -81,8 +82,11 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import rotp.core.powersystem.standpower.type.StandAwayMouseButtons;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.powersystem.standpower.type.UsableInHand;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.enums.Direction2D;
@@ -194,9 +198,16 @@ public class InputHandler {
 		AllControlSchemes.followVariationKey();
 		syncVariationKey(false);
 		ExtraRowControls.row();
+		// a page has opened since the press, which the game forgets then: it must not act when the page closes
+		if (mc.screen != null) {
+			summonPressedWithVariation = false;
+		}
 		keepHotbarSelectionsOnUsableSlots();
 		vanillaKeybinds.handleTick();
 		tickOwnStandRecall();
+		tickStandLeavingForArms();
+		tickWholeStandInArmsMode();
+		tickArmsModeChange();
 		discardBlockedPresses();
 		tickReleaseEventQueue();
 		tickPendingReleaseUse();
@@ -313,6 +324,9 @@ public class InputHandler {
 		curPowerClassToggle = null;
 		standHudClosedWhileOut = false;
 		standToggledWithStandOut = false;
+		standArmsMode = false;
+		standLeavesForArmsTicks = 0;
+		summonPressedWithVariation = false;
 		ownStandRecalling = false;
 		ownStand = null;
 		hotbarsSelectionTimestamp = 0.0F;
@@ -371,12 +385,7 @@ public class InputHandler {
 			keyCode = event.getKey();
 		}
 		ClientKey key = ClientKey.make(keyType, keyCode);
-		Key vanillaKey = key.getVanillaKey();
-		if (event.getAction() == InputConstants.PRESS
-				&& vanillaKey != null
-				&& vanillaKeybinds.playerPowerHUD.isActiveAndMatches(vanillaKey)
-				&& !isDebugCombination(key)) {
-			vanillaKeybinds.cyclePlayerPowerHud();
+		if (BarWheelKey.onInput(this, key, event.getAction())) {
 			event.setCanceled(true);
 			return;
 		}
@@ -443,6 +452,10 @@ public class InputHandler {
 		// lane MISHEAL (R772.1): misshapen arms swap the Stand's LMB and RMB rows, as 1.16's rebound keys did
 		ClientKey button = ClientKey.make(InputConstants.Type.MOUSE,
 				MisshapenControls.routeRawMouseButton(event.getButton(), event.getAction()));
+		if (BarWheelKey.onInput(this, button, event.getAction())) {
+			event.setCanceled(true);
+			return;
+		}
 		switch (event.getAction()) {
 			case InputConstants.PRESS -> rawMouseClicks.rawPress(button);
 			case InputConstants.RELEASE -> rawMouseClicks.rawRelease(button);
@@ -463,7 +476,7 @@ public class InputHandler {
 
 	// F3 with a key is a combination of the game's debug screen (G: the chunk borders), heard while no screen is open. Taken from
 	// the game, or answered with a screen (C: the ability wheel), it is lost, and F3 opens the debug screen as it is let go.
-	private boolean isDebugCombination(ClientKey key) {
+	boolean isDebugCombination(ClientKey key) {
 		return mc.screen == null && key.type == InputConstants.Type.KEYSYM && !key.equals(F3)
 				&& InputConstants.isKeyDown(mc.getWindow().getWindow(), GLFW.GLFW_KEY_F3);
 	}
@@ -473,8 +486,12 @@ public class InputHandler {
 		boolean notOurs = action == InputConstants.PRESS && (isDebugCombination(key)
 				|| key.type != InputConstants.Type.MOUSE && ScreenLetsUseWASD.isTyping(mc.screen));
 		boolean taken = !notOurs && input(key, action, modifiers);
-		
+
 		Key vanillaKey = key.getVanillaKey();
+		if (action == InputConstants.PRESS && !notOurs && !taken && vanillaKey != null && mc.screen == null
+				&& vanillaKeybinds.summonStand.isActiveAndMatches(vanillaKey)) {
+			summonPressedWithVariation = getHeldModifiers().variationHeld();
+		}
 		if (vanillaKey != null) {
 			switch (action) {
 				case InputConstants.PRESS -> addKeyModifier(vanillaKey);
@@ -525,19 +542,26 @@ public class InputHandler {
 	public PowerClass<?> curPowerClassToggle = null;
 	private boolean standHudClosedWhileOut;
 	private boolean standToggledWithStandOut;
+	private boolean standArmsMode;
 	private boolean ownStandRecalling;
 	// the Stand the server last told of: a respawn, a rewind's too, makes a new player who holds none yet
 	@Nullable
 	private StandType ownStand;
 
 	public NoSummonStandType.StandHud getStandHud() {
-		return new NoSummonStandType.StandHud(curPowerClassToggle, standHudClosedWhileOut, standToggledWithStandOut);
+		return new NoSummonStandType.StandHud(curPowerClassToggle, standHudClosedWhileOut, standToggledWithStandOut,
+				standArmsMode && curPowerClassToggle == PowerClass.STAND);
 	}
 
 	public void setStandHud(NoSummonStandType.StandHud hud) {
 		curPowerClassToggle = hud.toggle();
 		standHudClosedWhileOut = hud.closedWhileOut();
 		standToggledWithStandOut = hud.toggledWithStandOut();
+		standArmsMode = hud.armsMode();
+		if (!standArmsMode) {
+			// a Stand called back within the wait is out again, and the next press for the mode has to recall it
+			standLeavesForArmsTicks = 0;
+		}
 	}
 
 	public boolean isStandHudClosedWhileOut() {
@@ -549,6 +573,82 @@ public class InputHandler {
 		return standPower != null && isStandSummonedForDefaultControls(standPower);
 	}
 
+	/** Whether the own Stand is out with its body, not its arms alone, and is not leaving for the arms' mode. */
+	private boolean isWholeOwnStandOut() {
+		StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
+		StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
+		return isOwnStandOut() && standLeavesForArmsTicks == 0 && !(stand != null && stand.isArmsOnlyMode());
+	}
+
+	// a skill of the bar that needs the body has called it in the arms' mode (R778 #819), or a recall for the mode was refused
+	private void tickWholeStandInArmsMode() {
+		if (standArmsMode && isWholeOwnStandOut()) {
+			setStandHud(NoSummonStandType.standHudAfterBodyCame(getStandHud()));
+		}
+	}
+
+	private boolean armsModeWasOn;
+
+	// whatever ended it; the server keeps no mode, only what the arms leave behind for the next blow, and sounds its beginning
+	private void tickArmsModeChange() {
+		boolean on = getStandHud().armsMode();
+		StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
+		// asked here too: by the time the server hears of it, a whole Stand recalled for the mode may be gone
+		if (!armsModeWasOn && on && mc.getConnection() != null && !(power != null && power.isWholeStandOut())) {
+			PacketDistributor.sendToServer(ClNoParamsPacket.of(ClNoParamsPacket.PacketType.ARMS_MODE_ENTERED));
+		}
+		if (armsModeWasOn && !on) {
+			if (power != null) {
+				power.onArmsModeEnded();
+			}
+			if (mc.getConnection() != null) {
+				PacketDistributor.sendToServer(ClNoParamsPacket.of(ClNoParamsPacket.PacketType.ARMS_MODE_ENDED));
+			}
+		}
+		armsModeWasOn = on;
+	}
+
+	/** How long the client waits for the server to begin the recall of a Stand that leaves for the arms' mode. */
+	private static final int STAND_LEAVES_WAIT_TICKS = 20;
+	private int standLeavesForArmsTicks;
+
+	/**
+	 * The summon key pressed with the variation key ({@link NoSummonStandType#standHudAfterArmsKey}).
+	 *
+	 * @return whether the whole Stand is out and has to be taken back for it
+	 */
+	boolean switchArmsMode() {
+		boolean wholeStandOut = isWholeOwnStandOut();
+		setStandHud(NoSummonStandType.standHudAfterArmsKey(getStandHud(), isOwnStandOut(), wholeStandOut));
+		if (wholeStandOut) {
+			standLeavesForArmsTicks = STAND_LEAVES_WAIT_TICKS;
+		}
+		return wholeStandOut;
+	}
+
+	// until the body is gone; a recall the server refuses leaves the Stand out, and the clicks its own again
+	private void tickStandLeavingForArms() {
+		if (standLeavesForArmsTicks == 0) {
+			return;
+		}
+		StandEntity stand = ClientGlobals.playerStandEntity;
+		if (!hasSummonedOwnStand() || stand != null && stand.isArmsOnlyMode()) {
+			standLeavesForArmsTicks = 0;
+		}
+		else if (stand == null || !stand.isBeingRetracted() && !ClientGlobals.isPlayerStandFullBodyUnsummoning()) {
+			standLeavesForArmsTicks--;
+		}
+	}
+
+	private boolean summonPressedWithVariation;
+
+	/** Whether the summon key was pressed with the variation key held since this was asked last. */
+	boolean takeSummonPressWithVariation() {
+		boolean pressed = summonPressedWithVariation;
+		summonPressedWithVariation = false;
+		return pressed;
+	}
+
 	private boolean hasSummonedOwnStand() {
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 		return standPower != null && standPower.hasPower() && standPower.isSummoned();
@@ -557,8 +657,12 @@ public class InputHandler {
 	// the own Stand's full recall begins: 1.16 ended the Stand mode there (StandEntityUnsummon.onTaskSet)
 	private void tickOwnStandRecall() {
 		boolean recalling = mc.player != null && ClientGlobals.isPlayerStandFullBodyUnsummoning();
-		if (recalling && !ownStandRecalling) {
+		if (recalling && !ownStandRecalling && standLeavesForArmsTicks == 0) {
 			setStandHud(NoSummonStandType.standHudAfterOwnRecall(getStandHud()));
+		}
+		// the other power's bar was opened over it (cyclePlayerPowerHud writes the toggle alone)
+		if (curPowerClassToggle != PowerClass.STAND) {
+			standArmsMode = false;
 		}
 		ownStandRecalling = recalling;
 		if (standHudClosedWhileOut && !recalling && !hasSummonedOwnStand()) {
@@ -633,7 +737,7 @@ public class InputHandler {
 
 		Moveset moveset = power.getMoveset();
 		List<Ability> zeroingAbilities = moveset.abilities.values().stream()
-				.filter(ability -> ZeroingSpectatorAccess.isZeroingAbility(power, ability))
+				.filter(ability -> ZeroingSpectatorAccess.allows(power, ability))
 				.toList();
 		if (spectatorZeroingControls != null && zeroingAbilities.equals(spectatorZeroingControls.abilities())) {
 			return spectatorZeroingControls.scheme();
@@ -731,7 +835,8 @@ public class InputHandler {
 	 */
 	@SubscribeEvent
 	public void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
-		setStandHud(NoSummonStandType.standHudAfterOwnRecall(getStandHud()));
+		setStandHud(NoSummonStandType.standHudAfterClone(getStandHud()));
+		standLeavesForArmsTicks = 0;
 		_heldKeys.clear();
 		keysPressedWithAbility.clear();
 		hotbarsSelection.clear();
@@ -752,6 +857,10 @@ public class InputHandler {
 					|| isSelectingAbility(hotbar) && hotbarNumberKey(key) >= 0 ? controls : null;
 		}
 		ClientControlScheme controlScheme = findControlSchemeForInput(key, heldModifiers);
+		if (controlScheme != null && isMouseButton(key) && controlScheme.powerClassCosmetic == PowerClass.STAND
+				&& standArmsTakeMouseButtons()) {
+			return controlScheme;
+		}
 		return controlScheme != null && StandAwayMouseButtons.staysVanilla(isMouseButton(key),
 				controlScheme.powerClassCosmetic == PowerClass.STAND, isOwnStandOutForMouseButtons()) ? null : controlScheme;
 	}
@@ -762,7 +871,59 @@ public class InputHandler {
 
 	/** Whether a click now goes to the Stand's moves: its HUD shows no mouse-button rows otherwise. */
 	public boolean standTakesMouseButtons() {
-		return !StandAwayMouseButtons.staysVanilla(true, true, isOwnStandOutForMouseButtons());
+		return standArmsTakeMouseButtons() || !StandAwayMouseButtons.staysVanilla(true, true, isOwnStandOutForMouseButtons());
+	}
+
+	/** The arms' mode with the Stand's body away: a click goes to the Stand only where its arms can do it ({@link #keepWhatArmsDo}). */
+	public boolean standArmsTakeMouseButtons() {
+		return getStandHud().armsMode() && StandAwayMouseButtons.armsTake(true, isWholeOwnStandOut(), armsHaveAMoveOnTheMouse());
+	}
+
+	private boolean armsHaveAMoveOnTheMouse() {
+		StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
+		if (power == null || !power.hasPower() || !(power.getPowerType() instanceof EntityStandType)) {
+			return false;
+		}
+		ClientControlScheme controls = AllControlSchemes.getForPowerType(power.getPowerType());
+		if (controls == null) {
+			return false;
+		}
+		// not MoveGroup#getBinds, whose map the HUD goes through as it asks this
+		for (ClientControlScheme.Bind bind : controls.getCurGroup().binds) {
+			if (bind.input != null && bind.ability != null && bind.listedIn(true, false, controls.hotbarsEnabled)
+					&& isMouseButton(bind.input.getKey())
+					&& bind.ability.powerClass() == PowerClass.STAND
+					&& armsDo(power, power.getMoveset().getAbility(bind.ability.abilityName()))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean armsDo(StandPower power, @Nullable Ability ability) {
+		return ability instanceof StandEntityAbility standAbility && standAbility.armsForm(power, power.getUser()) != null;
+	}
+
+	/**
+	 * While the arms have the mouse buttons, leaves of a click's choice only what they can do: where the move of this moment
+	 * is none for them (a kick that ends a filled ring) the key's own one, and nothing where that is none either.
+	 */
+	public void keepWhatArmsDo(@Nullable ClientKey key, BaseAndActiveAbility choice) {
+		if (choice.baseAbility == null || choice.baseAbility.abilityId.powerClass() != PowerClass.STAND
+				|| !isMouseButton(key) || !standArmsTakeMouseButtons()) {
+			return;
+		}
+		StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
+		if (choice.curActiveAbility != null && armsDo(power, choice.curActiveAbility.ability)) {
+			return;
+		}
+		if (armsDo(power, choice.baseAbility)) {
+			choice.set(choice.baseAbility, ClientPowerCache.getAvailableAbilities(PowerClass.STAND)
+					.getCheckedContainerFor(power, choice.baseAbility));
+		}
+		else {
+			choice.reset();
+		}
 	}
 
 	private boolean isOwnStandOutForMouseButtons() {
@@ -824,7 +985,8 @@ public class InputHandler {
 	/**
 	 * G6-D4, the one rule the press routing and the HUD both ask: a press of the use key with no modifier and no Variation
 	 * key, with the Stand's controls up, goes to an item tagged jojo_ripples:usable_with_stand_out in the hand vanilla tries
-	 * first (the main hand, the off hand while the main hand is empty). The HUD dims the Stand's row that press would skip.
+	 * first (the main hand, the off hand while the main hand is empty), and in the arms' mode to any item with a use of its
+	 * own and to a door, chest or the like ({@link UsableInHand}). The HUD dims the Stand's row that press would skip.
 	 */
 	public boolean standOutItemTakesPress(@Nullable ClientControlScheme controlScheme, boolean useKey, KeyModifier keyModifier,
 			boolean variationHeld) {
@@ -833,7 +995,8 @@ public class InputHandler {
 				controlScheme != null && controlScheme.powerClassCosmetic == PowerClass.STAND,
 				useKey,
 				keyModifier == KeyModifier.NONE && !variationHeld,
-				UsableWithStandOutItems.inUseHand(player.getMainHandItem(), player.getOffhandItem()));
+				UsableWithStandOutItems.inUseHand(player.getMainHandItem(), player.getOffhandItem())
+						|| standArmsTakeMouseButtons() && UsableInHand.takesRightClick(player, mc.hitResult));
 	}
 
 	/** The key vanilla uses items with (the use mapping, however it is bound), as the raw press finds it. */
@@ -862,7 +1025,7 @@ public class InputHandler {
 		ClientControlScheme controls = getActiveControlScheme();
 		// a mouse-button mapping of a Stand that is away would take the vanilla click (Shift+right click) from the player
 		if (controls != null && StandAwayMouseButtons.staysVanilla(isMouseButton(ClientKey.fromVanillaKeybind(keyMapping)),
-				controls.powerClassCosmetic == PowerClass.STAND, isOwnStandOutForMouseButtons())) {
+				controls.powerClassCosmetic == PowerClass.STAND, isOwnStandOutForMouseButtons() && !standArmsTakeMouseButtons())) {
 			return false;
 		}
 		return hasActiveGrabChargedHeavyBinding(
@@ -948,9 +1111,11 @@ public class InputHandler {
 			KeyModifier keyModifier) {
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 		StandEntity playerStand = ClientGlobals.playerStandEntity;
+		// the arms do not grab: that chord stays a sneaking player's click, whether they are out or not
+		boolean armsTakeClicks = standArmsTakeMouseButtons();
 		boolean standPowerSummonedAndUsable = standPower != null
 				&& standPower.hasPower() && standPower.canUsePower()
-				&& standPower.isSummoned();
+				&& standPower.isSummoned() && !armsTakeClicks;
 		boolean liveSynchronizedStandEntity = playerStand != null
 				&& standPower != null
 				&& standPower.getSummonedStandEntity() == playerStand
@@ -959,7 +1124,7 @@ public class InputHandler {
 				controlScheme != null
 						&& controlScheme.powerClassCosmetic == PowerClass.STAND,
 				vanillaUseTrigger,
-				isVariationKeyHeld()
+				isVariationKeyHeld() && !armsTakeClicks
 						|| usesModifiedGrabBinding(ClientKey.fromVanillaKeybind(mc.options.keyUse), keyModifier),
 				standPowerSummonedAndUsable,
 				liveSynchronizedStandEntity,
@@ -984,16 +1149,14 @@ public class InputHandler {
 	@Nullable
 	private ClientControlScheme getDirectPlayerPowerControlScheme(ClientKey key, KeyModifier keyModifier) {
 		if (isHamonBreathInput(key, keyModifier) && canUseDirectHamonBreathInput()) {
-			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			return AllControlSchemes.getForPowerType(playerPower.getPowerType());
+			return AllControlSchemes.getForPowerType(ModPlayerPowers.HAMON.get());
 		}
 		return null;
 	}
 
 	private boolean canUseDirectHamonBreathInput() {
 		PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-		return playerPower != null && playerPower.hasPower() && playerPower.canUsePower()
-				&& playerPower.getPowerType() == ModPlayerPowers.HAMON.get();
+		return playerPower != null && playerPower.holds(ModPlayerPowers.HAMON) && playerPower.canUsePower();
 	}
 
 	private boolean isHamonBreathInput(ClientKey key, KeyModifier keyModifier) {
@@ -1018,7 +1181,9 @@ public class InputHandler {
 		boolean cancelVanilla = false;
 		short keyId = key.keyId();
 		
-		if (shouldQueueInput() && (inputType != InputConstants.RELEASE || !TimeStopRestrictions.isHeldByAbsoluteStop(mc.player))) {
+		// under the wheel of the bars a skill still held ends as its key is let go, as under the skill wheel; no press reaches one
+		if (shouldQueueInput() && (inputType != InputConstants.RELEASE
+				|| !TimeStopRestrictions.isHeldByAbsoluteStop(mc.player) && !(mc.screen instanceof BarSelectionWheel))) {
 			if (inputType == InputConstants.RELEASE) {
 				keyReleaseEventQueue.add(new DelayedInput(key, inputType, modifiers));
 			}
@@ -1099,12 +1264,12 @@ public class InputHandler {
 							: new AmbiguousKeyPress();
 					if (heldAbility != null && !TimeStopRestrictions.blocksAbility(mc.player, heldAbility.curActiveAbility.ability)) {
 						ambiguousKeyPress.onHold = AmbiguousKeyPress.atPress(
-								ClientPowerCache.getPower(heldAbility.baseAbility.abilityId.powerClass()), heldAbility.curActiveAbility,
+								ClientPowerCache.getPower(heldAbility.baseAbility.abilityId), heldAbility.curActiveAbility,
 								new DeferredPress(InputEventType.PRESS_HOLD, key, heldAbility));
 					}
 					if (clickAbility != null && !TimeStopRestrictions.blocksAbility(mc.player, clickAbility.curActiveAbility.ability)) {
 						ambiguousKeyPress.onClick = AmbiguousKeyPress.atPress(
-								ClientPowerCache.getPower(clickAbility.baseAbility.abilityId.powerClass()), clickAbility.curActiveAbility,
+								ClientPowerCache.getPower(clickAbility.baseAbility.abilityId), clickAbility.curActiveAbility,
 								new DeferredPress(InputEventType.PRESS_CLICK, key, clickAbility));
 					}
 				}
@@ -1191,11 +1356,14 @@ public class InputHandler {
 
 		@Override
 		public void handleInput(float timeTook) {
-			AvailableAbilities abilities = ClientPowerCache.getAvailableAbilities(base.abilityId.powerClass());
+			AvailableAbilities abilities = ClientPowerCache.getAvailableAbilities(base.abilityId);
 			AbilityConditionCheck choice = abilities.getContextVariationContainer(base);
 			// meant for the item under the mouse, which has left it since
 			if (onlyInContainer && choice != null && choice.ability != active) return;
-			doClickInput(type, key, base, choice, timeTook);
+			BaseAndActiveAbility resolved = new BaseAndActiveAbility();
+			resolved.set(base, choice);
+			keepWhatArmsDo(key, resolved);
+			doClickInput(type, key, base, resolved.curActiveAbility, timeTook);
 		}
 	}
 
@@ -1233,6 +1401,9 @@ public class InputHandler {
 		}
 		ConditionCheck conditionCheck = abilityResolved.conditionCheck;
 		InputMethod inputMethod = type.inputMethod;
+		if (!abilityPressGoesOff(conditionCheck, inputMethod) && isLeftToItemInHand(key)) {
+			return;
+		}
 		// the server would only tell the user why the skill is refused, and the click was never meant for it
 		if (baseAbility.abilityId.powerClass() == PowerClass.STAND && !abilityPressGoesOff(conditionCheck, inputMethod)
 				&& goesToSteeredPuppet(key)) {
@@ -1257,7 +1428,27 @@ public class InputHandler {
 			}
 		}
 		PacketDistributor.sendToServer(ClAbilityInputPacket.keyPress(keyId, inputGeneration, player, baseAbility, abilityResolved.ability, type, clickHoldResolveTime,
-				ClientsideAim.playerAim.getTarget(), ClientsideAim.standAim.getTarget()));
+				ClientsideAim.playerAim.getTarget(), ClientsideAim.standAim.getTarget(),
+				isPressByArms(key, abilityResolved.ability)));
+	}
+
+	/**
+	 * Whether vanilla has this press of the use key, for an item in a hand: a bow is drawn and a cow is fed, whatever the
+	 * bar's move on the same button would refuse it for. (1.16 drew it too, and told the refusal over it.)
+	 */
+	private boolean isLeftToItemInHand(ClientKey key) {
+		HeldKeyTimer timer = getHeldKeyTimer(key);
+		return isVanillaUseKey(key) && !(timer != null && timer.cancelVanilla) && mc.player != null
+				&& UsableInHand.itemTakesRightClick(mc.player, mc.hitResult);
+	}
+
+	/**
+	 * Whether a press in the arms' mode is one of the Stand's arms: a click always, and a key of the bar for what its arms
+	 * can do. A Stand's move that is no action of the Stand itself is told of the mode and sees to its arms alone.
+	 */
+	public boolean isPressByArms(ClientKey key, Ability move) {
+		return move.abilityId.powerClass() == PowerClass.STAND && standArmsTakeMouseButtons()
+				&& (isMouseButton(key) || !(move instanceof StandEntityAbility) || armsDo(ClientPowerCache.getPower(PowerClass.STAND), move));
 	}
 
 	// a mapping with a held modifier (the grab's Shift) takes the press from the attack and use keys (KeyMappingLookup)
@@ -1592,6 +1783,11 @@ public class InputHandler {
 				Predicate<AbilityInputState> filter = inputState -> reachesAbilities && AbilityInputState.isInputActive(inputState, inContainer);
 				ClientControlScheme.setPrioritizedAbility(input.heldAbility, heldBound, filter);
 				ClientControlScheme.setPrioritizedAbility(input.clickAbility, clickBound, filter);
+				if (isMouseButton(key) && standArmsTakeMouseButtons()) {
+					keepWhatArmsDo(key, input.heldAbility);
+					keepWhatArmsDo(key, input.clickAbility);
+					input.bound = input.heldAbility.baseAbility != null || input.clickAbility.baseAbility != null;
+				}
 			}
 		}
 		
@@ -1600,7 +1796,7 @@ public class InputHandler {
 
 	private List<AbilityControlsEntry> getDirectHamonBreathHoldInput(ClientKey key, KeyModifier keyModifier) {
 		if (isHamonBreathInput(key, keyModifier) && canUseDirectHamonBreathInput()) {
-			return Collections.singletonList(new AbilityControlsEntry(PowerClass.PLAYER_POWER, "hamon_breath"));
+			return Collections.singletonList(new AbilityControlsEntry(PowerClass.PLAYER_POWER, ModPlayerPowers.HAMON.get().getId(), "hamon_breath"));
 		}
 		return Collections.emptyList();
 	}
@@ -2030,11 +2226,12 @@ public class InputHandler {
 		}
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 		PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
+		PlayerPower leapingPower = playerPower != null ? playerPower.leapingPower() : null;
 		LeapChoice.Pick pick = LeapChoice.pick(leapBar(),
-				standPower != null && standPower.canLeap(), playerPower != null && playerPower.canLeap());
+				standPower != null && standPower.canLeap(), leapingPower != null && leapingPower.canLeap());
 		float leapStrength = switch (pick) {
 			case STAND -> standPower.leapStrength();
-			case PLAYER_POWER -> playerPower.leapStrength();
+			case PLAYER_POWER -> leapingPower.leapStrength();
 			case NONE -> 0.0F;
 		};
 		if (leapStrength <= 0) {
@@ -2045,7 +2242,7 @@ public class InputHandler {
 		}
 		input.jumping = false;
 		if (pick == LeapChoice.Pick.PLAYER_POWER) {
-			playerPower.setLeapCooldown(playerPower.getLeapCooldownPeriod());
+			leapingPower.setLeapCooldown(leapingPower.getLeapCooldownPeriod());
 		}
 		PacketDistributor.sendToServer(ClNoParamsPacket.of(
 				pick == LeapChoice.Pick.STAND ? PacketType.STAND_LEAP : PacketType.PLAYER_POWER_LEAP));

@@ -39,6 +39,11 @@ public class AnimMolangQuery implements ObjectValue {
 		CONTEXT.get().set(variables.xRot, variables.yRot, variables.extendablePartLength, animationTime);
 	}
 
+	/** A look so many degrees down and nothing else. */
+	public void fillLook(float xRot) {
+		CONTEXT.get().set(xRot, 0, 0, 0);
+	}
+
 	public void reset() {
 		reset(0);
 	}

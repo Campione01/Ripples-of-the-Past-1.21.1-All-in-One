@@ -63,6 +63,8 @@ public class ClientModSettings {
 		public float standTransparency = DEFAULT_STAND_TRANSPARENCY;
 		public float standOthersTransparency = DEFAULT_STAND_TRANSPARENCY;
 		public StandInView standInView = StandInView.DEFAULT;
+		/** With every {@link #standInView}: the body of the Stand fades right at its user's camera (StandViewFade). */
+		public boolean standFadeAtCamera = true;
 		/** Only with {@link StandInView#TRANSLUCENT}: the Stand fades while it stands in the view (StandViewFade). */
 		public boolean standFadeInView = false;
 		/** {@link #standInView} as add-ons built before it read it (sanitize); never saved, and what is written here is lost. */
@@ -365,7 +367,18 @@ public class ClientModSettings {
 		migrated.remove("standOutline");
 		migrated.remove("standOpacity");
 		migrated.remove("standOthersOpacity");
+		migrateSoulAscensionStyle(migrated);
 		return migrated;
+	}
+
+	// A file without standFadeAtCamera is of a version whose default was the pixel look and stood in every file: it gives way
+	// to the new default once (the owner, 12-31). A file saved since then keeps the look it names.
+	private static void migrateSoulAscensionStyle(JsonObject migrated) {
+		JsonElement style = migrated.get("soulAscensionStyle");
+		if (!migrated.has("standFadeAtCamera") && style != null && style.isJsonPrimitive()
+				&& SoulAscensionStyle.PIXEL.name().equals(style.getAsString())) {
+			migrated.remove("soulAscensionStyle");
+		}
 	}
 
 	private JsonObject normalizeStandDisplaySettings(JsonObject settings) {
@@ -376,6 +389,7 @@ public class ClientModSettings {
 		if (inView != null && !(inView.isJsonPrimitive() && inView.getAsJsonPrimitive().isString())) {
 			settings.remove("standInView");
 		}
+		normalizeBooleanField(settings, "standFadeAtCamera");
 		normalizeBooleanField(settings, "standFadeInView");
 		normalizeBooleanField(settings, "compactStandHotbar");
 		if (settings.has("broadcasted") && settings.get("broadcasted").isJsonObject()) {
@@ -385,6 +399,7 @@ public class ClientModSettings {
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standPicksUpItems");
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standMovesBeyondEffectiveRange");
 		}
+		StandAuraSettings.normalize(settings);
 		normalizeHudLayout(settings);
 		normalizeResolveBgm(settings);
 		StandSkinPresets.normalize(settings);

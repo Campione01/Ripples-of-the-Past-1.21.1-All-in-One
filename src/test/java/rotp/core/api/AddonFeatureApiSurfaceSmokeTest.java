@@ -194,19 +194,26 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		String server = "net.minecraft.server.MinecraftServer";
 		String standId = "net.minecraft.resources.ResourceLocation";
 		String source = uniqueness + "$MobStandSource";
-		requirePublic(uniqueness, "isMultiplayer", server);
 		requirePublic(uniqueness, "identityOf", standId);
 		requirePublic(uniqueness, "canPlayerGain", serverPlayer, standId);
 		requirePublic(uniqueness, "refusal", serverPlayer, standId);
 		requirePublic(uniqueness, "filterForPlayer", serverPlayer, java.util.List.class, java.util.function.Function.class);
+		requirePublic(uniqueness, "canGain", "net.minecraft.world.entity.LivingEntity", standId);
+		requirePublic(uniqueness, "registerOutsideHolder", standId, java.util.function.Function.class);
+		requirePublic(uniqueness, "comesBack", "net.minecraft.world.entity.LivingEntity");
 		requirePublic(uniqueness, "canMobGain", server, standId, source);
-		requirePublic(uniqueness, "canFixedStandMobGain", server, standId, source);
 		requirePublic(uniqueness, "fixedStandMobPolicy");
 		requirePublic(uniqueness, "filterForMob", server, java.util.List.class, java.util.function.Function.class, source);
 		requirePublic(uniqueness, "reserve", serverPlayer, standId, String.class);
 		requirePublic(uniqueness, "release", server, java.util.UUID.class, String.class);
 		requirePublic(uniqueness, "isHeldByAPlayer", server, standId);
 		requirePublic(uniqueness, "resyncFromPlayerData", server);
+		String appeared = "rotp.core.api.stand.AppearedStands";
+		requirePublic(appeared, "isListed", server, standId);
+		requirePublic(appeared, "neverAgain", server, standId);
+		requirePublic(appeared, "isNeverAgain", server, standId);
+		requirePublic(appeared, "isKeptFromArrows", server, standId);
+		requirePublic("rotp.core.api.stand.StandGrabFallbacks", "register", "java.util.function.BiFunction");
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_DAILY_CLOCK_V1),
 				"the daily clock is not advertised");
 		String clock = "rotp.core.api.time.DailyClock";
@@ -264,6 +271,21 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 				java.util.UUID.class);
 		requirePublic(corpseHolders + "$Corpse", "isWholeWith", living);
 		requirePublic(corpseHolders + "$Corpse", "dropOnePart", living);
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_OUTSIDE_FORCES_V1),
+				"the shelter from outside forces is not advertised");
+		String outsideForces = "rotp.core.api.power.OutsideForces";
+		requirePublicStatic(outsideForces, "register", resourceLocation, outsideForces + "$Provider");
+		requirePublic(outsideForces + "$Provider", "shelter", "net.minecraft.server.level.ServerPlayer");
+		requirePublic(outsideForces + "$Provider", "show", "net.minecraft.server.level.ServerPlayer");
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_LIQUID_WALKING_PROVIDERS_V1),
+				"the liquid walking of add-ons is not advertised");
+		String liquidWalking = "rotp.core.api.control.LiquidWalkingProvider";
+		String fluidState = "net.minecraft.world.level.material.FluidState";
+		requirePublicStatic(liquidWalking + "s", "register", resourceLocation, liquidWalking);
+		requirePublic(liquidWalking, "carries", living, fluidState);
+		requirePublic(liquidWalking, "onCarried", living, fluidState);
 
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PHANTOM_MOMENTS_V1),
 				"the phantom moments are not advertised");
@@ -364,6 +386,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(standHands, "giveTo", stand, registries, proofItems);
 		requirePublicStatic("rotp.core.api.entity.EntityStateRestore", "restore", being,
 				"rotp.core.api.entity.EntityStateRestore$Snapshot", proofItems);
+		requirePublicStatic("rotp.core.api.entity.PlayerDataCarryOver", "register", String[].class);
 		requirePublicStatic("rotp.core.api.history.HistoryPreservation", "isWorldDataKept", server,
 				"net.minecraft.world.level.saveddata.SavedData");
 

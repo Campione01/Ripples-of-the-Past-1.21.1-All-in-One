@@ -28,7 +28,9 @@ public class EntityLiquidWalkingMixin {
 			return originalDisplacement;
 		}
 
-		if (originalDisplacement.y <= 0.0D && !jojo_ripples$isTouchingFluid(entity, entity.getBoundingBox().deflate(0.001D))) {
+		// Whoever stood on the liquid a tick ago is lifted back when it now covers their feet (a correction, a rising level).
+		if (originalDisplacement.y <= 0.0D && (!jojo_ripples$isTouchingFluid(entity, entity.getBoundingBox().deflate(0.001D))
+				|| entity.onGround() && HamonMovementHelper.stoodOnLiquid(entity))) {
 			FluidContact contact = jojo_ripples$findFluidContact(entity, originalDisplacement);
 			if (contact != null) {
 				Vec3 finalDisplacement = new Vec3(originalDisplacement.x, contact.verticalDisplacement(), originalDisplacement.z);
@@ -64,7 +66,8 @@ public class EntityLiquidWalkingMixin {
 				continue;
 			}
 			for (int i = 0; ; --i) {
-				BlockPos landingPos = BlockPos.containing(point.x, point.y + i + fluidStepHeight, point.z);
+				// Down from where the feet are now: from where the fall would end, a thin layer above that block is missed.
+				BlockPos landingPos = BlockPos.containing(point.x, entity.getY() + i + fluidStepHeight, point.z);
 				FluidState landingState = column.getFluidState(landingPos);
 				double distanceToFluidSurface = landingPos.getY() + landingState.getOwnHeight() - entity.getY();
 				double limitingVelocity = originalDisplacement.y;

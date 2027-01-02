@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -54,6 +55,7 @@ import rotp.core.subsystems.ServerBlockDestroyTracker;
 import rotp.core.subsystems.itemtracking.ItemTracker;
 import rotp.core.subsystems.itemtracking.ItemTracking;
 import rotp.core.util.OOPMoment;
+import rotp.core.util.functions.ItemUtil;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.util.functions.XpFormulas;
 import rotp.core.util.functions_network.PacketDistributor2;
@@ -222,9 +224,8 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 			}
 			Level level = level();
 			clientRestoreEffectsStarted = true;
-			ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
-					ModSoundEvents.CRAZY_DIAMOND_FIX_STARTED.get(), standEntity),
-					standEntity.getSoundSource(), 1, 1, standEntity, level));
+			ClientsideSoundsHelper.playStandActionClip(ModSoundEvents.CRAZY_DIAMOND_FIX_STARTED.get(), standEntity,
+					this, ActionPhase.PERFORM, 1, 1);
 			ClientsideSoundsHelper.playNonVanillaClassSound(new EntityStoppableSoundInstance(ClientsideSoundsHelper.withStandSkin(
 					ModSoundEvents.CRAZY_DIAMOND_FIX_LOOP.get(), standEntity),
 					standEntity.getSoundSource(), 1, 1, true, standEntity, level.random.nextLong(),
@@ -520,7 +521,7 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 										Vec3 posD = Vec3.atCenterOf(targetBlockPos);
 						                boolean isCloseToAnchorPos = CrazyDAnchorBlockAbility.isCloseToAnchorPos(entity, posD);
 						                if (!isCloseToAnchorPos) {
-						                	CrazyDAnchorBlockAbility.moveWithAnchor(entity, posD);
+						                	CrazyDAnchorBlockAbility.moveWithAnchor(StandNullificationEvent.standUserOf(trackedEntity), entity, posD);
 						                    didSmthElse |= true;
 						                }
 						                placeBlockNow &= isCloseToAnchorPos;
@@ -680,7 +681,16 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 				consumeXpFrom.giveExperiencePoints(-xpCost);
 			}
 			blockState = Block.updateFromNeighbourShapes(blockState, level, blockPos);
-			level.setBlockAndUpdate(blockPos, blockState);
+			ItemStack placedItem = ItemStack.EMPTY;
+			if (blockState.hasBlockEntity()) {
+				for (ItemStack cost : restorationCost) {
+					if (cost.is(blockState.getBlock().asItem())) {
+						placedItem = cost;
+						break;
+					}
+				}
+			}
+			ItemUtil.placeRestoredBlock(level, blockPos, blockState, consumeXpFrom, placedItem);
 			return true;
 		}
 		else {

@@ -9,6 +9,7 @@ import rotp.core.api.stand.ZeroingStartEvent;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 
 /**
@@ -23,6 +24,13 @@ import net.minecraft.world.entity.Entity;
  * <p>Opened by {@link WorldHistory#watchItems}. Server thread only.</p>
  */
 public interface ItemWatch {
+	/** A level with its own history of transfers. Lithium can bypass both the vanilla and the item handler hooks. */
+	interface HopperLinks {
+		boolean jojo_ripples$watchHoppers();
+
+		void jojo_ripples$hopperMoved(Container from, Container to, int slot);
+	}
+
 	enum Kind {
 		/** With their ender chest, what is on the cursor or in a grid, and what their Stand holds. */
 		PLAYER,

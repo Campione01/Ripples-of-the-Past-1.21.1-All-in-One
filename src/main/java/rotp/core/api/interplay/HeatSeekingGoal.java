@@ -19,6 +19,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -102,9 +103,9 @@ public final class HeatSeekingGoal extends Goal {
 	private boolean visible(Source source) {
 		BlockPos from = mob.blockPosition();
 		BlockPos to = source.pos();
-		if (!mob.level().hasChunksAt(Math.min(from.getX(), to.getX()), Math.min(from.getY(), to.getY()),
-				Math.min(from.getZ(), to.getZ()), Math.max(from.getX(), to.getX()), Math.max(from.getY(), to.getY()),
-				Math.max(from.getZ(), to.getZ()))) {
+		if (Math.max(from.getY(), to.getY()) < mob.level().getMinBuildHeight()
+				|| Math.min(from.getY(), to.getY()) >= mob.level().getMaxBuildHeight()
+				|| !FinishedChunks.areReady(mob.level(), from, to)) {
 			return false;
 		}
 		if (source.entity() != null) {

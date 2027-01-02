@@ -9,6 +9,8 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
+import rotp.core.subsystems.uniqueness.CreatureStands;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Holding;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Reservation;
@@ -32,8 +34,9 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 /**
- * "/jojo_ripples stand_registry": the Stands the uniqueness rules count, per player, online and offline. An operator frees an
- * offline player's Stands with release (the owner, 2026-11-18: offline players keep blocking, an operator can release).
+ * "/jojo_ripples stand_registry": the Stands the uniqueness rules count, per player, online and offline, and per creature. An
+ * operator frees an offline player's Stands with release (the owner, 2026-11-18: offline players keep blocking, an operator
+ * can release), and with release_uuid those of a creature that is in no loaded chunk.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class StandRegistryCommand {
@@ -69,15 +72,20 @@ public final class StandRegistryCommand {
 	private static int list(CommandSourceStack src) {
 		MinecraftServer server = src.getServer();
 		PlayerStandRegistry.Snapshot snapshot = PlayerStandRegistry.get(server).snapshot();
-		if (snapshot.holdings().isEmpty()) {
-			src.sendSuccess(() -> Component.translatable("rotp.commands.stand_registry.list.empty"), false);
-			return 0;
-		}
 		List<Component> lines = new ArrayList<>();
 		snapshot.holdings().forEach((player, holding) -> lines.add(Component.translatable("rotp.commands.stand_registry.list.entry",
 				name(server, player, holding), status(snapshot, player), stands(holding))));
-		src.sendSuccess(() -> join(Component.translatable("rotp.commands.stand_registry.list.header", lines.size()), lines), false);
-		return lines.size();
+		src.sendSuccess(() -> lines.isEmpty() ? Component.translatable("rotp.commands.stand_registry.list.empty")
+				: join(Component.translatable("rotp.commands.stand_registry.list.header", lines.size()), lines), false);
+		List<Component> creatures = new ArrayList<>();
+		CreatureStandRegistry.get(server).rows().forEach((creature, row) -> creatures.add(Component.translatable(
+				"rotp.commands.stand_registry.list.entry", StandUniqueness.holderName(server, creature),
+				row.dimension().location() + " " + row.lastSeen().toShortString() + ", " + creature,
+				listed(row.stands().stream().map(StandUniqueness::standName).toList()))));
+		if (!creatures.isEmpty()) {
+			src.sendSuccess(() -> join(Component.translatable("rotp.commands.stand_registry.list.creatures", creatures.size()), creatures), false);
+		}
+		return lines.size() + creatures.size();
 	}
 
 	private static int duplicates(CommandSourceStack src) {
@@ -94,7 +102,7 @@ public final class StandRegistryCommand {
 			for (int i = 0; i < players.size(); i++) {
 				UUID player = players.get(i);
 				Holding holding = registry.holding(player);
-				ResourceLocation stand = holding == null ? family : holding.heldIds(true)
+				ResourceLocation stand = holding == null ? family : holding.heldIds()
 						.filter(id -> StandFamilies.identityOf(id).equals(family)).findFirst().orElse(family);
 				if (i > 0) {
 					holders.append(", ");
@@ -119,10 +127,18 @@ public final class StandRegistryCommand {
 	private static int release(CommandSourceStack src, UUID player, @Nullable String name) {
 		MinecraftServer server = src.getServer();
 		Component shown = name != null ? Component.literal(name) : StandUniqueness.holderName(server, player);
-		// an online holder's Stand is in his power: freeing only the record would make a second holder of it
-		if (server.getPlayerList().getPlayer(player) != null) {
+		// a holder's Stand is with them while they are in the world: freeing only the record would make a second holder of it
+		if (server.getPlayerList().getPlayer(player) != null || CreatureStands.isInTheWorld(server, player)) {
 			src.sendFailure(Component.translatable("rotp.commands.stand_registry.release.online", shown));
 			return 0;
+		}
+		CreatureStandRegistry.Row creature = CreatureStands.release(server, player);
+		if (creature != null) {
+			Component stands = listed(creature.stands().stream().map(StandUniqueness::standName).toList());
+			JojoMod.getLogger().info("{} released the Stands of {} ({}) from the uniqueness registry", src.getTextName(),
+					shown.getString(), player);
+			src.sendSuccess(() -> Component.translatable("rotp.commands.stand_registry.release.success", shown, stands), true);
+			return 1;
 		}
 		Holding removed = StandUniqueness.releaseAll(server, player);
 		if (removed == null) {
@@ -163,6 +179,10 @@ public final class StandRegistryCommand {
 			parts.add(Component.translatable("rotp.commands.stand_registry.reserved",
 					StandUniqueness.standName(reservation.standId()), reservation.key()));
 		}
+		return listed(parts);
+	}
+
+	private static Component listed(List<Component> parts) {
 		MutableComponent text = Component.empty();
 		for (int i = 0; i < parts.size(); i++) {
 			if (i > 0) {

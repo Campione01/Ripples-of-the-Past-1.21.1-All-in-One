@@ -44,12 +44,18 @@ public final class StandAuraShaders {
         return mist;
     }
 
-    /** The mist style: its width and noise in world blocks through the group's unclamped block scale. */
+    /**
+     * The mist style: its width and noise in world blocks through the group's unclamped block scale.
+     *
+     * @param roughOutline whether the group has {@link EntityMaskCompositeContext#findRoughOutline}; the picture is the same
+     */
     static void applyMistUniforms(
             ShaderInstance shader,
             EntityMaskCompositeContext context,
             int color,
-            float alpha) {
+            float alpha,
+            boolean roughOutline) {
+        shader.safeGetUniform("uRoughOutline").set(roughOutline ? 1.0F : 0.0F);
         StandAuraSettings settings =
                 ClientModSettings.getSettingsReadOnly().standAura;
         float blockScale = context.blockScale();
@@ -78,10 +84,22 @@ public final class StandAuraShaders {
     static void applyCompositeUniforms(
             ShaderInstance shader,
             EntityMaskCompositeContext context,
+            StandAuraDrawing drawing,
             int color,
-            float alpha) {
-        StandAuraSettings settings =
-                ClientModSettings.getSettingsReadOnly().standAura;
+            float alpha,
+            float raysReach,
+            float[] trail) {
+        StandAuraSettings settings = drawing.numbers();
+        shader.safeGetUniform("uRaysReach").set(raysReach);
+        shader.safeGetUniform("uLook").set(
+                drawing.shape().waves(),
+                drawing.shape().glow(),
+                drawing.shape().haze());
+        shader.safeGetUniform("uAnchor").set(
+                context.anchorX(), context.anchorY());
+        shader.safeGetUniform("uBlockScale").set(context.blockScale());
+        shader.safeGetUniform("uTrail").set(trail[0], trail[1]);
+        float edgeGain = drawing.motion().edge(context.partialTick());
         float thickness = context.auraThicknessScale()
                 * settings.auraThickness;
         float[] base = liftedBaseColor(color);
@@ -91,9 +109,8 @@ public final class StandAuraShaders {
         float[] outerB = mix(base, SILVER, 0.48F);
         float[] edge = mix(base, SILVER, 0.62F);
 
-        shader.safeGetUniform("uTime").set(
-                (context.primaryEntity().tickCount
-                        + context.partialTick()) * 0.05F);
+        shader.safeGetUniform("uTime").set(drawing.seconds(
+                context.primaryEntity().tickCount, context.partialTick()));
         shader.safeGetUniform("uChaos").set(settings.chaos);
         shader.safeGetUniform("uGlobalAlpha").set(
                 settings.globalAlpha * alpha);
@@ -117,9 +134,9 @@ public final class StandAuraShaders {
                 .set(settings.fillAlphaFlow);
         shader.safeGetUniform("uCoreAlpha").set(settings.coreAlpha);
         shader.safeGetUniform("uEdgeAlphaBase")
-                .set(settings.edgeAlphaBase);
+                .set(settings.edgeAlphaBase * edgeGain);
         shader.safeGetUniform("uEdgeAlphaFlow")
-                .set(settings.edgeAlphaFlow);
+                .set(settings.edgeAlphaFlow * edgeGain);
         shader.safeGetUniform("uRimAlpha").set(settings.rimAlpha);
         setVec3(shader, "uInnerColorA", innerA);
         setVec3(shader, "uInnerColorB", innerB);

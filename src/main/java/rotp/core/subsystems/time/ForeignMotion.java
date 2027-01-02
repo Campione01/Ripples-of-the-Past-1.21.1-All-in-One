@@ -690,7 +690,7 @@ public final class ForeignMotion {
 	 * name$modid_$md$&lt;session&gt;$&lt;index&gt;; or a unique modid$name. NeoForge registers each mixin config with
 	 * its mod's id, which Mixin writes whole.
 	 */
-	static String handlerMod(String name) {
+	public static String handlerMod(String name) {
 		int first = name.indexOf('$');
 		if (first <= 0) {
 			return null;
@@ -748,6 +748,11 @@ public final class ForeignMotion {
 			hexStart--;
 		}
 		return Math.max(from + 3, hexStart) <= Math.min(lettersEnd, to - 3);
+	}
+
+	/** Whether this class, none of the game's or Java's, is the core's or of a mod that depends on it. */
+	public static boolean isAware(Class<?> type) {
+		return type.getName().startsWith("rotp.") || AWARE_CLASSES.get(type);
 	}
 
 	/** The core itself or a mod that depends on it. */

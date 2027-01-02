@@ -28,6 +28,7 @@ import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.subsystems.target.AimingEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
@@ -180,7 +181,7 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			LivingEntity user = getPowerUser();
 			Vec3 lookXZ = stand.getLookAngle().multiply(1.0, 0.0, 1.0);
 			if (lookXZ.lengthSqr() < 1.0E-6 && user != null) {
-				lookXZ = user.getLookAngle().multiply(1.0, 0.0, 1.0);
+				lookXZ = straightAhead(stand, user);
 			}
 			if (lookXZ.lengthSqr() < 1.0E-6) {
 				lookXZ = new Vec3(0.0, 0.0, 1.0);
@@ -197,6 +198,13 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 					stand.getZ() + lookXZ.z * size,
 					lookXZ.x, 0.0, lookXZ.z);
 			playedSwingSound = true;
+		}
+
+		// for a Stand that looks straight up or down, whose look has no direction along the ground: a steered one keeps its own
+		private static Vec3 straightAhead(StandEntity stand, LivingEntity user) {
+			LivingEntity looker = ActionTargetRange.standLooker(stand, user);
+			return looker == stand ? Vec3.directionFromRotation(0.0F, stand.getYRot())
+					: user.getLookAngle().multiply(1.0, 0.0, 1.0);
 		}
 
 		@Override
@@ -227,7 +235,7 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 
 			Vec3 lookXZ = sweepLook.multiply(1.0, 0.0, 1.0);
 			if (lookXZ.lengthSqr() < 1.0E-6) {
-				lookXZ = user.getLookAngle().multiply(1.0, 0.0, 1.0);
+				lookXZ = straightAhead(stand, user);
 			}
 			if (lookXZ.lengthSqr() < 1.0E-6) {
 				lookXZ = new Vec3(0.0, 0.0, 1.0);

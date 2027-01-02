@@ -1,5 +1,5 @@
 {
-  "parent": "jojo_ripples:jojo/root",
+  "parent": "jojo_ripples:jojo/stone_mask",
   "display": {
     "icon": {
       "id": "jojo_ripples:stone_mask",

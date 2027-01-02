@@ -29,6 +29,8 @@ import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.history.apply.StandLinks;
 import rotp.core.subsystems.history.apply.WholeWorldRewind;
+import rotp.core.subsystems.history.area.SingleStacks;
+import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.AttachmentHistory;
@@ -43,9 +45,13 @@ import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.journal.SavedDataJournal;
+import rotp.core.subsystems.history.pending.ChunkPatch;
 import rotp.core.subsystems.history.world.InMemoryEntities;
 import rotp.core.subsystems.history.world.LoadedChunks;
+import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
@@ -82,10 +88,15 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	public final Map<ResourceKey<Level>, LevelImage> levels = new HashMap<>();
 	public final EntityLedger ledger = new EntityLedger();
 	public final Map<UUID, EntityImage> players = new HashMap<>();
+	/** Only the disc ids in storage. Their containers and carriers need no second image. */
+	public final Map<GlobalPos, Map<UUID, ResourceLocation>> storedDiscs = new HashMap<>();
+	public final Map<UUID, Map<UUID, ResourceLocation>> carriedDiscs = new HashMap<>();
 	/** The players who were in the square at some time since the mark. Empty under any other range. */
 	private final Set<UUID> inSquare = new HashSet<>();
 	/** The record of all discs and of who holds which Stand, as saved at the mark. Only under a square, which samples no saved data. */
 	@Nullable private TagBytes standHolders;
+	/** The record of the creatures' Stands at the mark; it is never changed, only replaced. */
+	private Map<UUID, CreatureStandRegistry.Row> creatureStands = Map.of();
 	/** Users, players and others, whose Stand was out at the mark. */
 	public final Set<UUID> standsOut = new HashSet<>();
 	/** What the Stands of users who are no players held, if anything. The image of a player says that itself. */
@@ -217,6 +228,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		return standHolders;
 	}
 
+	/** By the creature; not to be changed. */
+	public Map<UUID, CreatureStandRegistry.Row> creatureStandsAtMark() {
+		return creatureStands;
+	}
+
 	@Override
 	public boolean reaches(ResourceKey<Level> dimension, ChunkPos chunk) {
 		return reaches(dimension, chunk.toLong());
@@ -262,8 +278,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		levels.clear();
 		ledger.clear();
 		players.clear();
+		storedDiscs.clear();
+		carriedDiscs.clear();
 		inSquare.clear();
 		standHolders = null;
+		creatureStands = Map.of();
 		standsOut.clear();
 		heldByStands.clear();
 		participantData.clear();
@@ -287,6 +306,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		HolderLookup.Provider registries = server.registryAccess();
 		boolean worldData = HistorySettings.rewindSavedData() && !ofSquare();
 		boolean ranged = ranged();
+		creatureStands = CreatureStandRegistry.get(server).rows();
 		if (request.square() != null) {
 			sampleSquare(server, request.square(), registries);
 		}
@@ -382,6 +402,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 			return;
 		}
 		ChunkImage sampled = alone ? sampleAlone(chunk) : Sampler.chunk(chunk, chunk.getLevel().registryAccess(), false);
+		ChunkPatch prior = image.beforePatch.get(pos);
+		if (prior != null) prior.atMark(chunk, sampled, createPage(chunk), this::onRecorded);
 		if (!sampled.isEmpty()) {
 			sampled.blockEntities.replaceAll((key, data) -> images.retain(data));
 			if (sampled.attachments != null) sampled.attachments = images.retain(sampled.attachments);
@@ -536,12 +558,46 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		return !failed && super.recording();
 	}
 
+	/** Until the chunk loads, the disk and the first queue displaced by another rewind are the mark's base. */
+	public void displacedPatch(ResourceKey<Level> dimension, long pos, @Nullable ChunkPatch prior) {
+		LevelImage image = levels.get(dimension);
+		if (recording() && reaches(dimension, pos) && !image.beforePatch.containsKey(pos)) {
+			image.beforePatch.put(pos, prior);
+			image.unloadedChanged.add(pos);
+			grow(32L + (prior == null ? 0L : prior.size()));
+		}
+	}
+
+	public void beforePatch(ServerLevel level, LevelChunk chunk) {
+		LevelImage image = levels.get(level.dimension());
+		long pos = chunk.getPos().toLong();
+		if (image != null && image.beforePatch.containsKey(pos)) {
+			sampleChunk(image, chunk, true);
+			forgetPatch(image, pos);
+		}
+	}
+
+	public void forgetPatch(LevelImage image, long pos) {
+		if (image.beforePatch.containsKey(pos)) {
+			ChunkPatch prior = image.beforePatch.remove(pos);
+			grow(-32L - (prior == null ? 0L : prior.size()));
+		}
+	}
+
 	public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
 		LevelImage image = levels.get(level.dimension());
 		if (image == null || !recording()) {
 			return;
 		}
 		long pos = chunk.getPos().toLong();
+		if (!storedDiscs.isEmpty()) {
+			storedDiscs.entrySet().removeIf(entry -> {
+				if (!entry.getKey().dimension().equals(level.dimension())
+						|| new ChunkPos(entry.getKey().pos()).toLong() != pos) return false;
+				grow(-discBytes(entry.getValue()));
+				return true;
+			});
+		}
 		if (image.seen.contains(pos)) {
 			image.unloadedChanged.remove(pos);
 			image.storedContainers.remove(pos);
@@ -550,6 +606,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 			// unloaded since the mark: what it holds now is what it held then
 			sampleChunk(image, chunk, true);
 		}
+		forgetPatch(image, pos);
 	}
 
 	public void chunkUnloaded(ServerLevel level, LevelChunk chunk) {
@@ -560,6 +617,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 		ChunkPage page = page(level.dimension(), pos);
 		ChunkImage marked = image.chunks.get(pos);
+		if (request.survivesRewinds() && ofSquare() && !StandHolders.get(runtime.server).standsByDisc().isEmpty()) {
+			for (BlockPos at : chunk.getBlockEntitiesPos()) {
+				storeDiscs(storedDiscs, GlobalPos.of(level.dimension(), at), BlockCopies.take(chunk, at, true));
+			}
+		}
 		if ((page != null && !page.isEmpty()) || Sampler.differs(chunk, marked, level.registryAccess())) {
 			image.unloadedChanged.add(pos);
 			if (ofSquare()) {
@@ -604,6 +666,19 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 	}
 
+	private static long discBytes(Map<UUID, ResourceLocation> discs) {
+		return 96L + 64L * discs.size();
+	}
+
+	private <K> void storeDiscs(Map<K, Map<UUID, ResourceLocation>> stored, K key, @Nullable CompoundTag saved) {
+		if (saved == null) return;
+		Map<UUID, ResourceLocation> discs = SingleStacks.discs(saved, runtime.server.registryAccess());
+		if (!discs.isEmpty()) {
+			Map<UUID, ResourceLocation> previous = stored.put(key, discs);
+			grow(discBytes(discs) - (previous == null ? 0L : discBytes(previous)));
+		}
+	}
+
 	public void entityJoined(Entity entity, boolean fromDisk) {
 		if (entity instanceof Player) {
 			chunkEntered(entity);
@@ -614,6 +689,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 		UUID uuid = entity.getUUID();
 		boolean followed = ledger.marked.containsKey(uuid) || ledger.created.contains(uuid);
+		Map<UUID, ResourceLocation> carried = carriedDiscs.remove(uuid);
+		if (carried != null) grow(-discBytes(carried));
 		boolean changedLevels = ledger.betweenLevels.remove(uuid);
 		if (!levels.containsKey(entity.level().dimension()) && !(ofSquare() && followed)) {
 			return;
@@ -643,6 +720,22 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 			sampleEntity(entity);
 		}
 		else if (ledger.created.add(uuid)) {
+			grow(EntityLedger.BYTES_PER_CREATED);
+		}
+	}
+
+	/** A creature goes on as another one: that one is followed as the old one was, and goes back wherever it is by then. */
+	public void turned(UUID former, Entity into) {
+		UUID uuid = into.getUUID();
+		UUID atMark = ledger.turned.getOrDefault(former, former);
+		if (!recording() || !EntityImages.concerns(into) || former.equals(uuid)
+				|| !ledger.marked.containsKey(atMark) && !ledger.created.contains(former)) {
+			return;
+		}
+		if (ledger.marked.containsKey(atMark) && !atMark.equals(uuid) && ledger.turned.put(uuid, atMark) == null) {
+			grow(EntityLedger.BYTES_PER_CREATED);
+		}
+		if (!ledger.marked.containsKey(uuid) && ledger.created.add(uuid)) {
 			grow(EntityLedger.BYTES_PER_CREATED);
 		}
 	}
@@ -681,6 +774,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 			}
 			return;
 		}
+		CompoundTag saved = marked != null && reason == null ? EntityImages.save(entity) : null;
+		if (request.survivesRewinds() && ofSquare() && (marked != null || ledger.created.contains(uuid))
+				&& reason != Entity.RemovalReason.CHANGED_DIMENSION) {
+			storeDiscs(carriedDiscs, uuid, saved != null ? saved : EntityImages.save(entity));
+		}
 		if (marked == null) {
 			if (ledger.created.contains(uuid)) {
 				rememberPlace(entity);
@@ -693,7 +791,6 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		rememberPlace(entity);
 		// out of sight with its chunk (no reason yet: the chunk stores it next): if it goes as it was at the mark, or is what
 		// no rewind touches, the stored copy needs nothing from one
-		CompoundTag saved = reason == null ? EntityImages.save(entity) : null;
 		CompoundTag comparable = saved != null ? AttachmentHistory.entitySnapshot(saved) : null;
 		if (saved != null && (StandProofHistory.wasItself(saved, entity.registryAccess())
 				|| EntityImages.same(marked, EntityImages.image(entity, comparable), comparable))) {
@@ -712,10 +809,43 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 				- (previous != null ? EntityLedger.BYTES_PER_CREATED : 0L));
 	}
 
-	// only a rewind with a range asks where an entity it cannot see was
+	/** The other rewind took an entity off disk without a leave event. A replacement has already joined. */
+	public void displacedEntity(UUID uuid, @Nullable EntityLedger.Place unseen, boolean replaced) {
+		if (!recording()) return;
+		if (unseen != null && ledger.displaced.putIfAbsent(uuid, unseen.stamp()) == null) {
+			grow(EntityLedger.BYTES_PER_CREATED);
+			if (replaced && ledger.created.add(uuid)) grow(EntityLedger.BYTES_PER_CREATED);
+		}
+		ledger.storedAsMarked.remove(uuid);
+		if (!replaced) {
+			if (ledger.marked.containsKey(uuid)) ledger.destroyed.add(uuid);
+			if (ledger.created.remove(uuid)) {
+				grow(-EntityLedger.BYTES_PER_CREATED);
+				forgetPlace(uuid);
+			}
+		}
+	}
+
+	/** A displaced copy came out of storage before the return. From now on the ordinary ledger has its image. */
+	public void staleCopy(Entity entity) {
+		UUID uuid = entity.getUUID();
+		Long stamp = ledger.displaced.get(uuid);
+		if (stamp == null || stamp != EntityImages.stampOf(entity)) return;
+		forgetDisplaced(uuid);
+		boolean replaced = ledger.created.remove(uuid);
+		if (replaced) grow(-EntityLedger.BYTES_PER_CREATED);
+		sampleEntity(entity);
+		if (!replaced) ledger.destroyed.add(uuid);
+	}
+
+	public void forgetDisplaced(UUID uuid) {
+		if (ledger.displaced.remove(uuid) != null) grow(-EntityLedger.BYTES_PER_CREATED);
+	}
+
 	private void rememberPlace(Entity entity) {
-		if (ranged() && ledger.lastPlace.put(entity.getUUID(),
-				new EntityLedger.Place(entity.level().dimension(), entity.chunkPosition().toLong())) == null) {
+		if ((ranged() || entity.getRemovalReason() == null || !entity.getRemovalReason().shouldDestroy())
+				&& ledger.lastPlace.put(entity.getUUID(), new EntityLedger.Place(entity.level().dimension(),
+						entity.chunkPosition().toLong(), EntityImages.stampOf(entity))) == null) {
 			grow(EntityLedger.BYTES_PER_PLACE);
 		}
 	}
@@ -723,6 +853,14 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	private void forgetPlace(UUID uuid) {
 		if (ledger.lastPlace.remove(uuid) != null) {
 			grow(-EntityLedger.BYTES_PER_PLACE);
+		}
+	}
+
+	/** Keep his pre-publication image. Only entering the square adds him to its reach. */
+	public void displacedPlayer(UUID uuid, EntityImage image) {
+		if (recording() && !players.containsKey(uuid)) {
+			players.put(uuid, retain(image));
+			grow(56L);
 		}
 	}
 
@@ -767,6 +905,9 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	public void settleLedger(Set<UUID> settled, List<Entity> made) {
 		for (UUID uuid : settled) {
 			if (ledger.created.remove(uuid)) {
+				grow(-EntityLedger.BYTES_PER_CREATED);
+			}
+			if (ledger.turned.remove(uuid) != null) {
 				grow(-EntityLedger.BYTES_PER_CREATED);
 			}
 			ledger.destroyed.remove(uuid);

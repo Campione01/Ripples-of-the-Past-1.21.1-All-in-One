@@ -227,11 +227,8 @@ public final class PlayerAuditUiSmokeTest {
 	private static void verifyTexts() {
 		for (String locale : LOCALES) {
 			JsonObject lang = lang(locale);
-			for (String key : List.of("jojo_ripples.key.stand_mode", "jojo_ripples.key.stand_mode.desc")) {
-				String text = lang.get(key).getAsString();
-				check(!text.contains("WIP") && !text.contains("In development") && !text.contains("§o")
-						&& !text.contains("開發中") && !text.contains("开发中"), locale + " " + key + ": " + text);
-			}
+			check(!lang.has("jojo_ripples.key.stand_mode") && !lang.has("jojo_ripples.key.stand_mode.desc"),
+					locale + " names a key that is gone");
 			for (String key : List.of("jojo.config.timeStopTempCancelOpenerTicks",
 					"jojo_ripples.config.option.ownerMovementMode.legacy_sprint_float")) {
 				check(!lang.get(key).getAsString().contains("1.16"), locale + " " + key + " names 1.16");

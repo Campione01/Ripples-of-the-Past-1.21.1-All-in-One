@@ -11,6 +11,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.impl.powers.pillarman.PillarmanDivineSandstormEntity;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
@@ -28,8 +29,31 @@ public class PillarmanSmallSandstormAbility extends PillarmanActionAbility {
 	}
 
 	public static class SmallSandstormInstance extends EntityActionInstance {
+		private boolean paid;
+
 		public SmallSandstormInstance(EntityActionType ability) {
 			super(ability);
+		}
+
+		@Override
+		public void fromBuf(FriendlyByteBuf buf) {
+			// A server replay copies an already paid click.
+			paid = true;
+		}
+
+		@Override
+		public void onActionSet(EntityActionInstance prevAction) {
+			if (level().isClientSide() || paid) {
+				return;
+			}
+			// Pay before the action is sent. Its perform resets attack strength on both sides.
+			LivingEntity user = getPowerUser();
+			if (user == null || !(ability instanceof PillarmanSmallSandstormAbility sandstorm)
+					|| !sandstorm.consumeEnergy(sandstorm.getUserPower(user))) {
+				forceStop();
+				return;
+			}
+			paid = true;
 		}
 
 		@Override
@@ -43,9 +67,6 @@ public class PillarmanSmallSandstormAbility extends PillarmanActionAbility {
 				return;
 			}
 			Power<?> context = sandstormAbility.getUserPower(user);
-			if (!sandstormAbility.consumeEnergy(context)) {
-				return;
-			}
 			user.swing(InteractionHand.MAIN_HAND, true);
 			var size = StandUserSize.power(user);
 			PillarmanDivineSandstormEntity sandstormWave = new PillarmanDivineSandstormEntity(level, user, 0)

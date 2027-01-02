@@ -1,10 +1,13 @@
 package rotp.core.subsystems.soul.client;
 
+import java.lang.reflect.Field;
+
 import javax.annotation.Nullable;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import rotp.core.JojoModConfig;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
 import rotp.core.client.ClientPowerCache;
@@ -19,18 +22,22 @@ import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.compat.v1_21_4.renderstate.LivingEntityRenderState;
 import rotp.core.core.JojoMod;
+import rotp.core.network.c2s.ClRemovePlayerSoulEntityPacket;
 import rotp.core.network.c2s.ClSoulRotationPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.soul.SoulAscensionClientState;
 import rotp.core.subsystems.soul.SoulEntity;
+import rotp.core.util.reflection.ReflectionUtil;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -40,6 +47,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.util.ObfuscationReflectionHelper;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
@@ -59,9 +67,15 @@ public final class ControllerSoul {
 
 	// 1.16's sheet: the soul's empty strip at v 208, its fill at v 213
 	private static final ResourceLocation CLASSIC_SOUL_BAR = JojoMod.resLoc("textures/gui/additional.png");
+	private static final Component SKIP_LINE = Component.translatable(
+			"jojo_ripples.message.skip_soul_ascension", Component.keybind("key.jump"));
+	// 1.16 took the line off the action bar through reflection, and only while it was still the message there
+	private static final Field GUI_OVERLAY_MESSAGE = ObfuscationReflectionHelper.findField(Gui.class, "overlayMessageString");
+	private static final Field GUI_OVERLAY_MESSAGE_TIME = ObfuscationReflectionHelper.findField(Gui.class, "overlayMessageTime");
 	private static SoulEntity playerSoulEntity;
 	private static final SoulAscensionClientState STATE = new SoulAscensionClientState();
 	private static final SoulFirstPerson VIEW = new SoulFirstPerson();
+	private static boolean skipLineShown;
 
 	private ControllerSoul() {}
 
@@ -71,6 +85,7 @@ public final class ControllerSoul {
 		if (mc.player == null) {
 			playerSoulEntity = null;
 			STATE.reset();
+			skipLineShown = false;
 			setView(mc);
 			return;
 		}
@@ -83,8 +98,31 @@ public final class ControllerSoul {
 			PacketDistributor.sendToServer(new ClSoulRotationPacket(
 					soulOnCamera.getId(), soulOnCamera.getYRot(), soulOnCamera.getXRot()));
 		}
+		boolean canSkip = soulOnCamera != null && soulOnCamera.getLifeSpan() > 0
+				&& JojoModConfig.getCommonConfigInstance(true).soulAscensionSkip.get();
+		boolean jumpClicked = false;
+		// a tap between two ticks; vanilla never takes this key's clicks, so those of the whole life are there at first
+		while (canSkip && mc.options.keyJump.consumeClick()) {
+			jumpClicked = true;
+		}
+		if (STATE.asksToSkip(canSkip, mc.options.keyJump.isDown(), jumpClicked,
+				mc.screen != null || mc.getOverlay() != null)) {
+			PacketDistributor.sendToServer(new ClRemovePlayerSoulEntityPacket(soulOnCamera.getId()));
+		}
 		mc.player.deathTime = STATE.keptDeathTime(playerDead, mc.player.deathTime);
 		setView(mc);
+		updateSkipLine(mc, STATE.showsSkipLine(canSkip));
+	}
+
+	private static void updateSkipLine(Minecraft mc, boolean show) {
+		if (show) {
+			ClientProxy.setOverlayMessage(SKIP_LINE, false);
+		}
+		else if (skipLineShown && SKIP_LINE.equals(ReflectionUtil.getFieldValue(GUI_OVERLAY_MESSAGE, mc.gui))) {
+			ReflectionUtil.setFieldValue(GUI_OVERLAY_MESSAGE, mc.gui, null);
+			ReflectionUtil.setIntFieldValue(GUI_OVERLAY_MESSAGE_TIME, mc.gui, 0);
+		}
+		skipLineShown = show;
 	}
 
 	// a frame may come between the soul's camera and the next tick

@@ -14,7 +14,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.client.rendertype.ModRenderTypes;
-import rotp.core.client.timeflow.ClientEntityTimeFlow;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.soul.SoulAscensionLook;
@@ -126,7 +125,7 @@ public final class SoulAscensionFx {
 
 	/** The partial tick the soul is drawn with: in a slow time field one of its ticks lasts several of the client's. */
 	public static float partialTick(DeltaTracker timer, SoulEntity soul) {
-		return ClientEntityTimeFlow.partialTick(soul, ClientUtil.partialTick(timer, soul));
+		return ClientUtil.partialTick(timer, soul);
 	}
 
 	/** Which clouds show their brighter sheets: by ring and number. */
@@ -269,7 +268,7 @@ public final class SoulAscensionFx {
 		Quads light = new Quads(buffers.getBuffer(SoulLightRenderType.of(ATLAS)), poseStack.last(), camera, true);
 		drawLight(light, scene);
 		if (!ownView) {
-			LivingEntity origin = soul.getOriginEntity();
+			LivingEntity origin = soul.getForm();
 			float middle = origin != null ? origin.getBbHeight() * 0.5F : 0.9F;
 			drawGlow(light, scene, middle, SoulAscensionLook.glowAlpha(
 					SoulEntity.fadeAlpha(left, soul.getInitialLifeSpan()), site));

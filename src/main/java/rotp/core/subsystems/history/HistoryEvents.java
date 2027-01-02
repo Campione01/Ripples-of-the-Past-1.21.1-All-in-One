@@ -7,6 +7,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.CreatureTurnedEvent;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.fate.FateRuntime;
@@ -39,7 +40,6 @@ import net.neoforged.neoforge.event.entity.EntityEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
-import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
@@ -146,6 +146,7 @@ public final class HistoryEvents {
 		// The patch first: a session that samples the chunk has to see it as the rewind left it. While the server stops no
 		// tick comes that could finish a patch, so the chunk goes on waiting for it.
 		if (PendingStore.anyPatch && runtime != null && level.getServer().isRunning()) {
+			if (HistoryRuntime.anySession) runtime.beforePatch(level, chunk);
 			PendingWork.chunkLoaded(level, chunk, runtime::journalOf, runtime::finishThisTick);
 		}
 		if (runtime != null && HistoryRuntime.anySession) {
@@ -200,6 +201,8 @@ public final class HistoryEvents {
 			return;
 		}
 		if (PendingStore.anyTombstone && event.loadedFromDisk() && PendingWork.isStaleCopy(level.getServer(), entity)) {
+			HistoryRuntime runtime = runtimeOf(level);
+			if (runtime != null && HistoryRuntime.anySession) runtime.staleCopy(entity);
 			event.setCanceled(true);
 			// so that what rode it or what it rode does not wait for it
 			entity.setRemoved(Entity.RemovalReason.DISCARDED);
@@ -265,12 +268,17 @@ public final class HistoryEvents {
 	}
 
 	@SubscribeEvent
-	public static void onConverted(LivingConversionEvent.Post event) {
-		if ((NotedBeings.any() || AreaRuntime.remembering()) && event.getEntity().level() instanceof ServerLevel level) {
+	public static void onTurned(CreatureTurnedEvent event) {
+		if ((HistoryRuntime.anySession || NotedBeings.any() || AreaRuntime.remembering())
+				&& event.getFrom().level() instanceof ServerLevel level) {
 			HistoryRuntime runtime = runtimeOf(level);
-			if (runtime != null) {
-				runtime.areas.turnedInto(event.getEntity(), event.getOutcome());
+			if (runtime == null) {
+				return;
 			}
+			if (HistoryRuntime.anySession) {
+				runtime.turned(event.getFrom(), event.getInto());
+			}
+			runtime.areas.turnedInto(event.getFrom(), event.getInto());
 		}
 	}
 

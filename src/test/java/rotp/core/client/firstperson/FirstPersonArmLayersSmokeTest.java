@@ -5,8 +5,10 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.joml.Matrix4f;
@@ -16,10 +18,13 @@ import org.joml.Vector3f;
 import rotp.core.api.client.render.FirstPersonPostArmLayers;
 import rotp.core.api.client.render.ScopedHumanoidArmorVisibility;
 import rotp.core.client.entityanim.IHumanoidAnimModel;
+import rotp.core.client.entityrender.ModelPartWithName;
+import rotp.core.client.entityrender.ModelWithExtraFeatures;
 import rotp.core.client.entityrender.RipplesPlayerRenderState.RipplesRenderStateExtensionMixin;
 import rotp.core.client.layer.GlovesLayer;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
+import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
 import rotp.core.compat.v1_21_4.renderstate.HumanoidRenderState;
 import rotp.core.impl.powers.hamon.HamonZoomPunchState;
 import rotp.core.impl.powers.hamon.client.HamonZoomPunchRenderer;
@@ -30,6 +35,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -41,11 +47,13 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
@@ -89,6 +97,7 @@ public final class FirstPersonArmLayersSmokeTest {
 		noAnimationOnAPlacedArm(faults);
 		hurtTintOnAPlacedArm(faults);
 		try {
+			laterLayersTakeTheArmAsItWasDrawn(faults);
 			noAnimationOnTheOwnHand(faults);
 			armourLeavesWithTheArm(faults);
 			gloveOnAPlacedArm(faults);
@@ -243,10 +252,64 @@ public final class FirstPersonArmLayersSmokeTest {
 			PoseStack stack = new PoseStack();
 			stack.last().pose().set(place);
 			FirstPersonPostArmLayers.render(null, model, HumanoidArm.RIGHT, stack, null, 0, 0.0F);
-			FirstPersonPostArmLayers.render(null, model, HumanoidArm.RIGHT, stack, null, 0, 0.0F, true);
+			FirstPersonPostArmLayers.render(null, model, HumanoidArm.RIGHT, stack, null, 0, 0.0F, true, model.rightArm.storePose());
 		}
 		check(faults, told.equals(List.of("false true", "true true")),
 				"[context] vanilla's hand and an arm drawn elsewhere were told apart as " + told);
+	}
+
+	/**
+	 * What lies on the hand after the core's layers lies on the arm as it was drawn: one that a charged crossbow in the other hand
+	 * turns, the ordinary bare hand to the bit, and the arm of an animation with its scale.
+	 */
+	private static void laterLayersTakeTheArmAsItWasDrawn(List<String> faults) throws ReflectiveOperationException {
+		TestPlayer player = player(4);
+		for (HumanoidArm side : HumanoidArm.values()) {
+			for (HumanoidModel.ArmPose otherHand : List.of(HumanoidModel.ArmPose.EMPTY, HumanoidModel.ArmPose.CROSSBOW_HOLD)) {
+				PlayerModel<AbstractClientPlayer> model = new PlayerModel<>(LayerDefinition.create(
+						PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 64).bakeRoot(), false);
+				if (side == HumanoidArm.RIGHT) {
+					model.leftArmPose = otherHand;
+				}
+				else {
+					model.rightArmPose = otherHand;
+				}
+				model.setupAnim(player, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F);
+				ModelPart arm = FirstPersonModelLayer.getArm(model, side);
+				check(faults, (arm.yRot != 0.0F) == (otherHand == HumanoidModel.ArmPose.CROSSBOW_HOLD),
+						"[later] a bare " + side + " arm is turned by " + arm.yRot + " beside " + otherHand);
+				laterLayerLiesOnTheArm(faults, model, player, side, false, "a bare hand beside " + otherHand);
+			}
+		}
+		ScaledAnimModel model = new ScaledAnimModel();
+		model.jojo_ripples$setupHumanoidAnim(null);
+		laterLayerLiesOnTheArm(faults, model, allocate(LocalPlayer.class), HumanoidArm.RIGHT, true, "an animation");
+	}
+
+	private static void laterLayerLiesOnTheArm(List<String> faults, HumanoidModel<?> model, LivingEntity entity, HumanoidArm side,
+			boolean isAnimated, String what) throws ReflectiveOperationException {
+		List<Vector3f> arm = new ArrayList<>();
+		FirstPersonModelLayer.renderArmAndOuter(model, side, new PoseStack(), new PlaceRecorder(arm), 0, OverlayTexture.NO_OVERLAY, -1,
+				isAnimated);
+		TestRenderer renderer = allocate(TestRenderer.class);
+		renderer.shown = model;
+		List<Vector3f> own = new ArrayList<>();
+		// as most of the core's layers do
+		renderer.layers = List.of((hand, pose, buffer, light, wearer, of, partialTick) -> {
+			FirstPersonModelLayer.setupForFirstPersonRender(model, wearer, partialTick);
+			FirstPersonModelLayer.renderArmAndOuter(model, hand, pose, new PlaceRecorder(own), light, OverlayTexture.NO_OVERLAY, -1,
+					FirstPersonModelLayer.isRipplesAnimPlaying(model));
+		});
+		List<Vector3f> layer = new ArrayList<>();
+		try (FirstPersonPostArmLayers.Registration registration = FirstPersonPostArmLayers.register(
+				ResourceLocation.fromNamespaceAndPath("rotp_test", "later_layer"), 0,
+				context -> context.renderArm(new PlaceRecorder(layer)))) {
+			FirstPersonRender.renderLayers(renderer, entity, new PoseStack(), null, 0, side, 0.0F);
+		}
+		check(faults, own.equals(arm), "[core] on the " + side + " arm of " + what + " a layer of the core's lies at " + own
+				+ " and not on the arm as it was drawn, " + arm);
+		check(faults, !arm.isEmpty() && layer.equals(arm), "[later] on the " + side + " arm of " + what + " a layer after the core's lies at "
+				+ layer + " and not on the arm as it was drawn, " + arm);
 	}
 
 	/** The arm that stands elsewhere is straight: an animation that plays on its owner's body must not bend the sleeve. */
@@ -595,6 +658,21 @@ public final class FirstPersonArmLayersSmokeTest {
 		}
 	}
 
+	private static final class PlaceRecorder extends OverlayRecorder {
+		private final List<Vector3f> places;
+
+		private PlaceRecorder(List<Vector3f> places) {
+			super(new ArrayList<>());
+			this.places = places;
+		}
+
+		@Override
+		public void addVertex(float x, float y, float z, int color, float u, float v, int packedOverlay, int packedLight,
+				float normalX, float normalY, float normalZ) {
+			places.add(new Vector3f(x, y, z));
+		}
+	}
+
 	private static final class AnimModel extends HumanoidModel<LivingEntity> implements IHumanoidAnimModel {
 		private final List<String> poses = new ArrayList<>();
 
@@ -610,6 +688,92 @@ public final class FirstPersonArmLayersSmokeTest {
 		@Override
 		public boolean jojo_rippes$isPlayingAnimation() {
 			return false;
+		}
+	}
+
+	/** Plays an animation that moves, turns and grows the arm. */
+	private static final class ScaledAnimModel extends HumanoidModel<LivingEntity>
+			implements IHumanoidAnimModel, Model_1_21_2plus, ModelWithExtraFeatures {
+		private ScaledAnimModel() {
+			super(LayerDefinition.create(HumanoidModel.createMesh(CubeDeformation.NONE, 0.0F), 64, 64).bakeRoot(), texture -> null);
+		}
+
+		@Override
+		public void setupAnim(LivingEntity entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw,
+				float headPitch) {
+		}
+
+		@Override
+		public void jojo_ripples$setupHumanoidAnim(HumanoidRenderState renderState) {
+			rightArm.setPos(-6.5F, 3.5F, -2.0F);
+			rightArm.setRotation(-1.9F, 0.7F, 0.4F);
+			rightArm.xScale = rightArm.yScale = rightArm.zScale = 1.1F;
+		}
+
+		@Override
+		public boolean jojo_rippes$isPlayingAnimation() {
+			return true;
+		}
+
+		@Override
+		public List<ModelPart> jojo_ripples$allParts() {
+			return List.of(rightArm);
+		}
+
+		@Override
+		public void jojo_ripples$initRoot(ModelPart root) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public ModelPart jojo_ripples$root() {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public Optional<ModelPart> jojo_ripples$getAnyDescendantWithName(String name) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public Collection<ModelPart> jojo_ripples$lazyInitHiddenParts() {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public Collection<ModelPart> jojo_ripples$getInitiallyHidden() {
+			return null;
+		}
+
+		@Override
+		public ModelPartWithName[] jojo_ripples$getPathToModelPart(String modelPartName) {
+			throw new UnsupportedOperationException();
+		}
+	}
+
+	/** Not constructed: a renderer as the arm layers ask it. */
+	@SuppressWarnings({"rawtypes", "unchecked"})
+	private static final class TestRenderer extends LivingEntityRenderer implements FirstPersonLayersAccess {
+		private HumanoidModel<?> shown;
+		private List<FirstPersonModelLayer> layers;
+
+		private TestRenderer() {
+			super(null, null, 0.0F);
+		}
+
+		@Override
+		public EntityModel getModel() {
+			return shown;
+		}
+
+		@Override
+		public ResourceLocation getTextureLocation(Entity entity) {
+			return null;
+		}
+
+		@Override
+		public List<FirstPersonModelLayer> jojo_ripples$firstPersonHandLayers() {
+			return layers;
 		}
 	}
 
@@ -642,14 +806,14 @@ public final class FirstPersonArmLayersSmokeTest {
 				"[route] an arm drawn elsewhere must take the layers through the same first-person arm pose, undone first");
 		check(faults, render.contains("if (placedSleeve != null && layer instanceof HumanoidClothesLayer) { placedSleeve.run(); }"
 						+ " else { layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick); }")
-						&& render.contains("partialTick, placedSleeve != null); }"),
+						&& render.contains("partialTick, placedSleeve != null, armAsDrawn); }"),
 				"[route] the sleeve of an arm drawn elsewhere must be drawn in the clothes layer's turn");
 		check(faults, body(render, "public static void renderLayers(").contains(
 						"renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, null);"),
 				"[route] vanilla's own hand must keep telling the layers that it stands at its own place");
 		check(faults, inOrder(code("mixin/client/firstperson/PlayerRendererMixin.java"),
-						"FirstPersonModelLayer.setupRipplesFirstPersonAnim(getModel(), player, ClientUtil.partialTick());",
-						"FirstPersonRender.renderLayers(this, player, poseStack, buffer, combinedLight, side, ClientUtil.partialTick());"),
+						"FirstPersonModelLayer.setupRipplesFirstPersonAnim(getModel(), player, ClientUtil.partialTick(player));",
+						"FirstPersonRender.renderLayers(this, player, poseStack, buffer, combinedLight, side, ClientUtil.partialTick(player));"),
 				"[route] the layers on vanilla's hand must not take the pose of the body's last frame");
 
 		check(faults, code("api/client/render/FirstPersonPostArmLayers.java").contains("public void renderOtherArm() {"

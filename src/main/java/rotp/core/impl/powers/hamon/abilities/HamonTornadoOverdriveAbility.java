@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.abilities;
 
 import java.util.List;
 
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -25,6 +26,11 @@ public class HamonTornadoOverdriveAbility extends HamonActionRuntimeAbility {
 		// 1.16 holdType: held ticks (fall reset, damage) start at the press, no windup; the release ends the hold, no recovery.
 		setDefaultPhaseLength(ActionPhase.WINDUP, 0);
 		setButtonHoldPhase(ActionPhase.PERFORM);
+	}
+
+	@Override
+	protected Limb usedLimb() {
+		return Limb.LEGS;
 	}
 
 	@Override
@@ -54,7 +60,7 @@ public class HamonTornadoOverdriveAbility extends HamonActionRuntimeAbility {
 			user.setDeltaMovement(0.0D, movement.y < 0.0D ? movement.y * 1.05D : 0.0D, 0.0D);
 		}
 		HamonUtil.emitHamonSparkParticles(user, user.position(),
-				hamon.getHamonDamageMultiplier() / HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 0.25F);
+				hamon.getStrengthLevelFactor() / HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 0.25F);
 	}
 
 	public static class TornadoOverdriveInstance extends HamonActionRuntimeAbility.HamonHeldActionInstance {

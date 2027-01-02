@@ -63,7 +63,7 @@ public final class GoldExperienceExtractGeneAbility extends NoPoseStandEntityAbi
 			String refusal = LifeformGenes.refusal(user, target);
 			if (refusal != null) return ConditionCheck.createNegative(refusal);
 		}
-		ConditionCheck stamina = StandAbilityStamina.check(context, STAMINA);
+		ConditionCheck stamina = StandAbilityStamina.check(this, context, STAMINA, false);
 		return stamina.isPositive() ? super.checkSpecificConditions(context) : stamina;
 	}
 
@@ -112,7 +112,7 @@ public final class GoldExperienceExtractGeneAbility extends NoPoseStandEntityAbi
 			StandPower power = StandPower.get(user);
 			Entity target = aimed(user);
 			if (target == null || !targetId.equals(target.getUUID()) || LifeformGenes.refusal(user, target) != null
-					|| !StandAbilityStamina.canPay(power, STAMINA)) return;
+					|| !StandAbilityStamina.canPay((GoldExperienceExtractGeneAbility) ability, power, STAMINA, false)) return;
 			if (LifeformGenes.extract(user, target).isPresent()) {
 				StandAbilityStamina.consume(ability, power, STAMINA, false);
 				if (!power.isUserCreative()) power.setAbilityCooldown(SLOT, COOLDOWN, COOLDOWN);

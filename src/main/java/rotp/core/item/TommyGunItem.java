@@ -3,6 +3,8 @@ package rotp.core.item;
 import java.util.ArrayList;
 import java.util.List;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
@@ -288,6 +290,7 @@ public class TommyGunItem extends Item {
 				hamon.hamonPointsFromAction(HamonStat.STRENGTH, 200.0F);
 				hamon.syncOnUpdate(user);
 				JojoModUtil.sayVoiceLine(user, ModSoundEvents.JOSEPH_SHOOT, ModSoundEvents.VOICELINE_TOMMY_GUN_PUNCH, 1.0F, 1.0F, 200, false);
+				UndeadHamonBurn.carriedBy(user, Limb.MAIN_ARM);
 				return true;
 			}
 			return user.level().isClientSide();

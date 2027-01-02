@@ -1,6 +1,8 @@
 package rotp.core.client.entityrender.stand.aura;
 
+import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.StandAuraFx;
+import rotp.core.client.shader.ModShaders;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.mechanics.resolve.ResolveModeEffect;
@@ -19,6 +21,19 @@ final class StandAuraRenderRequests {
 
     static void queue(Entity entity, Integer color, StandAuraFx.Style style, float strength) {
         REQUESTS.queue(entity, color, style, strength);
+    }
+
+    /**
+     * Whether this draw is the world's own pass. A shader pack's shadow map also holds the viewer's own body and whoever
+     * is behind the camera, and a screen its figures: an aura asked for there is searched for in the world, over the whole
+     * screen when the body is the one the camera looks out of. Asked before {@link #decisionFor}, so that a request is
+     * still there for the world's pass.
+     */
+    static boolean inTheWorldsPass() {
+        ModShaders shaders = ModShaders.getInstance();
+        return shaders != null && shaders.standTranslucencyFramebuffer != null
+                && shaders.standTranslucencyFramebuffer.drawsLevel()
+                && !ClientRenderCompatibility.isIrisShadowPass();
     }
 
     static Decision decisionFor(Entity entity) {
@@ -44,6 +59,10 @@ final class StandAuraRenderRequests {
             return new Decision(true, request.color(), request.style(), request.strength());
         }
 
+        // "Shown on" is of the aura that comes by itself: what an add-on asks for is there for its scene.
+        if (!settings.target.includes(entity instanceof StandEntity)) {
+            return new Decision(false, null);
+        }
         LivingEntity owner = entity instanceof StandEntity stand
                 ? stand.getUser()
                 : entity instanceof LivingEntity living ? living : null;
@@ -64,11 +83,13 @@ final class StandAuraRenderRequests {
     static void endFrame(long frameId) {
         REQUESTS.clear();
         StandAuraMist.endFrame();
+        StandAuraMotion.endFrame();
     }
 
     static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         REQUESTS.clear();
         StandAuraMist.clear();
+        StandAuraMotion.clear();
     }
 
     static int queuedForTest() {
@@ -91,6 +112,11 @@ final class StandAuraRenderRequests {
 
         boolean mist() {
             return style == StandAuraFx.Style.MIST;
+        }
+
+        /** An add-on gave it a colour of its own: the player's look, colour and speed are of the ordinary aura and stay out. */
+        boolean ofScene() {
+            return color != null;
         }
     }
 }

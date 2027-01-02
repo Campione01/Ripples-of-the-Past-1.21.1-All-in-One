@@ -8,6 +8,8 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -37,7 +39,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -150,10 +151,16 @@ public class DamageUtil {
 		if (fireTicks <= 0 || fireTicks <= prevFireTicks) {
 			return hurtEntity.test(entity);
 		}
-		
-		if (!trySetOnFire(entity, fireTicks, canSetStandOnFire)) {
-			return hurtEntity.test(entity);
+		if (PowerEffectImmunity.isProtected(entity) && PowerAbilityScope.current() != null) {
+			// Whoever turns the fire away may pay for it, so they are asked only once the hit has landed.
+			boolean landed = hurtEntity.test(entity);
+			if (landed) {
+				trySetOnFire(entity, fireTicks, canSetStandOnFire);
+			}
+			return landed;
 		}
+
+		ignite(entity, fireTicks, canSetStandOnFire);
 		boolean dealtDamage = hurtEntity.test(entity);
 		if (!dealtDamage) {
 			entity.setRemainingFireTicks(prevFireTicks);
@@ -165,16 +172,15 @@ public class DamageUtil {
 		trySetOnFire(entity, fireTicks, canSetStandOnFire);
 	}
 
-	private static boolean trySetOnFire(Entity entity, int fireTicks, boolean canSetStandOnFire) {
+	private static void trySetOnFire(Entity entity, int fireTicks, boolean canSetStandOnFire) {
 		if (PowerEffectImmunity.isProtected(entity) && PowerAbilityScope.current() != null) {
-			if (PowerEffectImmunity.isImmune(entity, null, Kind.STATE)) {
-				return false;
+			if (fireTicks <= entity.getRemainingFireTicks() || PowerEffectImmunity.isImmune(entity, null, Kind.STATE)) {
+				return;
 			}
 			PowerEffectImmunity.runAfterPass(entity, Kind.STATE, () -> ignite(entity, fireTicks, canSetStandOnFire));
 		} else {
 			ignite(entity, fireTicks, canSetStandOnFire);
 		}
-		return true;
 	}
 
 	private static void ignite(Entity entity, int fireTicks, boolean canSetStandOnFire) {
@@ -300,10 +306,13 @@ public class DamageUtil {
 				|| StandDamageAuthorizers.canHurtStand(dmgSource);
 	}
 
-	/** 1.16 GameplayEventHandler: an attacker with integrated_stand hits Stands with any of its attacks. */
+	/**
+	 * 1.16 GameplayEventHandler: an attacker with integrated_stand hits Stands with any of its attacks. The modules lend
+	 * NativeGift.INTEGRATED_STAND to whom that is true of; the effect of 1.16 still counts for whoever gives it. Server.
+	 */
 	public static boolean hasIntegratedStand(@Nullable Entity attacker) {
 		return attacker instanceof LivingEntity living
-				&& living.hasEffect(ModStatusEffects.INTEGRATED_STAND);
+				&& (living.hasEffect(ModStatusEffects.INTEGRATED_STAND) || NativeGifts.level(living, NativeGift.INTEGRATED_STAND) > 0);
 	}
 
 	/** 1.16 DamageUtil.getMeleeAttacker: a living attacker that is also the direct entity. */
@@ -453,7 +462,7 @@ public class DamageUtil {
 
 		ServerLevel level = (ServerLevel) player.level();
 		if (player.isInvulnerableTo(/*level, */dmgSource) || player.isDeadOrDying()
-				|| dmgSource.is(DamageTypeTags.IS_FIRE) && player.hasEffect(MobEffects.FIRE_RESISTANCE)) {
+				|| dmgSource.is(DamageTypeTags.IS_FIRE) && NativeGifts.isFireProof(player)) {
 			damage.setNewDamage(0);
 			return damage;
 		}
@@ -511,9 +520,9 @@ public class DamageUtil {
 			
 			// Resistance effect
 			
-			if (player.hasEffect(MobEffects.DAMAGE_RESISTANCE) && !dmgSource.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
-				int resistanceLvl = player.getEffect(MobEffects.DAMAGE_RESISTANCE).getAmplifier();
-				float damageWithResistance = Math.max(damage.getNewDamage() * (25 - (resistanceLvl + 1) * 5) / 25F, 0);
+			int resistanceLvl = NativeGifts.resistanceLevel(player);
+			if (resistanceLvl > 0 && !dmgSource.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
+				float damageWithResistance = Math.max(damage.getNewDamage() * (25 - resistanceLvl * 5) / 25F, 0);
 				if (damageWithResistance < damage.getNewDamage()) {
 					damage.setReduction(DamageContainer.Reduction.MOB_EFFECTS, 
 							damage.getNewDamage() - damageWithResistance);

@@ -1,19 +1,39 @@
 package rotp.core.api.client.render;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
+import com.mojang.blaze3d.vertex.VertexMultiConsumer;
 
-import net.minecraft.client.DeltaTracker;
+import net.minecraft.SharedConstants;
+import net.minecraft.client.renderer.RenderStateShard;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.loading.LoadingModList;
+
+import rotp.core.client.rendertype.ModRenderTypes;
 
 public final class EntityMaskPostEffectSmokeTest {
 	private EntityMaskPostEffectSmokeTest() {}
@@ -22,6 +42,7 @@ public final class EntityMaskPostEffectSmokeTest {
 		verifyOwnerLifecycle();
 		verifyCaptureGuard();
 		verifyCaptureRenderTypes();
+		verifyMaskShader();
 		verifyFailureEpisodeLatch();
 		verifyUvMapping();
 		verifyCaptureProjectionParity();
@@ -31,12 +52,20 @@ public final class EntityMaskPostEffectSmokeTest {
 		verifyPremultipliedAuraTarget();
 		verifyAuraOverAnIrisPack();
 		verifyBlockScale();
+		verifyMaskExtent();
+		verifyDepthRange();
+		verifyOutlineField();
 		verifySourceBoundary();
 		verifyStateNeutralPrivateCaptureBoundary();
 	}
 
 	public static void main(String[] args) {
 		run();
+		// the game's render types ask for its registries, which the add-on API's test, where run() stands too, goes without
+		LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+		SharedConstants.tryDetectVersion();
+		Bootstrap.bootStrap();
+		verifyMaskFollowsThePicture();
 	}
 
 	private static void verifyOwnerLifecycle() {
@@ -132,6 +161,118 @@ public final class EntityMaskPostEffectSmokeTest {
 				"unrelated line geometry entered the entity mask");
 	}
 
+	// Whoever held a flat item within an aura had a square of light round it: one white picture stood for every material's own,
+	// so the see-through pixels of a face counted as body.
+	private static void verifyMaskFollowsThePicture() {
+		ResourceLocation skin = id("skin.png");
+		ResourceLocation items = id("items.png");
+		ResourceLocation white = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
+		RenderType body = EntityMaskPostEffect.maskRenderType(RenderType.entityTranslucent(skin));
+		RenderType item = EntityMaskPostEffect.maskRenderType(RenderType.entityCutout(items));
+		List<String> faults = new ArrayList<>();
+		if (body == item || !drawsWith(body, skin) || !drawsWith(item, items)) {
+			faults.add("two pictures do not have a mask type each: " + body + " and " + item);
+		}
+		for (RenderType same : List.of(RenderType.entityCutoutNoCull(skin), RenderType.armorCutoutNoCull(skin),
+				RenderType.eyes(skin), ModRenderTypes.standTranslucent(skin), ModRenderTypes.standEmissiveQuads(skin),
+				ModRenderTypes.standSurfaceDiagnostic(skin, true))) {
+			if (EntityMaskPostEffect.maskRenderType(same) != body) {
+				faults.add(same + " has another mask type than the material with the same picture");
+			}
+		}
+		if (!drawsWith(EntityMaskPostEffect.maskRenderType(RenderType.entitySolid(skin)), white)) {
+			faults.add("a material that is drawn whole in the world is cut out in the mask");
+		}
+		RenderType swirl = RenderType.energySwirl(skin, 0.25F, 0.5F);
+		RenderType swirlMask = EntityMaskPostEffect.maskRenderType(swirl);
+		if (swirlMask == body || !String.valueOf(swirlMask).contains(swirl.toString())) {
+			faults.add("a picture that moves is not drawn by its own state: " + swirlMask);
+		}
+		RenderType glint = RenderType.create("rotp_mask_test:glint", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS,
+				256, false, false, RenderType.CompositeState.builder()
+						.setTextureState(new RenderStateShard.TextureStateShard(skin, true, false))
+						.setTransparencyState(RenderStateShard.GLINT_TRANSPARENCY)
+						.createCompositeState(false));
+		for (RenderType shine : List.of(glint, ModRenderTypes.standSurfaceOverlay(glint, () -> null, glint, glint))) {
+			if (EntityMaskPostEffect.maskRenderType(shine) != null) {
+				faults.add("a glint leaves its face in the mask: " + shine);
+			}
+		}
+		check(faults.isEmpty(), "the mask does not follow the picture:\n  " + String.join("\n  ", faults));
+
+		EntityMaskPostEffect.MaskBuffers buffers = new EntityMaskPostEffect.MaskBuffers();
+		try {
+			// a player in armour with trims, enchanted, a sword and a shield in hand; asked for twice, as two hands do
+			List<RenderType> user = List.of(RenderType.entityTranslucent(skin), RenderType.armorCutoutNoCull(id("layer_1.png")),
+					RenderType.armorCutoutNoCull(id("layer_2.png")), RenderType.armorCutoutNoCull(id("armor_trims.png")),
+					RenderType.armorEntityGlint(), RenderType.glint(), RenderType.entityTranslucentCull(items),
+					RenderType.entityGlintDirect(), RenderType.entitySolid(id("shields.png")));
+			List<RenderType> stand = List.of(ModRenderTypes.standTranslucent(id("stand.png")));
+			int userDraws = draws(buffers, user);
+			int standDraws = draws(buffers, stand);
+			System.out.println("entity mask draws: " + userDraws + " for a user in armour with a sword and a shield, "
+					+ standDraws + " for a Stand of one picture");
+			check(userDraws == 6 && standDraws == 1, "a mask is not one draw a picture");
+
+			EntityMaskPostEffect.ForcedMaskBuffer capture =
+					new EntityMaskPostEffect.ForcedMaskBuffer(buffers.begin(), buffers);
+			VertexConsumer held = capture.getBuffer(RenderType.entityTranslucent(skin));
+			capture.getBuffer(RenderType.entityCutout(items));
+			// a consumer kept while another material is asked for, and an enchanted item in a format that has no mask
+			held.addVertex(0, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0);
+			VertexMultiConsumer.create(capture.getBuffer(RenderType.glint()), capture.getBuffer(RenderType.lightning()));
+		}
+		finally {
+			buffers.release();
+		}
+	}
+
+	private static boolean drawsWith(RenderType maskRenderType, ResourceLocation picture) {
+		return String.valueOf(maskRenderType).contains("texture[Optional[" + picture + "]");
+	}
+
+	/** Every buffer a group fills is one draw of its mask. */
+	private static int draws(EntityMaskPostEffect.MaskBuffers buffers, List<RenderType> materials) {
+		EntityMaskPostEffect.ForcedMaskBuffer capture = new EntityMaskPostEffect.ForcedMaskBuffer(buffers.begin(), buffers);
+		Set<VertexConsumer> filled = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (int time = 0; time < 2; time++) {
+			for (RenderType material : materials) {
+				if (capture.getBuffer(material) instanceof BufferBuilder builder) {
+					filled.add(builder);
+				}
+			}
+		}
+		return filled.size();
+	}
+
+	// But for the cut a mask is what the game's rendertype_entity_solid makes of a white picture, so a whole body's is what it was.
+	private static void verifyMaskShader() {
+		Path shaders = Path.of(System.getProperty("user.dir")).resolve("src/main/resources/assets/jojo_ripples/shaders/core");
+		String fragment = read(shaders.resolve("entity_mask.fsh"));
+		String vertex = read(shaders.resolve("entity_mask.vsh"));
+		check(compact(fragment.substring(fragment.indexOf("void main()"))).equals("voidmain(){"
+						+ "if(texture(Sampler0,texCoord0).a<0.1){discard;}"
+						+ "vec4color=vertexColor*ColorModulator;"
+						+ "color.rgb=mix(overlayColor.rgb,color.rgb,overlayColor.a);"
+						+ "color*=lightMapColor;"
+						+ "fragColor=linear_fog(color,vertexDistance,FogStart,FogEnd,FogColor);}"),
+				"the mask is not cut where the picture is see-through, or a whole body's mask has changed");
+		check(compact(vertex).contains("texCoord0=(TextureMat*vec4(UV0,0.0,1.0)).xy;"), "a moving picture stands still in the mask");
+		Matcher declared = Pattern.compile("\"name\": \"([A-Za-z0-9_]+)\"").matcher(read(shaders.resolve("entity_mask.json")));
+		int inputs = 0;
+		while (declared.find()) {
+			inputs++;
+			check(Pattern.compile("uniform \\w+ " + declared.group(1) + ";").matcher(vertex + fragment).find(),
+					"entity_mask does not take " + declared.group(1));
+		}
+		check(inputs == count(vertex + fragment, "\nuniform "), "entity_mask has an input its JSON lacks");
+		String source = compact(read(Path.of(System.getProperty("user.dir")).resolve(
+				"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
+		check(source.contains("RenderSystem.resetTextureMatrix();compositeIntoWorld=worldTarget;"),
+				"the mask's picture is moved by a texture matrix somebody left");
+		check(source.contains("RenderSystem.setTextureMatrix(textureMatrix);"), "the texture matrix is not given back");
+	}
+
 	private static void verifyCaptureProjectionParity() {
 		Vec3 camera = new Vec3(100.25D, 72.5D, -200.75D);
 		Matrix4f parent = new Matrix4f().translation(0.125F, -0.0625F, 0.25F).rotateZ(0.12F);
@@ -168,20 +309,18 @@ public final class EntityMaskPostEffectSmokeTest {
 		}
 	}
 
+	/** What the partial tick is for a held, slowed or paused body: HeldBodyPartialTickSmokeTest. */
 	private static void verifyEntityInterpolation() {
-		DeltaTracker.Timer timer = new DeltaTracker.Timer(20.0F, 0L, milliseconds -> milliseconds);
-		timer.advanceTime(80L, true);
-		check(timer.getGameTimeDeltaTicks() > 1.0F
-				&& Math.abs(EntityMaskPostEffect.capturePartialTick(timer, false) - 0.6F) < 0.00001F,
-				"mask used elapsed frame ticks instead of the entity interpolation residual");
-		timer.updateFrozenState(true);
-		check(EntityMaskPostEffect.capturePartialTick(timer, true) == 1.0F
-				&& Math.abs(EntityMaskPostEffect.capturePartialTick(timer, false) - 0.6F) < 0.00001F,
-				"mask ignored per-entity frozen interpolation");
-		timer.updatePauseState(true);
-		timer.advanceTime(140L, true);
-		check(Math.abs(EntityMaskPostEffect.capturePartialTick(timer, false) - 0.6F) < 0.00001F,
-				"mask ignored the paused interpolation residual");
+		String mask = compact(read(Path.of("src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
+		check(mask.contains("prepareRequest(dispatcher,request,ClientUtil.partialTick(event.getPartialTick(),request.entity()));")
+						&& mask.contains("entity,yaw,HitStop.partialTick(entity.getId(),entity.tickCount,partialTick),poseStack,forcedMask,")
+						&& !mask.contains("PartialTick(!") && !mask.contains("getGameTimeDeltaPartialTick("),
+				"the mask is not drawn with the partial tick the level draws its body with");
+		String outline = compact(read(Path.of("src/main/java/rotp/core/client/render/creature/CreatureOutlineRenderer.java")));
+		check(outline.contains("floatpartialTick=ClientUtil.partialTick(deltaTracker,entity);")
+						&& outline.contains("HitStop.partialTick(entity.getId(),entity.tickCount,partialTick),pose,silhouette,")
+						&& !outline.contains("getGameTimeDeltaPartialTick("),
+				"a creature's outline is not drawn with the partial tick the level draws the creature with");
 	}
 
 	private static void verifyDepthWriteResetBetweenGroups() {
@@ -193,11 +332,19 @@ public final class EntityMaskPostEffectSmokeTest {
 				"mask geometry capture boundary is missing");
 		String capture = source.substring(captureStart, captureEnd);
 		int writesEnabled = capture.indexOf("RenderSystem.depthMask(true);");
-		int depthClear = capture.indexOf("currentMaskTarget.clear(Minecraft.ON_OSX);");
+		int depthClear = capture.indexOf("clearUsedMask(currentMaskTarget);");
 		int draw = capture.indexOf("delegate.endBatch();");
 		check(writesEnabled >= 0 && writesEnabled < depthClear && depthClear < draw
 				&& !capture.substring(writesEnabled, draw).contains("RenderSystem.depthMask(false)"),
 				"each mask group must enable depth writes before clearing and drawing, even after a composite");
+		// Only what the last group covered is cleared; all of it for a frame's first group and after a failed one.
+		check(capture.contains("ScreenRectused=maskUsed;maskUsed=null;"
+						+ "if(used==null){mask.clear(Minecraft.ON_OSX);return;}if(used.isEmpty()){return;}")
+						&& capture.contains("RenderSystem.enableScissor(")
+						&& capture.contains("try{mask.clear(Minecraft.ON_OSX);}finally{RenderSystem.disableScissor();}")
+						&& source.contains("maskUsed=null;for(RenderGroupgroup:groups.values()){")
+						&& source.contains("group.requests(),maskModelView);maskUsed=MASK_EXTENT.around(0.0F,aspect,"),
+				"a mask group can be drawn over what an earlier one left");
 		int composite = source.indexOf("staticvoiddrawComposite(");
 		int compositeEnd = source.indexOf("privatestaticvoidblitAuraToMain(", composite);
 		String drawComposite = source.substring(composite, compositeEnd);
@@ -249,7 +396,7 @@ public final class EntityMaskPostEffectSmokeTest {
 						+ "else{blitAuraToMain(currentAuraTarget,mainTarget);}"),
 				"an in-world aura must keep its depth when it reaches the world");
 		int blit = source.indexOf("privatestaticvoidblitAuraIntoWorld(");
-		int blitEnd = source.indexOf("privatestaticvoiddrawClipQuad(", blit);
+		int blitEnd = source.indexOf("staticvoiddrawClipQuad(", blit);
 		check(blit >= 0 && blitEnd > blit, "the in-world aura blit is missing");
 		String intoWorld = source.substring(blit, blitEnd);
 		int slot = intoWorld.indexOf("RenderSystem.setShaderTexture(0,aura.getColorTextureId());");
@@ -262,6 +409,8 @@ public final class EntityMaskPostEffectSmokeTest {
 						&& intoWorld.contains("RenderSystem.depthFunc(GL11.GL_LEQUAL);")
 						&& intoWorld.contains("blendPremultiplied();"),
 				"the in-world aura blit must lay its colour, premultiplied in the item-entity layer, then its depth");
+		check(source.contains("auraTarget.setFilterMode(GL11.GL_LINEAR);"),
+				"the aura target, half the screen's size, is enlarged without smoothing");
 		check(source.contains("auraTarget=newTextureTarget(width,height,true,Minecraft.ON_OSX);")
 						&& source.contains("RenderSystem.depthMask(true);currentAuraTarget.clear(Minecraft.ON_OSX);"),
 				"the aura target must hold and clear a depth");
@@ -269,7 +418,7 @@ public final class EntityMaskPostEffectSmokeTest {
 		String aura = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh"));
 		check(aura.contains("gl_FragDepth = alpha >= uDepthWriteAlpha && nearestEntityDepth < VALID_DEPTH_MAX")
 						&& aura.contains("? nearestEntityDepth\n        : 1.0;")
-						&& aura.contains("sceneDepth\n                < nearestEntityDepth - DEPTH_BIAS"),
+						&& aura.contains("blocksAway(bodyDepth) - blocksAway(sceneDepth)\n"),
 				"the aura must keep its entity's depth and still yield to nearer scene depth");
 		check(read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.json"))
 						.contains("{ \"name\": \"uDepthWriteAlpha\", \"type\": \"float\", \"count\": 1, \"values\": [ 2.0 ] }"),
@@ -392,6 +541,150 @@ public final class EntityMaskPostEffectSmokeTest {
 				"the group's block scale (its nearest entity) or its anchor (its first entity) does not reach the composite");
 	}
 
+	// An effect gets the part of the screen its geometry covers, plus its own reach: the entity's box, a corner behind the eye
+	// and a fixed 300 pixels round it made most of the screen out of one body.
+	static void verifyMaskExtent() {
+		float aspect = 16F / 9F;
+		Matrix4f projection = new Matrix4f().perspective((float) Math.toRadians(70), aspect, 0.05F, 1000F);
+		Matrix4f view = new Matrix4f().rotateY((float) Math.toRadians(30));
+		Matrix4f back = new Matrix4f(view).invert();
+		MaskExtent extent = new MaskExtent();
+
+		extent.begin(view, projection);
+		addFace(extent, back, new float[][] {{-1, -2, -10}, {2, -2, -10}, {2, 1, -10}, {-1, 1, -10}});
+		EntityMaskPostEffect.ScreenRect rect = extent.around(0.0F, aspect, 0.0F, 0.0F);
+		float scale = projection.m11() / 10.0F;
+		check(near(rect.minU(), 0.5F - 0.5F * scale / aspect) && near(rect.maxU(), 0.5F + scale / aspect)
+						&& near(rect.minV(), 0.5F - scale) && near(rect.maxV(), 0.5F + 0.5F * scale),
+				"the extent is not the drawn face's part of the screen: " + rect);
+		EntityMaskPostEffect.ScreenRect reached = extent.around(0.1F, aspect, 0.01F, 0.02F);
+		check(near(reached.minU(), rect.minU() - 0.05F / aspect - 0.01F) && near(reached.maxU(), rect.maxU() + 0.05F / aspect + 0.01F)
+						&& near(reached.minV(), rect.minV() - 0.05F - 0.02F) && near(reached.maxV(), rect.maxV() + 0.05F + 0.02F),
+				"the reach, in halves of the screen's height, is not laid round the extent: " + reached);
+
+		// An arm far out of the entity's box counts like any other face.
+		addFace(extent, back, new float[][] {{6, 0, -10}, {7, 0, -10}, {7, 1, -10}, {6, 1, -10}});
+		check(near(extent.around(0.0F, aspect, 0.0F, 0.0F).maxU(), 0.5F + 3.5F * scale / aspect),
+				"geometry away from the first face is cut off");
+
+		// To the right of the eye and past it: cut at the near plane, it takes the right side and not the whole screen.
+		extent.begin(view, projection);
+		addFace(extent, back, new float[][] {{1, -1, 2}, {1, 1, 2}, {1, 1, -4}, {1, -1, -4}});
+		rect = extent.around(0.0F, aspect, 0.0F, 0.0F);
+		check(near(rect.minU(), 0.5F + 0.5F * projection.m00() / 4.0F) && rect.maxU() == 1.0F
+						&& rect.minV() == 0.0F && rect.maxV() == 1.0F,
+				"a face that passes the eye is not cut at the near plane: " + rect);
+
+		extent.begin(view, projection);
+		check(extent.around(0.1F, aspect, 0.01F, 0.01F).isEmpty(), "a mask with nothing drawn claims a part of the screen");
+		addFace(extent, back, new float[][] {{-1, -1, 3}, {1, -1, 3}, {1, 1, 3}, {-1, 1, 3}});
+		check(extent.around(0.1F, aspect, 0.01F, 0.01F).isEmpty(), "a body wholly behind the eye claims a part of the screen");
+		addFace(extent, back, new float[][] {{40, -1, -3}, {41, -1, -3}, {41, 1, -3}, {40, 1, -3}});
+		check(extent.around(0.1F, aspect, 0.01F, 0.01F).isEmpty(), "a body far off the screen claims a part of it");
+	}
+
+	// The aura tells what hides it by distance in blocks: a depth of the world's projection has to give its distance back,
+	// also with view bobbing and a hurt tilt in the matrix.
+	static void verifyDepthRange() {
+		for (float far : new float[] {128.0F, 768.0F, 2048.0F}) {
+			for (float tilt : new float[] {0.0F, 14.0F}) {
+				Matrix4f sway = new Matrix4f().translation(0.03F, -0.05F, 0.0F)
+						.rotateZ((float) Math.toRadians(tilt)).rotateX((float) Math.toRadians(tilt / 3.0F));
+				Matrix4f projection = new Matrix4f().perspective((float) Math.toRadians(70), 16F / 9F, 0.05F, far).mul(sway);
+				EntityMaskPostEffect.DepthRange range = EntityMaskPostEffect.DepthRange.of(projection);
+				for (float distance : new float[] {0.5F, 3.0F, 20.0F, 40.0F, 100.0F}) {
+					Vector4f at = sway.invert(new Matrix4f()).transform(new Vector4f(0.4F, -0.3F, -distance, 1.0F));
+					projection.transform(at);
+					float depth = at.z / at.w * 0.5F + 0.5F;
+					float blocks = range.near() / ((1.0F - depth) + depth * range.nearOverFar());
+					check(Math.abs(blocks - distance) < 0.0002F * distance * distance + 0.001F,
+							"a depth " + distance + " blocks away reads as " + blocks + " (far " + far + ", tilt " + tilt + ")");
+				}
+			}
+		}
+		check(compact(read(Path.of(System.getProperty("user.dir")).resolve(
+						"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")))
+						.contains("shader.safeGetUniform(\"uDepthRange\").set("
+								+ "context.depthRange().near(),context.depthRange().nearOverFar());"),
+				"the composites do not get the world's depth range");
+	}
+
+	// The jumps have to carry a mask pixel's place as far as the band reaches: one power of two too few and it ends early.
+	static void verifyOutlineField() {
+		for (int reach = 1; reach <= 1100; reach++) {
+			int[] jumps = OutlineField.jumps(reach);
+			int carried = 0;
+			for (int pass = 0; pass < jumps.length; pass++) {
+				carried += jumps[pass];
+				check(pass == 0 || jumps[pass] == Math.max(jumps[pass - 1] / 2, 1), "the jumps for " + reach + " are not halved");
+			}
+			check(jumps[0] <= reach && carried > reach && jumps[jumps.length - 1] == 1 && jumps[jumps.length - 2] == 1,
+					"the jumps for a reach of " + reach + " texels carry " + carried);
+		}
+		Path root = Path.of(System.getProperty("user.dir"));
+		String source = compact(read(root.resolve(
+				"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
+		// At 1920 x 1080 with the aura at half size, and a body of a given size in texels.
+		check(!OutlineField.pays(960, 540, new EntityMaskPostEffect.ScreenRect(0.5F, 0.5F, 0.54F, 0.57F), 10, 16 * 8)
+						&& OutlineField.pays(960, 540, new EntityMaskPostEffect.ScreenRect(0.3F, 0.1F, 0.6F, 0.8F), 32, 16 * 33),
+				"a far body gets the outline's passes, or a near one all the reads along rays");
+		check(source.contains("shader.setSampler(\"uNearestTex\",context.outlineTexture()!=0?context.outlineTexture()"
+						+ ":mask.getColorTextureId());")
+						&& source.contains("ROUGH_OUTLINE_FIELD.release();OUTLINE_FIELD.release();maskTargetWidth=-1;"),
+				"the composite does not get the outline, or its textures outlive the other targets");
+		check(source.contains("RenderTargetpicture=context.sceneColour()!=null?context.sceneColour():mask;"
+						+ "shader.setSampler(\"uSceneColorTex\",picture.getColorTextureId());")
+						&& source.contains("pack!=null?pack.framebuffer():main.frameBufferId")
+						&& source.contains("sceneColour.destroyBuffers();sceneColour=null;"),
+				"the composite does not get the picture so far, not the pack's, or it is never given back");
+		check(source.contains("if(compositeIntoWorld!=null&&compositeIntoWorld.entityLayer()){"
+						+ "layOverScene(context,main,compositeIntoWorld.target());}")
+						&& source.contains("RenderTargetscene=layerInPicture?context.sceneColour():context.sceneTarget();"),
+				"under Fabulous the picture so far has no Stands, or its depth none: an effect would be drawn over them");
+		// Under a pack a Stand is not in the picture before its own late composite, and the frame's last one must not stay queued.
+		check(source.contains("(standsComeLater&&request.overStands()?later:now).add(request);")
+						&& source.contains("enqueue(entity,newQueuedRequest(entity,null,groupKey,reach,true));")
+						&& source.contains("enqueue(subject,newQueuedRequest(null,subject,groupKey,reach,true));")
+						&& source.contains("FrameOverStandsframe=frameOverStands;frameOverStands=null;if(frame!=null){")
+						&& compact(read(root.resolve("src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java")))
+								.contains("publicvoidcompositeIfPending(){if(usedThisFrame){compositeAndReset(null);}"
+										+ "EntityMaskPostEffect.afterStands();}"),
+				"an effect that draws a Stand anew comes before the Stand is in the picture");
+		check(source.contains("restingAuraTarget=auraTarget;")
+						&& source.contains("restingAuraTarget.destroyBuffers();restingAuraTarget=null;"),
+				"two effects of different scales have the aura target made anew in every frame, or one of the two is never given back");
+		String shaders = compact(read(root.resolve("src/main/java/rotp/core/client/shader/ModShaders.java")));
+		check(shaders.contains("loadPrivateTargetCoreShader(event,JojoMod.resLoc(\"mask_outline\"),"
+						+ "DefaultVertexFormat.POSITION_TEX,"),
+				"mask_outline is not loaded as a private shader: Iris would draw it into the world");
+		String fragment = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/mask_outline.fsh"));
+		Matcher declared = Pattern.compile("\"name\": \"(u[A-Za-z]+)\"").matcher(
+				read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/mask_outline.json")));
+		int inputs = 0;
+		while (declared.find()) {
+			inputs++;
+			check(Pattern.compile("uniform \\w+ " + declared.group(1) + ";").matcher(fragment).find(),
+					"mask_outline does not take " + declared.group(1));
+		}
+		check(inputs == count(fragment, "\nuniform "), "mask_outline has an input its JSON lacks");
+	}
+
+	/** One face in view space, written as the mask's vertices are: in the frame before the view, among other elements. */
+	private static void addFace(MaskExtent extent, Matrix4f back, float[][] corners) {
+		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
+		ByteBuffer vertices = ByteBuffer.allocate(format.getVertexSize() * corners.length).order(ByteOrder.nativeOrder());
+		for (int corner = 0; corner < corners.length; corner++) {
+			Vector4f at = back.transform(new Vector4f(corners[corner][0], corners[corner][1], corners[corner][2], 1.0F));
+			int offset = corner * format.getVertexSize() + format.getOffset(VertexFormatElement.POSITION);
+			vertices.putFloat(offset, at.x).putFloat(offset + 4, at.y).putFloat(offset + 8, at.z);
+		}
+		extent.add(vertices, format, VertexFormat.Mode.QUADS, corners.length);
+	}
+
+	private static boolean near(float actual, float expected) {
+		return Math.abs(actual - expected) < 1.0E-4F;
+	}
+
 	private static void verifyFailureEpisodeLatch() {
 		EntityMaskPostEffect.FailureEpisodeLatch latch =
 				new EntityMaskPostEffect.FailureEpisodeLatch();
@@ -487,8 +780,13 @@ public final class EntityMaskPostEffectSmokeTest {
 				&& compactSource.contains("renderGroupMaskGeometry(minecraft,event,requests);}")
 				&& compactSource.contains("finally{try{RenderSystem.setProjectionMatrix(projection,sorting);}")
 				&& compactSource.contains("finally{modelView.popMatrix();RenderSystem.applyModelViewMatrix();}")
-				&& compactSource.contains("projectEntityBounds(prepared,event,maskModelView,")
-				&& compactSource.contains("tracker.getGameTimeDeltaPartialTick(!entityFrozen)")
+				&& compactSource.contains("box=drawnBox(prepared);}ProjectedScaleprojected=projectScale(box,event,maskModelView,")
+				&& compactSource.contains("MASK_EXTENT.begin(maskModelView,event.getProjectionMatrix());renderGroupMask(")
+				&& compactSource.contains("publicvoiddraw(MeshDatamesh){MASK_EXTENT.add(mesh);super.draw(mesh);}")
+				&& compactSource.contains("returnnewMaskRedirectRenderType(RenderType.create(")
+				&& compactSource.contains("MASK_EXTENT.around(group.reach(),aspect,(float)ROOM_TEXELS/currentAuraTarget.viewWidth,"
+						+ "(float)ROOM_TEXELS/currentAuraTarget.viewHeight);if(bounds.isEmpty()){continue;}")
+				&& compactSource.contains("ClientUtil.partialTick(event.getPartialTick(),request.entity())")
 				&& count(compactSource, "floatpartialTick=request.partialTick();") == 2
 				&& count(compactSource, "entity.xOld") == 2
 				&& count(compactSource, "entity.yOld") == 2
@@ -535,6 +833,10 @@ public final class EntityMaskPostEffectSmokeTest {
 								"GlStateManager._activeTexture(")
 						&& source.contains(
 								"RenderSystem.restoreGlState(glState)")
+						&& source.contains(
+								"GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBox);")
+						&& source.contains(
+								"GlStateManager._scissorBox(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);")
 						&& source.contains(
 								"RenderSystem.setShader(() -> shader)"),
 				"mask state restoration coverage drifted");

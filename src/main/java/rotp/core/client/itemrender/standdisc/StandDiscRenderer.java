@@ -26,6 +26,13 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.RenderTypeHelper;
 
 public class StandDiscRenderer extends BlockEntityWithoutLevelRenderer {
+	/**
+	 * How far the icon stands off the disc, in pixels of the model. The disc is drawn after the icon and covers it once
+	 * both fall on one step of the depth buffer, and the GUI's steps grow with the number of HUD layers
+	 * ({@link rotp.core.client.ui.GuiDepthHeadroom}). A depth bias would lose the enchantment glint, which vanilla draws
+	 * at exactly equal depth without one.
+	 */
+	public static final float ICON_OFFSET = 0.05F;
 
 	public StandDiscRenderer(Minecraft mc) {
 		super(mc.getBlockEntityRenderDispatcher(), mc.getEntityModels());
@@ -49,6 +56,11 @@ public class StandDiscRenderer extends BlockEntityWithoutLevelRenderer {
 			if (stand != null) {
 				int color = mc.getItemColors().getColor(itemStack, 0);
 				color |= 0xFFFFFF; // keep the alpha of the main disc model
+				// The disc's type has a buffer of its own, drawn after the icon's: the disc would win wherever both fall
+				// on one depth step, as they do in a marker, which draws the item nearly flat.
+				if (renderTypeBuffer instanceof MultiBufferSource.BufferSource source) {
+					source.endBatch(rendertype);
+				}
 				renderStandIcon(poseStack, stand, itemStack, renderTypeBuffer, light, overlay, color);
 			}
 		}
@@ -75,8 +87,8 @@ public class StandDiscRenderer extends BlockEntityWithoutLevelRenderer {
 		float x1 = 7;
 		float y0 = 5;
 		float y1 = 11;
-		float z0 = 7.498F;
-		float z1 = 8.502F;
+		float z0 = 7.5F - ICON_OFFSET;
+		float z1 = 8.5F + ICON_OFFSET;
 		ModelPart.Vertex vertex7 = new ModelPart.Vertex(
 				x0, y0, z0, 0.0F, 0.0F);
 		ModelPart.Vertex vertex = new ModelPart.Vertex(

@@ -99,21 +99,18 @@ public class ClLearnSkillPacket implements CustomPacketPayload {
 		@Override
 		public void handle(ClLearnSkillPacket payload, IPayloadContext context) {
 			Player player = context.player();
-			Power<?> power = payload.powerClass.get(player);
+			Power<?> power = payload.powerClass.of(player, payload.powerType);
 			if (power != null && power.hasPower() && power.getPowerType().getId().equals(payload.powerType)) {
 				PowerData powerData = power.getCurTypeData();
 				if (powerData != null) {
 					switch (payload.packetType) {
 						case LEARN -> {
-							if (payload.skillName != null && player.isCreative()
+							// a creative player also learns what the conditions refuse
+							if (!powerData.unlockSkill(power, payload.skillName)
+									&& payload.skillName != null && player.isCreative()
 									&& payload.powerClass == PowerClass.PLAYER_POWER
-									&& !powerData.isSkillUnlocked(payload.skillName)) {
-								if (powerData._setSkillUnlocked(payload.skillName, true, true)) {
-									powerData.syncOnUpdate(player);
-								}
-							}
-							else {
-								powerData.unlockSkill(power, payload.skillName);
+									&& powerData._setSkillUnlocked(payload.skillName, true, true)) {
+								powerData.syncOnUpdate(player);
 							}
 						}
 						case LEARN_ALL -> {

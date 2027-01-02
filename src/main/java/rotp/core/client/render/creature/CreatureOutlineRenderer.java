@@ -32,6 +32,8 @@ import com.mojang.logging.LogUtils;
 
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.client.creature.ClientTargetMarks;
+import rotp.core.client.hitfeel.HitStop;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.creature.CreatureMark;
@@ -250,8 +252,7 @@ public final class CreatureOutlineRenderer {
 			MultiBufferSource.BufferSource buffers = MultiBufferSource.immediate(storage);
 			MultiBufferSource silhouette = type -> silhouetteBuffer(buffers, type);
 			for (Entity entity : outlined) {
-				float partialTick = deltaTracker.getGameTimeDeltaPartialTick(
-						!entity.level().tickRateManager().isEntityFrozen(entity));
+				float partialTick = ClientUtil.partialTick(deltaTracker, entity);
 				double x = Mth.lerp(partialTick, entity.xOld, entity.getX());
 				double y = Mth.lerp(partialTick, entity.yOld, entity.getY());
 				double z = Mth.lerp(partialTick, entity.zOld, entity.getZ());
@@ -260,8 +261,8 @@ public final class CreatureOutlineRenderer {
 				pose.pushPose();
 				try {
 					pose.translate(x - camera.x + offset.x, y - camera.y + offset.y, z - camera.z + offset.z);
-					renderer.render(entity, Mth.lerp(partialTick, entity.yRotO, entity.getYRot()), partialTick, pose,
-							silhouette, LightTexture.FULL_BRIGHT);
+					renderer.render(entity, Mth.lerp(partialTick, entity.yRotO, entity.getYRot()),
+							HitStop.partialTick(entity.getId(), entity.tickCount, partialTick), pose, silhouette, LightTexture.FULL_BRIGHT);
 				}
 				finally {
 					pose.popPose();

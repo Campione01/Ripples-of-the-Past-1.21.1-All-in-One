@@ -9,6 +9,7 @@ import rotp.core.JojoModLivingVariables;
 import rotp.core.api.client.time.ClientRegionalTimeDilationPolicies;
 import rotp.core.api.client.time.ClientRegionalTimeDilationQuery;
 import rotp.core.api.client.time.ClientRegionalTimeDilationSurface;
+import rotp.core.client.ClientGlobals;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sound.SoundInstanceWithStandSkin;
@@ -27,6 +28,7 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -90,6 +92,27 @@ public class ClientsideSoundsHelper {
 	 */
 	public static void playNonVanillaClassSound(Object soundInstance) {
 		Minecraft.getInstance().getSoundManager().play((SoundInstance) soundInstance);
+	}
+
+	/**
+	 * A Stand's clip for one phase of a move, played once (1.16 playStandEntityCancelableActionSound): at the Stand, in
+	 * its skin, for those who hear it, cut off as the action leaves the phase, is broken off or is over. Client side.
+	 */
+	public static void playStandActionClip(SoundEvent soundEvent, StandEntity stand, EntityActionInstance action,
+			ActionPhase phase, float volume, float pitch) {
+		if (ClientGlobals.canHearStand(stand)) {
+			playActionClip(withStandSkin(soundEvent, stand), stand, action, phase, volume, pitch);
+		}
+	}
+
+	/**
+	 * The same for a clip whose listener and skin the caller has settled: a user's own voice, a Stand without a body.
+	 * Plays at the source and ends with the phase as above. Client side.
+	 */
+	public static void playActionClip(SoundEvent soundEvent, Entity source, EntityActionInstance action,
+			ActionPhase phase, float volume, float pitch) {
+		playNonVanillaClassSound(new EntityStoppableSoundInstance(soundEvent, source.getSoundSource(), volume, pitch,
+				source, source.level().random.nextLong(), () -> action.hasLeftPhase(phase)));
 	}
 
 	public static void playLoopingActionSound(SoundEvent soundEvent, LivingEntity entity, EntityActionInstance action,

@@ -17,18 +17,29 @@ public final class StandAbilityStamina {
 
 	private StandAbilityStamina() {}
 
+	/** For a one-off payment without an ability. */
 	public static ConditionCheck check(Power<?> context, float amount) {
+		return check(null, context, amount, false);
+	}
+
+	/** Check the same base cost and payment kind as consume, without spending stamina. */
+	public static ConditionCheck check(@Nullable Ability ability, Power<?> context, float amount, boolean ticking) {
 		if (!(context instanceof StandPower standPower)) {
 			return ConditionCheck.NEGATIVE;
 		}
-		return canPay(standPower, amount) ? ConditionCheck.POSITIVE : ConditionCheck.createNegative(NOT_ENOUGH_STAMINA);
+		return canPay(ability, standPower, amount, ticking) ? ConditionCheck.POSITIVE : ConditionCheck.createNegative(NOT_ENOUGH_STAMINA);
 	}
 
+	/** For a one-off payment without an ability. */
 	public static boolean canPay(@Nullable StandPower standPower, float amount) {
+		return canPay(null, standPower, amount, false);
+	}
+
+	public static boolean canPay(@Nullable Ability ability, @Nullable StandPower standPower, float amount, boolean ticking) {
 		if (standPower == null) {
 			return false;
 		}
-		amount = standPower.getStaminaCostShare(effectiveCost(standPower, amount));
+		amount = standPower.getStaminaCostShare(StandStaminaCostFactors.apply(ability, standPower, amount, ticking));
 		if (amount <= 0 || standPower.isStaminaInfinite() || standPower.getStamina() >= amount) {
 			return true;
 		}

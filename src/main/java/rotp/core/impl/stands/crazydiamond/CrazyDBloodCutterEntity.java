@@ -6,6 +6,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
+import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModPlayerPowers;
@@ -62,10 +63,10 @@ public class CrazyDBloodCutterEntity extends ModdedProjectileEntity {
 	@Override
 	protected boolean hurtTarget(Entity target, @Nullable LivingEntity owner) {
 		if (target instanceof LivingEntity targetLiving) {
-			PlayerPower targetPower = PlayerPower.get(targetLiving);
-			if (targetPower != null && targetPower.getPowerType() == ModPlayerPowers.VAMPIRISM) {
+			VampirismData vampire = PlayerPower.getPowerData(targetLiving, ModPlayerPowers.VAMPIRISM).orElse(null);
+			if (vampire != null) {
 				target.playSound(ModSoundEvents.VAMPIRE_BLOOD_DRAIN.get(), 1.0F, 1.0F);
-				targetPower.addEnergy(5F);
+				vampire.addBlood(targetLiving, 5F);
 				discard();
 				return false;
 			}

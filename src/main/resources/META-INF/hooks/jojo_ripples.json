@@ -87,6 +87,33 @@
       ]
     },
     {
+      "modId": "lithium",
+      "verified": [
+        {
+          "version": "0.15.4+mc1.21.1",
+          "jar": "lithium-neoforge-0.15.4+mc1.21.1.jar",
+          "sha256": "488F33216030C1CB0BAA33E59DE3D657D08D5795A6C2080C8C8BBBC133FC8757",
+          "date": "2026-12-30"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "lithium-hopper-transfer",
+          "kind": "mixin",
+          "class": "net/caffeinemc/mods/lithium/common/hopper/HopperHelper",
+          "method": "tryMoveSingleItem",
+          "desc": "(Lnet/minecraft/world/Container;Lnet/minecraft/world/WorldlyContainer;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;ILnet/minecraft/core/Direction;)Z",
+          "anchors": [
+            {"type": "INVOKE", "owner": "net/minecraft/world/Container", "name": "setItem", "desc": "(ILnet/minecraft/world/item/ItemStack;)V"},
+            {"type": "INVOKE", "owner": "net/minecraft/world/item/ItemStack", "name": "grow", "desc": "(I)V"}
+          ],
+          "members": [
+            {"kind": "method", "owner": "net/caffeinemc/mods/lithium/common/hopper/HopperHelper", "name": "tryMoveSingleItem", "desc": "(Lnet/minecraft/world/Container;Lnet/minecraft/world/WorldlyContainer;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;ILnet/minecraft/core/Direction;)Z", "access": ["public", "static"]}
+          ]
+        }
+      ]
+    },
+    {
       "modId": "iris",
       "verified": [
         {
@@ -351,6 +378,19 @@
           "desc": "()I",
           "members": [
             {"kind": "method", "owner": "net/irisshaders/iris/uniforms/WorldTimeUniforms", "name": "getWorldDayTime", "desc": "()I", "access": ["static"]}
+          ]
+        },
+        {
+          "branch": "iris-eye-position",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms",
+          "method": "getEyePosition",
+          "desc": "()Lorg/joml/Vector3d;",
+          "anchors": [
+            {"type": "INVOKE", "owner": "net/minecraft/world/entity/Entity", "name": "getEyePosition", "desc": "(F)Lnet/minecraft/world/phys/Vec3;"}
+          ],
+          "members": [
+            {"kind": "method", "owner": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms", "name": "getEyePosition", "desc": "()Lorg/joml/Vector3d;", "access": ["static"]}
           ]
         },
         {
@@ -830,6 +870,30 @@
           "anchors": [],
           "members": [
             {"kind": "method", "owner": "com/aetherteam/aether/entity/monster/dungeon/boss/SunSpirit", "name": "isBossFight", "desc": "()Z", "access": ["!static"]}
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "mca",
+      "verified": [
+        {
+          "version": "7.8.8+1.21.1",
+          "jar": "mca-neoforge-7.8.8+1.21.1.jar",
+          "sha256": "e956eec36b09e3124ec68f1cf563eafe05fdd36ee529c87f7d0d96257d41d096",
+          "date": "2027-01-01"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "turned-villager-stand",
+          "kind": "mixin",
+          "class": "net/conczin/mca/entity/VillagerLike",
+          "method": "convertPreservingUuid",
+          "desc": "(Lnet/minecraft/world/entity/Mob;Lnet/minecraft/world/entity/EntityType;ZLjava/util/function/ToDoubleFunction;)Lnet/minecraft/world/entity/Mob;",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "net/conczin/mca/entity/VillagerLike", "name": "convertPreservingUuid", "desc": "(Lnet/minecraft/world/entity/Mob;Lnet/minecraft/world/entity/EntityType;ZLjava/util/function/ToDoubleFunction;)Lnet/minecraft/world/entity/Mob;", "access": ["static"]}
           ]
         }
       ]

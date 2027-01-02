@@ -64,7 +64,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * while the soul ascended or was awaited, and let it open once the soul was gone (its respawn() call sat behind a condition
  * that never held). The server sends the soul, the camera on it and the kill in the tick the player dies, the player's
  * health of 0 only with its next tick; a client that dropped the soul, or started a new life, in the ticks between stayed
- * dead without a screen. 1.16's skip by the jump key is gone (owner, 12-22).
+ * dead without a screen. 1.16's skip by the jump key works only where the server allows it (SoulSkipGameTests).
  * <p>
  * ControllerSoul is a client class the gametest server cannot load: Client below makes its calls into the shared
  * SoulAscensionClientState, so a change to that wiring is not seen here.

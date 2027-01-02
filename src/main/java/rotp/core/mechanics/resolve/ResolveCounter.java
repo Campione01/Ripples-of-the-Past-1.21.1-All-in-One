@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
-import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.core.JojoMod;
 import rotp.core.JojoModConfig;
 import rotp.core.customobjects.DamageSourceModified;
@@ -461,7 +461,7 @@ public class ResolveCounter {
 
 	protected float boostFromGettingAttacked(LivingEntity user) {
 		PlayerPower playerPower = PlayerPower.get(user);
-		if (playerPower != null && playerPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
+		if (playerPower != null && playerPower.holds(ModPlayerPowers.VAMPIRISM)) {
 			// 1.16: a vampire always had half of the missing health boost
 			return BOOST_MISSING_HP_MAX / 2;
 		}
@@ -833,18 +833,7 @@ public class ResolveCounter {
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void reduceDamageFromResolve(LivingDamageEvent.Pre event) {
-        // only true damage passes Resolve; the void and /kill are in jojo_ripples:pierces_mitigation
-        if (DefencePiercing.piercesMitigation(event.getSource())) {
-            return;
-        }
-        LivingEntity target = event.getEntity();
-        StandPower stand = StandPower.get(target);
-        if (stand != null) {
-        	float dmgReduction = stand.resolveCounter.getResolveDmgReduction(stand, target);
-        	if (dmgReduction > 0F) {
-        		event.setNewDamage(event.getNewDamage() * (1 - dmgReduction));
-        	}
-        }
+        event.setNewDamage(LateDefences.pastResolve(event.getEntity(), event.getSource(), event.getNewDamage()));
     }
     
     public float getResolveDmgReduction(StandPower stand, LivingEntity user) {

@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
 
+import rotp.core.client.ClientTimeStopClockSmokeTest;
 import rotp.core.subsystems.timestop.TimeStopState;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -70,6 +71,7 @@ public final class TimeStopShaderRouteSmokeTest {
                         == null,
                 "null route did not fall back");
 
+        ClientTimeStopClockSmokeTest.run();
         verifyTimeline();
         verifyExtendableStopKeepsItsColour();
         verifyEndFadeAfterAnExtendableStop();
@@ -297,7 +299,7 @@ public final class TimeStopShaderRouteSmokeTest {
 
         String handler = read(java.resolve("client/ClientTimeStopHandler.java"));
         String clientTick = squeezed(between(handler, "public static void clientTick(", "public static void reset()"));
-        check(clientTick.indexOf(squeezed("tickEndFade();")) >= 0
+        check(clientTick.contains(squeezed("boolean paused = mc.isPaused(); if (!paused) { tickEndFade(); }"))
                         && clientTick.indexOf(squeezed("tickEndFade();")) < clientTick.indexOf(squeezed("boolean active = isTimeStoppedAtClientPlayer(mc);"))
                         && squeezed(handler).contains(squeezed("shaders.timeStopShaderManager.tickEndFade();")),
                 "the client tick does not count the end fade down");
@@ -307,7 +309,8 @@ public final class TimeStopShaderRouteSmokeTest {
         check(update.contains(squeezed("if (TimeStopState.getClientSegment(instance.id()).mayExtend()) { keepEndFadeOff(); }")),
                 "a stop that may be extended is shown with the end fade of its countdown");
         check(update.contains(squeezed("if (endFadeRunning() && !shouldSuppressShaderForAwareness()) {"))
-                        && update.contains(squeezed("updateEndFadeTimeline(ClientUtil.partialTick(event.getPartialTick(), true));"))
+                        && update.contains(squeezed("float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);"))
+                        && update.contains(squeezed("updateEndFadeTimeline(partialTick);"))
                         && update.contains(squeezed("endFadeTicksLeft = 0; if (shouldSuppressShaderForAwareness()) {")),
                 "the end fade is not drawn once the stop is gone, or is not ended by the next stop");
     }

@@ -39,12 +39,10 @@ public final class PlayerPowerTypePoliciesSmokeTest {
 		String playerPower = read(root.resolve(
 				"src/main/java/rotp/core/"
 				+ "powersystem/playerpower/PlayerPower.java"));
+		check(!playerPower.contains("isReplaceableWith("),
+				"what is held still decides what may come beside it");
 		check(playerPower.contains(
-				"return current.isReplaceableWith(type);"),
-				"replacement wrapper does not dispatch the type policy");
-		check(playerPower.contains(
-				"current.getTargetResolveMultiplier(\n"
-				+ "\t\t\t\t\tthis, attackingStand)"),
+				"current.getTargetResolveMultiplier(power, attackingStand)"),
 				"Resolve wrapper does not dispatch the type policy");
 		check(playerPower.contains(
 				"catch (RuntimeException error)"),

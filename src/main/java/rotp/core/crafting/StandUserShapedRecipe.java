@@ -2,6 +2,7 @@ package rotp.core.crafting;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import javax.annotation.Nullable;
 
@@ -16,6 +17,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
@@ -29,6 +31,8 @@ import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.Level;
 
 public class StandUserShapedRecipe implements CraftingRecipe {
+	private static final String LEGACY_MOD_ID = "jojo";
+
 	private final ShapedRecipe recipe;
 	private final List<ResourceLocation> standIds;
 
@@ -59,9 +63,45 @@ public class StandUserShapedRecipe implements CraftingRecipe {
 	}
 
 	private static boolean isLegacyModIdAlias(ResourceLocation recipeId, ResourceLocation standId) {
-		return recipeId.getNamespace().equals("jojo")
+		return recipeId.getNamespace().equals(LEGACY_MOD_ID)
 				&& standId.getNamespace().equals(JojoMod.MOD_ID)
 				&& recipeId.getPath().equals(standId.getPath());
+	}
+
+	/** The Stands whose users can craft this, each once, as this side knows them; with no missing ids either, any Stand's user can. */
+	public List<StandType> getStandTypes() {
+		return standIds.stream().map(StandUserShapedRecipe::standOf).filter(Objects::nonNull).distinct().toList();
+	}
+
+	/** The ids the recipe names that are no Stand on this side, as they are written in it; never null. */
+	public List<ResourceLocation> getMissingStandIds() {
+		return standIds.stream().filter(id -> standOf(id) == null).distinct().toList();
+	}
+
+	/** The lines a recipe viewer shows on the Stand's icon, the texts of 1.16.5; none when any Stand's user can craft this. */
+	public List<Component> getStandHint() {
+		List<Component> lines = new ArrayList<>();
+		List<StandType> stands = getStandTypes();
+		if (stands.size() == 1) {
+			lines.add(Component.translatable("jojo.stand_user_crafting.jei_hint.single", stands.getFirst().name.get()));
+		}
+		else if (!stands.isEmpty()) {
+			lines.add(Component.translatable("jojo.stand_user_crafting.jei_hint.multiple"));
+			stands.forEach(stand -> lines.add(stand.name.get()));
+		}
+		List<ResourceLocation> missing = getMissingStandIds();
+		if (!missing.isEmpty()) {
+			lines.add(Component.translatable("jojo.stand_user_crafting.jei_hint.error"));
+			missing.forEach(id -> lines.add(Component.literal(id.toString())));
+		}
+		return lines;
+	}
+
+	@Nullable
+	private static StandType standOf(ResourceLocation recipeId) {
+		StandType stand = StandType.fromId(recipeId);
+		return stand == null && recipeId.getNamespace().equals(LEGACY_MOD_ID)
+				? StandType.fromId(JojoMod.resLoc(recipeId.getPath())) : stand;
 	}
 
 	@Override

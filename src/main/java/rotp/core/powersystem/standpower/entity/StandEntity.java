@@ -41,11 +41,13 @@ import rotp.core.api.stand.StandManualMovementObservers;
 import rotp.core.api.stand.StandManualMovementObservers.LogicalSide;
 import rotp.core.api.stand.StandManualMovementObservers.MovePath;
 import rotp.core.api.stand.StandWeaponProfiles;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientProxy;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.config.client.StandToggle;
 import rotp.core.core.JojoMod;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.customobjects.DamageSourceModified;
@@ -90,6 +92,7 @@ import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerMenu;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
@@ -128,6 +131,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerEntity;
@@ -144,7 +148,6 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
@@ -256,6 +259,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	protected static final EntityDataAccessor<Float> FINISHER_VALUE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	protected static final EntityDataAccessor<Float> LAST_HEAVY_FINISHER_VALUE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
+	/** Another number each time the meter's hold begins anew, which its value alone does not tell a client. */
+	private static final EntityDataAccessor<Byte> FINISHER_HOLDS = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BYTE);
 	private static final EntityDataAccessor<Byte> HELD_ITEM_LOCKS = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BYTE);
 	// the lane width of its user's formation, set on a Stand of an extra slot (StandSlotHolder#refreshFormation)
 	private static final EntityDataAccessor<Float> FORMATION_WIDTH = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
@@ -435,6 +440,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		builder.define(SWING_OFF_HAND, false);
 		builder.define(FINISHER_VALUE, 0f);
 		builder.define(LAST_HEAVY_FINISHER_VALUE, 0f);
+		builder.define(FINISHER_HOLDS, (byte) 0);
 		builder.define(NO_BLOCKING_TICKS, 0);
 		builder.define(BARRAGE_CLASH_OPPONENT_ID, -1);
 		builder.define(MANUAL_MOVEMENT_LOCK, (byte) 0);
@@ -543,6 +549,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				entityData.set(NO_BLOCKING_TICKS, noBlockingTicks - 1);
 			}
 			barrageParryAccumulating = false;
+			tickArmsRest();
 			// standBodyThroughWalls can change while the server runs
 			if (isManuallyControlled() && getCurStandAction() == null) {
 				updateNoPhysics();
@@ -584,6 +591,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		tickSummonAlpha();
 		if (level.isClientSide()) {
 			pushOutOfViewBlockingBlock(user);
+			tickArmsExtent();
 			++overlayTickCount;
 			if (user != null) {
 				hurtTime = hurtTimeWithUser(hurtTime, user.hurtTime);
@@ -600,7 +608,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	 */
 	@Override
 	protected float tickHeadTurn(float yRot, float animStep) {
-		if (getCurStandAction() != null || isInSummonPose()) {
+		// the arms of the arms' mode rest at their user's shoulders, not in a body that turns after them
+		if (getCurStandAction() != null || isInSummonPose() || isArmsOfMode()) {
 			yBodyRot = getYRot();
 			return animStep;
 		}
@@ -877,6 +886,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				StandSlotHolder.onSummonedStandChanged(user);
 			}
 		}
+		else if (FINISHER_HOLDS.equals(dataParameter)) {
+			if (level().isClientSide() && entityData.get(FINISHER_HOLDS) != 0) {
+				noFinisherDecayTicks = FINISHER_NO_DECAY_TICKS;
+			}
+		}
 		else if (DATA_STAT_SCALE.equals(dataParameter)) {
 			// Vanilla does not sync either of these attributes to observers.
 			float scale = entityData.get(DATA_STAT_SCALE);
@@ -1002,7 +1016,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				}
 				Vec3 pos = offsetFromUser.getPosition(user);
 				// 1.16 StandEntity.taskOffset: a sneaking user's Stand drops its y only while it has no task
-				if (getCurStandAction() == null && user.isShiftKeyDown()) {
+				// (the arms of the arms' mode rest without one between a blow and their way back)
+				if (getCurStandAction() == null && user.isShiftKeyDown() && !isArmsOfMode()) {
 					pos = new Vec3(pos.x, user.getY(), pos.z);
 				}
 				if (!isArmsOnlyMode()) {
@@ -1597,8 +1612,49 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 	}
 
+	// in ARMS_ONLY_MODE beside its other bits: 1 arms alone, 2 came as arms, 4 the main arm, 8 the other
+	private static final int ARMS_OF_MODE_BIT = 16;
+
+	/** The arms alone go by the arms' mode from now on ({@link ArmsModeMotion}), until they become the whole Stand or go. Server side. */
+	public void markArmsOfMode() {
+		if (isArmsOnlyMode()) {
+			entityData.set(ARMS_ONLY_MODE, (byte) (entityData.get(ARMS_ONLY_MODE) | ARMS_OF_MODE_BIT));
+			finisherMeterGoesWithArms = false;
+			StandPower power = getUserPower();
+			if (power != null && power.getSummonedStandEntity() == this) {
+				power.keptFinisherMeter.giveTo(this);
+			}
+		}
+	}
+
+	/** Whether these are arms alone that a click of the arms' mode brought out. */
+	public boolean isArmsOfMode() {
+		byte b = entityData.get(ARMS_ONLY_MODE);
+		return (b & 1) != 0 && (b & ARMS_OF_MODE_BIT) != 0;
+	}
+
+	/**
+	 * Whether this comes without its summon sound, which was heard as the user entered the arms' mode. A Stand that plays more
+	 * of its own as it comes asks this first; {@link #playStandSummonSound} is called if the whole of it follows.
+	 */
+	public boolean comesUnheard() {
+		return EntityStandType.ARMS_MODE_SOUNDS_ON_ENTERING && isArmsOfMode();
+	}
+
+	/** The arms alone as they are, for {@link #restoreArmsState}; 0 for the whole Stand. */
+	byte armsState() {
+		return isArmsOnlyMode() ? entityData.get(ARMS_ONLY_MODE) : 0;
+	}
+
+	/** Back to the arms alone within the tick in which they became the whole Stand: nobody has seen that. They rest, then go. */
+	void restoreArmsState(byte state) {
+		entityData.set(ARMS_ONLY_MODE, state);
+		setStandFlag(StandFlag.ARMS_ONLY_MODE, true);
+		keepArmsOfMode();
+	}
+
 	public void setArmsOnlyMode(boolean showMainArm, boolean showOffArm) {
-		byte b = 3;
+		byte b = (byte) (3 | entityData.get(ARMS_ONLY_MODE) & ARMS_OF_MODE_BIT);
 		if (showMainArm) {
 			b |= 4;
 		}
@@ -1648,9 +1704,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 	
 	private void resetIdleOffsetForArmsOnlyMode() {
-		if (offsetFromUser != null && offsetFromUser.standAbility == null) {
+		if (offsetFromUser == null) {
+			return;
+		}
+		if (offsetFromUser.standAbility == null) {
 			offsetFromUser.resetToIdle();
 		}
+		offsetFromUser.startWithoutGlideIfArmsJustCame();
 	}
 
 	public boolean wasSummonedAsArms() {
@@ -1751,7 +1811,17 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return only;
 	}
 
+	/** The arms alone become the whole Stand, which is heard if the arms' mode had brought them out unheard. Server side. */
 	public void fullSummonFromArms() {
+		boolean unheard = isArmsOfMode();
+		joinBodyToArms();
+		if (unheard) {
+			playSoundOfBodyAtArmsOfMode();
+		}
+	}
+
+	/** {@link #fullSummonFromArms} without its sound, for a press that may be refused yet and take the body back. */
+	void joinBodyToArms() {
 		if (isArmsOnlyMode()) {
 			entityData.set(ARMS_ONLY_MODE, (byte) 2);
 			setStandFlag(StandFlag.ARMS_ONLY_MODE, false);
@@ -2129,16 +2199,41 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return 1F;
 	}
 
+	/**
+	 * 1.16 StandEntity.playSound: every sound of a Stand that only Stand users see is heard by those who can hear Stands
+	 * alone; a Stand seen by all sounds to everybody. At the Stand's place, and nothing on the client, as Entity.playSound.
+	 */
+	@Override
+	public void playSound(SoundEvent sound, float volume, float pitch) {
+		if (isVisibleForAll() || !(level() instanceof ServerLevel serverLevel)) {
+			super.playSound(sound, volume, pitch);
+		}
+		else if (!isSilent()) {
+			StandUtil.playSoundToStandHearers(serverLevel, this, position(), BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound),
+					getSoundSource(), volume, pitch);
+		}
+	}
+
+	/** The rest of the Stand has come to the arms of the arms' mode. Server side. */
+	void playSoundOfBodyAtArmsOfMode() {
+		if (EntityStandType.ARMS_MODE_SOUNDS_ON_ENTERING) {
+			playStandSummonSound();
+		}
+	}
+
 	public void playStandSummonSound() {
 		if (level().isClientSide() || isMagiciansRedStand() && isArmsOnlyMode()) {
 			return;
 		}
 		StandType standType = StandType.fromId(standId);
 		PacketDistributor.sendToPlayersTrackingEntityAndSelf(this, new StandEntitySoundPacket(
-				this, MultiSoundEventResolver.resolve(standType != null ? standType.getSummonSound() : ModSoundEvents.STAND_SUMMON), 1.0F, 1.0F));
+				this, MultiSoundEventResolver.resolve(standType != null ? standType.getSummonSound(getUser()) : ModSoundEvents.STAND_SUMMON), 1.0F, 1.0F));
 	}
 
 	public int getUnsummonDuration() {
+		if (isArmsOfMode()) {
+			return ArmsModeMotion.BACK_TICKS;
+		}
 		LivingEntity user = getUser();
 		boolean resolve = user != null && ResolveModeEffect.getResolveEffectLvl(user) >= 0;
 		if (resolve) {
@@ -2172,6 +2267,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			// barrage clash is gone, the opponent is not told and the synced id stays (setBarrageClashOpponent)
 			barrageClashOpponent = Optional.empty();
 		}
+		armsRestTicks = 0;
 		if (action != null) {
 			summonPoseEnded = true;
 			setNoPhysics(false);
@@ -2179,11 +2275,15 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		else {
 			if (!level().isClientSide() && actionRetractsStandAfterClear(curAction)) {
-				if (isArmsOnlyMode()) {
+				// whoever lets go of a guard is not to look guarded on: its arms go back at once
+				if (isArmsOfMode() && !JojoModUtil.isStandGuardAbility(curAction.ability)) {
+					armsRestTicks = ArmsModeMotion.REST_TICKS;
+				}
+				else if (isArmsOnlyMode()) {
 					startStandUnsummon();
 					return true;
 				}
-				if (getUser() != null && !isCloseToUser() && isFollowingUserForRetractionDecision()) {
+				else if (getUser() != null && !isCloseToUser() && isFollowingUserForRetractionDecision()) {
 					retract();
 				}
 			}
@@ -2197,6 +2297,44 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			}
 		}
 		return false;
+	}
+
+	/** Whether this Stand is being taken back, near its user or still on the way to them. */
+	public boolean isOnItsWayBack() {
+		EntityActionInstance action = getCurStandAction();
+		return isBeingRetracted() || action != null && action.ability == ModSpecialActions.STAND_UNSUMMON.get();
+	}
+
+	private int armsRestTicks;
+
+	/**
+	 * Lets the arms of the arms' mode rest from now on, for what their user does with them and that is no action of the
+	 * Stand: without an action they would never go back. Nothing for any other Stand, or during an action. Server side.
+	 */
+	public void keepArmsOfMode() {
+		if (!level().isClientSide() && isArmsOfMode() && getCurStandAction() == null) {
+			armsRestTicks = ArmsModeMotion.REST_TICKS;
+		}
+	}
+
+	private void tickArmsRest() {
+		if (armsRestTicks > 0 && --armsRestTicks == 0 && isArmsOfMode() && getCurStandAction() == null) {
+			startStandUnsummon();
+		}
+	}
+
+	private float armsExtent;
+	private float armsExtentO;
+
+	private void tickArmsExtent() {
+		armsExtentO = armsExtent;
+		EntityActionInstance action = getCurStandAction();
+		armsExtent = ArmsModeMotion.next(armsExtent, action != null && action.ability == ModSpecialActions.STAND_UNSUMMON.get());
+	}
+
+	/** Client: how far the arms of the arms' mode are out ({@link ArmsModeMotion}), 1 for every other Stand. */
+	public float getArmsExtent(float partialTick) {
+		return isArmsOfMode() ? Mth.lerp(partialTick, armsExtentO, armsExtent) : 1.0F;
 	}
 
 	private boolean actionRetractsStandAfterClear(@Nullable EntityActionInstance oldAction) {
@@ -2385,6 +2523,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return precision * getStandEfficiency();
 	}
 
+	/** What a barrage's afterimages spread by: the arms of the arms' mode as little as the whole Stand's, to stay at the crosshair. */
+	public double getAfterimagePrecision() {
+		AttributeInstance precision = getAttribute(ModEntityAttributes.STAND_PRECISION);
+		return isArmsOfMode() && precision != null
+				? AttributeUtil.calcValueWithoutModifiers(precision, PRECISION_ARMS_ONLY.id()) * getStandEfficiency() : getPrecision();
+	}
+
 	/** The spread of this Stand's shot of the given base spread ({@link StandStatFormulas#standShotInaccuracy}). */
 	public float getProjectileInaccuracy(float inaccuracyBase) {
 		return StandStatFormulas.standShotInaccuracy(getPrecision(), inaccuracyBase);
@@ -2555,7 +2700,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	void placeBesideUserForSummon(LivingEntity user) {
 		// its place's collision check must not load chunks: around an unloaded user its first tick places it as before
 		BlockPos at = user != null ? user.blockPosition() : null;
-		if (at == null || !isFollowingUser() || !level().hasChunksAt(at.offset(-SUMMON_PLACE_CHUNK_MARGIN, -2, -SUMMON_PLACE_CHUNK_MARGIN),
+		if (at == null || !isFollowingUser() || !FinishedChunks.areReady(level(), at.offset(-SUMMON_PLACE_CHUNK_MARGIN, -2, -SUMMON_PLACE_CHUNK_MARGIN),
 				at.offset(SUMMON_PLACE_CHUNK_MARGIN, 2, SUMMON_PLACE_CHUNK_MARGIN))) {
 			return;
 		}
@@ -2965,6 +3110,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			return;
 		}
 
+		LivingEntity looker = ActionTargetRange.standLooker(this, playerUser);
 		int standKnives = Math.min(knivesStack.getCount(), KnifeItem.MAX_KNIVES_THROW);
 		for (int i = 0; i < standKnives; i++) {
 			ItemStack projectileStack = knivesStack.copy();
@@ -2972,7 +3118,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			KnifeEntity knife = new KnifeEntity(level, playerUser, projectileStack);
 			knife.setPos(this.getX(), this.getEyeY() - 0.1, this.getZ());
 			knife.setTimeStopFlightTicks(5);
-			knife.shootFromRotation(playerUser, playerUser.getXRot(), playerUser.getYRot(), 0.0F, 1.5F, i == 0 ? 1.0F : 16.0F);
+			knife.shootFromRotation(looker, looker.getXRot(), looker.getYRot(), 0.0F, 1.5F, i == 0 ? 1.0F : 16.0F);
 			level.addFreshEntity(knife);
 		}
 
@@ -3247,10 +3393,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		LivingEntity user = getUser();
 		if (user == null || user.is(this)) return dmgAmount;
-		MobEffectInstance resistance = user.getEffect(MobEffects.DAMAGE_RESISTANCE);
-		if (resistance == null) return dmgAmount;
+		int resistance = NativeGifts.resistanceLevel(user);
+		if (resistance == 0) return dmgAmount;
 		float before = dmgAmount;
-		dmgAmount = Math.max(dmgAmount * (25 - (resistance.getAmplifier() + 1) * 5) / 25.0F, 0.0F);
+		dmgAmount = Math.max(dmgAmount * (25 - resistance * 5) / 25.0F, 0.0F);
 		float resisted = before - dmgAmount;
 		if (resisted > 0.0F && resisted < 3.4028235E37F) {
 			if (user instanceof ServerPlayer player) {
@@ -4065,7 +4211,6 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				if (EntityTimeRates.isPersonallyFrozen(itemEntity)) return;
 				ItemStack itemStack = itemEntity.getItem();
 				Item item = itemStack.getItem();
-				int count = itemStack.getCount();
 	
 				// Neo: Fire item pickup pre/post and adjust handling logic to adhere to the event result.
 //				TriState result = EventHooks.fireItemPickupPre(itemEntity, this).canPickup();
@@ -4074,7 +4219,6 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 					return;
 				}
 	
-				// Make a copy of the original stack for use in ItemEntityPickupEvent.Post
 				ItemStack originalCopy = itemStack.copy();
 				// Subvert the vanilla conditions (pickup delay and target check) if the result is true.
 				if ((itemEntity.getOwner() != this || !itemEntity.hasPickUpDelay() && itemEntity.tickCount > 40)
@@ -4083,12 +4227,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				}
 				if (result.isTrue()) {
 					boolean tookEntireStack = this.addItem(itemStack);
+					int count = originalCopy.getCount() - itemStack.getCount();
+					if (count > 0) {
+						ItemWatcher.took(this, itemEntity, count, originalCopy);
+					}
 					if (tookEntireStack) {
-						// Fire ItemEntityPickupEvent.Post
-//						EventHooks.fireItemPickupPost(itemEntity, this, originalCopy);
-						// Update `i` to reflect the actual pickup amount. Vanilla is wrong here and always reports the whole stack.
-						count = originalCopy.getCount() - itemStack.getCount();
-
 						this.take(itemEntity, count);
 						if (itemStack.isEmpty()) {
 							itemEntity.discard();
@@ -4189,6 +4332,26 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		float prev = getFinisherMeter();
 		setFinisherMeter(prev + value);
 		this.noFinisherDecayTicks = Math.max(this.noFinisherDecayTicks, noDecayTicks);
+		if (noDecayTicks > 0) {
+			entityData.set(FINISHER_HOLDS, (byte) (entityData.get(FINISHER_HOLDS) + 1));
+		}
+	}
+
+	/** The meter's value also where {@link #getFinisherMeter} reads 0 because it is not unlocked yet. */
+	float lockedFinisherMeter() {
+		return entityData.get(FINISHER_VALUE);
+	}
+
+	private boolean finisherMeterGoesWithArms;
+
+	/** The arms' mode is over: these arms, still on their way back, leave no meter behind. Server side. */
+	public void onArmsModeEnded() {
+		finisherMeterGoesWithArms = isArmsOfMode();
+	}
+
+	/** Whether the meter outlives this Stand ({@link KeptFinisherMeter}): the arms of a user who is alive in their level. */
+	public boolean leavesFinisherMeter(LivingEntity user) {
+		return isArmsOfMode() && !finisherMeterGoesWithArms && user.isAlive() && user.level() == level();
 	}
 	
 	public void consumeFinisherMeter(float value) {
@@ -4207,18 +4370,33 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return entityData.get(LAST_HEAVY_FINISHER_VALUE);
 	}
 	
+	/** From this much of the meter on a heavy punch is a finisher. */
+	public static final float HEAVY_FINISHER_METER = 0.5F;
+
 	public boolean willHeavyPunchBeFinisher() {
-		return getFinisherMeter() >= 0.5F;
+		return getFinisherMeter() >= HEAVY_FINISHER_METER;
 	}
-	
+
 	public boolean isCurrentHeavyPunchFinisher() {
-		return getLastHeavyFinisherValue() >= 0.5F;
+		return getLastHeavyFinisherValue() >= HEAVY_FINISHER_METER;
 	}
 	
 	public float getFinisherMeterMax() {
 		return 1;
 	}
 	
+	/** What a tick without a blow leaves of the meter once its hold is over. */
+	static float finisherMeterAfterDecay(float value, @Nullable LivingEntity user) {
+		float decay = FINISHER_DECAY;
+		if (value < 0.5F) {
+			decay *= 0.5F;
+		}
+		if (user != null && ResolveModeEffect.getResolveEffectLvl(user) >= 0) {
+			decay *= 0.5F;
+		}
+		return Math.max(value - decay, 0);
+	}
+
 	protected void tickFinisherMeter() {
 		if (!level().isClientSide()) {
 			if (noFinisherDecayTicks > 0) {
@@ -4227,18 +4405,12 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			else {
 				EntityActionInstance currentAction = getCurStandAction();
 				if (currentAction == null || !(currentAction.ability instanceof StandEntityAbility standAbility && standAbility.noFinisherBarDecay)) {
-					float decay = FINISHER_DECAY;
-					float value = entityData.get(FINISHER_VALUE);
-					if (value < 0.5F) {
-						decay *= 0.5F;
-					}
-					LivingEntity user = getUser();
-					if (user != null && ResolveModeEffect.getResolveEffectLvl(user) >= 0) {
-						decay *= 0.5F;
-					}
-					setFinisherMeter(Math.max(value - decay, 0));
+					setFinisherMeter(finisherMeterAfterDecay(entityData.get(FINISHER_VALUE), getUser()));
 				}
 			}
+		}
+		else if (noFinisherDecayTicks > 0) {
+			noFinisherDecayTicks--;
 		}
 		lastTickFinisherVal = finisherVal;
 		finisherVal = getFinisherMeter();

@@ -359,7 +359,7 @@ public final class OwnAbilityPressDuringTask116GameTests {
 		for (boolean hold : new boolean[] { true, false }) {
 			String choice = hold ? "heldAbility" : "clickAbility";
 			String assignment = "ambiguousKeyPress." + (hold ? "onHold" : "onClick") + "=AmbiguousKeyPress.atPress("
-					+ "ClientPowerCache.getPower(" + choice + ".baseAbility.abilityId.powerClass())," + choice
+					+ "ClientPowerCache.getPower(" + choice + ".baseAbility.abilityId)," + choice
 					+ ".curActiveAbility,newDeferredPress(InputEventType." + (hold ? "PRESS_HOLD" : "PRESS_CLICK") + ",key," + choice + "));";
 			helper.assertTrue(branches.contains(assignment), choice + " must register its resolution at key-down");
 		}

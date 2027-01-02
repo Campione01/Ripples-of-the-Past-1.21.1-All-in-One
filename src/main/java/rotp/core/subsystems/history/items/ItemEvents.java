@@ -7,12 +7,16 @@ import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.copy.Halves;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -80,6 +84,16 @@ public final class ItemEvents {
 		}
 	}
 
+	// A partial pickup can leave the stack on the ground without a Post event.
+	@SubscribeEvent
+	public static void beforePickup(ItemEntityPickupEvent.Pre event) {
+		var item = event.getItemEntity();
+		ItemWatcher items = watcherIn(item.level());
+		if (items != null && !item.hasPickUpDelay()) {
+			items.pickedUp(item, item.getItem().copy());
+		}
+	}
+
 	@SubscribeEvent
 	public static void onPickup(ItemEntityPickupEvent.Post event) {
 		ItemWatcher items = watcherIn(event.getItemEntity().level());
@@ -103,7 +117,18 @@ public final class ItemEvents {
 	public static void onUseBlock(PlayerInteractEvent.RightClickBlock event) {
 		ItemWatcher items = watcherIn(event.getLevel());
 		if (items != null && event.getEntity() instanceof ServerPlayer player) {
-			items.used(player, event.getPos());
+			items.used(player, player.serverLevel(), event.getPos());
+		}
+	}
+
+	/** Fate opens no menu. The player can be in another level now, and either half of a chest can change. */
+	public static void replayingBlockUse(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState state) {
+		ItemWatcher items = watcherIn(level);
+		if (items == null) return;
+		items.used(player, level, pos);
+		if (state.getBlock() instanceof ChestBlock) {
+			BlockPos other = Halves.other(pos, state);
+			if (other != null && level.isLoaded(other)) items.used(player, level, other);
 		}
 	}
 
@@ -112,7 +137,7 @@ public final class ItemEvents {
 	public static void onBreak(BlockEvent.BreakEvent event) {
 		ItemWatcher items = event.getState().hasBlockEntity() ? watcherIn(event.getLevel()) : null;
 		if (items != null && event.getPlayer() instanceof ServerPlayer player) {
-			items.used(player, event.getPos());
+			items.used(player, player.serverLevel(), event.getPos());
 		}
 	}
 

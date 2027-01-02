@@ -56,6 +56,14 @@ public final class BodyJoints {
 		}
 	}
 
+	/** From the space of a leg to its half below the knee, for what sits lower than 6 pixels: call it after the leg's own pose. */
+	public static void belowKnee(HumanoidModel<?> wearer, HumanoidArm side, PoseStack poseStack) {
+		if (isInClip(wearer)) {
+			IPlayerBendModel joints = (IPlayerBendModel) wearer;
+			below(side == HumanoidArm.LEFT ? joints.jojo_ripples$animLeftLegBend() : joints.jojo_ripples$animRightLegBend(), 1, poseStack);
+		}
+	}
+
 	/** As {@link PlayerModelBends#drawBentCubes} poses the lower half of a part. */
 	private static void below(ModelPart joint, int bendSign, PoseStack poseStack) {
 		poseStack.translate(joint.x / 16, joint.y / 16, joint.z / 16);

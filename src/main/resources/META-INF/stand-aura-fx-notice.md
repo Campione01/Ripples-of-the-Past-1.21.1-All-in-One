@@ -6,7 +6,8 @@ KINnaoinza.
 - Upstream: https://github.com/KINnao087/StandAuraFx
 - Revision: 6f36008b37bc7165a8c1fd594b246923557dc417
 - License received: GNU GPL version 3
-- Modified for ROTP 1.21.1 integration: 2026-08-23
+- Modified for ROTP 1.21.1 integration: 2026-08-23, and since then, last on
+  2026-12-29
 
 The integration replaces upstream raw OpenGL/framebuffer ownership with the
 ROTP exact-entity mask compositor, persists the upstream configuration values

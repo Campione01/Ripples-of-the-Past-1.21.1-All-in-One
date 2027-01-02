@@ -15,6 +15,7 @@ import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.StandHands;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.history.HistoryRuntime;
@@ -306,6 +307,7 @@ public final class PlayerWork {
 
 		fresh.load(saved);
 		AttachmentHistory.keepTransientPlayerData(reload.old, fresh);
+		NativeGifts.onModifiersGone(fresh);
 
 		// the game mode is not rewound; abilities saved under another mode would contradict it
 		if (!saved.contains("playerGameType", Tag.TAG_ANY_NUMERIC) || saved.getInt("playerGameType") != mode.getId()) {

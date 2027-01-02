@@ -1,5 +1,7 @@
 package rotp.core.client.firstperson;
 
+import javax.annotation.Nullable;
+
 import rotp.core.client.entityanim.IHumanoidAnimModel;
 import rotp.core.client.entityrender.RipplesPlayerRenderState;
 import rotp.core.client.entityrender.RipplesPlayerRenderState.RipplesRenderStateExtensionMixin;
@@ -11,6 +13,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -99,6 +102,7 @@ public interface FirstPersonModelLayer {
 		resetForFirstPersonAnim(model);
 		model.setupAnim((T) entity, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F);
 		setupRipplesFirstPersonAnim(model, entity, partialTick);
+		DrawnArm.pose(model);
 	}
 
 	static void resetForFirstPersonAnim(HumanoidModel<?> model) {
@@ -119,6 +123,35 @@ public interface FirstPersonModelLayer {
 				RipplesPlayerRenderState.extract(entity, renderState, ((RipplesRenderStateExtensionMixin) renderState).get(), partialTick);
 			}
 			humanoidModel.jojo_ripples$setupHumanoidAnim(renderState);
+		}
+	}
+
+	/** The arm whose layers are drawn just now, as it was drawn: what the other hand holds may have turned it. */
+	final class DrawnArm {
+		@Nullable
+		private static HumanoidArm side;
+		private static PartPose pose = PartPose.ZERO;
+
+		private DrawnArm() {}
+
+		static void begin(HumanoidArm drawnSide, PartPose drawnPose) {
+			side = drawnSide;
+			pose = drawnPose;
+		}
+
+		static void end() {
+			side = null;
+		}
+
+		private static void pose(HumanoidModel<?> model) {
+			// an animation has posed the arm already, and with a scale, which a PartPose does not hold
+			if (side == null || isRipplesAnimPlaying(model)) {
+				return;
+			}
+			getArm(model, side).loadPose(pose);
+			if (model instanceof PlayerModel<?> playerModel) {
+				getArmOuter(playerModel, side).loadPose(pose);
+			}
 		}
 	}
 

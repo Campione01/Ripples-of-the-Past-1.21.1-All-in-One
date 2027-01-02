@@ -15,7 +15,6 @@ import io.netty.channel.embedded.EmbeddedChannel;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandAwakeningOverrides;
-import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectsClass;
@@ -86,7 +85,7 @@ public final class StandAwakeningOverrideGameTests {
 		ModConfigSpec.ConfigValue<StandRandomPoolFilter> mode = standSetting("standArrowMode");
 		StandRandomPoolFilter previousMode = mode.get();
 		List<ResourceLocation> called = new ArrayList<>();
-		try {
+		try (var discs = new DiscsOfOthers(helper.getLevel().getServer())) {
 			mode.set(StandRandomPoolFilter.NONE);
 			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), starPlatinum.getId());
 			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), theWorld.getId());
@@ -136,7 +135,7 @@ public final class StandAwakeningOverrideGameTests {
 		StandHolders holders = StandHolders.get(player.getServer());
 		UUID holder = UUID.randomUUID();
 		List<StandType> observed = new ArrayList<>();
-		try {
+		try (var discs = new DiscsOfOthers(helper.getLevel().getServer())) {
 			StandAwakeningOverrides.register(CLAIM, (user, rolled) -> {
 				observed.add(rolled);
 				return theWorld;
@@ -185,7 +184,7 @@ public final class StandAwakeningOverrideGameTests {
 		MinecraftServer server = helper.getLevel().getServer();
 		CommandSourceStack source = server.createCommandSourceStack().withEntity(player).withLevel(helper.getLevel())
 				.withPermission(2).withSuppressedOutput();
-		try {
+		try (var discs = new DiscsOfOthers(server)) {
 			xpCost.set(1);
 			player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.BOOK));
 			StandAwakeningOverrides.register(CLAIM, (user, rolled) -> {
@@ -298,19 +297,16 @@ public final class StandAwakeningOverrideGameTests {
 		PlayerStandRegistry registry = PlayerStandRegistry.get(server);
 		CompoundTag registryBefore = registry.save(new CompoundTag(), helper.getLevel().registryAccess());
 		Map<UUID, ServerPlayer> players = playersByUuid(server.getPlayerList());
-		ModConfigSpec.ConfigValue<MultiplayerMode> multiplayer = uniquenessSetting("multiplayerMode");
 		ModConfigSpec.ConfigValue<Boolean> uniqueness = uniquenessSetting("uniquePlayerStands");
 		ModConfigSpec.ConfigValue<Boolean> offline = uniquenessSetting("offlinePlayersHold");
 		ModConfigSpec.ConfigValue<Boolean> refund = uniquenessSetting("refundArrowLevelsOnRefusal");
 		ModConfigSpec.ConfigValue<Integer> xpCost = standSetting("standXpCostInitial");
-		MultiplayerMode previousMode = multiplayer.get();
 		boolean previousUniqueness = uniqueness.get();
 		boolean previousOffline = offline.get();
 		boolean previousRefund = refund.get();
 		int previousCost = xpCost.get();
 		ArrowPlayer player = new ArrowPlayer(helper, "AwakeningHeld");
-		try (player) {
-			multiplayer.set(MultiplayerMode.ALWAYS);
+		try (player; var counted = GameTestStandUsers.playersCounted(); var discs = new DiscsOfOthers(server)) {
 			uniqueness.set(true);
 			offline.set(true);
 			refund.set(true);
@@ -349,13 +345,33 @@ public final class StandAwakeningOverrideGameTests {
 			StandAwakeningOverrides.unregisterForTests(CLAIM);
 			players.remove(player.getUUID(), player);
 			registry.readFrom(registryBefore);
-			multiplayer.set(previousMode);
 			uniqueness.set(previousUniqueness);
 			offline.set(previousOffline);
 			refund.set(previousRefund);
 			xpCost.set(previousCost);
 		}
 		helper.succeed();
+	}
+
+	/** Another scene may have a Stand of these on a disc at any moment. Here one always does, and no draw heeds it. */
+	static final class DiscsOfOthers implements AutoCloseable {
+		private final StandHolders holders;
+		private final Map<UUID, ResourceLocation> discs = Map.of(UUID.randomUUID(), ModStands.STAR_PLATINUM.get().getId(),
+				UUID.randomUUID(), ModStands.THE_WORLD.get().getId());
+		private final ModConfigSpec.ConfigValue<Boolean> excluded = uniquenessSetting("excludeDiscStands");
+		private final boolean excludedBefore = excluded.get();
+
+		DiscsOfOthers(MinecraftServer server) {
+			holders = StandHolders.get(server);
+			discs.forEach(holders::putOnDisc);
+			excluded.set(false);
+		}
+
+		@Override
+		public void close() {
+			excluded.set(excludedBefore);
+			discs.forEach(holders::takeFromDisc);
+		}
 	}
 
 	private static FakePlayer fakePlayer(GameTestHelper helper, String name) {

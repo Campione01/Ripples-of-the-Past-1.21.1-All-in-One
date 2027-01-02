@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 import rotp.core.JojoModConfig;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.CoreWeaknesses;
+import rotp.core.mechanics.UndeadBody;
 import rotp.core.mixin.vampirism.NearestAttackableTargetGoalAccessor;
 import rotp.core.mixin.vampirism.TargetingConditionsAccessor;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -113,19 +114,24 @@ public final class VampirismUtil {
 			return;
 		}
 		PlayerPower power = PlayerPower.get(entity);
-		if (power == null || !power.hasPower()) {
+		// a body proof against sun and Hamon does not live on the blood of the vampire beside it
+		if (power == null || !power.hasPower() || UndeadBody.of(entity) == null) {
 			return;
 		}
 
 		VampirismData vampirism = power.getCurTypeData(ModPlayerPowers.VAMPIRISM).orElse(null);
-		PillarmanData pillarman = power.getCurTypeData(ModPlayerPowers.PILLAR_MAN).orElse(null);
-		BloodEconomy blood = null;
+		PillarmanData pillarman = power.getCurTypeData(ModPlayerPowers.PILLAR_MAN)
+				.filter(data -> data.getEvolutionStage() > 1).orElse(null);
+		BloodEconomy blood = vampirism != null ? VampirismState.get(entity).blood() : null;
+		// who is both heals on the vampire's blood, and once that is out on the Pillar Man's energy
+		if (blood != null && blood.current() <= 0.0F && pillarman != null) {
+			blood = null;
+		}
 		float available;
-		if (vampirism != null) {
-			blood = VampirismState.get(entity).blood();
+		if (blood != null) {
 			available = blood.current();
 		}
-		else if (pillarman != null && pillarman.getEvolutionStage() > 1) {
+		else if (pillarman != null) {
 			available = pillarman.getEnergy();
 		}
 		else {

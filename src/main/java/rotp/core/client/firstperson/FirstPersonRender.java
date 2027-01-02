@@ -13,13 +13,16 @@ import rotp.core.client.entityrender.stand.HumanoidPart;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.client.polaroid.PolaroidHelper;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.init.ModItems;
+import rotp.core.init.ModSpecialActions;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.item.GlovesItem;
 import rotp.core.mechanics.clothes.client.layer.BodyPartClothes;
 import rotp.core.mechanics.clothes.client.layer.HumanoidClothesLayer;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
@@ -102,7 +105,8 @@ public class FirstPersonRender {
 			return false;
 		}
 
-		float partialTick = sourceEvent.getPartialTick();
+		// the arm moves with the player's ticks, its height with the client's
+		float partialTick = ClientUtil.partialTick(player);
 		float swingProgress =
 				player.swingingArm == hand
 						? player.getAttackAnim(partialTick)
@@ -110,7 +114,7 @@ public class FirstPersonRender {
 		float equipProgress =
 				current.itemInHandRendererAccess
 						.jojo_ripples$getEquipProgress(
-								hand, partialTick);
+								hand, sourceEvent.getPartialTick());
 		HumanoidArm handSide =
 				hand == InteractionHand.MAIN_HAND
 						? player.getMainArm()
@@ -176,6 +180,18 @@ public class FirstPersonRender {
 							.map(HamonData::isMeditating).orElse(false);
 		}
 
+		/**
+		 * The arms of the arms' mode take the place of the player's own hands from the blow until they go back, but not of a
+		 * hand that uses an item (jojo_ripples:usable_with_stand_out).
+		 */
+		public static boolean hidesHandsForStandArms(@Nullable LivingEntity player, @Nullable StandEntity ownStand) {
+			if (player == null || player.isUsingItem() || ownStand == null || ownStand.isRemoved() || !ownStand.isArmsOfMode()) {
+				return false;
+			}
+			EntityActionInstance action = ownStand.getCurStandAction();
+			return action == null || action.ability != ModSpecialActions.STAND_UNSUMMON.get();
+		}
+
 		// Gloves in either hand and a free, non-empty main hand: draw the bare arm (empty hands are vanilla's).
 		public static boolean drawsBareMainArmForGloves(ItemStack mainHand, ItemStack offHand) {
 			return !mainHand.isEmpty()
@@ -203,15 +219,17 @@ public class FirstPersonRender {
 		// That means it's not our problem to deal with, or else we could accidentally mess with other mods
 		if (!mechanicFromThisMod) return false;
 
+		// what this renderer counts itself (tick()) goes by the frame's partial tick, the being by its own, as the camera does
+		float drawnTick = ClientUtil.ownPartialTick(povEntity, partialTick);
 		EntityRenderer<?> renderer = mc.getEntityRenderDispatcher().getRenderer(povEntity);
 		switch (renderer) {
 			case StandEntityRenderer standRenderer -> {
 				StandEntity entity = (StandEntity) povEntity;
 				if (FirstPersonStandRenderPolicies.shouldSuppress(
-						mc.player, entity, partialTick)) {
+						mc.player, entity, drawnTick)) {
 					return true;
 				}
-				StandEntityRenderState renderState = standRenderer.createRenderState(entity, partialTick);
+				StandEntityRenderState renderState = standRenderer.createRenderState(entity, drawnTick);
 				renderState.visibleParts = HumanoidPart.reduce(renderState.visibleParts, HumanoidPart.ARMS_ONLY);
 				renderState.resetObstruction();
 				renderState.doScalingFromStandSkin = false;
@@ -219,7 +237,7 @@ public class FirstPersonRender {
 				poseStack.pushPose();
 				standRenderer.setupFirstPersonRotations(entity, renderState, poseStack);
 				// standRenderer.render(renderState, poseStack, bufferSource, packedLight);
-				standRenderer.render(entity, renderState, 0, partialTick, poseStack, bufferSource, light);
+				standRenderer.render(entity, renderState, 0, drawnTick, poseStack, bufferSource, light);
 				poseStack.popPose();
 
 				bufferSource.endBatch();
@@ -230,9 +248,9 @@ public class FirstPersonRender {
 				// AND THIS FUCKING SUCKS
 				// OOP was a mistake.
 				LivingEntity entity = (LivingEntity) povEntity;
-				float swingAnim = entity.getAttackAnim(partialTick);
+				float swingAnim = entity.getAttackAnim(drawnTick);
 				InteractionHand swingOrMainHand = MoreObjects.firstNonNull(entity.swingingArm, InteractionHand.MAIN_HAND);
-				float xRot = Mth.lerp(partialTick, entity.xRotO, entity.getXRot());
+				float xRot = Mth.lerp(drawnTick, entity.xRotO, entity.getXRot());
 
 				boolean renderMainHand;
 				boolean renderOffHand;
@@ -268,20 +286,20 @@ public class FirstPersonRender {
 
 				float xBob = Mth.lerp(partialTick, instance.xBobO, instance.xBob);
 				float yBob = Mth.lerp(partialTick, instance.yBobO, instance.yBob);
-				poseStack.mulPose(Axis.XP.rotationDegrees((entity.getViewXRot(partialTick) - xBob) * 0.1F));
-				poseStack.mulPose(Axis.YP.rotationDegrees((entity.getViewYRot(partialTick) - yBob) * 0.1F));
+				poseStack.mulPose(Axis.XP.rotationDegrees((entity.getViewXRot(drawnTick) - xBob) * 0.1F));
+				poseStack.mulPose(Axis.YP.rotationDegrees((entity.getViewYRot(drawnTick) - yBob) * 0.1F));
 				if (renderMainHand) {
 					float swingProgress = swingOrMainHand == InteractionHand.MAIN_HAND ? swingAnim : 0.0F;
 					float handHeight = 1.0F - Mth.lerp(partialTick, instance.oMainHandHeight, instance.mainHandHeight);
 					if (!ClientHooks.renderSpecificFirstPersonHand(InteractionHand.MAIN_HAND, poseStack, bufferSource, light, partialTick, xRot, swingProgress, handHeight, instance.mainHandItem))
-						instance.renderArmWithItem(entity, partialTick, xRot, InteractionHand.MAIN_HAND, swingProgress, instance.mainHandItem, handHeight, poseStack, bufferSource, light);
+						instance.renderArmWithItem(entity, drawnTick, xRot, InteractionHand.MAIN_HAND, swingProgress, instance.mainHandItem, handHeight, poseStack, bufferSource, light);
 				}
 
 				if (renderOffHand) {
 					float swingProgress = swingOrMainHand == InteractionHand.OFF_HAND ? swingAnim : 0.0F;
 					float handHeight = 1.0F - Mth.lerp(partialTick, instance.oOffHandHeight, instance.offHandHeight);
 					if (!ClientHooks.renderSpecificFirstPersonHand(InteractionHand.OFF_HAND, poseStack, bufferSource, light, partialTick, xRot, swingProgress, handHeight, instance.offHandItem))
-						instance.renderArmWithItem(entity, partialTick, xRot, InteractionHand.OFF_HAND, swingProgress, instance.offHandItem, handHeight, poseStack, bufferSource, light);
+						instance.renderArmWithItem(entity, drawnTick, xRot, InteractionHand.OFF_HAND, swingProgress, instance.offHandItem, handHeight, poseStack, bufferSource, light);
 				}
 
 				bufferSource.endBatch();
@@ -689,13 +707,23 @@ public class FirstPersonRender {
 	/** @param placedSleeve for an arm drawn at a place of its own, draws the sleeve there in the clothes layer's turn */
 	private static void renderLayers(LivingEntityRenderer renderer, LivingEntity entity, PoseStack poseStack,
 			MultiBufferSource buffer, int light, HumanoidArm handSide, float partialTick, @Nullable Runnable placedSleeve) {
-		for (FirstPersonModelLayer layer : ((FirstPersonLayersAccess) renderer).jojo_ripples$firstPersonHandLayers()) {
-			if (placedSleeve != null && layer instanceof HumanoidClothesLayer) {
-				placedSleeve.run();
+		PartPose armAsDrawn = PartPose.ZERO;
+		if (renderer.getModel() instanceof HumanoidModel<?> humanoidModel) {
+			armAsDrawn = FirstPersonModelLayer.getArm(humanoidModel, handSide).storePose();
+			FirstPersonModelLayer.DrawnArm.begin(handSide, armAsDrawn);
+		}
+		try {
+			for (FirstPersonModelLayer layer : ((FirstPersonLayersAccess) renderer).jojo_ripples$firstPersonHandLayers()) {
+				if (placedSleeve != null && layer instanceof HumanoidClothesLayer) {
+					placedSleeve.run();
+				}
+				else {
+					layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick);
+				}
 			}
-			else {
-				layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick);
-			}
+		}
+		finally {
+			FirstPersonModelLayer.DrawnArm.end();
 		}
 		if (renderer.getModel() instanceof HumanoidModel<?> humanoidModel) {
 			FirstPersonPostArmLayers.render(
@@ -706,7 +734,8 @@ public class FirstPersonRender {
 					buffer,
 					light,
 					partialTick,
-					placedSleeve != null);
+					placedSleeve != null,
+					armAsDrawn);
 		}
 	}
 

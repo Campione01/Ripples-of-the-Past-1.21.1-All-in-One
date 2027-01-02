@@ -440,10 +440,15 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	/**
 	 * After a session rewound: a mark set later lies in a future that is gone.
 	 *
+	 * @param rewinder who is turning time back
 	 * @param whose which of the later marks
 	 */
-	public void closeMarksAfter(AbstractSession rewound, Predicate<HistorySession> whose) {
+	public void closeMarksAfter(AbstractSession rewound, @Nullable UUID rewinder, Predicate<HistorySession> whose) {
 		for (AbstractSession session : sessions()) {
+			if (session instanceof WholeWorldSessionImpl mark && mark.request().survivesRewinds()
+					&& (rewinder == null || !rewinder.equals(mark.owner()))) {
+				continue;
+			}
 			if (session != rewound && session.markGameTime() > rewound.markGameTime() && whose.test(session)) {
 				close(session, HistoryCloseReason.MARK_UNDONE);
 			}
@@ -453,7 +458,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	/** The list of moves was cut at the mark of a session that rewound: where the later marks that stand begin in it now. */
 	public void movesCutAt(WholeWorldSessionImpl rewound) {
 		List<WholeWorldSessionImpl> later = wholeWorld.stream().filter(session -> session != rewound
-				&& session.state() == HistorySession.State.OPEN && session.movesAtMark() > rewound.movesAtMark()).toList();
+				&& session.state() == HistorySession.State.OPEN && !items.moves.hasOwnHistory(session)
+				&& session.movesAtMark() > rewound.movesAtMark()).toList();
 		if (!later.isEmpty()) {
 			items.moves.sortSince(rewound.movesAtMark());
 			later.forEach(session -> session.movesAtMark(
@@ -745,6 +751,14 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		}
 	}
 
+	public void beforePatch(ServerLevel level, LevelChunk chunk) {
+		sampleAll(session -> session.beforePatch(level, chunk));
+	}
+
+	public void staleCopy(Entity entity) {
+		sampleAll(session -> session.staleCopy(entity));
+	}
+
 	public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
 		sampleAll(session -> session.chunkLoaded(level, chunk));
 		for (RangedMarkSessionImpl session : ranged) {
@@ -769,6 +783,22 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void entityLeft(Entity entity) {
 		sampleAll(session -> session.entityLeft(entity));
+	}
+
+	public void turned(Entity from, Entity into) {
+		sampleAll(session -> session.turned(from.getUUID(), into));
+		items.turned(from, into);
+	}
+
+	/**
+	 * Whoever takes a turn back and makes the old body again calls it, once that stands: a mark set, a place noted or
+	 * remembered after the turn knows the creature by the new one only, and would bring that back beside it.
+	 *
+	 * @param former the id it had last, whether or not that body is still there
+	 */
+	public void goesOnAs(UUID former, Entity into) {
+		sampleAll(session -> session.turned(former, into));
+		areas.turnedBack(former, into);
 	}
 
 	public void chunkEntered(Entity entity) {

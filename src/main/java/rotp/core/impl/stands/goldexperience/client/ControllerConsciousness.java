@@ -3,12 +3,14 @@ package rotp.core.impl.stands.goldexperience.client;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringUserBody;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.impl.stands.goldexperience.GoldExperienceEntityLifeshotAbility;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -19,6 +21,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
@@ -56,6 +59,9 @@ public final class ControllerConsciousness {
 			return;
 		}
 
+		if (consciousnessEntity != null && consciousnessEntity.level() != mc.level) {
+			stop(mc);
+		}
 		spawnConsciousness(mc, player);
 		if (consciousnessEntity != null) {
 			if (!consciousnessEntity.isAlive()) {
@@ -65,8 +71,10 @@ public final class ControllerConsciousness {
 			if (mc.getCameraEntity() != consciousnessEntity) {
 				ClientUtil.setCameraEntityPreventShaderSwitch(consciousnessEntity);
 			}
-			consciousnessEntity.travelWithInput(leftImpulse, forwardImpulse, jumping, shiftKeyDown);
-			ClientEntityController.sendLocalPlayerPosition(player);
+			if (!mc.isPaused()) {
+				consciousnessEntity.travelWithInput(leftImpulse, forwardImpulse, jumping, shiftKeyDown);
+				ClientEntityController.sendLocalPlayerPosition(player);
+			}
 		}
 	}
 
@@ -99,6 +107,17 @@ public final class ControllerConsciousness {
 		}
 	}
 
+	@SubscribeEvent
+	public static void checkPlayerFrustum(RenderLevelStageEvent event) {
+		if (isSplitActive() && event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+			// the event's own frustum may be wider than the picture
+			Frustum picture = new Frustum(event.getModelViewMatrix(), event.getProjectionMatrix());
+			Vec3 eye = event.getCamera().getPosition();
+			picture.prepare(eye.x, eye.y, eye.z);
+			consciousnessEntity.checkPlayerFrustum(picture);
+		}
+	}
+
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void cancelPlayerRender(RenderPlayerEvent.Pre event) {
 		Minecraft mc = Minecraft.getInstance();
@@ -107,6 +126,17 @@ public final class ControllerConsciousness {
 				&& consciousnessEntity.shouldCancelPlayerRender()) {
 			event.setCanceled(true);
 		}
+	}
+
+	/** 1.16 EntityClMixin: the mouse turns the consciousness, the body it left stays as it is. Whether there is one. */
+	public static boolean turn(double yRot, double xRot) {
+		if (!isSplitActive()) {
+			return false;
+		}
+		consciousnessEntity.turn(yRot, xRot);
+		consciousnessEntity.yHeadRot = consciousnessEntity.getYRot();
+		consciousnessEntity.yHeadRotO = consciousnessEntity.yRotO;
+		return true;
 	}
 
 	private static void spawnConsciousness(Minecraft mc, LocalPlayer player) {
@@ -143,6 +173,7 @@ public final class ControllerConsciousness {
 		consciousnessEntity = null;
 		if (mc.getCameraEntity() == entity && mc.player != null) {
 			ClientUtil.setCameraEntityPreventShaderSwitch(mc.player);
+			SteeringUserBody.comeBack(mc.player);
 		}
 		if (mc.level != null) {
 			mc.level.removeEntity(entity.getId(), Entity.RemovalReason.DISCARDED);

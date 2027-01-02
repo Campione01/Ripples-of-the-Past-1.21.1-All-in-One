@@ -1724,11 +1724,9 @@ public class TimeStopState {
             input.timeStopFloatActive = true;
         }
         double upwardVelocity = roundaboutTimeStopFloatVelocity(motion.y);
+        // not sent: the player's own client floats by the same rule (ClientTimeStopHandler)
         player.setDeltaMovement(motion.x, upwardVelocity, motion.z);
         player.hasImpulse = true;
-        if (player instanceof ServerPlayer serverPlayer) {
-            serverPlayer.hurtMarked = true;
-        }
         player.fallDistance = 0.0F;
         return true;
     }

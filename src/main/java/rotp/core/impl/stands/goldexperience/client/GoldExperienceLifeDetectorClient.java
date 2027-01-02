@@ -24,6 +24,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entityglow.EntityGlowChannel;
 import rotp.core.subsystems.soul.SoulEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.impl.stands.goldexperience.GoldExperienceHealAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeDetectorReadout;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeDetectorReadout.ReadoutKind;
@@ -179,12 +180,11 @@ public final class GoldExperienceLifeDetectorClient {
 			return;
 		}
 		Entity target = EntityGlowChannel.GE_LIFE_DETECTOR.mostLookedAt(
-				mc.level, event.getCamera().getPosition(), mc.player.getLookAngle());
+				mc.level, event.getCamera().getPosition(), ActionTargetRange.standLooker(mc.player).getLookAngle());
 		if (target == null) {
 			return;
 		}
-		float partialTick = ClientUtil.partialTick(event.getPartialTick(), target);
-		Vec3 pos = target.getPosition(partialTick).add(0, target.getBbHeight() * 0.5F, 0);
+		Vec3 pos = target.getPosition(ClientUtil.partialTick(event.getPartialTick(), target)).add(0, target.getBbHeight() * 0.5F, 0);
 		readoutTarget = target;
 		readoutTargetPos = ClientUtil.posOnScreen(pos, event.getCamera(), event.getModelViewMatrix(), event.getProjectionMatrix());
 	}

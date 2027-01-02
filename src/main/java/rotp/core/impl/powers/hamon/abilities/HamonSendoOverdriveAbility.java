@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.HamonForm;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.Power;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 public class HamonSendoOverdriveAbility extends HamonActionRuntimeAbility {
+	static final float WAVE_DAMAGE = 0.75F;
 	private static final float ENERGY_COST = 900.0F;
 	private static final int HOLD_TO_FIRE_TICKS = 30;
 
@@ -100,6 +102,7 @@ public class HamonSendoOverdriveAbility extends HamonActionRuntimeAbility {
 		private float heldTicksBeforePerform = -1.0F;
 		private int windupTicksHeld;
 		private boolean firesAtFullCharge;
+		private boolean firedOnPress;
 
 		public SendoOverdriveInstance(EntityActionType ability) {
 			super(ability);
@@ -137,7 +140,13 @@ public class HamonSendoOverdriveAbility extends HamonActionRuntimeAbility {
 		@Override
 		protected void _onTick() {
 			if (getPhase() == ActionPhase.WINDUP) {
-				if (!level().isClientSide() && getPhaseTick() >= holdToFireTicks()
+				if (!level().isClientSide() && HamonData.formOf(getPowerUser()).skipsHolding()) {
+					firesAtFullCharge = canFireAtFullCharge();
+					firedOnPress = true;
+					setPhaseStart(ActionPhase.PERFORM);
+					syncPhaseChanges();
+				}
+				else if (!level().isClientSide() && getPhaseTick() >= holdToFireTicks()
 						&& !AbilityInput.isHeldByKey(getPowerUser(), this)) {
 					// No key holds it (a buffered click, an action set by code): it fires at the full charge.
 					firesAtFullCharge = canFireAtFullCharge();
@@ -180,13 +189,14 @@ public class HamonSendoOverdriveAbility extends HamonActionRuntimeAbility {
 			float controlRatio = PlayerPower.getPowerData(user, ModPlayerPowers.HAMON)
 					.map(hamon -> (float) hamon.getHamonControlLevel() / (float) HamonData.MAX_STAT_LEVEL)
 					.orElse(0.0F);
-			float heldRatio = Mth.clamp(((heldTicksBeforePerform >= 0.0F ? heldTicksBeforePerform : HOLD_TO_FIRE_TICKS) - 1.0F)
+			float heldRatio = firedOnPress ? 1.0F : Mth.clamp(((heldTicksBeforePerform >= 0.0F ? heldTicksBeforePerform : HOLD_TO_FIRE_TICKS) - 1.0F)
 					/ (float) HOLD_TO_FIRE_TICKS, 0.0F, 1.0F);
 
+			HamonForm form = HamonData.formOf(user);
 			HamonSendoOverdriveEntity sendoOverdrive = new HamonSendoOverdriveEntity(level, user, face.getAxis())
-					.setRadius((2.0F + controlRatio * 3.0F) * efficiency, StandUserSize.power(user))
-					.setWaveDamage(0.75F * efficiency)
-					.setWavesCount(2 + (int) ((2.0F + Math.min(controlRatio * 3.0F, 2.0F)) * efficiency))
+					.setRadius(form.sendoRadius((2.0F + controlRatio * 3.0F) * efficiency), StandUserSize.power(user))
+					.setWaveDamage(WAVE_DAMAGE * efficiency)
+					.setWavesCount(form.sendoWaves(2 + (int) ((2.0F + Math.min(controlRatio * 3.0F, 2.0F)) * efficiency)))
 					.setStatPoints(baseUsageStatPoints);
 			sendoOverdrive.setYRot(user.getYRot());
 			sendoOverdrive.setXRot(user.getXRot());

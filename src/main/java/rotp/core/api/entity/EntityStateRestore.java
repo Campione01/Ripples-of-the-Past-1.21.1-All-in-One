@@ -5,6 +5,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
+import javax.annotation.Nullable;
+
 import com.mojang.datafixers.util.Pair;
 
 import rotp.core.api.history.EntityCopy;
@@ -19,6 +21,7 @@ import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.uniqueness.CreatureStands;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -92,7 +95,7 @@ public final class EntityStateRestore {
 		Set<Holder<MobEffect>> oldEffects = effectsOf(entity);
 		List<ItemStack> over = List.of();
 		if (entity instanceof Player player) {
-			load(player, dataOf(snapshot), oldEffects);
+			load(player, dataOf(snapshot), oldEffects, null);
 		}
 		else {
 			over = EntityCopies.restore(entity, dataOf(snapshot), false).over();
@@ -123,15 +126,25 @@ public final class EntityStateRestore {
 				StandProofHistory.turnBack(tag, now, player.registryAccess(), over);
 				AttachmentHistory.keepPlayerData(tag, now);
 			}
-			load(player, tag, oldEffects);
-			AttachmentRestore.removeAbsent(player, now.getCompound(Entity.ATTACHMENTS_NBT_KEY),
-					tag.getCompound(Entity.ATTACHMENTS_NBT_KEY));
+			load(player, tag, oldEffects, now.getCompound(Entity.ATTACHMENTS_NBT_KEY));
 		}
 		else {
 			over.addAll(CopiedBeings.load(entity, EntityCopy.of(tag, null), proofItemsStay));
 		}
 		finish(level, entity, snapshot, oldEffects);
 		return over;
+	}
+
+	/**
+	 * Makes the bases and the saved modifiers of a live entity's attributes those of its saved data, for whoever loads that
+	 * data onto it by themselves: a load alone only adds modifiers, so what a form has added since would stay for good. To be
+	 * called right before the load, which reads the health by the maximum it finds. Modifiers that are not saved stay (worn
+	 * armor, native gifts), and so do those of an effect the entity still has. Server side.
+	 *
+	 * @param saved as {@link Entity#saveWithoutId} writes it; without attributes in it nothing changes
+	 */
+	public static void restoreAttributes(LivingEntity entity, CompoundTag saved) {
+		EntityCopies.makeAttributes(entity, saved);
 	}
 
 	private static ServerLevel levelOf(Entity entity) {
@@ -157,15 +170,22 @@ public final class EntityStateRestore {
 		sync(level, entity, oldEffects);
 	}
 
-	private static void load(Player player, CompoundTag tag, Set<Holder<MobEffect>> oldEffects) {
+	/** @param attachments those the player has now, to give up what the tag does not name; null if they keep them */
+	private static void load(Player player, CompoundTag tag, Set<Holder<MobEffect>> oldEffects,
+			@Nullable CompoundTag attachments) {
+		CreatureStands.comesBack(player);
 		oldEffects.forEach(player::removeEffect);
 		tag.putUUID(Entity.UUID_TAG, player.getUUID());
 		tag.remove("id");
+		restoreAttributes(player, tag);
+		// before the load, which reads the health by the maximum it finds: an attachment of since may have lowered that
+		AttachmentRestore.removeAbsent(player, attachments, tag.getCompound(Entity.ATTACHMENTS_NBT_KEY));
 		StandLinks.keepingOut(player, () -> {
 			player.load(tag);
 			return player;
 		});
 		EntityCopies.dropUnnamed(player, tag);
+		AttachmentRestore.sync(player, tag.getCompound(Entity.ATTACHMENTS_NBT_KEY).getAllKeys());
 	}
 
 	private static void sync(ServerLevel level, Entity entity, Set<Holder<MobEffect>> oldEffects) {

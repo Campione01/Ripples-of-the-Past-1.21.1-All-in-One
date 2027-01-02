@@ -10,6 +10,14 @@
     "hidden": false
   },
   "criteria": {
+    "buy_meteorite_map": {
+      "trigger": "jojo_ripples:temple_map",
+      "conditions": {
+        "temple_map": {
+          "temple_map": "meteorite"
+        }
+      }
+    },
     "buy_hamon_temple_map": {
       "trigger": "jojo_ripples:temple_map",
       "conditions": {
@@ -27,5 +35,5 @@
       }
     }
   },
-  "requirements": [["buy_hamon_temple_map"], ["buy_pillarman_temple_map"]]
+  "requirements": [["buy_meteorite_map", "buy_hamon_temple_map", "buy_pillarman_temple_map"]]
 }

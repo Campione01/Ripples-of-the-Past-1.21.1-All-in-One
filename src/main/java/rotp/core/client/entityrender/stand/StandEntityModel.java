@@ -25,6 +25,7 @@ import rotp.core.client.entityrender.ModelPartWithName;
 import rotp.core.client.entityrender.ModelWithExtraFeatures;
 import rotp.core.client.entityrender.stand.StandEntityRenderState.ObstructionRenderMode;
 import rotp.core.core.JojoMod;
+import rotp.core.powersystem.standpower.entity.ArmsModeMotion;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.compat.v1_21_4.Reminder;
@@ -293,7 +294,7 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		
 		if (renderState.action.pose != null) {
 			RotpAnimDefinition.animate(this, renderState.action.pose);
-			if (renderState.action.barrageSwings != null && renderState.action.barrageSwings.isBarragingAnim) {
+			if (renderState.action.barrageSwings != null && renderState.action.barrageSwings.isBarragingAnim || renderState.armsRestFromBarrage) {
 				AfterimageArm left = afterimageArm(HumanoidArm.LEFT);
 				AfterimageArm right = afterimageArm(HumanoidArm.RIGHT);
 				if (left != null) left.alignBarragePitch(renderState.xRot);
@@ -309,9 +310,52 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 				StandHeadChestLimit.applyToParts(head, body_rot, headChestLimit);
 			}
 		}
+		placeArm(HumanoidArm.LEFT, renderState.armsPlace, renderState.leftArmNeedsLook);
+		placeArm(HumanoidArm.RIGHT, renderState.armsPlace, renderState.rightArmNeedsLook);
+		if (renderState.armsPlace != null && renderState.armsPlace.ownView() && (renderState.armsPlace.guard()
+				|| renderState.armsRestFromBarrage || renderState.armsHaveStruck)) {
+			bringIntoView(renderState.armsPlace, renderState);
+		}
+		if (renderState.armsExtent < 1.0F) {
+			float scale = ArmsModeMotion.scale(renderState.armsExtent);
+			scaleAtShoulder(left_arm, scale);
+			scaleAtShoulder(right_arm, scale);
+		}
 		swayHair(renderState.ageInTicks);
 		poseAddedItemPoints(renderState);
 		applySilverChariotVisualState(renderState);
+	}
+
+	private void placeArm(HumanoidArm side, @Nullable ArmsModePlace place, boolean needsLook) {
+		AfterimageArm arm = place != null ? afterimageArm(side) : side == HumanoidArm.LEFT ? leftAfterimageArm : rightAfterimageArm;
+		if (arm != null) {
+			arm.setPlace(place != null ? place.withNeedsLook(needsLook) : null);
+			arm.moveToPlace();
+		}
+	}
+
+	/** Less than all the way while the arms go back. */
+	private void bringIntoView(ArmsModePlace place, S renderState) {
+		List<AfterimageArm> arms = new ArrayList<>(2);
+		if (leftAfterimageArm != null) arms.add(leftAfterimageArm);
+		if (rightAfterimageArm != null) arms.add(rightAfterimageArm);
+		List<GuardInView.Arm> drawn = GuardInView.turnedWithTheLook(place, arms);
+		List<GuardInView.Move> moves = renderState.armsHaveStruck ? GuardInView.ofBlow(place, drawn) : GuardInView.of(place, drawn);
+		if (place.guard() && renderState.armsGlide != null) {
+			moves = renderState.armsGlide.follow(renderState.ageInTicks, moves, arms.size());
+		}
+		for (int i = 0; i < moves.size(); i++) {
+			arms.get(i).bringIntoView(moves.get(i), renderState.armsExtent);
+		}
+	}
+
+	// over what the clip scaled; the pose reset above puts it back
+	private static void scaleAtShoulder(@Nullable ModelPart arm, float scale) {
+		if (arm != null) {
+			arm.xScale *= scale;
+			arm.yScale *= scale;
+			arm.zScale *= scale;
+		}
 	}
 
 	// 1.16 SP hair sway, added after the clip pose (resetPose above keeps it from building up)

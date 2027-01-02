@@ -1,10 +1,13 @@
 package rotp.core.mechanics.standdisc;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
+
+import com.google.common.collect.MapMaker;
 
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandUniquenessApi;
@@ -250,6 +253,13 @@ public class StandDiscItem extends Item {
 		return discStand.copyStandInstance();
 	}
 
+	/** The id of the Stand on the disc, also of one no longer in the game; null for a disc with none. */
+	@Nullable
+	public static ResourceLocation getStandId(ItemStack discItem) {
+		StandInstance stand = getStandInstance(discItem);
+		return stand != null ? stand.getStandId() : null;
+	}
+
 	public static ItemStack withStand(StandInstance standInstance) {
 		ItemStack disc = new ItemStack(ModItems.STAND_DISC.get());
 		disc.set(ModItemDataComponents.DISC_STAND.get(), new StandWrittenOnDisc(standInstance));
@@ -302,10 +312,37 @@ public class StandDiscItem extends Item {
 		UUID discId = UUID.randomUUID();
 		CustomData.update(DataComponents.CUSTOM_DATA, disc, tag -> tag.putUUID(PUT_OUT_TAG, discId));
 		ServerDuplicateCounter.StandHolders.get(server).putOnDisc(discId, stand.getStandId());
+		if (previousUser.isDeadOrDying() && !(previousUser instanceof Player)) {
+			DISC_OF_DEATH.put(previousUser, discId);
+		}
 		HistoryRuntime history = HistoryRuntime.of(server);
 		if (history != null) {
 			history.items.putOnDisc(previousUser, disc);
 		}
+	}
+
+	/** By a dead creature, the disc its death has left. By identity, as weak keys are: an id is given again. */
+	private static final Map<LivingEntity, UUID> DISC_OF_DEATH = new MapMaker().weakKeys().makeMap();
+	/** A disc drops at the feet of the dead, and lies there for as long as the body does. */
+	private static final double DISC_OF_DEATH_BLOCKS = 16.0;
+
+	/**
+	 * Server: a dead creature keeps its Stand after all, so the disc of its death goes from the ground.
+	 *
+	 * @return whether there is no such disc any more; false if somebody or something has taken it
+	 */
+	public static boolean takeBackFromGround(LivingEntity dead) {
+		UUID disc = dead.isDeadOrDying() ? DISC_OF_DEATH.remove(dead) : null;
+		if (disc == null || !ServerDuplicateCounter.StandHolders.get(dead.getServer()).isOnRecord(disc)) {
+			return true;
+		}
+		List<ItemEntity> lying = dead.level().getEntitiesOfClass(ItemEntity.class,
+				dead.getBoundingBox().inflate(DISC_OF_DEATH_BLOCKS), item -> disc.equals(discId(item.getItem())));
+		for (ItemEntity item : lying) {
+			takePutOut(dead, item.getItem());
+			item.discard();
+		}
+		return !lying.isEmpty();
 	}
 
 	public static boolean isPutOut(ItemStack disc) {

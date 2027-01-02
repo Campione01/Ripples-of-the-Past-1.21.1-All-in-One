@@ -24,6 +24,7 @@ import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.StandAuraLook;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.config.editor.ConfigEditResult;
 import rotp.core.config.editor.ConfigEditResult.Status;
@@ -156,7 +157,8 @@ public final class ClientConfigEditorGameTests {
 		withSettings(helper, "{}", file -> {
 			ClientModSettings.Settings active = ClientModSettings.getSettingsReadOnly();
 			Map<String, JsonElement> expected = flatten(JsonParser.parseString(GSON.toJson(active)).getAsJsonObject());
-			List<ConfigEntry> entries = ClientConfigEditor.entries();
+			// the aura's look and its numbers move each other: theAurasLookAndItsNumbersMoveEachOther
+			List<ConfigEntry> entries = ClientConfigEditor.entries().stream().filter(entry -> !isOfTheAurasLook(entry.key())).toList();
 			for (ConfigEntry entry : entries) {
 				JsonElement value = otherValue(entry);
 				ConfigEditResult result = ClientConfigEditor.set(entry.key(), value);
@@ -188,6 +190,51 @@ public final class ClientConfigEditorGameTests {
 			assertChanged(helper, ClientConfigEditor.reset("standAura.mode"), Set.of("standAura.mode"));
 			expected.put("standAura.enabled", new JsonPrimitive(false));
 			helper.assertTrue(readSaved(file).equals(expected), "Single reset must preserve another value in the same group");
+		});
+		helper.succeed();
+	}
+
+	private static boolean isOfTheAurasLook(String key) {
+		return key.equals("standAura.style") || StandAuraSettings.lookParameters().stream()
+				.anyMatch(parameter -> key.equals("standAura." + parameter.name()));
+	}
+
+	/** A look loads its numbers, a slider makes it the player's own, and every reset of the settings screen finds its way back. */
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 30)
+	public static void theAurasLookAndItsNumbersMoveEachOther(GameTestHelper helper) throws Exception {
+		withSettings(helper, "{\"standTransparency\": 30.0}", file -> {
+			assertChanged(helper, ClientConfigEditor.set("standAura.style", new JsonPrimitive("INTENSE")), Set.of("standAura.style"));
+			Map<String, ConfigEntry> intense = entriesByKey();
+			helper.assertTrue(StandAuraSettings.lookParameters().stream().allMatch(parameter ->
+					intense.get("standAura." + parameter.name()).value().getAsFloat() == StandAuraLook.INTENSE.number(parameter)),
+					"A look must load its numbers");
+			helper.assertTrue(intense.values().stream().filter(entry -> isOfTheAurasLook(entry.key()) && !entry.key().equals("standAura.style"))
+					.allMatch(entry -> entry.value().equals(entry.defaultValue())), "A look's numbers must not count as changed");
+			helper.assertTrue(readSaved(file).get("standAura.style").getAsString().equals("INTENSE"), "The look must be saved");
+
+			assertChanged(helper, ClientConfigEditor.set("standAura.chaos", new JsonPrimitive(0.75F)), Set.of("standAura.chaos"));
+			assertChanged(helper, ClientConfigEditor.set("standAura.rimAlpha", new JsonPrimitive(1.0F)), Set.of("standAura.rimAlpha"));
+			assertValue(helper, entriesByKey(), "standAura.style", new JsonPrimitive("CUSTOM"));
+			helper.assertTrue(entriesByKey().get("standAura.chaos").defaultValue().getAsFloat() == 0.3F,
+					"A changed number's default must be that of the look it was begun from");
+
+			// the button above the sliders resets the changed ones, one after the other
+			helper.assertTrue(new ClientConfigStore().resetKeys(List.of("standAura.chaos", "standAura.rimAlpha"), null), "The sliders' reset failed");
+			assertValue(helper, entriesByKey(), "standAura.style", new JsonPrimitive("INTENSE"));
+
+			assertChanged(helper, ClientConfigEditor.set("standAura.chaos", new JsonPrimitive(0.75F)), Set.of("standAura.chaos"));
+			assertChanged(helper, ClientConfigEditor.set("standAura.style", new JsonPrimitive("CLASSIC")), Set.of("standAura.style"));
+			assertChanged(helper, ClientConfigEditor.set("standAura.style", new JsonPrimitive("CUSTOM")), Set.of("standAura.style"));
+			assertValue(helper, entriesByKey(), "standAura.chaos", new JsonPrimitive(0.75F));
+
+			helper.assertTrue(new ClientConfigStore().resetAll(entry -> entry.key().startsWith("standAura."), null), "The section's reset failed");
+			Map<String, ConfigEntry> reset = entriesByKey();
+			helper.assertTrue(reset.values().stream().filter(entry -> entry.key().startsWith("standAura."))
+					.allMatch(entry -> entry.value().equals(entry.defaultValue())), "The aura's reset must leave nothing changed");
+			assertValue(helper, reset, "standAura.style", new JsonPrimitive("CLASSIC"));
+			assertValue(helper, reset, "standTransparency", new JsonPrimitive(30.0F));
+			ClientModSettings.getInstance().load();
+			helper.assertTrue(entriesByKey().equals(reset), "The reset must survive the production loader");
 		});
 		helper.succeed();
 	}

@@ -25,6 +25,7 @@ import rotp.core.entityattachment.syncheddata.SyncedDataHolderExtended;
 import rotp.core.entityattachment.syncheddata.SynchedDataBuilder;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.network.s2c.TrBarrageHitSoundPacket;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -50,6 +51,7 @@ import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.AimingEntity;
 
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -142,6 +144,25 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 			return ConditionCheck.createNegative("stand_too_slow");
 		}
 		return super.checkSpecificConditions(context);
+	}
+
+	// Only a new press needs the first tick in hand. A running barrage exhausts its bar in actionTick.
+	@Override
+	@Nullable
+	public EntityActionInstance initActionOnAbilityUse(Level level, LivingEntity powerUser, LivingEntity performer,
+			@Nullable FriendlyByteBuf extraInput) {
+		EntityActionInstance action = super.initActionOnAbilityUse(level, powerUser, performer, extraInput);
+		if (!level.isClientSide() && performer instanceof StandEntity stand && action instanceof StandEntityBarrage barrage
+				&& paysAsDefaultBarrage(stand, isDirectionalBarrage(stand, action))) {
+			StandPower power = StandPower.get(powerUser);
+			if (power == null || !power.isStaminaInfinite()
+					&& power.getStamina() < power.getStaminaCostShare(barrage.getBarrageStaminaPerTick())
+					&& ResolveModeEffect.getResolveEffectLvl(powerUser) < 0) {
+				ConditionCheck.sendActionFailedMessage(this, ConditionCheck.createNegative("not_enough_stamina"), powerUser);
+				return null;
+			}
+		}
+		return action;
 	}
 
 	@Override
@@ -348,6 +369,10 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 			return getBarrageHoldDurationMax(stand);
 		}
 
+		protected float getBarrageStaminaPerTick() {
+			return 4.0F;
+		}
+
 		private boolean samplesRecoveryAtEntry(ActionPhase newPhase) {
 			return newPhase == ActionPhase.RECOVERY && phase != null && phase != newPhase
 					&& performer instanceof StandEntity && !performer.level().isClientSide()
@@ -430,7 +455,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 				StandPower standPower = StandPower.get(getPowerUser());
 				// 1.16's power counted the hold maximum from the press, through the Stand's summon lock
 				if (!level.isClientSide() && (curPhaseTick + getTicksHeldInSummonLock() >= getHoldDurationMax(stand)
-						|| paysAsDefault && (standPower == null || !standPower.consumeStamina(4, true)))) {
+						|| paysAsDefault && (standPower == null || !standPower.consumeStamina(getBarrageStaminaPerTick(), true)))) {
 					hitsThisTick = 0;
 					stand.setBarrageHitsThisTick(0);
 					setPunchedTarget(null, null);
@@ -508,7 +533,7 @@ public class StandEntityBarrageAbility extends StandEntityAbility {
 					stand.yBodyRot = user.getYRot();
 				}
 				if (standPower != null && (!paysAsDefault || level.isClientSide())) {
-					standPower.consumeStamina(4, true);
+					standPower.consumeStamina(getBarrageStaminaPerTick(), true);
 				}
 			}
 		}

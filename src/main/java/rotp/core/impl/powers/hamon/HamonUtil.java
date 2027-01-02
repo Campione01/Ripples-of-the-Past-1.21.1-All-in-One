@@ -7,6 +7,10 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.hamon.HamonChargeableProjectile;
+import rotp.core.api.hamon.HamonForm;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModCriteriaTriggers;
@@ -30,6 +34,8 @@ import rotp.core.impl.powers.hamon.entity.CrimsonBubbleEntity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -134,7 +140,7 @@ public final class HamonUtil {
 		if (playerPower == null) {
 			playerPower = PowerClass.PLAYER_POWER.attachGet(player);
 		}
-		// 1.16 canGetPower(HAMON) / givePower: no power, or one replaceable with Hamon (the Speedwagon power).
+		// 1.16 taught only whoever had no power or the Speedwagon one; here Hamon stands beside every other power.
 		if (playerPower != null && playerPower.canGetPower(ModPlayerPowers.HAMON.get())) {
 			if (teacherHamon.characterIs(ModHamonSkills.CHARACTER_ZEPPELI.get())) {
 				JojoModUtil.sayVoiceLine(teacher, ModSoundEvents.ZEPPELI_FORCE_BREATH.get());
@@ -243,9 +249,11 @@ public final class HamonUtil {
 			}
 			hamonChargeProperties.applyCharge(projectileCharge,
 					efficiency,
-					creative ? 0.0F : Math.min(preEnergy, hamonChargeProperties.energyRequired));
+					creative ? 0.0F : Math.min(preEnergy, hamonChargeProperties.energyRequired),
+					hamon.getForm());
 			projectileCharge.setMultiplyWithUserStrength(true);
 			hamon.syncOnUpdate(shooter);
+			UndeadHamonBurn.carriedBy(shooter, Limb.BOTH_ARMS);
 		});
 	}
 
@@ -257,6 +265,7 @@ public final class HamonUtil {
 			return;
 		}
 		shooterCharge.decreaseTicks((int) (shooterCharge.getInitialTicks() * hamonChargeProperties.energyRequired / 1000.0F));
+		projectileCharge.setSpark(shooterCharge.getSpark());
 		hamonChargeProperties.applyCharge(projectileCharge, shooterCharge.getDamage(), 0.0F);
 		projectileCharge.setMultiplyWithUserStrength(false);
 	}
@@ -312,17 +321,23 @@ public final class HamonUtil {
 
 	public static void emitHamonSparkParticles(LivingEntity user, Vec3 pos, float intensity) {
 		emitHamonSparkParticles(user.level(), user instanceof Player player ? player : null, pos, intensity,
-				ModSoundEvents.HAMON_SPARK.get(), StandUserSize.power(user).fxScale());
+				ModSoundEvents.HAMON_SPARK.get(), StandUserSize.power(user).fxScale(), HamonData.sparkOf(user));
 	}
 
 	public static void emitHamonSparkParticles(Level level, @Nullable Player player, Vec3 pos, float intensity,
 			SoundEvent sound, float fxScale) {
+		emitHamonSparkParticles(level, player, pos, intensity, sound, fxScale, HamonData.sparkOf(player));
+	}
+
+	/** @param spark null for the ordinary one */
+	public static void emitHamonSparkParticles(Level level, @Nullable Player player, Vec3 pos, float intensity,
+			SoundEvent sound, float fxScale, @Nullable ParticleOptions spark) {
 		if (intensity <= 0.0F || !(level instanceof ServerLevel serverLevel)) {
 			return;
 		}
 		int count = Math.max((int) (Math.min(intensity, 4.0F) * 16.5F), 1);
 		double spread = 0.05D * fxScale;
-		serverLevel.sendParticles(ModParticles.HAMON_SPARK.get(), pos.x, pos.y, pos.z, count, spread, spread, spread, 0.25D * fxScale);
+		serverLevel.sendParticles(spark != null ? spark : ModParticles.HAMON_SPARK.get(), pos.x, pos.y, pos.z, count, spread, spread, spread, 0.25D * fxScale);
 		float volume = Math.min(intensity * 2.0F, 1.0F);
 		level.playSound(null, pos.x, pos.y, pos.z, sound, SoundSource.AMBIENT,
 				volume, 1.0F + (player != null ? (player.getRandom().nextFloat() - 0.5F) * 0.15F : 0.0F));
@@ -351,6 +366,11 @@ public final class HamonUtil {
 
 		@Nullable
 		public static ProjectileChargeProperties getChargeProperties(Entity projectile) {
+			if (projectile instanceof HamonChargeableProjectile own) {
+				float share = own.hamonChargeOfArrow();
+				return share > 0.0F ? new ProjectileChargeProperties(ABSTRACT_ARROW.baseMultiplier * share,
+						ABSTRACT_ARROW.chargeTicks, own.hamonChargeEnergy()) : null;
+			}
 			if (projectile instanceof AbstractArrow) {
 				return ABSTRACT_ARROW;
 			}
@@ -370,21 +390,29 @@ public final class HamonUtil {
 		}
 
 		public void applyCharge(ProjectileHamonChargeState chargeState, float damageMultiplier, float spentEnergy) {
-			if (chargeTicks.isPresent()) {
+			applyCharge(chargeState, damageMultiplier, spentEnergy, HamonForm.ORDINARY);
+		}
+
+		void applyCharge(ProjectileHamonChargeState chargeState, float damageMultiplier, float spentEnergy, HamonForm form) {
+			if (chargeTicks.isPresent() && form.shotChargeWearsOff()) {
 				chargeState.setMaxChargeTicks(chargeTicks.getAsInt());
 			}
 			else {
 				chargeState.setInfiniteChargeTime();
 			}
+			if (form.spark() instanceof SimpleParticleType spark) {
+				chargeState.setSpark(spark);
+			}
 			chargeState.setSpentEnergy(spentEnergy);
+			// last: it tells the clients of the charge
 			chargeState.setBaseDmg(baseMultiplier * damageMultiplier);
 		}
 	}
 
 	/** 1.16 HamonUtil.hamonPerksOnDeath: keepHamonOnDeath skips the death perks unless the world is hardcore. */
 	public static boolean keepsHamonOnDeath(LivingEntity dead) {
-		return rotp.core.JojoModConfig.getCommonConfigInstance(false).keepHamonOnDeath.get()
-				&& !dead.level().getLevelData().isHardcore();
+		return (rotp.core.JojoModConfig.getCommonConfigInstance(false).keepHamonOnDeath.get()
+				|| HamonData.formOf(dead).keepsHamonOnDeath(dead)) && !dead.level().getLevelData().isHardcore();
 	}
 
 	/** 1.16 HamonSkillElementTechniquePerk.isVisible: Deep Pass / Crimson Bubble are hidden while Hamon is kept on death. */

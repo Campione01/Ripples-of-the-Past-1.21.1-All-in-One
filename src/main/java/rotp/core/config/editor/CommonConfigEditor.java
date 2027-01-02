@@ -35,8 +35,8 @@ public final class CommonConfigEditor {
 			"hamonPointsMultiplier", "breathingTrainingMultiplier", "breathingTrainingDeterioration", "breathingHamonStatGap",
 			"hamonEnergyTicksDown", "mixHamonTechniques", "techniqueSkillRequirements", "maxBloodMultiplier",
 			"bloodDrainMultiplier", "bloodTickDown", "vampirismCuringDuration", "standStamina", "soulAscension",
-			"saveDestroyedBlocks", "endermenBeyondTimeSpace", "bannedStands", "standArrowMode", "arrowDurability",
-			"arrowDurabilityBeetle");
+			"soulAscensionSkip", "saveDestroyedBlocks", "endermenBeyondTimeSpace", "bannedStands", "playerArrowPoolBlacklist",
+			"standArrowMode", "arrowDurability", "arrowDurabilityBeetle");
 	// SyncedValues sends this section whole (JojoModConfig.BodyScale.write)
 	private static final String SYNCED_SECTION = "standBodyScale.";
 	private static final Map<String, SpecValues.Target> VALUES = catalog();

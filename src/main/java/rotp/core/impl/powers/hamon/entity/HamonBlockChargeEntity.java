@@ -82,7 +82,8 @@ public class HamonBlockChargeEntity extends Entity implements IEntityWithComplex
 		}
 		else {
 			HamonSparksLoopSound.playSparkSound(this, Vec3.atCenterOf(blockPos), 1.0F, true);
-			CustomParticlesHelper.createHamonSparkParticles(null, getRandomX(0.5D), getRandomY(), getRandomZ(0.5D), 1);
+			CustomParticlesHelper.createHamonSparkParticles(null, new Vec3(getRandomX(0.5D), getRandomY(), getRandomZ(0.5D)), 1,
+					charge.getSpark());
 		}
 	}
 

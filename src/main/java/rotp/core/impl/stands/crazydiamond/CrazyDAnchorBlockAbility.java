@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
@@ -10,7 +11,6 @@ import javax.annotation.Nullable;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.ClientsideSoundsHelper;
-import rotp.core.client.sound.sounds.EntityLingeringSoundInstance;
 import rotp.core.client.sound.sounds.EntityStoppableSoundInstance;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.init.ModSoundEvents;
@@ -28,6 +28,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
 import rotp.core.subsystems.itemtracking.OriginalItemPosComponent;
+import rotp.core.util.functions.ItemUtil;
 import rotp.core.util.functions_network.PacketDistributor2;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenBlocksChunkData;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.CDBlocksRestoredPacket;
@@ -39,6 +40,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -171,9 +173,8 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 			}
 			Level level = level();
 			clientMoveEffectsStarted = true;
-			ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
-					ModSoundEvents.CRAZY_DIAMOND_FIX_STARTED.get(), standEntity),
-					standEntity.getSoundSource(), 1, 1, standEntity, level));
+			ClientsideSoundsHelper.playStandActionClip(ModSoundEvents.CRAZY_DIAMOND_FIX_STARTED.get(), standEntity,
+					this, ActionPhase.PERFORM, 1, 1);
 			ClientsideSoundsHelper.playNonVanillaClassSound(new EntityStoppableSoundInstance(ClientsideSoundsHelper.withStandSkin(
 					ModSoundEvents.CRAZY_DIAMOND_FIX_LOOP.get(), standEntity),
 					standEntity.getSoundSource(), 1, 1, true, standEntity, level.random.nextLong(),
@@ -191,12 +192,8 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 					StandAbilityStamina.consume(ability, standPower, STAMINA_COST_TICK, true);
 					FoundAnchor anchor = getItemToUseAsAnchor(standPower);
 					if (anchor != null) {
-						Entity entity = entityToMove(anchor.entity);
 						BlockPos blockPos = anchor.itemComponent.blockPos();
-						Vec3 pos = Vec3.atCenterOf(blockPos);
-		                boolean isCloseToAnchorPos = isCloseToAnchorPos(entity, pos);
-		                if (!isCloseToAnchorPos) {
-		                	moveWithAnchor(entity, pos);
+		                if (drawHolder(anchor)) {
 		                	standPower.addExp(0.04f);
 		                }
 		                else {
@@ -229,12 +226,14 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 							if (willRestore && !StandProofItems.isProtected(heldItem)
 									&& (blockStateToPlace == null || !StandProofItems.isProtected(
 											new ItemStack(blockStateToPlace.getBlock().asItem())))) {
+		                		ItemStack placedItem = heldItem.copyWithCount(itemsToUse);
 		                		heldItem.shrink(itemsToUse);
 		                		if (blockStateToPlace != null) {
 			                		if (!level.getBlockState(blockPos).isAir()) {
 			                			level.destroyBlock(blockPos, true);
 			                		}
-			                		level.setBlockAndUpdate(blockPos, blockStateToPlace);
+			                		ItemUtil.placeRestoredBlock(level, blockPos, blockStateToPlace,
+			                				user instanceof Player player ? player : null, placedItem);
 		                		}
 		                		if (performer instanceof StandEntity stand) {
 		                			StandUtil.playStandEntitySound(stand, ModSoundEvents.CRAZY_DIAMOND_FIX_ENDED, 1.0F, 1.0F);
@@ -253,11 +252,12 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 					}
 				}
 			}
-			else if (ClientGlobals.canSeeStands) {
+			else {
 				StandPower standPower = StandPower.get(user);
-				if (standPower != null) {
-					FoundAnchor anchor = getItemToUseAsAnchor(standPower);
-					if (anchor != null) {
+				FoundAnchor anchor = standPower != null ? getItemToUseAsAnchor(standPower) : null;
+				if (anchor != null) {
+					drawHolder(anchor);
+					if (ClientGlobals.canSeeStands) {
 						CustomParticlesHelper.createCDRestorationParticle(anchor.entity, anchor.hand);
 					}
 				}
@@ -274,10 +274,38 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 		return entity.distanceToSqr(pos) <= 16;
 	}
 	
-	public static void moveWithAnchor(Entity entity, Vec3 pos) {
-    	entity.setDeltaMovement(pos.subtract(entity.position()).normalize().scale(0.75));
-        entity.fallDistance = 0;
-        entity.hurtMarked = true;
+	/**
+	 * In each tick and on both sides: draws whoever holds the anchor to its place, 0.75 blocks a tick as 1.16 did. That is the
+	 * user or their Stand, whom no protection of their own holds back; what they ride may be proof.
+	 *
+	 * @return false within 4 blocks of the place, where nobody is drawn any more
+	 */
+	public static boolean drawHolder(FoundAnchor anchor) {
+		Entity entity = entityToMove(anchor.entity);
+		Vec3 pos = Vec3.atCenterOf(anchor.itemComponent.blockPos());
+		if (isCloseToAnchorPos(entity, pos)) {
+			return false;
+		}
+		SteeredMotion.setByPower(anchor.entity, entity, motionToAnchor(entity, pos));
+		entity.fallDistance = 0;
+		return true;
+	}
+
+	private static Vec3 motionToAnchor(Entity entity, Vec3 pos) {
+		return pos.subtract(entity.position()).normalize().scale(0.75);
+	}
+
+	/**
+	 * Draws whoever has the block, unless they are proof against {@code user}'s power. On the server alone: no client knows
+	 * which item the server follows, so a player is told.
+	 */
+	public static void moveWithAnchor(@Nullable LivingEntity user, Entity entity, Vec3 pos) {
+		if (SteeredMotion.isProof(entity, user)) {
+			return;
+		}
+		entity.setDeltaMovement(motionToAnchor(entity, pos));
+		entity.fallDistance = 0;
+		entity.hurtMarked = true;
 	}
 	
 	private static boolean canReplaceBlock(Level level, BlockPos blockPos, BlockState newBlockState) {

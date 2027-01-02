@@ -39,16 +39,30 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	public int classicOutlineColor = -1;
 	/** What the fade in the view ({@link StandViewFade}) has left of the opacity in {@link #alpha} and {@link #visualContext}. */
 	float viewShare = 1.0F;
-	/** The arms' opacity over that of the body while the Stand fades in the view; 1: it is drawn as one. */
-	float armsOverBody = 1.0F;
+	/** The same of the arms, where it is more than {@link #viewShare}: they are drawn apart then, also when nothing is left of the body. */
+	float armsShare = 1.0F;
+	private float bodyOutlineShare = 1.0F;
 	/** {@link StandViewFade#armsThroughBody}. */
 	float armsThroughBody = 1.0F;
-	/** The arms of a Stand that fades in the view are being drawn; the rest of it follows by itself. */
+	/** The arms of a Stand that fades in the view are being drawn; the rest of it follows by itself, if anything is left of it. */
 	boolean drawsArmsAlone;
+	boolean bodyFollows;
 	/** That rest. */
 	HumanoidPart[] veilParts = HumanoidPart.NONE;
 	@Nullable private StandVisualContext beforeViewFade;
 	@Nullable private StandVisualContext inViewFade;
+	private float alphaBeforeViewFade = 1.0F;
+	/** How far the arms of the arms' mode are out ({@link StandEntity#getArmsExtent}), 1 otherwise. */
+	float armsExtent = 1.0F;
+	/** Where the arms of the arms' mode have their joints, null for in the body. */
+	@Nullable ArmsModePlace armsPlace;
+	@Nullable ArmsGlide armsGlide;
+	boolean armsRestFromBarrage;
+	/** {@link rotp.core.client.entityanim.ArmsModePose#hasStruck}. */
+	boolean armsHaveStruck;
+	/** {@link rotp.core.client.entityanim.ArmsModePose#needsLook}. */
+	boolean leftArmNeedsLook;
+	boolean rightArmNeedsLook;
 	public boolean doScalingFromStandSkin;
 	public boolean silverChariotArmorVisible = true;
 	public boolean silverChariotRapierVisible = true;
@@ -72,7 +86,8 @@ public class StandEntityRenderState extends HumanoidRenderState {
 		reusedState.resetObstruction();
 		reusedState.tint = -1;
 		reusedState.visibleForSpectator = visibleForSpectator(entity);
-		float lifecycleAlpha = entity.clientStuff.getAlpha(entity, partialTick);
+		reusedState.armsExtent = entity.getArmsExtent(partialTick);
+		float lifecycleAlpha = entity.clientStuff.getAlpha(entity, partialTick) * reusedState.armsExtent;
 		StandVisualContext context = StandVisualContext.world(entity, lifecycleAlpha);
 		reusedState.visualContext = context;
 		reusedState.alpha = context.effectiveAlpha();
@@ -148,21 +163,66 @@ public class StandEntityRenderState extends HumanoidRenderState {
 		return drawsArmsAlone;
 	}
 
-	/** {@link #drawsArmsAlone()} of the Stand being drawn, if that is this entity. */
-	public static boolean drawsArmsAlone(Entity entity) {
+	/**
+	 * Whether the arms of this Stand are being drawn and its body follows, with all that is drawn once for the Stand. When
+	 * nothing is left of the body the arms are all of it.
+	 */
+	public static boolean bodyFollows(Entity entity) {
 		StandEntityRenderState drawn = RenderStateCrutches.currentStandEntityRenderState;
-		return drawn != null && drawn.drawsArmsAlone && drawn.entityId == entity.getId();
+		return drawn != null && drawn.drawsArmsAlone && drawn.bodyFollows && drawn.entityId == entity.getId();
 	}
 
 	/** @param share what is left of the body's opacity, {@code armsShare} of the arms' */
 	void fadeInView(float share, float armsShare, float armsThroughBody) {
 		beforeViewFade = visualContext;
+		alphaBeforeViewFade = alpha;
 		inViewFade = visualContext.withShare(share);
 		visualContext = inViewFade;
 		alpha = StandViewFade.times(alpha, share);
 		viewShare = share;
-		armsOverBody = share > 0.0F ? armsShare / share : 1.0F;
+		this.armsShare = armsShare;
 		this.armsThroughBody = armsThroughBody;
+	}
+
+	/** From the body's opacity to that of the arms; from here on {@link #viewShare} is theirs. */
+	void fadeAsTheArms() {
+		if (viewShare > 0.0F) {
+			// by the ratio: a renderer may have changed the opacity since the fade
+			float overBody = armsShare / viewShare;
+			visualContext = visualContext.withShare(overBody);
+			alpha = StandViewFade.times(alpha, overBody);
+		}
+		else {
+			visualContext = beforeViewFade.withShare(armsShare);
+			alpha = StandViewFade.times(alphaBeforeViewFade, armsShare);
+		}
+		viewShare = armsShare;
+	}
+
+	/** As {@link #fadeInView}, in whatever look the Stand stands in the view: beside an outline the arms alone are solid. */
+	void fade(float share, float armsShare, float armsThroughBody) {
+		if (obstructionRenderMode == ObstructionRenderMode.NONE) {
+			fadeInView(share, armsShare, armsThroughBody);
+			return;
+		}
+		fadeInView(armsShare, armsShare, 1.0F);
+		bodyOutlineShare = share;
+		if (share <= 0.0F) {
+			classicOutlineParts = HumanoidPart.NONE;
+		}
+		// the arms' line has no opacity: it goes where a faint afterimage's does
+		if (obstructionRenderMode == ObstructionRenderMode.CLASSIC_OUTLINE && armsShare < StandOutlineBuffers.FAINTEST_LINED_SWING) {
+			obstructionRenderMode = ObstructionRenderMode.CLASSIC_ARMS_ONLY;
+		}
+	}
+
+	/**
+	 * What the fade at the camera has left of a body that stands in the view as an outline or is left out beside its arms,
+	 * 0 to 1; 1 in the translucent look, where {@link #visualContext} already holds the body's share (here that of the
+	 * arms). Client, render thread.
+	 */
+	public float bodyOutlineShare() {
+		return bodyOutlineShare;
 	}
 
 	/** Drawn as if it were in nobody's way: no outline, no arms alone, no fade. */
@@ -174,7 +234,8 @@ public class StandEntityRenderState extends HumanoidRenderState {
 		beforeViewFade = null;
 		inViewFade = null;
 		viewShare = 1.0F;
-		armsOverBody = 1.0F;
+		armsShare = 1.0F;
+		bodyOutlineShare = 1.0F;
 		armsThroughBody = 1.0F;
 		drawsArmsAlone = false;
 		obstructionRenderMode = ObstructionRenderMode.NONE;
@@ -207,6 +268,10 @@ public class StandEntityRenderState extends HumanoidRenderState {
 			return HumanoidPart.ARMS_ONLY;
 		}
 		HumanoidArm arm = offArm ? entity.getMainArm().getOpposite() : entity.getMainArm();
+		if (entity.isArmsOfMode() && entity.clientStuff.armsModePose.strikingArm() != null) {
+			// some Stands' first blow is a left one: the one arm that is out is the one that strikes
+			arm = entity.clientStuff.armsModePose.strikingArm();
+		}
 		return arm == HumanoidArm.RIGHT ? HumanoidPart.RIGHT_ARM_ONLY : HumanoidPart.LEFT_ARM_ONLY;
 	}
 

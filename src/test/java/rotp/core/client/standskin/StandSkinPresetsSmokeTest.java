@@ -270,8 +270,10 @@ public final class StandSkinPresetsSmokeTest {
 		check(tabs.contains("if(tab!=null&&category.getActiveTabs().contains(tab)){returntab;}"),
 				"a Stand tab last open does not open again with no Stand");
 		String tabCategory = compact(source("client/ui/screen_jojomenu/TabCategory.java"));
-		check(tabCategory.contains("if(powerClass!=null){returnhasItsPower();}")
-				&& tabCategory.contains("publicbooleanhasItsPower(){if(powerClass==null){returnfalse;}"),
+		check(tabCategory.contains("publicbooleanisActive(){if(powerClass!=null){returnhasItsPower();}")
+				&& tabCategory.contains("publicbooleanhasItsPower(){returnpowerClass!=null&&JojoMenuTabs.hasPowerForMenu(powerClass,powerType);}")
+				&& tabs.contains("if(power==null||!power.hasPower()){returnList.of();}")
+				&& tabs.contains("returnpowersForMenu(powerClass).stream().anyMatch(power->powerType==null||power.getPowerType()==powerType.get());"),
 				"a power's category is active while the player has the power");
 		String screen = compact(source("client/standskin/StandSkinsScreen.java"));
 		check(!screen.contains("getStandInstance().get()"), "the skins tab never asks a Stand that may be missing for its skin");

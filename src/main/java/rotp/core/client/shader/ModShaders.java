@@ -11,6 +11,7 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.api.client.render.AddonPostEffect;
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.client.ModClientResources;
+import rotp.core.client.cosmos.CosmosPictureFade;
 import rotp.core.client.entityrender.stand.aura.StandAuraShaders;
 import rotp.core.client.shader.core.PrivateTargetShaderInstance;
 import rotp.core.client.shader.core.RotpShader;
@@ -64,6 +65,7 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 	private ShaderInstance privateTargetEntityMask;
 	private ShaderInstance privateTargetSwirl;
 	private ShaderInstance privateTargetDepthResolve;
+	private ShaderInstance maskOutline;
 
 	private void init() {
 		Minecraft mc = Minecraft.getInstance();
@@ -138,14 +140,17 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 				shader -> instance.coreStandGlow = shader);
 		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("position_tex"),
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetBlit = shader);
-		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("rendertype_entity_solid"),
+		loadPrivateTargetCoreShader(event, JojoMod.resLoc("entity_mask"),
 				DefaultVertexFormat.NEW_ENTITY, shader -> instance.privateTargetEntityMask = shader);
 		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("rendertype_energy_swirl"),
 				DefaultVertexFormat.NEW_ENTITY, shader -> instance.privateTargetSwirl = shader);
 		loadPrivateTargetCoreShader(event, JojoMod.resLoc("private_target_depth_resolve"),
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetDepthResolve = shader);
+		loadPrivateTargetCoreShader(event, JojoMod.resLoc("mask_outline"),
+				DefaultVertexFormat.POSITION_TEX, shader -> instance.maskOutline = shader);
 		StandAuraShaders.loadCoreShader(event);
 		CoolingIcon.loadCoreShader(event);
+		CosmosPictureFade.loadCoreShader(event);
 	}
 
 	/** Writes a private target's depth where it holds one (below 1.0); colour writes are the caller's to mask. */
@@ -153,10 +158,16 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 		return instance != null ? instance.privateTargetDepthResolve : null;
 	}
 
+	/** Finds, for every texel, the nearest pixel of an entity mask (EntityMaskCompositeContext.findOutline). */
+	public static ShaderInstance maskOutline() {
+		return instance != null ? instance.maskOutline : null;
+	}
+
 	public static ShaderInstance privateTargetBlit() {
 		return instance != null ? instance.privateTargetBlit : null;
 	}
 
+	/** Draws an entity's geometry into its mask, cut out by the picture in Sampler0 (EntityMaskPostEffect). */
 	public static ShaderInstance privateTargetEntityMask() {
 		return instance != null
 				? instance.privateTargetEntityMask

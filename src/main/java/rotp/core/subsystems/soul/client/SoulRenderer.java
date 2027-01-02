@@ -30,7 +30,7 @@ public class SoulRenderer<T extends SoulEntity> extends EntityRenderer<T> {
 	public void render(T soulEntity, float yRotation, float partialTick, PoseStack poseStack,
 			MultiBufferSource buffer, int packedLight) {
 		if (!soulEntity.isInvisibleTo(Minecraft.getInstance().player)) {
-			LivingEntity originEntity = soulEntity.getOriginEntity();
+			LivingEntity originEntity = soulEntity.getForm();
 			if (originEntity != null) {
 				renderSoul(originEntity, soulEntity, partialTick, poseStack, buffer, packedLight);
 			}

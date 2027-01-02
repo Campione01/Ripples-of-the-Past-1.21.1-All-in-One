@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 import javax.annotation.Nullable;
 
@@ -224,6 +225,26 @@ public final class StandStatusOrigins {
 		}
 		((LivingEntityMobEffectStuffAccessor) target).invokeOnEffectUpdated(replacement, true, null);
 		return replacement;
+	}
+
+	/**
+	 * Changes the layers of an active effect that are no Stand's grant, and lets what is then the strongest take its place;
+	 * the Stands' own stay as they are, and can still be taken back one by one. Server.
+	 *
+	 * @param change gets those layers or null, returns new ones or null
+	 * @return false, with nothing changed, when no Stand has given anything of this effect
+	 */
+	@org.jetbrains.annotations.ApiStatus.Internal
+	public static boolean changeUntracked(LivingEntity target, MobEffectInstance active, UnaryOperator<MobEffectInstance> change) {
+		Layers layers = TRACKED.get(active);
+		if (layers == null) {
+			return false;
+		}
+		Layers changed = new Layers();
+		changed.sources.putAll(layers.sources);
+		changed.sources.compute(UNTRACKED, (origin, others) -> change.apply(others));
+		replace(target, active, changed);
+		return true;
 	}
 
 	private static Origin originOf(LivingEntity target, MobEffectInstance effect) {

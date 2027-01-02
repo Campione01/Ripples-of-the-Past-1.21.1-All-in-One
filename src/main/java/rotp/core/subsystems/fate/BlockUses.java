@@ -17,6 +17,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 import rotp.core.api.fate.FateNode;
 
 import rotp.core.subsystems.history.image.StandProofHistory;
+import rotp.core.subsystems.history.items.ItemEvents;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -579,6 +580,7 @@ final class BlockUses {
 			skip(player, payload, "the place holds " + BuiltInRegistries.BLOCK.getKey(now.getBlock()) + " now");
 			return false;
 		}
+		ItemEvents.replayingBlockUse(player, level, pos, now);
 		if (payload.contains("Crafts")) {
 			// a station's use comes again only with the item he put in; without it nothing of the use happens, the
 			// anvil's wear neither

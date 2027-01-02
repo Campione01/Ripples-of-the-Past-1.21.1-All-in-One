@@ -26,9 +26,14 @@ import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.LevelImage;
+import rotp.core.subsystems.history.items.ItemWatcher;
+import rotp.core.subsystems.history.items.MachineReturns;
+import rotp.core.subsystems.history.items.MoveList;
 import rotp.core.subsystems.history.items.MoveList.Parted;
 import rotp.core.subsystems.history.items.MoveList.Side;
 import rotp.core.subsystems.history.items.Origins;
+import rotp.core.subsystems.history.items.ReturnedItems;
+import rotp.core.subsystems.history.session.EntityLedger;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 
 import net.minecraft.core.BlockPos;
@@ -56,18 +61,21 @@ final class GiveBack {
 	private final Set<UUID> playersLeft;
 	private final Set<GlobalPos> placesLeft = new HashSet<>();
 	@Nullable final Origins origins;
+	@Nullable final ReturnedItems returned;
 	private final Map<Object, Boolean> strangers = new HashMap<>();
+	private MoveList.Cut cut;
 
 	/** @param playersLeft those online who stay as they are, but not those who are as at the mark: they gave nothing */
 	GiveBack(HistoryRuntime runtime, WholeWorldSessionImpl session, RewindRequest request, Rewinder rewinder,
-			Set<UUID> playersLeft, Map<UUID, Entity> live) {
+			Set<UUID> playersLeft, Map<UUID, Entity> live, Set<UUID> named) {
 		this.runtime = runtime;
 		this.session = session;
 		this.request = request;
 		this.playersLeft = playersLeft;
 		// asked before the apply: what a rule goes by may go back with the world
 		boolean trace = request.nothingTwice() && session.ofSquare();
-		Set<GlobalPos> places = runtime.items.moves.placesSince(session.movesAtMark(), trace);
+		MoveList moves = runtime.items.moves.forMark(session);
+		Set<GlobalPos> places = moves.placesSince(session.movesAtMark(), trace);
 		if (trace && request.respectsTimeImmunities()) {
 			// A hopper can fill a protected inventory without any recorded interaction with that place.
 			session.levels.forEach((dimension, image) -> image.chunks.values().forEach(chunk -> {
@@ -79,9 +87,16 @@ final class GiveBack {
 				placesLeft.add(place);
 			}
 		}
+		Predicate<Side> outside = side -> playersLeft.contains(side.who())
+				|| !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos()))
+				&& !named.contains(side.who());
+		returned = session.ofSquare() && session.request().survivesRewinds()
+				? new ReturnedItems(runtime.server, live, outside, moves) : null;
+		Predicate<Side> stays = side -> stays(side, uuid -> session.ledger.created.contains(uuid)
+				&& EntityWork.isLeftOutThere(session, uuid, live.get(uuid)));
 		origins = !trace ? null : new Origins(runtime.server.getLevel(session.levels.keySet().iterator().next()),
-				session, runtime.items.moves, live, placesLeft, side -> stays(side, uuid -> session.ledger.created.contains(uuid)
-						&& !EntityWork.reachesNow(session, uuid, live.get(uuid), false)));
+				session, moves, live, placesLeft, stays, returned);
+		if (!trace && returned != null) moves.reclaim(session, stays, runtime.server.registryAccess(), returned);
 		if (origins != null) {
 			placesLeft.addAll(origins.places());
 		}
@@ -116,16 +131,27 @@ final class GiveBack {
 	 * since is not followed any more either, and counts by where it was first.
 	 */
 	private boolean isStranger(Side side) {
-		return session.ofSquare() && !session.ledger.marked.containsKey(side.who()) && strangers.computeIfAbsent(side.who(),
-				who -> !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos())));
+		EntityLedger ledger = session.ledger;
+		return session.ofSquare() && !ledger.marked.containsKey(side.who()) && !ledger.created.contains(side.who())
+				&& !ledger.turned.containsKey(side.who()) && strangers.computeIfAbsent(side.who(),
+						who -> !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos())));
+	}
+
+	void prepareCut(EntityWork.Plan entities, List<BlockWork.Undo> blocks, List<BlockWork.BlockEntityUndo> inventories) {
+		MachineReturns machines = ItemWatcher.surviving && !session.request().survivesRewinds()
+				? new MachineReturns(runtime.server, runtime.items.moves, blocks, inventories, entities) : null;
+		cut = runtime.items.moves.prepareCut(session, runtime.wholeWorldSessions(), runtime.server.overworld().getGameTime(),
+				side -> stays(side, entities.leftAlone::contains), runtime.server.registryAccess(), origins, returned, machines);
+	}
+
+	void commitCut() {
+		cut.commit().run();
+		runtime.movesCutAt(session);
 	}
 
 	/** Once the rewind stands. */
-	void pay(EntityWork.Plan entities, KeptStands kept) {
-		List<Parted> parting = runtime.items.moves.takeBack(session.movesAtMark(), session.markGameTime(),
-				side -> stays(side, entities.leftAlone::contains), runtime.server.registryAccess(), origins);
-		runtime.movesCutAt(session);
-		for (Parted parted : parting) {
+	void pay(KeptStands kept) {
+		for (Parted parted : cut.parted()) {
 			ForeignCode.run(() -> give(parted, putBack(parted, kept.without(parted.stack()))), failure -> LOGGER.error(
 					"World history: after a rewind, {} could not be given back", parted, failure));
 		}

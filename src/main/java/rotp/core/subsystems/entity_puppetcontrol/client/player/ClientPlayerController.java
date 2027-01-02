@@ -8,6 +8,7 @@ import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.mixin.entity_like_player.puppetcontrol.client.GuiAccessor;
 import rotp.core.subsystems.entity_puppetcontrol.BodyCrosshair;
 import rotp.core.subsystems.entity_puppetcontrol.SteeringKeys;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringUserBody;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.subsystems.entity_puppetcontrol.client.LeftOverKeys;
 import rotp.core.subsystems.entity_puppetcontrol.client.RestSign;
@@ -69,6 +70,9 @@ public class ClientPlayerController extends ClientEntityController {
 	public void onUnset() {
 		NeoForge.EVENT_BUS.unregister(this);
 		LeftOverKeys.takeNote(mc.options);
+		if (mc.player != null) {
+			SteeringUserBody.comeBack(mc.player);
+		}
 	}
 
 	@Override

@@ -1,11 +1,16 @@
 package rotp.core.powersystem.playerpower;
 
+import java.util.List;
+
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.NativeGift;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerData;
 
+import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.LivingEntity;
 
 public abstract class PlayerPowerData extends PowerData {
@@ -17,6 +22,36 @@ public abstract class PlayerPowerData extends PowerData {
 	@Override
 	public PlayerPowerType<?> getPowerType() {
 		return (PlayerPowerType<?>) super.getPowerType();
+	}
+
+	boolean passiveEffectsWithdrawn;
+
+	/**
+	 * The level at which this power gives its holder {@code gift} at this moment, 1 being an effect's level I, 0 or less for
+	 * not at all. Asked every tick, so whatever changes it needs to tell nobody. Server.
+	 */
+	protected int nativeGiftLevel(LivingEntity user, NativeGift gift) {
+		return 0;
+	}
+
+	/** The user has got a new body that holds this data already (a death, the way back from the End). Server. */
+	protected void onNewBody(LivingEntity user) {}
+
+	/**
+	 * The user's living body has been put back to a moment without this power, and this data, which the body had until now, is
+	 * dropped: takes off it the modifiers this power has put on that no save holds. The saved ones, the health and the effects
+	 * go back by themselves, so nothing else may be changed here. By default nothing. Server.
+	 */
+	protected void onBodyPutBack(LivingEntity user) {}
+
+	/** The hidden vanilla effects this power can give; {@link PassiveEffects} puts them on and takes them off. */
+	protected List<Holder<MobEffect>> passiveEffects() {
+		return List.of();
+	}
+
+	/** The amplifier at which this power gives one of {@link #passiveEffects} at this moment, -1 for not at all. Server. */
+	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
+		return -1;
 	}
 
 	public float getAbilityCooldownRatio(String abilityName, float partialTick) {
@@ -39,8 +74,15 @@ public abstract class PlayerPowerData extends PowerData {
 	public void syncCooldownsAtRate(ServerPlayer user) {}
 
 	/**
-	 * Removes this slot's passive state during a reversible exchange. The type is still current.
-	 * {@code nextType} is null for an empty slot. The caller has already archived the native data.
+	 * Server: this data was read from a save or an archive to take the place of {@code before}, the same type's (never null),
+	 * as a rewind does. The user's client keeps its own data meanwhile, so whatever it tells only once, and no save holds, has
+	 * to be taken over from there. By default nothing.
+	 */
+	protected void keepWhatClientTold(PlayerPowerData before) {}
+
+	/**
+	 * Removes this type's passive state during a reversible exchange. The type is still held.
+	 * {@code nextType} is null when nothing takes its place. The caller has already archived the native data.
 	 * Implementations must keep the cleanup reversible through {@link #onReversiblePowerAttached}.
 	 */
 	public void onReversiblePowerDetached(PlayerPower power, @Nullable PlayerPowerType<?> nextType) {
@@ -49,7 +91,7 @@ public abstract class PlayerPowerData extends PowerData {
 
 	/**
 	 * Rebuilds passive state after this data has been installed by a reversible exchange.
-	 * {@code previousType} is null when coming from an empty slot. This may also rebuild the original
+	 * {@code previousType} is null when no other type went out for it. This may also rebuild the original
 	 * state after a failed exchange. Implementations must restrict changes to reversible passive state.
 	 */
 	public void onReversiblePowerAttached(PlayerPower power, @Nullable PlayerPowerType<?> previousType) {
@@ -57,10 +99,9 @@ public abstract class PlayerPowerData extends PowerData {
 	}
 
 	/**
-	 * Suspends passive state that cannot safely remain on the entity while a
-	 * temporary power is active. This is deliberately separate from
-	 * {@link #onPowerCleared}; temporary transitions retain this data and must
-	 * not run destructive clear behavior.
+	 * Takes this data's passive state off the entity, for {@link #onReversiblePowerDetached}. This is deliberately separate
+	 * from {@link #onPowerCleared}: nothing destructive may run. A temporary power beside this one does not call it, both
+	 * stay at work.
 	 */
 	public void onTemporaryPowerSuspended(
 			PlayerPower power,
@@ -84,11 +125,8 @@ public abstract class PlayerPowerData extends PowerData {
 			PlayerPower power,
 			PlayerPowerType<?> temporaryType) {}
 
-	/**
-	 * Advances only state that the 1.16.5 shared power tracker continued to
-	 * tick while a temporary power was active. Implementations must not run
-	 * ordinary energy, passive-effect, or ability behavior here.
-	 */
+	/** @deprecated No longer called: a power beside a temporary one has its ordinary {@link #tick}. */
+	@Deprecated
 	public void tickWhileTemporarilySuspended(
 			PlayerPower power) {}
 

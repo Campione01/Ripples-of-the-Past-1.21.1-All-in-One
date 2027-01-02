@@ -5,6 +5,7 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import rotp.core.client.ui.ClassicLook;
+import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.mechanics.clothes.itemdata.ClothesDataComponent;
@@ -18,6 +19,7 @@ import rotp.core.compat.v1_21_4.missingmethods._ItemStack;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -161,8 +163,12 @@ public class ClothesItem extends Item {
 			}
 		});
 
-		// the classic look credits them where the official version does: over the set's button on the sewing machine
+		// the classic look has the official tooltip, which knows neither line; it credits the authors as the official version does,
+		// over the set's button on the sewing machine
 		if (!FMLEnvironment.dist.isClient() || !ClassicLook.on()) {
+			if (clothesSet.getName() != null && isNamedAsInAnotherSet(clothes, context.registries())) {
+				tooltipComponents.add(clothesSet.getName().copy().withStyle(ChatFormatting.GRAY));
+			}
 			clothesSet.getAuthors().ifPresent(authors -> tooltipComponents.add(
 					Component.translatable("jojo_ripples.asset_credits", authors).withStyle(ChatFormatting.DARK_GRAY)));
 		}
@@ -186,6 +192,20 @@ public class ClothesItem extends Item {
 							.copy().withStyle(style -> style.withColor(ChatFormatting.GRAY)))
 					.withStyle(ChatFormatting.DARK_GRAY));
 		}
+	}
+
+	/** Whether another set has a piece for the same slot that is shown under the same name, in the language of this side. */
+	private static boolean isNamedAsInAnotherSet(ClothesDataComponent clothes, @Nullable HolderLookup.Provider registries) {
+		if (registries == null) {
+			return false;
+		}
+		String name = clothes.getPiece().itemName.getString();
+		SubClothingPiece part = clothes.getSubType();
+		return registries.lookup(JojoRegistries.CLOTHES_SETS_REG_KEY).stream().flatMap(HolderLookup::listElements)
+				.map(Holder::value).filter(set -> set != clothes.getClothesSet().value())
+				.map(set -> set.getPiece(clothes.getSlot()))
+				.map(piece -> piece != null && part != null && piece.hasSubType() ? piece.getSubPiece(part) : piece)
+				.anyMatch(piece -> piece != null && name.equals(piece.itemName.getString()));
 	}
 
 	public ClothesDataComponent getPiece(ItemStack itemStack) {

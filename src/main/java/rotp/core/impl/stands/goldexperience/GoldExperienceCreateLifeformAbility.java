@@ -43,6 +43,8 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.itemtracking.ItemTracker;
 import rotp.core.subsystems.itemtracking.ItemTracking;
 import rotp.core.subsystems.itemtracking.KnownItemState;
@@ -323,11 +325,20 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             transformation.getPersistentData().putBoolean(GECreatedLifeformEffect.GENE_COPY_TAG, true);
             if (source.stuckProjectileHolder() != null) transformation.withHost(source.stuckProjectileHolder(), user);
         }
-        else source.applyToTransformation(transformation, user);
+        else if (source.sourceBlock == null) source.applyToTransformation(transformation, user);
         applyFollowTarget(transformation, followTarget, user);
+        BlockEntity block = source.sourceBlockPos != null && source.sourceBlock.hasBlockEntity()
+                ? level.getBlockEntity(source.sourceBlockPos) : null;
         if (!(copy != null ? source.consumeGene(serverLevel, user, geneMaterial) : source.consume(level, user))) {
             createdEntity.discard();
             return;
+        }
+        if (source.sourceBlock != null) {
+            // onRemove may have emptied some or all slots. Keep only what went with the block.
+            if (block != null && !shouldIgnoreBlockEntityNbt(block)) {
+                source = blockSource(source.sourceBlockPos, source.sourceBlock, block.saveWithFullMetadata(level.registryAccess()));
+            }
+            source.applyToTransformation(transformation, user);
         }
 
         if (!standPower.isUserCreative()) {
@@ -340,6 +351,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             createdEntity.discard();
             return;
         }
+        source.givenLife(serverLevel, user, geneMaterial);
         if (source.takenEntity() != null) {
             AreaHistory.turnedInto(source.takenEntity(), transformation);
         }
@@ -396,6 +408,15 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                 && (!(item.getItem() instanceof BucketItem bucket) || !StandProofItems.isProtected(new ItemStack(bucket.content.getBucket())))
                 && !item.is(NEVER_GIVEN_LIFE)
                 && (!isItemLivingMatter(item) || isFishBucketItem(item.getItem()));
+    }
+
+    /**
+     * Whether an item may be used up to plug a wound: unlike a lifeform's material it never comes back, so nothing that
+     * wears out and nothing that does not stack is taken. The fish buckets are, as in 1.16: their fish goes free.
+     */
+    public static boolean canPlugWoundWith(ItemStack item) {
+        return canGiveLifeTo(item)
+                && (isFishBucketItem(item.getItem()) || !item.isDamageableItem() && item.getMaxStackSize() > 1);
     }
 
     /** @deprecated Use {@link LifeformBudgets#refusal(StandPower, int)} with the selected lifeform's point cost. */
@@ -516,9 +537,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                 BlockPos blockPos = target.getBlockPos();
                 BlockState blockState = level.getBlockState(blockPos);
                 if (isUsableBlockSource(level, user, blockPos, blockState)) {
-                    CompoundTag sourceBlockEntityNbt = captureBlockEntityNbt(level, blockPos, blockState);
-                    yield new LifeformSource(SourceType.BLOCK, ItemStack.EMPTY, blockState, sourceBlockEntityNbt,
-                            null, ItemStack.EMPTY, blockPos, null, null, null, null, null);
+                    yield blockSource(blockPos, blockState, null);
                 }
                 yield null;
             }
@@ -779,10 +798,15 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         return target;
     }
 
-    // The same client target for Gold Experience's Bone Meal, Heal Other and Life Shot, aimed by the user
+    // The same client target for Gold Experience's Bone Meal, Heal Other, Life Shot and Extract Gene
     static ActionTarget getClientLookTarget(Level level, LivingEntity user) {
         StandPower standPower = StandPower.get(user);
-        return standPower != null ? getSyncedLookTarget(level, user, standPower, user) : ActionTarget.EMPTY;
+        if (standPower == null) {
+            return ActionTarget.EMPTY;
+        }
+        ActionTarget target = getSyncedLookTarget(level, user, standPower, getControlledEntity(user, standPower));
+        // a steered Stand can look at its user, who is no target of their own (1.16 Action.checkTarget)
+        return target.getMainEntity() == user ? ActionTarget.EMPTY : target;
     }
 
     private static ActionTarget getAimTarget(LivingEntity aiming) {
@@ -890,16 +914,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         return blockEntity != null;
     }
 
-    @Nullable
-    private static CompoundTag captureBlockEntityNbt(Level level, BlockPos blockPos, BlockState blockState) {
-        if (!blockState.hasBlockEntity()) {
-            return null;
-        }
-        BlockEntity blockEntity = level.getBlockEntity(blockPos);
-        if (blockEntity != null && shouldIgnoreBlockEntityNbt(blockEntity)) {
-            return null;
-        }
-        return blockEntity != null ? blockEntity.saveWithFullMetadata(level.registryAccess()) : null;
+    private static LifeformSource blockSource(BlockPos pos, BlockState state, @Nullable CompoundTag data) {
+        return new LifeformSource(SourceType.BLOCK, ItemStack.EMPTY, data == null ? state : BlockCopies.stateFor(state, data),
+                data, null, ItemStack.EMPTY, pos, null, null, null, null, null);
     }
 
     private static boolean shouldIgnoreBlockEntityNbt(BlockEntity blockEntity) {
@@ -908,8 +925,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
     private static LivingEntity getControlledEntity(LivingEntity user, StandPower standPower) {
-        StandEntity standEntity = standPower.getSummonedStandEntity();
-        return standEntity != null && standEntity.isManuallyControlled() ? standEntity : user;
+        return ActionTargetRange.standLooker(standPower.getSummonedStandEntity(), user);
     }
 
     private static void placeTransformationEntity(GETransformationEntity transformation, Entity createdEntity,
@@ -1174,6 +1190,23 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                         && GEContainerDropGuard.removeBlockKeepingContainerItems(level, sourceBlockPos,
                                 level.getBlockEntity(sourceBlockPos));
             };
+        }
+
+        // A material from the user's own hand is already theirs, as it is for Life Shot.
+        void givenLife(ServerLevel level, LivingEntity user, ItemStack geneMaterial) {
+            if (takenEntity() instanceof ItemEntity drop) {
+                ItemWatcher.givenLife(user, drop, null, drop.getItem());
+            }
+            else if (sourceEntity != null && sourceEntityNbt != null) {
+                ItemWatcher.lifeformEntity(sourceEntity, user, sourceEntityItemView, sourceEntityNbt);
+            }
+            else if (type == SourceType.MARKED_ITEM) {
+                ItemWatcher.givenLife(user, markedItemHolder(level), markedItemBlockPos(),
+                        geneMaterial.isEmpty() ? sourceItem : geneMaterial);
+            }
+            else if (type == SourceType.BLOCK) {
+                ItemWatcher.lifeformBlock(level, sourceBlockPos, sourceBlock, sourceBlockEntityNbt, user.getUUID(), false, null);
+            }
         }
 
         @Nullable

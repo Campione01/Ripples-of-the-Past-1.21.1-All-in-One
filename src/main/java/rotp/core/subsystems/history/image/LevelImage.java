@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import rotp.core.subsystems.history.pending.ChunkPatch;
 
 /**
  * One level at a mark, apart from its entities.
@@ -16,6 +17,8 @@ public final class LevelImage {
 	public final LongOpenHashSet seen = new LongOpenHashSet();
 	/** Seen chunks that differed from the mark when they unloaded and have not loaded again. */
 	public final LongOpenHashSet unloadedChanged = new LongOpenHashSet();
+	/** The first queue displaced since this mark, until the chunk loads. A present null means the disk alone. */
+	public final Long2ObjectOpenHashMap<ChunkPatch> beforePatch = new Long2ObjectOpenHashMap<>(0);
 	/** Only for changed chunks of a square, until they load again. No inventories are retained here. */
 	public final Long2ObjectOpenHashMap<long[]> storedContainers = new Long2ObjectOpenHashMap<>(0);
 	/** Only for seen chunks that hold a block entity or an attachment. */

@@ -35,6 +35,7 @@ public final class ObserverWorldRenderPolicies {
 					new LinkedHashMap<>();
 	private static final ThreadLocal<Deque<FrameScope>> ACTIVE_FRAMES =
 			ThreadLocal.withInitial(ArrayDeque::new);
+	private static volatile Set<Pass> lastFrame = Set.of();
 
 	private ObserverWorldRenderPolicies() {}
 
@@ -57,13 +58,32 @@ public final class ObserverWorldRenderPolicies {
 				: Set.of());
 	}
 
+	/**
+	 * Render thread: whether the vanilla draw of this pass is to be skipped now. An add-on may answer no while the pass
+	 * is hidden, to keep a renderer that hangs on it running (King Crimson, for Voxy's far terrain).
+	 */
 	@ApiStatus.Internal
 	public static boolean suppresses(Pass pass) {
+		return hiddenInFrame(pass);
+	}
+
+	/**
+	 * Render thread: whether the frame being drawn hides this pass from the observer; false outside a frame and for null.
+	 * For what lies on a hidden pass and has to go with it.
+	 */
+	@ApiStatus.Internal
+	public static boolean hiddenInFrame(Pass pass) {
 		if (pass == null) {
 			return false;
 		}
 		FrameScope active = ACTIVE_FRAMES.get().peek();
 		return active != null && active.suppressedPasses.contains(pass);
+	}
+
+	/** Client tick, where no frame is being drawn: whether the last one left this pass out. */
+	@ApiStatus.Internal
+	public static boolean suppressedInLastFrame(Pass pass) {
+		return pass != null && lastFrame.contains(pass);
 	}
 
 	static Set<Pass> resolve(@Nullable Context context) {
@@ -99,6 +119,7 @@ public final class ObserverWorldRenderPolicies {
 	static FrameScope pushSnapshot(Set<Pass> suppressedPasses) {
 		FrameScope scope = new FrameScope(
 				immutableSnapshot(suppressedPasses));
+		lastFrame = scope.suppressedPasses;
 		ACTIVE_FRAMES.get().push(scope);
 		return scope;
 	}
@@ -126,6 +147,7 @@ public final class ObserverWorldRenderPolicies {
 	static synchronized void resetForTests() {
 		PROVIDERS.clear();
 		ACTIVE_FRAMES.remove();
+		lastFrame = Set.of();
 	}
 
 	public static final class FrameScope implements AutoCloseable {

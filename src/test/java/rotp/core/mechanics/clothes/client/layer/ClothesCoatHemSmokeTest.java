@@ -48,8 +48,14 @@ public final class ClothesCoatHemSmokeTest {
 				"the first-person arm must swing the coat after posing the clothes and before drawing them");
 
 		String clientUtil = code(CLIENT_UTIL);
-		check(matches(clientUtil, "public static float partialTick\\(Entity entity\\) \\{[^}]*"
-				+ "ClientTimeStopHandler\\.getConstantEntityPartialTick\\(entity, "),
+		check(matches(clientUtil, "public static float partialTick\\(Entity entity\\) \\{\\s*"
+				+ "return partialTick\\(Minecraft\\.getInstance\\(\\)\\.getTimer\\(\\), entity\\);")
+				&& matches(clientUtil, "public static float partialTick\\(DeltaTracker deltaTracker, Entity entity\\) \\{\\s*"
+				+ "boolean isEntityFrozen = entity\\.level\\(\\)\\.tickRateManager\\(\\)\\.isEntityFrozen\\(entity\\);\\s*"
+				+ "return ownPartialTick\\(entity, deltaTracker\\.getGameTimeDeltaPartialTick\\(!isEntityFrozen\\)\\);")
+				&& matches(clientUtil, "public static float ownPartialTick\\(Entity entity, float framePartialTick\\) \\{\\s*"
+				+ "return ClientEntityTimeFlow\\.partialTick\\(entity,\\s*"
+				+ "ClientTimeStopHandler\\.getConstantEntityPartialTick\\(entity, framePartialTick\\)\\);"),
 				"the entity partial tick must hold still in stopped time");
 		System.out.println("Clothes coat hem smoke test passed: cape swing, sneak +25, behind the legs, both draws.");
 	}

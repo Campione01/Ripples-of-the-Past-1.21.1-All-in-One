@@ -15,6 +15,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.impl.powers.hamon.HamonData;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.advancements.CriterionTrigger;
@@ -91,23 +92,48 @@ public final class ModCriteriaTriggers {
                 value -> value.name().toLowerCase());
     }
 
-    public record PowerCondition(Optional<PowerClassification> classification, Optional<ResourceLocation> type,
+    /**
+     * The "type" of a power condition: the id of a power type, or one of 1.16's two words, "any" (some power, also the
+     * meaning of a missing "type") and "none" (no power of that classification).
+     */
+    public record PowerTypeCondition(boolean none, Optional<ResourceLocation> id) {
+        private static final String ANY_NAME = "any";
+        private static final String NONE_NAME = "none";
+        public static final PowerTypeCondition ANY = new PowerTypeCondition(false, Optional.empty());
+        public static final PowerTypeCondition NONE = new PowerTypeCondition(true, Optional.empty());
+        public static final Codec<PowerTypeCondition> CODEC = Codec.STRING.comapFlatMap(PowerTypeCondition::read, PowerTypeCondition::write);
+
+        private static DataResult<PowerTypeCondition> read(String name) {
+            return switch (name) {
+                case ANY_NAME -> DataResult.success(ANY);
+                case NONE_NAME -> DataResult.success(NONE);
+                default -> ResourceLocation.read(name).map(id -> new PowerTypeCondition(false, Optional.of(id)));
+            };
+        }
+
+        private String write() {
+            return none ? NONE_NAME : id.map(ResourceLocation::toString).orElse(ANY_NAME);
+        }
+    }
+
+    public record PowerCondition(Optional<PowerClassification> classification, PowerTypeCondition type,
             Optional<MinMaxBounds.Ints> pillarman_stage) {
         public static final Codec<PowerCondition> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 PowerClassification.CODEC.optionalFieldOf("classification").forGetter(PowerCondition::classification),
-                ResourceLocation.CODEC.optionalFieldOf("type").forGetter(PowerCondition::type),
+                PowerTypeCondition.CODEC.optionalFieldOf("type", PowerTypeCondition.ANY).forGetter(PowerCondition::type),
                 MinMaxBounds.Ints.CODEC.optionalFieldOf("pillarman_stage").forGetter(PowerCondition::pillarman_stage)
         ).apply(instance, PowerCondition::new));
 
-        public boolean matches(Power<?> power) {
-            if (power == null || !power.hasPower() || power.getPowerType() == null) {
-                return false;
+        public boolean matches(@Nullable Power<?> power) {
+            boolean absent = power == null || !power.hasPower() || power.getPowerType() == null;
+            if (absent || type.none()) {
+                return absent && type.none();
             }
             boolean classificationMatches = classification.map(value -> switch (value) {
                 case STAND -> power.getPowerClass() == PowerClass.STAND;
                 case NON_STAND -> power.getPowerClass() == PowerClass.PLAYER_POWER;
             }).orElse(true);
-            boolean typeMatches = type.map(value -> value.equals(power.getPowerType().getId())).orElse(true);
+            boolean typeMatches = type.id().map(value -> value.equals(power.getPowerType().getId())).orElse(true);
             boolean stageMatches = pillarman_stage.map(stage -> power instanceof PlayerPower playerPower
                     && playerPower.getCurTypeData(ModPlayerPowers.PILLAR_MAN)
                             .map(pillarman -> stage.matches(pillarman.getEvolutionStage()))
@@ -118,8 +144,15 @@ public final class ModCriteriaTriggers {
         public boolean matches(LivingEntity user) {
             return classification.map(value -> switch (value) {
                 case STAND -> matches(StandPower.get(user));
-                case NON_STAND -> matches(PlayerPower.get(user));
-            }).orElseGet(() -> matches(StandPower.get(user)) || matches(PlayerPower.get(user)));
+                case NON_STAND -> matchesHeld(PlayerPower.get(user));
+            }).orElseGet(() -> type.none()
+                    ? matches(StandPower.get(user)) && matchesHeld(PlayerPower.get(user))
+                    : matches(StandPower.get(user)) || matchesHeld(PlayerPower.get(user)));
+        }
+
+        private boolean matchesHeld(@Nullable PlayerPower power) {
+            return power == null || !power.hasPower() ? matches(power)
+                    : power.heldTypes().stream().anyMatch(held -> matches(power.heldPower(held)));
         }
     }
 
@@ -222,19 +255,19 @@ public final class ModCriteriaTriggers {
         }
 
         public record HamonStatsCondition(MinMaxBounds.Ints strength_level, MinMaxBounds.Ints control_level,
-                Optional<Float> breathing_level, Optional<Integer> breathing_training_level) {
+                Optional<Float> breathing_level, MinMaxBounds.Doubles breathing_training_level) {
             public static final Codec<HamonStatsCondition> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                     MinMaxBounds.Ints.CODEC.optionalFieldOf("strength_level", MinMaxBounds.Ints.ANY).forGetter(HamonStatsCondition::strength_level),
                     MinMaxBounds.Ints.CODEC.optionalFieldOf("control_level", MinMaxBounds.Ints.ANY).forGetter(HamonStatsCondition::control_level),
                     Codec.FLOAT.optionalFieldOf("breathing_level").forGetter(HamonStatsCondition::breathing_level),
-                    Codec.INT.optionalFieldOf("breathing_training_level").forGetter(HamonStatsCondition::breathing_training_level)
+                    MinMaxBounds.Doubles.CODEC.optionalFieldOf("breathing_training_level", MinMaxBounds.Doubles.ANY).forGetter(HamonStatsCondition::breathing_training_level)
             ).apply(instance, HamonStatsCondition::new));
 
             public boolean matches(HamonData hamon) {
                 return strength_level.matches(hamon.getHamonStrengthLevel())
                         && control_level.matches(hamon.getHamonControlLevel())
                         && breathing_level.map(value -> hamon.getBreathingLevel() >= value).orElse(true)
-                        && breathing_training_level.map(value -> hamon.getTrainingTicks() >= value * 1200).orElse(true);
+                        && breathing_training_level.matches(hamon.getBreathingLevel());
             }
         }
 
@@ -599,8 +632,8 @@ public final class ModCriteriaTriggers {
             return;
         }
         PlayerPower power = PlayerPower.get(player);
-        if (power != null && power.hasPower()) {
-            triggerGetPower(player, power);
+        if (power != null) {
+            power.heldTypes().forEach(type -> triggerGetPower(player, power.heldPower(type)));
         }
     }
 
@@ -724,8 +757,9 @@ public final class ModCriteriaTriggers {
         @SubscribeEvent
         public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
             if (event.getEntity() instanceof ServerPlayer player) {
+                // 1.16 HamonData.syncWithUserOnly
                 PlayerPower.getPowerData(player, ModPlayerPowers.HAMON)
-                        .ifPresent(hamon -> hamon.checkHamonMastery(player));
+                        .ifPresent(hamon -> triggerHamonStats(player, hamon));
             }
         }
 

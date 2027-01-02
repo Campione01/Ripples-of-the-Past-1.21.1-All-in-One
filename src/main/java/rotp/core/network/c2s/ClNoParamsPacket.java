@@ -14,9 +14,11 @@ import rotp.core.core.JojoMod;
 import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.impl.powers.hamon.entity.LeavesGliderEntity;
 import rotp.core.mechanics.clothes.container.PlayerClothesMenu;
+import rotp.core.mechanics.standarrow.ArrowStandCount;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.util.functions.EnumUtil;
 import rotp.core.util.mod.IPlayerLeap;
@@ -70,7 +72,10 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		return true;
 	}
 
-	/** The same for the player power, checked on the ground where the client leapt: the vehicle when riding. */
+	/**
+	 * The same for the powers beside the Stand, of which the one leaps, pays and cools down that the client leapt with
+	 * ({@link PlayerPower#leapingPower}); checked on the ground where the client leapt: the vehicle when riding.
+	 */
 	@ApiStatus.Internal
 	public static boolean onPlayerPowerLeap(Player player) {
 		PlayerPower playerPower = PlayerPower.get(player);
@@ -84,12 +89,13 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 				: player.onGround();
 		boolean validLeapState = player.isAlive() && !player.isSpectator() && !TimeStopRestrictions.isHeldByAbsoluteStop(player)
 				&& !player.isFallFlying() && onGround;
-		if (validLeapState && playerPower != null && playerPower.canLeap()) {
-			float leapStrength = playerPower.leapStrength();
+		PlayerPower leapingPower = playerPower != null ? playerPower.leapingPower() : null;
+		if (validLeapState && leapingPower != null && leapingPower.canLeap()) {
+			float leapStrength = leapingPower.leapStrength();
 			if (leapStrength > 0) {
 				player.setShiftKeyDown(false);
 				player.hasImpulse = true;
-				playerPower.onLeap();
+				leapingPower.onLeap();
 				IPlayerLeap.onLeapFixWrongMovement(player);
 				takeOffEffects(player, leapStrength);
 				leapUndrivenVehicle(player, leapStrength);
@@ -156,8 +162,23 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		@Override
 		public void handle(ClNoParamsPacket payload, IPayloadContext context) {
 			Player player = context.player();
+			if (payload.packetType == PacketType.ARMS_MODE_ENDED) {
+				// nothing its player does, but how their bar is now
+				StandPower standPower = StandPower.get(player);
+				if (standPower != null) {
+					standPower.onArmsModeEnded();
+				}
+				return;
+			}
+			if (payload.packetType == PacketType.ASK_ARROW_STAND_COUNT) {
+				if (player instanceof ServerPlayer serverPlayer) {
+					ArrowStandCount.answer(serverPlayer);
+				}
+				return;
+			}
 			if (EntityTimeRates.isPersonallyFrozen(player)) return;
 			switch (payload.packetType) {
+				case ARMS_MODE_ENDED, ASK_ARROW_STAND_COUNT -> {}
 				case SUMMON_STAND, STAND_CANCEL_ACTION -> {
 					// Both commands can recall an idle Stand.
 					if (TimeStopRestrictions.blocksStandInput(player)) return;
@@ -173,6 +194,13 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 					}
 					else if (payload.packetType == PacketType.SUMMON_STAND) {
 						player.displayClientMessage(noStandMessage(standPower), true);
+					}
+				}
+				case ARMS_MODE_ENTERED -> {
+					if (TimeStopRestrictions.blocksStandInput(player)) return;
+					StandPower standPower = StandPower.get(player);
+					if (standPower != null && standPower.canUsePower() && standPower.getPowerType() instanceof EntityStandType standType) {
+						standType.onArmsModeEntered(player, standPower);
 					}
 				}
 				case STAND_LEAP -> onStandLeap(player);
@@ -200,7 +228,13 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		STAND_LEAP,
 		PLAYER_POWER_LEAP,
 		OPEN_CLOTHES,
-		STAND_CANCEL_ACTION
+		STAND_CANCEL_ACTION,
+		/** The arms' mode, which the client alone keeps, is over ({@link StandPower#onArmsModeEnded}). */
+		ARMS_MODE_ENDED,
+		/** The player looks at an Arrow's tooltip ({@link ArrowStandCount}). */
+		ASK_ARROW_STAND_COUNT,
+		/** The player has entered the arms' mode, not with the whole Stand out ({@link EntityStandType#onArmsModeEntered}). */
+		ARMS_MODE_ENTERED
 	}
 
 	@Override

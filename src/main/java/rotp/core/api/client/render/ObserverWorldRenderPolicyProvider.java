@@ -23,7 +23,9 @@ public interface ObserverWorldRenderPolicyProvider {
 	Set<Pass> suppressedPasses(Context context);
 
 	enum Pass {
+		/** The blocks, and with them the round shadows entities throw on them. */
 		TERRAIN,
+		/** Rain and snow, and the drops that burst on the ground; not their sound. */
 		WEATHER,
 		PARTICLES,
 		BLOCK_ENTITIES

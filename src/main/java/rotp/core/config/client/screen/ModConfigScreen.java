@@ -14,6 +14,8 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import com.google.gson.JsonElement;
+
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -40,6 +42,7 @@ import rotp.core.config.client.screen.PaperUi.Glyph;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.CoreConfigPresets;
 import rotp.core.config.editor.StandConfigCatalog;
+import rotp.core.config.editor.client.ClientConfigEditor;
 import rotp.core.config.editor.client.ClientConfigStore;
 import rotp.core.config.editor.client.ConfigEditSession;
 import rotp.core.config.editor.client.ConfigStore;
@@ -704,7 +707,10 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		for (String key : keys) {
 			ConfigEntry entry = source.entry(key);
 			if (entry != null && !(named && ConfigWidgetRules.isAddon(entry))) {
-				rows.add(ConfigDiffScreen.Row.of(entry, entry.value(), entry.defaultValue(), entry.restart()));
+				JsonElement after = ClientConfigEditor.afterReset(entry, keys);
+				if (!after.equals(entry.value())) {
+					rows.add(ConfigDiffScreen.Row.of(entry, entry.value(), after, entry.restart()));
+				}
 			}
 		}
 		if (named) {

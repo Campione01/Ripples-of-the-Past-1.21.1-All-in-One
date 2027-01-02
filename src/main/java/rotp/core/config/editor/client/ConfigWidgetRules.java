@@ -24,6 +24,7 @@ import net.minecraft.resources.ResourceLocation;
 import rotp.core.JojoModConfig;
 import rotp.core.client.sound.resolvebgm.ResolveBgmChoice;
 import rotp.core.client.ui.utils.SearchQuery;
+import rotp.core.config.client.StandAuraSettings;
 import rotp.core.config.client.StandInView;
 import rotp.core.config.editor.AddonConfigKeys;
 import rotp.core.config.editor.ConfigEntry;
@@ -88,6 +89,7 @@ public final class ConfigWidgetRules {
 	private record SectionRule(String id, List<String> leaves, @Nullable String prefix) {}
 
 	public static final String OTHER_SECTION = "other";
+	public static final String STAND_AURA_SECTION = "stand_aura";
 	public static final String SECTION_TEXT = "jojo_ripples.config.section.";
 	public static final String OPTION_TEXT = "jojo_ripples.config.option.";
 	public static final String CLIENT_TEXT = "jojo_ripples.config.client.";
@@ -112,29 +114,30 @@ public final class ConfigWidgetRules {
 					"broadcasted.standAttackTargetLock", "broadcasted.standAimAssist", "broadcasted.standBreaksBlocks",
 					"broadcasted.standPicksUpItems", "broadcasted.standMovesBeyondEffectiveRange"),
 			section("stand_display", "standMotionTilt", "standAimMarker", "standTransparency", "standOthersTransparency",
-					"standInView", "standFadeInView", "barrageAfterimageStyle"),
+					"standInView", "standFadeInView", "standFadeAtCamera", "barrageAfterimageStyle"),
 			section("time_stop_client", "timeStopAnimation", "rotp_time_stop_number/timestop_bar.colorPreset",
 					"rotp_time_stop_number/timestop_bar.textColor", "rejojo/Ripples of the Past Reworked.enableNewTSIcons"),
 			section("hamon_vampire", "thirdPersonHamonAura", "firstPersonHamonAura", "hamonAuraBlur",
 					"broadcasted.vampireGlowingEyes"),
 			section("clothes", "clothesArmorPriority"),
-			new SectionRule("stand_aura", List.of("standAura.enabled", "standAura.mode"), "standAura."));
+			new SectionRule(STAND_AURA_SECTION, List.of("standAura.enabled", "standAura.mode", "standAura.style", "standAura.target",
+					"standAura.colorSource", "standAura.customColor", "standAura.flowSpeed", "standAura.reactToMovement"), "standAura."));
 
 	private static final String INTERPLAY = "jojo_ripples/interplay.";
 
 	private static final List<SectionRule> SERVER_SECTIONS = List.of(
 			section("stand", "skipStandProgression", "standExpMultiplier", "resolveLvlPoints", "standPowerMultiplier",
 					"standResistanceMultiplier", "standStamina", "standBodyThroughWalls", "strictMeleeStandDistance",
-					"limitMeleeStandReach", "puppetOnPlayers", "soulAscension",
+					"limitMeleeStandReach", "puppetOnPlayers", "soulAscension", "soulAscensionSkip",
 					"rotp_nextalbum/Stand Settings.unyieldingForSoulUsers", "standOxygenTankTicks", "standAbilityFatigueOverrides",
 					"powerAbilityGuards"),
 			section("keep_on_death", "keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc",
 					"playersCanEjectStandDisc"),
-			section("arrows", "standArrowMode", "bannedStands", "standXpCostInitial", "standXpCostIncrease",
+			section("arrows", "standArrowMode", "bannedStands", "playerArrowPoolBlacklist", "standXpCostInitial", "standXpCostIncrease",
 					"arrowDurability", "arrowDurabilityBeetle"),
-			section("uniqueness", "uniquePlayerStands", "mobsAvoidPlayerStands", "excludeDiscStands", "discRecords",
-					"multiplayerMode", "standIdentity",
-					"offlinePlayersHold", "offlineHoldExpiryDays", "reservationsCountAsHeld", "mobRuleScope",
+			section("uniqueness", "uniquePlayerStands", "mobsAvoidPlayerStands", "excludeDiscStands", "arrowsSkipAppearedStands",
+					"discRecords", "appearedStands", "standIdentity",
+					"offlinePlayersHold", "offlineHoldExpiryDays",
 					"fixedStandMobsWhenBlocked", "revealHolderToPlayers", "operatorOverride", "refundArrowLevelsOnRefusal"),
 			section("time_stop", "timeStopRangeChunks", "timeStopChargeSeconds", "timeStopWindupPush", "timeStopDamageMultiplier",
 					"ownerMovementMode", "ownerVehicleMode", "frozenEntityContact",
@@ -177,15 +180,18 @@ public final class ConfigWidgetRules {
 			section("spin"),
 			section("sbr_world"));
 
+	private static final Set<String> LISTS_OF_IDS = Set.of("bannedStands", "playerArrowPoolBlacklist");
 	// One value per difficulty, in the order the game reads them: VampirismUtil.difficultyValue.
 	private static final Set<String> BY_DIFFICULTY = Set.of("maxBloodMultiplier", "bloodDrainMultiplier", "bloodTickDown", "bloodHealCost");
 	private static final List<String> DIFFICULTY_LABELS = List.of("options.difficulty.peaceful", "options.difficulty.easy",
 			"options.difficulty.normal", "options.difficulty.hard");
 
-	// the fade works with one choice of the row above it (ENABLED_BY_CHOICE): StandDisplaySettingsScreen.updateControls. These
+	// the fade and the aura's own colour work with one choice of the row above them (ENABLED_BY_CHOICE):
+	// StandDisplaySettingsScreen.updateControls, StandAuraColors.own. These
 	// body size rows do nothing with the switch above them off: EntityBodyScaleApplier, StandUserSize.power. Nor do the hit feel
 	// strengths (HitFeel.Options), nor how rare a structure or Coco Jumbo is with its generation or his spawning off.
 	private static final Map<String, String> ENABLED_BY = Map.ofEntries(Map.entry("standFadeInView", "standInView"),
+			Map.entry("standAura.customColor", "standAura.colorSource"),
 			Map.entry("hitStopStrength", "hitStop"), Map.entry("cameraShakeStrength", "cameraShake"),
 			Map.entry(BODY_SCALE + "enlargementSymmetricDamageTaken", BODY_SCALE + "scaleIncomingDamage"),
 			Map.entry(BODY_SCALE + "incomingDamageMaxMultiplier", BODY_SCALE + "scaleIncomingDamage"),
@@ -210,7 +216,8 @@ public final class ConfigWidgetRules {
 			Map.entry("rotp_sbr_extras/camps.abandonedVillagerCampWeight", "rotp_sbr_extras/camps.campSpawn"),
 			Map.entry("rotp_sbr_extras/camps.abandonedBanditCampWeight", "rotp_sbr_extras/camps.campSpawn"));
 
-	private static final Map<String, String> ENABLED_BY_CHOICE = Map.of("standFadeInView", StandInView.TRANSLUCENT.name());
+	private static final Map<String, String> ENABLED_BY_CHOICE = Map.of("standFadeInView", StandInView.TRANSLUCENT.name(),
+			"standAura.customColor", StandAuraSettings.ColorSource.CUSTOM.name());
 
 	// the official screen's icons before a few rows' names, for both looks: a client row's by its key, a server row's by its
 	// leaf, as the sections place it
@@ -602,7 +609,8 @@ public final class ConfigWidgetRules {
 	public record Drawer(List<ConfigEntry> main, List<ConfigEntry> advanced) {}
 
 	/** The sections with a drawer, by the leaves of the rows they show at once. */
-	private static final Map<String, Set<String>> MAIN_ROWS = Map.of("stand_aura", Set.of("enabled", "mode"),
+	private static final Map<String, Set<String>> MAIN_ROWS = Map.of(STAND_AURA_SECTION,
+			Set.of("enabled", "mode", "style", "target", "colorSource", "customColor", "flowSpeed", "reactToMovement"),
 			"body_scale", Set.of("enableBodyScale", "scaleBodyBaseAttributes", "scaleIncomingDamage", "enlargementSymmetricDamageTaken",
 					"scaleNonStandPowers", "scaleNonStandSkillDamage", "speciesScalesStandSize", "speciesScalesStandStats"));
 
@@ -1000,6 +1008,9 @@ public final class ConfigWidgetRules {
 		return switch (entry.key()) {
 			case "broadcasted.standSide" -> "jojo_ripples.config.client.option.stand_" + lower;
 			case "standAura.mode" -> "jojo_ripples.stand_display.aura_mode." + lower;
+			case "standAura.style" -> "jojo_ripples.stand_display.aura_style." + lower;
+			case "standAura.target" -> "jojo_ripples.stand_display.aura_target." + lower;
+			case "standAura.colorSource" -> "jojo_ripples.stand_display.aura_color_source." + lower;
 			case "standInView" -> "jojo_ripples.stand_display.stand_in_view." + lower;
 			default -> OPTION_TEXT + leaf(entry.key()) + "." + lower;
 		};
@@ -1010,7 +1021,7 @@ public final class ConfigWidgetRules {
 	}
 
 	public static boolean listItemsAreIds(ConfigEntry entry) {
-		return !isAddon(entry) && "bannedStands".equals(leaf(entry.key()));
+		return !isAddon(entry) && LISTS_OF_IDS.contains(leaf(entry.key()));
 	}
 
 	public static @Nullable String listRowLabel(ConfigEntry entry, int index) {

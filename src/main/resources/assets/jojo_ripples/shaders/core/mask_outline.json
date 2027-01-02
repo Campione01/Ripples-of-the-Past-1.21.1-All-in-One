@@ -1,0 +1,15 @@
+{
+  "vertex": "jojo_ripples:mask_outline",
+  "fragment": "jojo_ripples:mask_outline",
+  "samplers": [
+    { "name": "uMaskTex" },
+    { "name": "uNearestTex" }
+  ],
+  "uniforms": [
+    { "name": "uMaskSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+    { "name": "uFieldSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+    { "name": "uPart", "type": "float", "count": 4, "values": [ 0.0, 0.0, 1.0, 1.0 ] },
+    { "name": "uJump", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uTrail", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] }
+  ]
+}

@@ -113,6 +113,12 @@ public abstract class HudElement implements GuiEventListener {
 	}
 	
 	public abstract boolean shouldRender();
+
+	/**
+	 * Draws the element at its default coordinates. {@link #shouldRender} was asked when the HUD's frame began, and client
+	 * ticks can have passed since: a mod like gnetum draws the HUD spread over several frames. What a tick can take away (the
+	 * Stand, its user, the power) is taken here anew, once, and nothing is drawn when it is gone.
+	 */
 	public abstract void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker);
 
 	@Nullable private Placement drawing;

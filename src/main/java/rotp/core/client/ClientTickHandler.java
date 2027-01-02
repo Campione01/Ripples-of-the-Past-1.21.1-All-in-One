@@ -9,12 +9,15 @@ import rotp.core.client.sound.resolvebgm.ResolveBgmSound;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.api.client.render.AddonPostEffect;
 import rotp.core.api.client.render.EntityMaskPostEffect;
+import rotp.core.api.client.render.OpaqueScene;
 import rotp.core.api.control.ClientFlightTransit;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.utils.FadeOut;
+import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.custom_effect.ClientCustomEffectSyncQueue;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.mechanics.standarrow.client.ClientArrowStandCount;
 import rotp.core.modcompat.ModInteractionUtil;
 import rotp.core.network.s2c.TrSetStandEntityPacket;
 import rotp.core.powersystem.PowerClass;
@@ -129,10 +132,14 @@ public class ClientTickHandler {
 		frozenRainLevel = -1f;
 		frozenThunderLevel = -1f;
 		ClientGlobals.reset();
+		OpaqueScene.beginFrame();
 		ClientTickables.tickables.clear();
 		ClientFlightTransit.reset();
 		ClientProxy.clientTrackedItems.forgetAll();
 		PowerHud.resetHamonOutOfBreath();
+		ClientArrowStandCount.forget();
+		TrSetStandEntityPacket.Handler.forgetPendingLinks();
+		PlayerClientBroadcastedSettings.forgetRemoteSettings();
 	}
 
 	private static void disconnectEntityActionSync(
@@ -261,10 +268,10 @@ public class ClientTickHandler {
 		}
 
 		float tickDelta = mc.getTimer().getGameTimeDeltaTicks();
-		float renderTicks = ClientUtil.getTime(false);
+		boolean paused = mc.isPaused();
 		for (Entity entity : mc.level.entitiesForRendering()) {
-			if (entity instanceof StandEntity stand && stand.clientStuff != null) {
-				stand.clientStuff.barrageHitSounds.playSound(stand, renderTicks);
+			if (!paused && entity instanceof StandEntity stand && stand.clientStuff != null) {
+				stand.clientStuff.barrageHitSounds.playSound(stand, stand.tickCount + ClientUtil.partialTick(stand));
 			}
 			if (entity instanceof LivingEntity living) {
 				StandPower standPower = entity == mc.player ? ClientPowerCache.getPower(PowerClass.STAND) : StandPower.get(living);

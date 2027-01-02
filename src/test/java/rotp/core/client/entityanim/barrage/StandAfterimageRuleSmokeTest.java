@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -12,6 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
+import org.joml.Matrix3f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -24,19 +27,28 @@ import com.google.gson.JsonParser;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
+import rotp.core.client.entityanim.ArmsOnlyTrunk;
+import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.client.entityanim.gecko.ParseGeckoAnims;
 import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
 import rotp.core.client.entityanim.molang.KeyframesMolangEngine;
+import rotp.core.client.entityanim.pose.AnimFramePose;
 import rotp.core.client.entityrender.NamedModelParts;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
+import rotp.core.client.entityrender.stand.ArmsGlide;
+import rotp.core.client.entityrender.stand.ArmsModePlace;
+import rotp.core.client.entityrender.stand.GuardInView;
 import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.BarrageAfterimageStyle;
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.model.geom.ModelPart;
@@ -47,6 +59,7 @@ import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.loading.LoadingModList;
 
 /**
@@ -135,6 +148,11 @@ public final class StandAfterimageRuleSmokeTest {
 		verifyWiring();
 		verifyClassicStyleKeepsTheClipsArm();
 		verifySkinTable(args.length > 0 ? Path.of(args[0]) : null);
+		verifyArmsModePlace(args.length > 0 ? Path.of(args[0]) : null);
+		verifyArmsModeGuard(args.length > 0 ? Path.of(args[0]) : null);
+		verifyTheBlowStays();
+		verifyTheBlowsFollowTheLook(args.length > 0 ? Path.of(args[0]) : null);
+		verifyTheBarrageStays(args.length > 0 ? Path.of(args[0]) : null);
 		System.out.println("Stand afterimage rule checks passed; the picture itself is for the in-game pass");
 	}
 
@@ -512,6 +530,549 @@ public final class StandAfterimageRuleSmokeTest {
 		@Override public AfterimageArm afterimageArm(HumanoidArm side) {
 			return AfterimageArm.of(root, armOf(root, side), null);
 		}
+	}
+
+	// ---- the arms' mode: out of the user's shoulders, whatever Stand and whatever its clip does with the trunk
+
+	private static final float USERS_EYE = 1.62F;
+	private static final Vec3 ARMS_ALONE = new Vec3(0, 0, StandOffsetFromUser.ARMS_FORWARD_BLOCKS);
+	/** The camera's near plane cuts open what is nearer than its corners: 0.05 straight ahead, 0.083 there at FOV 70 on a 16:10 screen. */
+	private static final float CLEAR_OF_THE_EYE = 0.1F;
+
+	private static void verifyArmsModePlace(Path addons) throws IOException {
+		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
+				.getAsJsonObject("animations");
+		List<String> errors = new ArrayList<>();
+		for (Row row : SKINS) {
+			if (row.module == null || addons != null && Files.isDirectory(addons.resolve(row.module))) {
+				RigAndClip rig = load(row, addons, generic);
+				verifyArmsModePlace(row.skin + " " + row.clip, rig.root, rig.clip, sizeOf(row, addons), errors);
+			}
+		}
+		for (String clip : new String[] { "punch", "punch2", "armsOnly_punch", "armsOnly_punch2", "heavy_punch", "block" }) {
+			for (String stand : new String[] { "star_platinum", "the_world", "gold_experience" }) {
+				Row row = new Row(null, CORE_NS + ":" + stand, CORE_NS + ":" + stand, clip, null);
+				RigAndClip rig = load(row, null, generic);
+				verifyArmsModePlace(stand + " " + clip, rig.root, rig.clip, sizeOf(row, null), errors);
+			}
+		}
+		check(errors.isEmpty(), "Arms out of place: " + errors.size() + "\n" + String.join("\n", errors));
+
+		// without the place a drawn-back heavy blow sits in the camera
+		Row heavy = new Row(null, CORE_NS + ":star_platinum", CORE_NS + ":star_platinum", "heavy_punch", null);
+		RigAndClip rig = load(heavy, null, generic);
+		float nearest = Float.MAX_VALUE;
+		for (HumanoidArm side : HumanoidArm.values()) {
+			AfterimageArm arm = AfterimageArm.of(rig.root, armOf(rig.root, side), null);
+			for (float t = 0; t <= rig.clip.lengthInSeconds; t += 0.05F) {
+				arm.pose(rig.clip, AnimMolangVariables.set(0, 0, 0), t);
+				nearest = Math.min(nearest, nearestToTheEye(arm, sizeOf(heavy, null)));
+			}
+		}
+		check(nearest < CLEAR_OF_THE_EYE, "Star Platinum's heavy blow already keeps off the eye in its body's place: " + nearest);
+	}
+
+	/** Across and in height, as StandSkin reads it from the skin's file. */
+	private static float[] sizeOf(Row row, Path addons) throws IOException {
+		Path assets = row.module == null ? CORE_ASSETS : addons.resolve(row.module).resolve("src/main/resources/assets");
+		String[] skin = row.skin.split(":");
+		Path file = assets.resolve(skin[0]).resolve("stand_skins").resolve(skin[1]).resolve("skin.json");
+		JsonObject json = Files.isRegularFile(file) ? readJson(file) : new JsonObject();
+		float own = ownModelScale(row, addons);
+		if (!json.has("scale")) {
+			return new float[] { own, own };
+		}
+		boolean list = json.get("scale").isJsonArray();
+		float width = (list ? json.getAsJsonArray("scale").get(0) : json.getAsJsonObject("scale").get("width")).getAsFloat();
+		float height = (list ? json.getAsJsonArray("scale").get(1) : json.getAsJsonObject("scale").get("height")).getAsFloat();
+		return new float[] {
+				own * ClientUtil.PLAYER_RENDER_SCALE * width / ClientUtil.DEFAULT_STAND_WIDTH,
+				own * ClientUtil.PLAYER_RENDER_SCALE * height / ClientUtil.DEFAULT_STAND_HEIGHT };
+	}
+
+	/** StandEntityRenderer#ownModelScale of the add-on's renderer, read in its source: its class is not here. */
+	private static float ownModelScale(Row row, Path addons) throws IOException {
+		if (!"rotp-grateful-dead".equals(row.module)) {
+			return 1;
+		}
+		String renderer = Files.readString(addons.resolve(row.module)
+				.resolve("src/main/java/rotp/addons/gratefuldead/client/GratefulDeadRenderer.java"));
+		String constant = "LEGACY_MODEL_SCALE = ";
+		int at = renderer.indexOf(constant) + constant.length();
+		return Float.parseFloat(renderer.substring(at, renderer.indexOf("F;", at)));
+	}
+
+	/** The arm itself as the game draws it (PreFrameEntityAnimCalc: of the trunk's keys only the turn), or an afterimage of it. */
+	private static void poseAsDrawn(ModelPart root, AfterimageArm arm, RotpAnimDefinition clip, AnimMolangVariables look, float seconds,
+			ArmsModePlace place, boolean afterimage) {
+		arm.setPlace(place);
+		if (afterimage) {
+			arm.pose(clip, look, seconds);
+			return;
+		}
+		root.getAllParts().forEach(ModelPart::resetPose);
+		AnimFramePose pose = clip.calcAnimPose(look, null, seconds, 1);
+		pose.pose.forEach((bone, frame) -> {
+			if (ArmsOnlyTrunk.BONES.contains(bone)) ArmsOnlyTrunk.keepOnlyTheTurn(frame.positionOffset, frame.rotationOffset);
+			ModelPart part = find(root, bone);
+			if (part != null) frame.apply(part);
+		});
+		arm.moveToPlace();
+	}
+
+	private static void verifyArmsModePlace(String what, ModelPart root, RotpAnimDefinition clip, float[] size, List<String> errors) {
+		verifyArmsModePlace(what, root, clip, size, errors, false);
+		verifyArmsModePlace(what + " afterimage", root, clip, size, errors, true);
+	}
+
+	private static void verifyArmsModePlace(String what, ModelPart root, RotpAnimDefinition clip, float[] size, List<String> errors,
+			boolean afterimage) {
+		for (HumanoidArm side : HumanoidArm.values()) {
+			ModelPart part = armOf(root, side);
+			if (part == null) continue;
+			AfterimageArm arm = AfterimageArm.of(root, part, null);
+			for (float pitch : new float[] { 0, -50, 50 }) {
+				ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, false, true, false, false);
+				for (float t = 0; t <= clip.lengthInSeconds; t += Math.max(0.05F, clip.lengthInSeconds / 20)) {
+					AnimMolangVariables look = AnimMolangVariables.set(pitch, 0, 0);
+					poseAsDrawn(root, arm, clip, look, t, null, afterimage);
+					Vector3f before = direction(arm);
+					poseAsDrawn(root, arm, clip, look, t, place, afterimage);
+					PoseStack pose = new PoseStack();
+					arm.enter(pose).translateAndRotate(pose);
+					Vector3f joint = pose.last().pose().transformPosition(new Vector3f());
+					float out = (side == HumanoidArm.LEFT ? joint.x : -joint.x) * size[0];
+					float height = (1.501F - joint.y) * size[1];
+					String at = what + " " + side + " t " + t + " pitch " + pitch;
+					if (out < ArmsModePlace.USER_SHOULDER_OUT - EPS || height < ArmsModePlace.USER_SHOULDER_HEIGHT - EPS
+							|| height > ArmsModePlace.USER_SHOULDER_TOP + EPS || Math.abs(joint.z) > EPS) {
+						errors.add(at + ": joint " + out + " out, " + height + " high, " + joint.z + " behind");
+						return;
+					}
+					// towards the crosshair: the clip's own direction, turned by no more than the shoulder lies beside the look
+					float turned = (float) Math.toDegrees(before.angle(direction(arm)));
+					if (turned > 12) {
+						errors.add(at + ": turned by " + turned + " degrees");
+						return;
+					}
+					float near = pitch == 0 ? nearestToTheEye(arm, size) : Float.MAX_VALUE;
+					if (near < CLEAR_OF_THE_EYE) {
+						errors.add(at + ": " + near + " blocks from the eye");
+						return;
+					}
+				}
+			}
+		}
+	}
+
+	/** R778 #873: in first person every guard of the arms' mode is seen and leaves the crosshair free. */
+	private static void verifyArmsModeGuard(Path addons) throws IOException {
+		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
+				.getAsJsonObject("animations");
+		List<String> errors = new ArrayList<>();
+		int brought = 0;
+		List<Row> rows = new ArrayList<>(List.of(SKINS));
+		rows.add(row(null, "jojo_ripples:magicians_red", "jojo_ripples:magicians_red", null));
+		rows.add(row(null, "jojo_ripples:hierophant_green", "jojo_ripples:hierophant_green", null));
+		rows.add(row("rotp-echoes", "rotp_echoes:echoes_act1", "rotp_echoes:echoes_act1", null));
+		rows.add(row("rotp-echoes", "rotp_echoes:echoes_act2", "rotp_echoes:echoes_act2", null));
+		rows.add(row("rotp-the-fool", "rotp_the_fool:the_fool", "rotp_the_fool:the_fool", null));
+		for (Row row : rows) {
+			if (row.module != null && (addons == null || !Files.isDirectory(addons.resolve(row.module)))) continue;
+			Path assets = row.module == null ? CORE_ASSETS : addons.resolve(row.module).resolve("src/main/resources/assets");
+			String[] skin = row.skin.split(":");
+			String[] stand = row.stand.split(":");
+			Path anim = assets.resolve(skin[0]).resolve("stand_skins").resolve(skin[1]).resolve("assets").resolve(stand[0])
+					.resolve("animations").resolve(stand[1] + ".animation.json");
+			if (!Files.isDirectory(anim.getParent().getParent())) continue;
+			JsonObject clips = Files.isRegularFile(anim) ? readJson(anim).getAsJsonObject("animations") : new JsonObject();
+			String name = clips.has("armsOnly_block") ? "armsOnly_block" : clips.has("block") ? "block" : "guard";
+			RotpAnimDefinition guard = ParseGeckoAnims.parseAnim(clips.has(name) ? clips.getAsJsonObject(name) : generic.getAsJsonObject("block"));
+			ModelPart root = load(new Row(row.module, row.skin, row.stand, null, null), addons, generic).root;
+			float[] size = sizeOf(row, addons);
+			LivingAnimState held = new LivingAnimState();
+			held.reset();
+			held.actionPhase = ActionPhase.PERFORM;
+			held.phaseTime = held.time = 40;
+			held.phaseCompletion = 1;
+			float seconds = guard.getAnimTime(held);
+			for (float pitch : new float[] { 0, -40, 20, 40, 60 }) {
+				ArmsModePlace place = guardsPlace(row, guard, size, pitch);
+				List<AfterimageArm> arms = guardingArms(root, guard, seconds, place);
+				if (arms.isEmpty()) continue;
+				List<GuardInView.Arm> drawn = GuardInView.turnedWithTheLook(place, arms);
+				boolean onCrosshair = GuardInView.onCrosshair(place, drawn);
+				List<GuardInView.Move> moves = GuardInView.of(place, drawn);
+				for (int i = 0; i < moves.size(); i++) arms.get(i).bringIntoView(moves.get(i), 1);
+				List<GuardInView.Arm> seen = arms.stream().map(AfterimageArm::drawn).toList();
+				float highest = Float.NEGATIVE_INFINITY;
+				for (GuardInView.Arm arm : seen) {
+					// of a guard that stays low the hands are looked for
+					for (Vector3f[] box : place.staysLow() ? arm.boxes() : arm.forearm() != null ? List.<Vector3f[]>of(arm.forearm()) : List.<Vector3f[]>of()) {
+						highest = Math.max(highest, highestInView(place, box, GuardInView.SIDE));
+					}
+				}
+				Above above = Above.of(place, seen);
+				String line = row.skin + " " + name + " pitch " + pitch + ": " + (moves.isEmpty() ? "as it is" : (onCrosshair ? "down " : "to its spot ")
+						+ moves) + ", forearms at " + highest + ", clip at " + seconds + ", " + above;
+				System.out.println("GUARD " + line);
+				if (place.staysLow() && above.share > 0) errors.add("over the crosshair's height, " + line);
+				if (pitch > 0 && !moves.isEmpty() && !onCrosshair && above.inTheMiddle > 0) errors.add("turned right before the eye, " + line);
+				if (pitch == 0 && !moves.isEmpty() && !onCrosshair) brought++;
+				if (GuardInView.onCrosshair(place, seen)) errors.add("on the crosshair, " + line);
+				// a hundredth for the points between those looked at
+				if (highest < GuardInView.SEEN - 0.01F) errors.add("out of the view, " + line);
+			}
+			verifyTheGuardGlides(row, root, guard, seconds, size, errors);
+			verifyTheGuardStaysInOnePlace(row, root, guard, seconds, size, errors);
+		}
+		check(errors.isEmpty(), "Guards: " + errors.size() + "\n" + String.join("\n", errors));
+		// the guards that lie out of it are all add-ons'
+		boolean tree = addons != null && Files.isDirectory(addons);
+		check(!tree || brought >= 3, "Setup: no guard had to be brought into the view");
+	}
+
+	private static ArmsModePlace guardsPlace(Row row, RotpAnimDefinition guard, float[] size, float pitch) {
+		boolean followsLook = guard.armFollowsLook(HumanoidArm.LEFT) || guard.armFollowsLook(HumanoidArm.RIGHT);
+		return new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, true, true, "rotp-grateful-dead".equals(row.module), !followsLook);
+	}
+
+	/** Both arms, or those the rig has, as the clip has them, at their place. */
+	private static List<AfterimageArm> guardingArms(ModelPart root, RotpAnimDefinition guard, float seconds, ArmsModePlace place) {
+		List<AfterimageArm> arms = new ArrayList<>();
+		for (HumanoidArm side : HumanoidArm.values()) {
+			ModelPart part = armOf(root, side);
+			if (part != null) arms.add(AfterimageArm.of(root, part, null));
+		}
+		if (arms.isEmpty()) return arms;
+		poseAsDrawn(root, arms.get(0), guard, AnimMolangVariables.set(place.lookXRot(), 0, 0), seconds, place, false);
+		for (AfterimageArm other : arms.subList(1, arms.size())) {
+			other.setPlace(place);
+			other.moveToPlace();
+		}
+		return arms;
+	}
+
+	/** Of the view's middle third, what may be an arm's from one degree of the look to the next and was not before, or no longer is. */
+	private static final float MOST_A_DEGREE = 0.03F;
+
+	/**
+	 * R778 #959: from steeply up to steeply down, degree by degree, no arm stands at once in the middle of the view where there
+	 * was none. A clip of the original's that turns its arms after the look in its own way may have one such change, never back.
+	 */
+	private static void verifyTheGuardStaysInOnePlace(Row row, ModelPart root, RotpAnimDefinition guard, float seconds, float[] size, List<String> errors) {
+		boolean[][] before = null;
+		StringBuilder steps = new StringBuilder();
+		int changes = 0;
+		boolean ownWay = false;
+		for (int pitch = -80; pitch <= 80; pitch++) {
+			ArmsModePlace place = guardsPlace(row, guard, size, pitch);
+			ownWay = !place.needsLook();
+			List<AfterimageArm> arms = guardingArms(root, guard, seconds, place);
+			if (arms.isEmpty()) return;
+			List<GuardInView.Arm> drawn = GuardInView.turnedWithTheLook(place, arms);
+			boolean onCrosshair = GuardInView.onCrosshair(place, drawn);
+			List<GuardInView.Move> moves = GuardInView.of(place, drawn);
+			for (int i = 0; i < moves.size(); i++) arms.get(i).bringIntoView(moves.get(i), 1);
+			boolean[][] now = Above.hit(place, arms.stream().map(AfterimageArm::drawn).toList(), GuardInView.SIDE * 16 / 9 / 3, -GuardInView.SIDE);
+			if (before != null) {
+				boolean[][] added = new boolean[now.length][now[0].length];
+				boolean[][] gone = new boolean[now.length][now[0].length];
+				for (int x = 0; x < now.length; x++) {
+					for (int y = 0; y < now[x].length; y++) {
+						added[x][y] = now[x][y] && !before[x][y];
+						gone[x][y] = !now[x][y] && before[x][y];
+					}
+				}
+				steps.append(' ').append(pitch).append(moves.isEmpty() ? "=" : onCrosshair ? "v" : "^").append(Math.round(Above.share(now) * 100))
+						.append('+').append(Math.round(Above.share(added) * 100)).append('-').append(Math.round(Above.share(gone) * 100));
+				if (Math.max(Above.share(added), Above.share(gone)) > MOST_A_DEGREE) changes++;
+			}
+			before = now;
+		}
+		System.out.println("MIDDLE " + row.skin + steps);
+		if (changes > (ownWay ? 1 : 0)) errors.add(row.skin + " changes its place " + changes + " times while the look goes down:" + steps);
+	}
+
+	/** While its user's look turns by 160 degrees a second, 80 frames a second, no arm jumps, and it rests where it is wanted. */
+	private static void verifyTheGuardGlides(Row row, ModelPart root, RotpAnimDefinition guard, float seconds, float[] size, List<String> errors) {
+		float ticksPerFrame = 0.25F;
+		for (int turning : new int[] { -2, 2 }) {
+			ArmsGlide glide = new ArmsGlide();
+			List<GuardInView.Move> wanted = List.of();
+			List<GuardInView.Move> shown = List.of();
+			float wantedStep = 0;
+			float shownStep = 0;
+			int frame = 0;
+			for (; frame <= 40; frame++) {
+				float pitch = frame * turning;
+				ArmsModePlace place = guardsPlace(row, guard, size, pitch);
+				List<AfterimageArm> arms = guardingArms(root, guard, seconds, place);
+				if (arms.isEmpty()) return;
+				List<GuardInView.Move> next = GuardInView.of(place, GuardInView.turnedWithTheLook(place, arms));
+				List<GuardInView.Move> now = glide.follow(frame * ticksPerFrame, next, arms.size());
+				check(now.equals(glide.follow(frame * ticksPerFrame, next, arms.size())), row.skin
+						+ ": a frame's second pass has its arms elsewhere");
+				if (frame == 0) {
+					check(now == next, row.skin + ": a guard glides to its first place");
+				}
+				else {
+					wantedStep = Math.max(wantedStep, step(wanted, next));
+					shownStep = Math.max(shownStep, step(shown, now));
+				}
+				wanted = next;
+				shown = now;
+			}
+			int count = Math.max(wanted.size(), shown.size());
+			float rests = (frame - 1) * ticksPerFrame + ArmsGlide.GLIDE_TICKS;
+			for (float ticks = (frame - 1) * ticksPerFrame + 1; ticks < rests; ticks++) {
+				glide.follow(ticks, wanted, count);
+			}
+			if (count > 0 && glide.follow(rests, wanted, count) != wanted) {
+				errors.add(row.skin + " does not rest where it is wanted");
+			}
+			String line = row.skin + " turning " + turning + ": " + wantedStep + " degrees in a frame, with the glide " + shownStep;
+			System.out.println("GLIDE " + line);
+			if (shownStep > MOST_DEGREES_A_FRAME) errors.add("jumps, " + line);
+		}
+	}
+
+	private static final float MOST_DEGREES_A_FRAME = 15;
+
+	/** The largest turn of an arm between two frames, in degrees. */
+	private static float step(List<GuardInView.Move> before, List<GuardInView.Move> after) {
+		float step = 0;
+		for (int i = 0; i < Math.max(before.size(), after.size()); i++) {
+			Quaternionf from = before.isEmpty() ? new Quaternionf() : before.get(i).turn();
+			Quaternionf to = after.isEmpty() ? new Quaternionf() : after.get(i).turn();
+			step = Math.max(step, (float) Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(from.dot(to))))));
+		}
+		return step;
+	}
+
+	/**
+	 * What of the arms shows above the crosshair's height, in a view of 16 by 10, looked at along rays from the eye.
+	 *
+	 * @param share of the view's upper half
+	 * @param inTheMiddle how high they reach there within its middle third, 1 its upper edge
+	 */
+	private record Above(float share, float inTheMiddle) {
+		private static final int ACROSS = 96;
+		private static final int UP = 30;
+
+		static Above of(ArmsModePlace place, List<GuardInView.Arm> arms) {
+			int highest = 0;
+			boolean[][] hit = hit(place, arms, GuardInView.SIDE * 1.6F, 0);
+			for (int x = ACROSS / 3; x < ACROSS * 2 / 3; x++) {
+				for (int y = 0; y < UP; y++) if (hit[x][y]) highest = Math.max(highest, y + 1);
+			}
+			return new Above(share(hit), (float) highest / UP);
+		}
+
+		static float share(boolean[][] hit) {
+			int covered = 0;
+			for (boolean[] column : hit) for (boolean at : column) if (at) covered++;
+			return (float) covered / (ACROSS * UP);
+		}
+
+		/** Which rays meet the arms, across the view as far as given to each side and from that height to the upper edge. */
+		static boolean[][] hit(ArmsModePlace place, List<GuardInView.Arm> arms, float beside, float bottom) {
+			boolean[][] hit = new boolean[ACROSS][UP];
+			for (GuardInView.Arm arm : arms) {
+				for (Vector3f[] corners : arm.boxes()) {
+					Vector3f[] box = Arrays.stream(corners).map(corner -> place.inView(corner, new Vector3f())).toArray(Vector3f[]::new);
+					// from the view into the box, whose corners are 0 and 1 there
+					Matrix3f in = new Matrix3f(new Vector3f(box[1]).sub(box[0]), new Vector3f(box[2]).sub(box[0]), new Vector3f(box[4]).sub(box[0]));
+					if (Math.abs(in.determinant()) < 1e-9F) continue;
+					in.invert();
+					Vector3f eye = in.transform(new Vector3f(box[0]).negate());
+					for (int x = 0; x < ACROSS; x++) {
+						for (int y = 0; y < UP; y++) {
+							Vector3f ray = in.transform(new Vector3f(((x + 0.5F) / ACROSS * 2 - 1) * beside,
+									bottom + (y + 0.5F) / UP * (GuardInView.SIDE - bottom), 1));
+							float from = 0.05F;
+							float to = 100;
+							for (int axis = 0; axis < 3; axis++) {
+								float one = -eye.get(axis) / ray.get(axis);
+								float other = (1 - eye.get(axis)) / ray.get(axis);
+								from = Math.max(from, Math.min(one, other));
+								to = Math.min(to, Math.max(one, other));
+							}
+							if (from < to) hit[x][y] = true;
+						}
+					}
+				}
+			}
+			return hit;
+		}
+	}
+
+	private static final Set<String> BLOWS = Set.of("punch", "punch2", "punch3", "punch4", "punch_right", "punch_left", "attack1", "attack2",
+			"light_attack", "heavy_punch", "heavy_charged", "finisher");
+
+	/** Main, R778, seventh start: the arm that strikes is seen however its user looks, as it is when they look level. */
+	private static void verifyTheBlowsFollowTheLook(Path addons) throws IOException {
+		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
+				.getAsJsonObject("animations");
+		List<String> errors = new ArrayList<>();
+		List<Row> rows = new ArrayList<>(List.of(SKINS));
+		rows.add(row(null, "jojo_ripples:magicians_red", "jojo_ripples:magicians_red", null));
+		rows.add(row("rotp-echoes", "rotp_echoes:echoes_act1", "rotp_echoes:echoes_act1", null));
+		rows.add(row("rotp-echoes", "rotp_echoes:echoes_act2", "rotp_echoes:echoes_act2", null));
+		rows.add(row("rotp-the-fool", "rotp_the_fool:the_fool", "rotp_the_fool:the_fool", null));
+		for (Row row : rows) {
+			if (row.module != null && (addons == null || !Files.isDirectory(addons.resolve(row.module)))) continue;
+			Path assets = row.module == null ? CORE_ASSETS : addons.resolve(row.module).resolve("src/main/resources/assets");
+			String[] skin = row.skin.split(":");
+			String[] stand = row.stand.split(":");
+			Path anim = assets.resolve(skin[0]).resolve("stand_skins").resolve(skin[1]).resolve("assets").resolve(stand[0])
+					.resolve("animations").resolve(stand[1] + ".animation.json");
+			if (!Files.isRegularFile(anim)) continue;
+			for (String name : readJson(anim).getAsJsonObject("animations").keySet()) {
+				if (!BLOWS.contains(name.replace("armsOnly_", ""))) continue;
+				RigAndClip rig = load(new Row(row.module, row.skin, row.stand, name, null), addons, generic);
+				HumanoidArm striking = rig.clip.strikingArm();
+				if (striking == null || armOf(rig.root, striking) == null) continue;
+				float seconds = Float.isNaN(rig.clip.blowSeconds()) ? 0 : rig.clip.blowSeconds();
+				float[] size = sizeOf(row, addons);
+				boolean needsLook = !rig.clip.armFollowsLook(striking);
+				StringBuilder shares = new StringBuilder();
+				int brought = 0;
+				float level = 0;
+				for (float pitch : new float[] { 0, -20, -40, -50, -60, -80, 20, 40, 50, 60, 80 }) {
+					AfterimageArm arm = AfterimageArm.of(rig.root, armOf(rig.root, striking), null);
+					float[] share = new float[2];
+					for (int now = 0; now < 2; now++) {
+						ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, false, true, false,
+								now == 1 && needsLook);
+						poseAsDrawn(rig.root, arm, rig.clip, AnimMolangVariables.set(pitch, 0, 0), seconds, place, false);
+						if (now == 1) {
+							for (GuardInView.Move move : GuardInView.ofBlow(place, List.of(arm.drawn()))) {
+								arm.bringIntoView(move, 1);
+								brought++;
+							}
+						}
+						share[now] = Above.share(Above.hit(place, List.of(arm.drawn()), GuardInView.SIDE, -GuardInView.SIDE));
+					}
+					shares.append(String.format(java.util.Locale.ROOT, " %.0f:%.1f/%.1f", pitch, share[0] * 100, share[1] * 100));
+					if (pitch == 0) level = share[1];
+					String at = row.skin + " " + name + " pitch " + pitch + ": " + share[0] + ", now " + share[1];
+					if (pitch == 0 && share[0] > 0.01F && share[1] != share[0]) errors.add("moved though it is seen, " + at);
+					// heavy ones of some rigs strike short or low, and steeply up the shoulder is behind the eye
+					if (level > 0.05F && Math.abs(pitch) <= 40 && !name.contains("heavy") && !name.equals("finisher") && share[1] < 0.005F) {
+						errors.add("not seen, " + at);
+					}
+				}
+				System.out.println("LOOK " + row.skin + " " + name + (needsLook ? " turned" : " itself") + shares + " brought " + brought);
+			}
+		}
+		check(errors.isEmpty(), "Blows out of the view: " + errors.size() + "\n" + String.join("\n", errors));
+	}
+
+	/** The highest of a box's points that show no further to a side than that, as height over distance. */
+	private static float highestInView(ArmsModePlace place, Vector3f[] box, float side) {
+		float highest = Float.NEGATIVE_INFINITY;
+		int steps = 40;
+		// its surface is enough, and the highest of it lies on an edge or where the side cuts a face
+		for (int axis = 0; axis < 3; axis++) {
+			for (int end = 0; end <= 1; end++) {
+				for (int i = 0; i <= steps; i++) {
+					for (int k = 0; k <= steps; k++) {
+						float[] at = { (float) i / steps, (float) k / steps };
+						float x = axis == 0 ? end : at[0];
+						float y = axis == 1 ? end : at[axis == 0 ? 0 : 1];
+						float z = axis == 2 ? end : at[1];
+						Vector3f point = new Vector3f(box[0]).fma(x, new Vector3f(box[1]).sub(box[0])).fma(y, new Vector3f(box[2]).sub(box[0]))
+								.fma(z, new Vector3f(box[4]).sub(box[0]));
+						place.inView(point, point);
+						if (point.z > 0.05F && Math.abs(point.x) <= side * point.z) highest = Math.max(highest, point.y / point.z);
+					}
+				}
+			}
+		}
+		return highest;
+	}
+
+	/** After a barrage as well something of the arms is seen for the ticks they rest, whichever stroke it ended with. */
+	private static void verifyTheBarrageStays(Path addons) throws IOException {
+		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
+				.getAsJsonObject("animations");
+		List<String> errors = new ArrayList<>();
+		for (Row row : SKINS) {
+			if (row.module != null && (addons == null || !Files.isDirectory(addons.resolve(row.module)))) continue;
+			RigAndClip rig = load(row, addons, generic);
+			float[] size = sizeOf(row, addons);
+			ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, 0, false, true, false, false);
+			List<AfterimageArm> arms = new ArrayList<>();
+			for (HumanoidArm side : HumanoidArm.values()) {
+				ModelPart part = armOf(rig.root, side);
+				if (part != null) arms.add(AfterimageArm.of(rig.root, part, null));
+			}
+			poseAsDrawn(rig.root, arms.get(0), rig.clip, AnimMolangVariables.set(0, 0, 0), rig.clip.furthestOutSeconds(), place, false);
+			for (AfterimageArm other : arms.subList(1, arms.size())) {
+				other.setPlace(place);
+				other.moveToPlace();
+			}
+			List<GuardInView.Move> moves = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
+			for (int i = 0; i < moves.size(); i++) arms.get(i).bringIntoView(moves.get(i), 1);
+			float highest = Float.NEGATIVE_INFINITY;
+			for (AfterimageArm arm : arms) {
+				if (arm.drawn().forearm() != null) highest = Math.max(highest, highestInView(place, arm.drawn().forearm(), GuardInView.SIDE));
+			}
+			if (highest < GuardInView.SEEN - 0.01F) errors.add(row.skin + " rests from its barrage at " + highest);
+			System.out.println("BARRAGE " + row.skin + " " + (moves.isEmpty() ? "as it is" : moves) + ", forearms at " + highest);
+		}
+		check(errors.isEmpty(), "Barrages: " + errors.size() + "\n" + String.join("\n", errors));
+	}
+
+	/** Owner, R778 #802: after a blow the arm stays out for a moment, then draws back to the shoulder. */
+	private static void verifyTheBlowStays() throws IOException {
+		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
+				.getAsJsonObject("animations");
+		for (String clip : new String[] { "armsOnly_punch", "armsOnly_punch2", "punch", "heavy_punch" }) {
+			RigAndClip rig = load(new Row(null, CORE_NS + ":star_platinum", CORE_NS + ":star_platinum", clip, null), null, generic);
+			HumanoidArm striking = rig.clip.strikingArm();
+			check(striking != null && striking == (clip.endsWith("2") || clip.equals("punch") ? HumanoidArm.LEFT : HumanoidArm.RIGHT),
+					clip + " strikes with " + striking);
+			float held = rig.clip.blowSeconds();
+			AfterimageArm arm = AfterimageArm.of(rig.root, armOf(rig.root, striking), null);
+			ArmsModePlace place = new ArmsModePlace(SP_SIZE, SP_SIZE, ARMS_ALONE, USERS_EYE, 0, false, true, false, false);
+			arm.setPlace(place);
+			arm.pose(rig.clip, AnimMolangVariables.set(0, 0, 0), held);
+			float ahead = 0;
+			for (Vector3f corner : arm.drawn().forearm()) ahead = Math.max(ahead, place.inView(corner, new Vector3f()).z);
+			check(!Float.isNaN(held) && held < rig.clip.lengthInSeconds && ahead > 0.7F,
+					clip + " stays at " + held + " s, its fist " + ahead + " blocks ahead");
+		}
+	}
+
+	private static final float SP_SIZE = ClientUtil.PLAYER_RENDER_SCALE * 0.7F / ClientUtil.DEFAULT_STAND_WIDTH;
+
+	private static Vector3f direction(AfterimageArm arm) {
+		PoseStack pose = new PoseStack();
+		arm.enter(pose).translateAndRotate(pose);
+		return pose.last().pose().transformDirection(new Vector3f(0, 1, 0)).normalize();
+	}
+
+	/** In blocks, over the corners, the edges' middles and the middles of the faces drawn. */
+	private static float nearestToTheEye(AfterimageArm arm, float[] size) {
+		Recorder drawn = new Recorder();
+		PoseStack pose = new PoseStack();
+		pose.scale(size[0], size[1], size[0]);
+		arm.enter(pose).render(pose, drawn, 0, 0);
+		Vector3f eye = new Vector3f(0, 1.501F * size[1] - USERS_EYE, (float) ARMS_ALONE.z);
+		float nearest = Float.MAX_VALUE;
+		for (int face = 0; face + 3 < drawn.vertices.size(); face += 4) {
+			Vector3f middle = new Vector3f();
+			for (int corner = 0; corner < 4; corner++) {
+				Vector3f a = drawn.vertices.get(face + corner);
+				Vector3f b = drawn.vertices.get(face + (corner + 1) % 4);
+				middle.add(a.x / 4, a.y / 4, a.z / 4);
+				nearest = Math.min(nearest, Math.min(a.distance(eye), new Vector3f(a).lerp(b, 0.5F).distance(eye)));
+			}
+			nearest = Math.min(nearest, middle.distance(eye));
+		}
+		return nearest;
 	}
 
 	private static RigAndClip load(Row row, Path addons, JsonObject generic) throws IOException {

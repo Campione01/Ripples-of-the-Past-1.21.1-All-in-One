@@ -11,6 +11,8 @@ import com.mojang.authlib.GameProfile;
 import rotp.core.JojoModConfig;
 import rotp.core.api.playerpower.PlayerPowerTransitions;
 import rotp.core.api.playerpower.PlayerPowerTransitions.SlotSnapshot;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonData.HamonStat;
@@ -28,7 +30,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -110,7 +111,7 @@ public final class ReversiblePlayerPowerGameTests {
 		helper.assertTrue(SlotSnapshot.load(new CompoundTag()).isEmpty(), "A missing archive decoded as an empty slot");
 		SlotSnapshot displaced = PlayerPowerTransitions.exchangeFresh(power, null, zombie).orElseThrow();
 		helper.assertTrue(displaced.equals(empty), "The first exchange did not return the empty predecessor");
-		helper.assertTrue(power.getPowerType() == zombie && user.hasEffect(MobEffects.NIGHT_VISION)
+		helper.assertTrue(power.getPowerType() == zombie && NativeGifts.seesInTheDark(user)
 				&& user.getMaxHealth() > originalMaxHealth, "Fresh zombie passives were not installed on the mob");
 		helper.assertTrue(user.getHealth() == 7.0F && power.getCurTypeData(ModPlayerPowers.ZOMBIE).orElseThrow().getEnergy() == 0.0F,
 				"The exchange granted current health or zombie energy");
@@ -120,7 +121,7 @@ public final class ReversiblePlayerPowerGameTests {
 		SlotSnapshot removed = PlayerPowerTransitions.exchangeArchived(power, zombie.getId(), loadedEmpty).orElseThrow();
 		helper.assertTrue(zombie.getId().equals(removed.powerTypeId()) && power.getPowerType() == null,
 				"Restoring an empty slot did not return and clear the zombie data");
-		helper.assertTrue(!user.hasEffect(MobEffects.NIGHT_VISION) && !user.hasEffect(MobEffects.HEALTH_BOOST)
+		helper.assertTrue(!NativeGifts.seesInTheDark(user) && NativeGifts.level(user, NativeGift.HEALTH) == 0
 				&& power.peekTypeDataNbt(zombie.getId()).isEmpty(), "The cleared zombie left passives or attached data");
 		helper.assertTrue(user.getMaxHealth() == originalMaxHealth && user.getHealth() == originalMaxHealth,
 				"Clearing the health boost must clamp only to the new maximum");
@@ -209,7 +210,7 @@ public final class ReversiblePlayerPowerGameTests {
 
 			SlotSnapshot vampArchive = PlayerPowerTransitions.exchangeFresh(power, vampire.getId(), pillar).orElseThrow();
 			PillarmanData pillarData = power.getCurTypeData(ModPlayerPowers.PILLAR_MAN).orElseThrow();
-			helper.assertTrue(pillarData.getEnergy() == 0.0F && !user.hasEffect(MobEffects.NIGHT_VISION)
+			helper.assertTrue(pillarData.getEnergy() == 0.0F && !NativeGifts.seesInTheDark(user)
 					&& user.getAttributeValue(Attributes.ATTACK_DAMAGE) > baseAttack,
 					"Fresh Pillar Man granted energy, kept vampire night vision or skipped its stage attributes");
 			pillarData.setEnergy(user, 117.25F);
@@ -220,7 +221,7 @@ public final class ReversiblePlayerPowerGameTests {
 			VampirismData vampRestored = power.getCurTypeData(ModPlayerPowers.VAMPIRISM).orElseThrow();
 			helper.assertTrue(blood.current() == 61.25F && blood.max() == maxBlood && vampRestored.getBloodLevel() == 61.25F,
 					"Restoring vampire data replenished or restored stale blood");
-			helper.assertTrue(vampRestored.isVampireAtFullPower() && user.hasEffect(MobEffects.NIGHT_VISION)
+			helper.assertTrue(vampRestored.isVampireAtFullPower() && NativeGifts.seesInTheDark(user)
 					&& user.getAttributeValue(Attributes.ATTACK_DAMAGE) == baseAttack,
 					"Restoring vampirism lost its stage or night vision, or kept Pillar Man attributes");
 
@@ -265,10 +266,12 @@ public final class ReversiblePlayerPowerGameTests {
 		helper.assertTrue(PlayerPowerTransitions.exchangeFresh(power, hamon.getId(), hamon).isEmpty(),
 				"An exchange unexpectedly replaced the currently active type with fresh data of that type");
 
+		power.setPowerType(null);
 		power.setPowerType(zombie);
 		helper.assertTrue(PlayerPowerTransitions.exchangeFresh(power, hamon.getId(), pillar).isEmpty()
-				&& PlayerPowerTransitions.exchangeArchived(power, null, savedHamon).isEmpty()
-				&& power.getPowerType() == zombie, "A stale expectation overrode a native power change");
+				&& PlayerPowerTransitions.exchangeArchived(power, hamon.getId(), savedHamon).isEmpty()
+				&& power.getPowerType() == zombie && power.heldTypes().equals(List.of(zombie)),
+				"A stale expectation overrode a native power change");
 		helper.succeed();
 	}
 

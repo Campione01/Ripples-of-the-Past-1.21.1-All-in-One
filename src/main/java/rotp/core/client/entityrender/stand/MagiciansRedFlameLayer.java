@@ -77,7 +77,8 @@ public class MagiciansRedFlameLayer<
 				|| renderState.isInvisibleToPlayer && !renderState.visibleForSpectator) {
 			return;
 		}
-		renderFlames(poseStack, buffer.getBuffer(RenderType.outline(InventoryMenu.BLOCK_ATLAS)), renderState, -1);
+		renderFlames(poseStack, buffer.getBuffer(ModRenderTypes.standOutline(RenderType.outline(InventoryMenu.BLOCK_ATLAS),
+				InventoryMenu.BLOCK_ATLAS, renderState.bodyOutlineShare())), renderState, -1);
 	}
 
 	private void renderFlames(PoseStack poseStack, VertexConsumer vertexBuilder,

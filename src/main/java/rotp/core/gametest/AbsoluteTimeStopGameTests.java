@@ -40,6 +40,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
@@ -175,6 +176,33 @@ public final class AbsoluteTimeStopGameTests {
 			player.setDeltaMovement(0, -0.2, 0);
 			helper.assertTrue(TimeStopState.applyTimeStopFloat(player, true) && player.getDeltaMovement().y > 0,
 					"The ordinary stopper could no longer sprint-float after the absolute stop ended");
+		}
+		helper.succeed();
+	}
+
+	/** The player's own client floats by the same rule; a motion sent on top came a tick late and took their steps back. */
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void theFloatInOnesOwnStopIsNotSentToThePlayer(GameTestHelper helper) {
+		ModConfigSpec.ConfigValue<JojoModConfig.TimeStopMovementMode> mode = JojoModConfig.COMMON_SPEC.getValues()
+				.get(List.of("Stand settings", "Time Stop", "ownerMovementMode"));
+		JojoModConfig.TimeStopMovementMode before = mode.get();
+		mode.set(JojoModConfig.TimeStopMovementMode.LEGACY_SPRINT_FLOAT);
+		try (Scene scene = new Scene(helper)) {
+			Stopper owner = scene.stopper("the_world");
+			scene.install(owner, false, 100);
+			RecordingPlayer player = owner.player;
+			PlayerMovementInputData input = PlayerMovementInputData.get(player);
+			input.setValues(0, 0, true, false, true);
+			player.setOnGround(false);
+			player.setDeltaMovement(0.1, -0.2, 0);
+			player.hurtMarked = false;
+			scene.state.tickLifecycle();
+			helper.assertTrue(input.timeStopFloatActive && player.getDeltaMovement().y > 0,
+					"Setup: sprint and jump held do not lift the stopper: " + player.getDeltaMovement());
+			helper.assertTrue(!player.hurtMarked, "The server sends the floating stopper a motion");
+		}
+		finally {
+			mode.set(before);
 		}
 		helper.succeed();
 	}

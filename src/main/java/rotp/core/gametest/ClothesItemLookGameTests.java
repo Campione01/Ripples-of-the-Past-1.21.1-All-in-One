@@ -1,5 +1,7 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -10,6 +12,7 @@ import rotp.core.init.ModItemDataComponents;
 import rotp.core.init.ModItems;
 import rotp.core.mechanics.clothes.ClothesItem;
 import rotp.core.mechanics.clothes.itemdata.ClothesDataComponent;
+import rotp.core.mechanics.clothes.itemdata.ClothesPiece;
 import rotp.core.mechanics.clothes.itemdata.ClothesSet;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 
@@ -20,7 +23,9 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -76,8 +81,41 @@ public final class ClothesItemLookGameTests {
 		helper.succeed();
 	}
 
+	// Jotaro's anime and manga clothes have the same names; the set's name is what tells them apart
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void onlyAPieceNamedAsInAnotherSetNamesItsSet(GameTestHelper helper) {
+		ClothesItem item = ModItems.CLOTHES_BASE_ITEM.get();
+		Holder<ClothesSet> anime = anime(helper);
+		Holder<ClothesSet> manga = set(helper, "jotaro_p3_manga");
+		for (Holder<ClothesSet> set : List.of(anime, manga)) {
+			for (ClothesSlotType slot : ClothesSlotType.values()) {
+				List<String> tooltip = tooltip(helper, item.makeClothesPieceStack(set, slot));
+				helper.assertTrue(tooltip.stream().filter(set.value().getName().getString()::equals).count() == 1,
+						set.getKey().location() + " " + slot + " does not name its set once: " + tooltip);
+			}
+		}
+
+		ClothesPiece cap = anime.value().getPiece(ClothesSlotType.HEAD);
+		ClothesSet other = new ClothesSet(anime.value().getCharacter(), Optional.empty(), Map.of(ClothesSlotType.HEAD, new ClothesPiece(
+				cap.modelId, Optional.empty(), cap.itemModel, Component.literal("A cap of its own"), cap.equipSound, Optional.empty())), Optional.empty());
+		other.initName(ResourceKey.create(JojoRegistries.CLOTHES_SETS_REG_KEY, JojoMod.resLoc("a_set_of_its_own")));
+		List<String> tooltip = tooltip(helper, item.makeClothesPieceStack(Holder.direct(other), ClothesSlotType.HEAD));
+		helper.assertTrue(tooltip.isEmpty(), "a piece with a name of its own says more: " + tooltip);
+		helper.succeed();
+	}
+
+	private static List<String> tooltip(GameTestHelper helper, ItemStack stack) {
+		List<Component> lines = new ArrayList<>();
+		stack.getItem().appendHoverText(stack, Item.TooltipContext.of(helper.getLevel()), lines, TooltipFlag.NORMAL);
+		return lines.stream().map(Component::getString).toList();
+	}
+
 	private static Holder<ClothesSet> anime(GameTestHelper helper) {
+		return set(helper, "jotaro_p3_anime");
+	}
+
+	private static Holder<ClothesSet> set(GameTestHelper helper, String name) {
 		return helper.getLevel().registryAccess().registryOrThrow(JojoRegistries.CLOTHES_SETS_REG_KEY).getHolderOrThrow(
-				ResourceKey.create(JojoRegistries.CLOTHES_SETS_REG_KEY, JojoMod.resLoc("jotaro_p3_anime")));
+				ResourceKey.create(JojoRegistries.CLOTHES_SETS_REG_KEY, JojoMod.resLoc(name)));
 	}
 }

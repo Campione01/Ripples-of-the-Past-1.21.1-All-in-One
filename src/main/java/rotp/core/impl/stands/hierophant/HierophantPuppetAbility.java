@@ -94,7 +94,7 @@ public class HierophantPuppetAbility extends StandEntityAbility {
 		if (!(user instanceof Player)) {
 			return ConditionCheck.NEGATIVE;
 		}
-		check = StandAbilityStamina.check(context, STAMINA_COST);
+		check = StandAbilityStamina.check(this, context, STAMINA_COST, false);
 		if (!check.isPositive()) {
 			return check;
 		}
@@ -224,7 +224,7 @@ public class HierophantPuppetAbility extends StandEntityAbility {
 			return;
 		}
 		Refusal refusal = HierophantPuppetAdmission.refusal(user, action.targetEntity);
-		ConditionCheck check = refusal != null ? refusal.check() : StandAbilityStamina.check(power, STAMINA_COST);
+		ConditionCheck check = refusal != null ? refusal.check() : StandAbilityStamina.check(this, power, STAMINA_COST, false);
 		if (check.isPositive()) {
 			HierophantPuppetEffect puppet = ModStandAbilities.EFFECT_HG_PUPPET.get().create(user.level());
 			power.userStandEffects.addEffect(puppet.withTarget(action.targetEntity));

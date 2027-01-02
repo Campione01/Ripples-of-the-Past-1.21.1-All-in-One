@@ -57,7 +57,7 @@ public abstract class MrPresidentAbility extends Ability {
 			return stun;
 		}
 		if (staminaCost > 0) {
-			ConditionCheck stamina = StandAbilityStamina.check(context, staminaCost);
+			ConditionCheck stamina = StandAbilityStamina.check(this, context, staminaCost, false);
 			if (!stamina.isPositive()) {
 				return stamina;
 			}
@@ -89,6 +89,19 @@ public abstract class MrPresidentAbility extends Ability {
 
 	protected static ConditionCheck requireUnlocked(LivingEntity user) {
 		return MrPresidentPlayerRooms.isLocked(user) ? ConditionCheck.createNegative("mr_president_room_locked") : ConditionCheck.POSITIVE;
+	}
+
+	/**
+	 * Only the server knows who is in the room; it refuses before anything is paid. It says nothing while the room of
+	 * somebody kidnapped still loads: it is not empty.
+	 */
+	protected static ConditionCheck requireOccupied(LivingEntity user) {
+		if (!(user.level() instanceof ServerLevel level)
+				|| !MrPresidentPlayerRooms.occupants(level.getServer(), user.getUUID()).isEmpty()) {
+			return ConditionCheck.POSITIVE;
+		}
+		return MrPresidentPlayerRooms.rooms(level.getServer()).holdsUnreachedKidnapped(level.getServer(), user.getUUID())
+				? ConditionCheck.NEGATIVE : ConditionCheck.createNegative("mr_president_room_empty");
 	}
 
 	protected static void sound(LivingEntity user, net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> sound, float volume, float pitch) {
@@ -203,6 +216,11 @@ public abstract class MrPresidentAbility extends Ability {
 		}
 
 		@Override
+		protected ConditionCheck checkUserConditions(LivingEntity user) {
+			return requireOccupied(user);
+		}
+
+		@Override
 		protected void perform(ServerLevel level, ServerPlayer user) {
 			shake(user);
 		}
@@ -237,6 +255,11 @@ public abstract class MrPresidentAbility extends Ability {
 
 		public Restock(AbilityType<?> abilityType, AbilityId abilityId) {
 			super(abilityType, abilityId, STAMINA);
+		}
+
+		@Override
+		protected ConditionCheck checkUserConditions(LivingEntity user) {
+			return requireOccupied(user);
 		}
 
 		@Override

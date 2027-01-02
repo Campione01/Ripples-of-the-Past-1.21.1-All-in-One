@@ -3,10 +3,10 @@ package rotp.core.impl.powers.hamon.abilities;
 import java.util.List;
 import java.util.OptionalInt;
 
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
-import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -35,6 +35,11 @@ public class HamonDetectorAbility extends HamonActionRuntimeAbility {
 		// 1.16 holdType: the detection grows from the first held tick after the press, no windup; the release ends the
 		// hold, no recovery.
 		setButtonHoldPhase(ActionPhase.PERFORM);
+	}
+
+	@Override
+	protected Limb usedLimb() {
+		return Limb.BODY;
 	}
 
 	public static class DetectorInstance extends HamonActionRuntimeAbility.HamonHeldActionInstance {
@@ -93,7 +98,7 @@ public class HamonDetectorAbility extends HamonActionRuntimeAbility {
 		}
 		Vec3 pos = user.position().add(0.0D, user.getBbHeight() * 0.5D, 0.0D);
 		HamonSparksLoopSound.playSparkSound(user, pos, 1.0F);
-		user.level().addParticle(HamonSparkParticle.scaled(ModParticles.HAMON_SPARK.get(), StandUserSize.power(user).fxScale()),
+		user.level().addParticle(HamonSparkParticle.scaled(HamonData.sparkOf(user), StandUserSize.power(user).fxScale()),
 				user.getX(), user.getY(0.5D), user.getZ(),
 				user.getRandom().nextGaussian() * 0.02D,
 				user.getRandom().nextGaussian() * 0.02D,

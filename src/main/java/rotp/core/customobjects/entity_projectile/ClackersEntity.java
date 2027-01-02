@@ -9,6 +9,7 @@ import rotp.core.init.ModItems;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.item.ClackersItem;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.HitResultUtil;
@@ -49,6 +50,7 @@ import net.minecraft.world.phys.Vec3;
 
 public class ClackersEntity extends ModdedProjectileEntity {
 	private static final double RETARGET_INFLATE = 2.5D;
+	private static final int FIRE_TICKS = 100;
 	private static final EntityDataAccessor<Boolean> IN_GROUND = SynchedEntityData.defineId(ClackersEntity.class, EntityDataSerializers.BOOLEAN);
 
 	private float hamonDmg;
@@ -208,10 +210,11 @@ public class ClackersEntity extends ModdedProjectileEntity {
 			owner.setLastHurtMob(target);
 		}
 		// 1.16 ItemProjectileEntity.onHitEntity: lit before the hit, except an Enderman, which dodges
-		int prevTargetFireTimer = target.getRemainingFireTicks();
-		if (isOnFire() && target.getType() != EntityType.ENDERMAN) {
-			target.igniteForSeconds(5);
-		}
+		boolean lights = isOnFire() && target.getType() != EntityType.ENDERMAN;
+		return DamageUtil.dealDamageAndSetOnFire(target, struck -> strike(struck, owner), lights ? FIRE_TICKS : 0, false);
+	}
+
+	private boolean strike(Entity target, @Nullable LivingEntity owner) {
 		// 1.16 ItemProjectileEntity.hurtTarget: a plain arrow hurt, which the target's hurt cooldown refuses or cuts;
 		// without a thrower the Clackers were its attacker, the one the target is knocked away from
 		DamageSource physical = owner != null ? getDamageSource(owner) : DamageUtil.make(level(), getDamageTypeKey(), this, this);
@@ -223,9 +226,6 @@ public class ClackersEntity extends ModdedProjectileEntity {
 			hamonAttack = HamonAbilityHelpers.hamonHurtAllowingZero(livingTarget, hamonDmg, this, owner);
 		}
 		boolean hitTarget = projectileAttack || hamonAttack;
-		if (!hitTarget) {
-			target.setRemainingFireTicks(prevTargetFireTimer);
-		}
 		if (!level().isClientSide() && hitTarget) {
 			LivingEntity shooter = getOwner();
 			if (shooter != null && hamonEnergySpent > 0.0F) {
@@ -399,11 +399,17 @@ public class ClackersEntity extends ModdedProjectileEntity {
 			return;
 		}
 		// LivingEntity.take sends the collect packet for items, arrows and orbs only; the 1.16 Clackers were arrows
+		ItemWatcher.took(player, this, 1, null);
 		((ServerLevel) level()).getChunkSource().broadcast(this, new ClientboundTakeItemEntityPacket(getId(), player.getId(), 1));
 		if (ownPickup && boomerangHit) {
 			JojoModUtil.sayVoiceLine(player, ModSoundEvents.JOSEPH_CLACKER_BOOMERANG);
 		}
 		discard();
+	}
+
+	@Nullable
+	public ItemStack pickupStack() {
+		return pickup == AbstractArrow.Pickup.ALLOWED ? getPickupItem() : null;
 	}
 
 	private ItemStack getPickupItem() {

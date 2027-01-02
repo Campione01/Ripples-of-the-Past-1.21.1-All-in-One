@@ -1,5 +1,5 @@
 {
-  "parent": "jojo_ripples:jojo/root",
+  "parent": "jojo_ripples:jojo/hamon_temple",
   "display": {
     "icon": {
       "id": "jojo_ripples:breath_control_mask"

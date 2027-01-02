@@ -15,6 +15,7 @@ import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.gravity.DirectionalGravityData;
+import rotp.core.api.power.NativeGiftState;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.DataEventListeners;
 import rotp.core.entityattachment.PlayerOneTimeNotifications;
@@ -45,6 +46,7 @@ import rotp.core.subsystems.rollback.RollbackTransactionManager;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
+import rotp.core.subsystems.movement_input_sync.ReceivedPushes;
 import rotp.core.subsystems.playersteering.HeldPlayer;
 import rotp.core.subsystems.playersteering.HeldPlayerState;
 import rotp.core.subsystems.time.TimeFlowBudget;
@@ -57,6 +59,7 @@ import rotp.core.impl.powers.hamon.ChargedHamonEggTracker;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonHypnosisState;
 import rotp.core.impl.powers.hamon.ProjectileHamonChargeState;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.impl.stands.goldexperience.GEGrowthSparkles;
 import rotp.core.impl.stands.goldexperience.GEProductEffectsState;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
@@ -68,6 +71,7 @@ import rotp.core.impl.stands.hierophant.HGBarriersNet;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -122,6 +126,26 @@ public final class ModDataAttachmentTypes {
 
 	public static final Supplier<AttachmentType<PlayerPower>> PLAYER_POWER = ATTACHMENT_TYPES.register("player_power",
 			() -> AttachmentType.serializable(entity -> PowerClass._tryAttach(entity, PlayerPower::new)).build());
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<NativeGiftState>> NATIVE_GIFTS = ATTACHMENT_TYPES.register("native_gifts",
+			() -> AttachmentType.builder(() -> new NativeGiftState()).build());
+
+	/** What of a being's native gifts a client draws by (NativeGifts), for everybody who sees the being. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Byte>> NATIVE_GIFTS_SEEN = ATTACHMENT_TYPES.register("native_gifts_seen",
+			() -> AttachmentType.builder(() -> (byte) 0).sync(ByteBufCodecs.BYTE).build());
+
+	/** The being has been through OldSaveEffects, or was made after R777. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Boolean>> OLD_EFFECTS_TAKEN_OVER = ATTACHMENT_TYPES.register("old_effects_taken_over",
+			() -> AttachmentType.builder(() -> false).serialize(Codec.BOOL).copyOnDeath().build());
+
+	/** A player's choice to be without the night vision of their own nature (NativeGifts.setNightVisionOn); told to them alone. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Boolean>> NIGHT_VISION_OFF = ATTACHMENT_TYPES.register("night_vision_off",
+			() -> AttachmentType.builder(() -> false).serialize(Codec.BOOL).copyOnDeath()
+					.sync((holder, player) -> holder == player, ByteBufCodecs.BOOL).build());
 
 	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<CompoundTag>> WEAKNESS_SUPPRESSIONS =
@@ -195,6 +219,9 @@ public final class ModDataAttachmentTypes {
 
 	public static final Supplier<AttachmentType<HamonHypnosisState>> HAMON_HYPNOSIS_STATE = ATTACHMENT_TYPES.register("hamon_hypnosis_state",
 			() -> AttachmentType.serializable(obj -> obj instanceof LivingEntity entity ? new HamonHypnosisState(entity) : null).build());
+
+	public static final Supplier<AttachmentType<SunburstState>> SUNBURST = ATTACHMENT_TYPES.register("sunburst",
+			() -> AttachmentType.builder(obj -> obj instanceof LivingEntity entity ? new SunburstState(entity) : null).build());
 
 	public static final Supplier<AttachmentType<GELifeshotState>> GE_LIFESHOT_STATE = ATTACHMENT_TYPES.register("ge_lifeshot_state",
 			() -> AttachmentType.serializable(obj -> obj instanceof LivingEntity entity ? new GELifeshotState(entity) : null).build());
@@ -280,8 +307,19 @@ public final class ModDataAttachmentTypes {
 			() -> AttachmentType.<HeldPlayerState>builder(() -> null)
 					.sync((holder, recipient) -> holder == recipient, HeldPlayerState.STREAM_CODEC).build());
 
+	/** On a player's own client: pushes that wait for the ticks they belong to (SteeredMotion.push). */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<ReceivedPushes>> RECEIVED_PUSHES = ATTACHMENT_TYPES.register("received_pushes",
+			() -> AttachmentType.builder(() -> new ReceivedPushes()).build());
+
+	/** Whether a player is proof against being moved by others' powers (OwnMotionProof); told to them alone, never saved. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Boolean>> OWN_MOTION_PROOF = ATTACHMENT_TYPES.register("own_motion_proof",
+			() -> AttachmentType.builder(() -> false)
+					.sync((holder, recipient) -> holder == recipient, ByteBufCodecs.BOOL).build());
+
 	// Level
-	
+
 	public static final Supplier<AttachmentType<ServerBlockDestroyTracker>> BLOCK_DESTROY = ATTACHMENT_TYPES.register("block_destroy",
 			() -> AttachmentType.builder(obj -> obj instanceof ServerLevel level ? new ServerBlockDestroyTracker(level) : null).build());
 

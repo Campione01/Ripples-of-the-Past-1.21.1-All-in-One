@@ -42,7 +42,7 @@ public final class HoverTipSmokeTest {
 		System.out.println("Hover tip smoke test passed");
 	}
 
-	// R775 screen helper text (agy core.tsv): an empty list, a missing power, how to click, and a hover that repeats its
+	// R775 screen helper text: an empty list, a missing power, how to click, and a hover that repeats its
 	// button say nothing; Breathing's limits wait in its hover box; a rule of the training bar, a Stand toggle or a Stand
 	// display setting stands nowhere
 	private static void verifyHelperText() {
@@ -88,8 +88,9 @@ public final class HoverTipSmokeTest {
 				"the stats page does not draw its hover box on each way out, or keeps it on a click, scroll or drag");
 		String skills = compact(source("impl/powers/hamon/client/HamonSkillsScreen.java"));
 		require(count(skills, "techniques.tab.desc.only_one") == 1 && between(skills, "privateComponentpickTechniqueTooltip(",
-				"returntooltip;}").contains("if(!HamonData.mixHamonTechniques()){lines.add(Component.translatable("
-				+ "\"hamon.techniques.tab.desc.only_one\")"), "the one-technique rule is not in the pick button's tooltip");
+				"returntooltip;}").contains("if(!HamonData.mixHamonTechniques()&&(data==null||!data.getForm().liftsTechniqueLimit())){"
+				+ "lines.add(Component.translatable(\"hamon.techniques.tab.desc.only_one\")"),
+				"the one-technique rule is not in the pick button's tooltip");
 		require(skills.contains("elseif(view!=View.TECHNIQUE){renderTabDescription(gui);}"), "the techniques' tab still says its description");
 	}
 

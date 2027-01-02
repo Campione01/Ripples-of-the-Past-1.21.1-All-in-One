@@ -84,7 +84,8 @@ public final class MrPresidentPlayerRooms {
 			// a room nobody records: the world's spawn, as the add-on fell back to
 			ServerLevel overworld = player.server.overworld();
 			BlockPos spawn = overworld.getSharedSpawnPos();
-			left = player.teleportTo(overworld, spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, java.util.Set.of(),
+			Vec3 exit = MrPresidentRoomStateOwner.freeStandingSpotNear(overworld, player, Vec3.atBottomCenterOf(spawn), null);
+			left = exit != null && player.teleportTo(overworld, exit.x, exit.y, exit.z, java.util.Set.of(),
 					player.getYRot(), player.getXRot());
 		}
 		return left;
@@ -137,12 +138,13 @@ public final class MrPresidentPlayerRooms {
 				&& stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag().getBoolean(PLAYER_KEY_TAG);
 	}
 
-	/** A master key, or this owner's own key. */
+	/** A master key, this owner's own key, or a crafted one that belongs to nobody yet, for a lost key. */
 	public static boolean keyFits(ItemStack stack, UUID ownerUuid) {
 		if (!(stack.getItem() instanceof MrPresidentKeyItem keyItem)) {
 			return false;
 		}
-		return keyItem.isMasterKey() || ownerUuid.equals(keyItem.getAssignedTurtleUuid(stack));
+		UUID boundTo = keyItem.getAssignedTurtleUuid(stack);
+		return keyItem.isMasterKey() || boundTo == null || boundTo.equals(ownerUuid);
 	}
 
 	/** The add-on's Turtle Form: whatever falls on the owner's back goes into his room. */

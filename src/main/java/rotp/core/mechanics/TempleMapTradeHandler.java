@@ -205,7 +205,7 @@ public final class TempleMapTradeHandler {
 
     private static boolean hasPlayerPower(LivingEntity entity, PlayerPowerType<?> type) {
         PlayerPower playerPower = PlayerPower.get(entity);
-        return playerPower != null && playerPower.getPowerType() == type;
+        return playerPower != null && playerPower.holds(type);
     }
 
     public static boolean isTempleMap(ItemStack stack, String templeId) {

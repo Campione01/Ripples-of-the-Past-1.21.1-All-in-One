@@ -3,6 +3,12 @@ package rotp.core.gametest;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Mode;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoMod;
@@ -23,6 +29,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -115,11 +122,100 @@ public final class HierophantGrappleMotionRateGameTests {
 		helper.succeed();
 	}
 
-	private static void assertBlockPull(Scene scene, HGGrappleEntity grapple, Entity moved, Vec3 expected, String what) {
+	/** A client takes the string out of its level without a call of remove; in 1.16 whoever it had pulled stood still then. */
+	@GameTest(template = "empty", batch = "hierophant_grapple_motion_rate")
+	public static void whoeverTheGrappleLetsGoOfStandsStillOnTheirClientToo(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			HGGrappleEntity grapple = scene.start("grapple_entity");
+			Vec3 start = scene.stand.position().add(6.0, 0.0, 0.0);
+			Pig target = scene.spawnPig(start);
+			try {
+				grapple.attachToEntity(target);
+				assertTargetPull(scene, grapple, target, start, 1.0, 0.0, "target");
+				grapple.setRemoved(Entity.RemovalReason.DISCARDED);
+				helper.assertTrue(target.getDeltaMovement().equals(Vec3.ZERO),
+						"The string is gone and its target flies on by " + target.getDeltaMovement());
+			}
+			finally {
+				target.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	/** Only the server knows who is proof; the player's own client draws them, so it has to be told. */
+	@GameTest(template = "empty", batch = "hierophant_grapple_motion_rate")
+	public static void whoeverBecomesProofIsDrawnNoFurtherByTheirOwnClientEither(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			HGGrappleEntity grapple = scene.start("grapple_entity");
+			Vec3 at = scene.stand.position().add(6.0, 0.0, 0.0);
+			ServerPlayer caught = GameTestPlayers.addServerPlayer(helper, "ProofCatch", at, packet -> {});
+			caught.setNoGravity(true);
+			var shield = new MovingShield(caught);
+			var client = new GameTestClientLevel(scene.level);
+			try (var registration = PowerEffectImmunity.register(JojoMod.resLoc("gametest_hg_proof"), 100, shield)) {
+				grapple.attachToEntity(caught);
+				client.play(grapple::tick, grapple, caught);
+				helper.assertTrue(caught.getDeltaMovement().distanceTo(new Vec3(-1.0, 0.0, 0.0)) < 1.0E-6,
+						"Fixture: the string draws its catch by " + caught.getDeltaMovement() + " on their own client");
+
+				PowerEffectImmunity.protect(caught);
+				caught.doTick();
+				caught.setPos(at);
+				Vec3 own = new Vec3(0.0, 0.0, 0.1);
+				caught.setDeltaMovement(own);
+				client.play(grapple::tick, grapple, caught);
+				helper.assertTrue(caught.getDeltaMovement().equals(own),
+						"The proof player's own client makes " + caught.getDeltaMovement() + " of their steps " + own);
+				PowerAbilityScope.run(scene.user, PowerClass.STAND, JojoMod.resLoc("hierophant_green"), grapple::tick);
+				helper.assertTrue(caught.getDeltaMovement().equals(own),
+						"The server makes " + caught.getDeltaMovement() + " of the proof player's steps " + own);
+				helper.assertTrue(shield.answers == 0, "The string made the protection answer " + shield.answers + " times");
+
+				PowerEffectImmunity.unprotect(caught);
+				caught.doTick();
+				caught.setPos(at);
+				client.play(grapple::tick, grapple, caught);
+				helper.assertTrue(caught.getDeltaMovement().distanceTo(new Vec3(-1.0, 0.0, 0.0)) < 1.0E-6,
+						"The protection is gone and the client draws its player by " + caught.getDeltaMovement());
+			}
+			finally {
+				PowerEffectImmunity.unprotect(caught);
+				caught.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	/** Turns away being moved by others, and counts how often it had to answer. */
+	static final class MovingShield implements PowerEffectImmunity.Provider {
+		private final Entity target;
+		int answers;
+
+		MovingShield(Entity target) {
+			this.target = target;
+		}
+
+		@Override public Mode mode() { return Mode.VOID; }
+		@Override public boolean protects(Entity entity) { return entity == target; }
+		@Override public Verdict test(Query query) { return query.kind() == Kind.DISPLACEMENT ? Verdict.VOID : Verdict.PASS; }
+
+		@Override
+		public Verdict commit(Query query) {
+			answers++;
+			return test(query);
+		}
+	}
+
+	private static void assertBlockPull(Scene scene,HGGrappleEntity grapple, Entity moved, Vec3 expected, String what) {
 		moved.setDeltaMovement(Vec3.ZERO);
+		moved.hurtMarked = false;
 		scene.level.tickNonPassenger(grapple);
 		scene.helper.assertTrue(grapple.isAlive() && moved.getDeltaMovement().distanceTo(expected) < 1.0E-6,
 				"Block grapple on " + what + ": expected velocity " + expected + ", got " + moved.getDeltaMovement());
+		// the string on a player's own client pulls that player there; 1.16 sent no motion beside it (R778)
+		scene.helper.assertTrue(moved.hurtMarked == !(moved instanceof Player),
+				"Block grapple on " + what + ": motion sent to its client: " + moved.hurtMarked);
 	}
 
 	private static void assertTargetPull(Scene scene, HGGrappleEntity grapple, Pig target, Vec3 start,
@@ -147,22 +243,22 @@ public final class HierophantGrappleMotionRateGameTests {
 		}
 	}
 
-	private static final class Scene implements AutoCloseable {
+	static final class Scene implements AutoCloseable {
 		private final GameTestHelper helper;
-		private final ServerLevel level;
-		private final Player user;
+		final ServerLevel level;
+		final Player user;
 		private StandType type;
 		private StandPower power;
-		private StandEntity stand;
+		StandEntity stand;
 		private List<HGGrappleEntity> projectiles = List.of();
 
-		private Scene(GameTestHelper helper) {
+		Scene(GameTestHelper helper) {
 			this.helper = helper;
 			level = helper.getLevel();
 			user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
 		}
 
-		private HGGrappleEntity start(String name) {
+		HGGrappleEntity start(String name) {
 			Vec3 start = helper.absoluteVec(new Vec3(1.5, 8.0, 1.5));
 			user.moveTo(start.x, start.y, start.z, 0.0F, 0.0F);
 			helper.assertTrue(level.addFreshEntity(user), "Could not add the grapple user");

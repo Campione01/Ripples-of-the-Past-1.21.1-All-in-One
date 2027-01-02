@@ -109,7 +109,7 @@ public final class Origins {
 	private Settlement settlement;
 
 	public Origins(ServerLevel level, WholeWorldSessionImpl session, MoveList moves, Map<UUID, Entity> live,
-			Set<GlobalPos> protectedPlaces, Predicate<Side> stays) {
+			Set<GlobalPos> protectedPlaces, Predicate<Side> stays, @Nullable ReturnedItems returned) {
 		this.level = level;
 		this.session = session;
 		this.moves = moves;
@@ -155,6 +155,7 @@ public final class Origins {
 			mined.clear();
 			spent = new long[entries.size()];
 			settlement = new Settlement(entries, session.markGameTime(), this::stays, level.registryAccess(), true);
+			if (returned != null) settlement.reclaim(returned);
 			settlement.got().forEach(piece -> trace(piece.from(), piece.form(), piece.count(), piece.entry(), piece.at().pos()));
 			if (staying.size() == before) accountForContainers(lastSet);
 		}
@@ -250,7 +251,7 @@ public final class Origins {
 			if (entry instanceof Poured poured && stays.test(poured.who()) && poured.who().at().dimension() == level.dimension()) {
 				leavePoured(poured.who().at().pos(), poured.emptied(), poured.filled());
 			}
-			else if (entry instanceof Move move && move.to().kind() != Kind.PLACE
+			else if (entry instanceof Move move && move.to().kind() != Kind.PLACE && move.how() != How.THROWN
 					&& (move.from().kind() == Kind.PLAYER || move.from().kind() == Kind.WORN
 					|| live.get(move.from().who()) instanceof LivingEntity) && stays.test(move.from())) {
 				Entity drop = live.get(move.to().who());
@@ -290,16 +291,18 @@ public final class Origins {
 		long left = count;
 		for (int index = before - 1; index >= 0 && left > 0L; index--) {
 			Entry entry = entries.get(index);
-			if (entry instanceof Move move && move.to().equals(holder) && move.form().equals(form) && !stays(move.from())) {
+			if (entry instanceof Move move && move.to().equals(holder) && !stays(move.from())
+					&& (move.form().equals(form) || holder.kind() == Kind.ITEM && move.form().item() == form.item()
+							|| move.how() == How.TURNED && form.standsFor(move.form()))) {
 				long part = Math.min(left, move.count() - spent[index]);
 				if (part > 0L) {
 					spent[index] += part;
 					left -= part;
 					if (move.how() == How.DROP) {
-						staying.add(move.from().who());
+						staying.addAll(session.ledger.idsOf((UUID) move.from().who()));
 					}
 					else if (move.how() != How.BARTER) {
-						trace(move.from(), form, part, index, at);
+						trace(move.from(), move.form(), part, index, at);
 					}
 				}
 			}
@@ -323,21 +326,21 @@ public final class Origins {
 			}
 		}
 		if (left > 0L) {
-			left -= lessen(holder.who(), form, left);
+			left -= lessen(holder.who(), form, left, holder.kind() == Kind.ITEM);
 		}
 		if (left > 0L) {
 			leaveMaker(holder, form, left, at);
 		}
 	}
 
-	private long lessen(Object who, ItemForm form, long count) {
+	private long lessen(Object who, ItemForm form, long count, boolean loose) {
 		long left = count;
 		for (Object holder : who instanceof GlobalPos place ? halves(place) : List.of(who)) {
 			Map<ItemForm, Long> then = had.computeIfAbsent(holder, this::then);
 			Map<ItemForm, Long> gone = less.computeIfAbsent(holder, key -> new HashMap<>());
-			// Something that does not stack may have been worn or renamed.
+			// Only a loose thing has its own UUID even when a whole stack changes form.
 			Stream<ItemForm> worn = holder instanceof GlobalPos || form.item() instanceof StandDiscItem
-					? Stream.empty() : then.keySet().stream().filter(form::standsFor);
+					? Stream.empty() : then.keySet().stream().filter(one -> loose ? form.item() == one.item() : form.standsFor(one));
 			for (ItemForm one : Stream.concat(Stream.of(form), worn).distinct().toList()) {
 				long part = Math.min(left, then.getOrDefault(one, 0L) - gone.getOrDefault(one, 0L));
 				HeldItems.add(gone, one, part);
@@ -356,7 +359,7 @@ public final class Origins {
 		long left = count - settlement.takeSwept(this::gone, form, count);
 		for (UUID thing : stacksGone) {
 			if (left == 0L) break;
-			left -= lessen(thing, form, left);
+			left -= lessen(thing, form, left, false);
 		}
 		return left > 0L ? leaveMined(form.item(), left, at) : 0L;
 	}
@@ -374,7 +377,10 @@ public final class Origins {
 				EntityImage marked = session.ledger.marked.get(origin.who());
 				EntityType<?> type = here != null ? here.getType()
 						: marked != null ? EntityType.by(marked.data().decode()).orElse(null) : null;
-				if (type != null && (type == EntityType.ARMOR_STAND || !DefaultAttributes.hasSupplier(type))) {
+				if (type == null || type == EntityType.TNT) {
+					fromGround(form, count, at);
+				}
+				else if (type == EntityType.ARMOR_STAND || !DefaultAttributes.hasSupplier(type)) {
 					staying.add(origin.who());
 					if (here instanceof ContainerEntity) leaveMachines();
 				}
@@ -566,7 +572,9 @@ public final class Origins {
 	public Side container(Parted parted) {
 		Side owner = parted.owner();
 		if (owner.kind() == Kind.PLACE || live.get(owner.who()) instanceof ContainerEntity) {
-			return session.reaches(owner.at().dimension(), ChunkPos.asLong(owner.at().pos())) ? owner : null;
+			return session.reaches(owner.at().dimension(), ChunkPos.asLong(owner.at().pos()))
+					|| entries.get(parted.entry()) instanceof Move move && (move.how() == How.REWIND
+							|| move.how() == How.HOPPER) ? owner : null;
 		}
 		if (entries.get(parted.entry()) instanceof Move move && move.how() == How.TRANSFER) {
 			Side to = move.to();
@@ -607,6 +615,7 @@ public final class Origins {
 	}
 
 	private BiConsumer<CompoundTag, ObjIntConsumer<CompoundTag>> stacksOf(Object who) {
-		return who instanceof GlobalPos || session.players.containsKey(who) ? BlockCopies::forEachStack : EntityCopies::forEachStack;
+		return who instanceof GlobalPos || session.players.containsKey(who) ? BlockCopies::forEachStack
+				: EntityCopies::forEachStackAnywhere;
 	}
 }

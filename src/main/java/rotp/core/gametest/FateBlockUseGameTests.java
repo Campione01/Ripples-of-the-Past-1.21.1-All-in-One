@@ -16,6 +16,7 @@ import rotp.core.api.fate.LedgerRequest;
 import rotp.core.api.fate.LedgerSession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.RewindTransaction;
+import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.core.JojoMod;
@@ -44,6 +45,7 @@ import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.Blocks;
@@ -485,6 +487,71 @@ public final class FateBlockUseGameTests {
 				});
 			});
 		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 65, batch = BATCH + "fated_deposit")
+	public static void aZeroAfterFatePutsFourBackInTheChestLosesNone(GameTestHelper helper) {
+		zeroAfterTransfer(helper, true);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 65, batch = BATCH + "fated_withdrawal")
+	public static void aZeroAfterFateTakesFourFromTheChestDoesNotDoubleThem(GameTestHelper helper) {
+		zeroAfterTransfer(helper, false);
+	}
+
+	private static void zeroAfterTransfer(GameTestHelper helper, boolean deposit) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		BlockPos chest = scene.at(2, 2, 2);
+		scene.level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		ServerPlayer holder = survivor(scene, 2.5, 3.5);
+		UUID id = holder.getUUID();
+		Container source = deposit ? holder.getInventory() : container(scene.level, chest);
+		source.setItem(0, new ItemStack(Items.EMERALD, 4));
+		WholeWorldSession early = scene.open("before_fated_trade");
+		LedgerRecording[] recording = new LedgerRecording[1];
+		WorldHistory.runAtSafePoint(scene.server, () -> recording[0] = record(scene, "trade", early));
+		helper.runAfterDelay(3, () -> use(helper, holder, chest));
+		helper.runAfterDelay(4, () -> {
+			helper.assertTrue(holder.containerMenu instanceof ChestMenu, "the chest must open");
+			holder.containerMenu.clicked(deposit ? 54 : 0, 0, ClickType.QUICK_MOVE, holder);
+			holder.closeContainer();
+			emeralds(scene, id, chest, deposit, "after the click");
+		});
+		helper.runAfterDelay(7, () -> {
+			Ledger ledger = recording[0].cut();
+			FateNode use = useAt(helper, ledger, id, chest);
+			helper.assertTrue(move(use.payload().getList("Moves", Tag.TAG_COMPOUND), 0, deposit ? 4 : -4, "emerald"),
+					"the ledger must contain the four emeralds");
+			WholeWorldSession square = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_fated_trade"), id,
+					new WholeWorldRequest.Square(scene.level.dimension(), new ChunkPos(chest), 1)).surviveRewinds());
+			LedgerSession[] fate = new LedgerSession[1];
+			String[] failure = new String[1];
+			rewindAndApply(scene, early, ledger, fate, failure);
+			helper.runAfterDelay(1, () -> {
+				helper.assertTrue(failure[0] == null && fate[0] != null, "the earlier rewind failed: " + failure[0]);
+				emeralds(scene, id, chest, !deposit, "before fate");
+				scene.when(() -> fate[0].offset() > use.offset(), 25, "the fated transfer", () -> {
+					emeralds(scene, id, chest, deposit, "after fate");
+					ServerPlayer staying = scene.online(id);
+					scene.rewind(square, RewindRequest.by(id).leaving(id).withoutWhatOthersGot());
+					helper.runAfterDelay(1, () -> {
+						scene.rewound();
+						helper.assertTrue(staying == scene.online(id), "the holder must stay through the zero");
+						emeralds(scene, id, chest, deposit, "after the zero");
+						helper.succeed();
+					});
+				});
+			});
+		});
+	}
+
+	private static void emeralds(WorldHistoryScene scene, UUID id, BlockPos chest, boolean inside, String when) {
+		int stored = count(container(scene.level, chest), Items.EMERALD);
+		int held = scene.online(id).getInventory().countItem(Items.EMERALD);
+		int loose = onTheGround(scene, Items.EMERALD);
+		scene.helper.assertTrue(stored == (inside ? 4 : 0) && held == (inside ? 0 : 4) && loose == 0,
+				when + ": chest " + stored + ", holder " + held + ", ground " + loose);
 	}
 
 	private static boolean move(ListTag moves, int slot, int count, String item) {

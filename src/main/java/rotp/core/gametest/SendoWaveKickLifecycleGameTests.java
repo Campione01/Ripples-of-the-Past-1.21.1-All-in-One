@@ -1,5 +1,6 @@
 package rotp.core.gametest;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -18,11 +19,15 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.abilities.HamonSendoWaveKickAbility;
+import rotp.core.impl.powers.hamon.entity.HamonSendoOverdriveEntity;
 import com.mojang.authlib.GameProfile;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
@@ -74,6 +79,115 @@ public final class SendoWaveKickLifecycleGameTests {
 			f.assertEnded(action, "Landing");
 			helper.succeed();
 		}
+	}
+
+	/**
+	 * A real player's client leaps only once the action has reached it, and every tick until then the server's own tick of
+	 * the player finds them on the ground: the kick ended there, before the leap, and struck nobody on its way (R778).
+	 */
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void theKickWaitsForTheLeapOfItsUsersClient(GameTestHelper helper) {
+		assertKickWaitsForTheLeap(helper, 0, 4);
+		helper.succeed();
+	}
+
+	/** On a slow line the leap is back later than the kick's usual length. */
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void theKickWaitsForTheLeapOnASlowLine(GameTestHelper helper) {
+		assertKickWaitsForTheLeap(helper, 600, 15);
+		helper.succeed();
+	}
+
+	/** The latency is the client's own to stretch, by late answers to the keep-alive packets. */
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void theKickWaitsNoLongerForAClientThatAnswersLate(GameTestHelper helper) {
+		assertKickWaitsForTheLeap(helper, 15000, 45);
+		helper.succeed();
+	}
+
+	private static void assertKickWaitsForTheLeap(GameTestHelper helper, int latencyMillis, int ticksUntilTheLeap) {
+		LeapJumpFlagGameTests.floor(helper);
+		ServerPlayer user = LeapJumpFlagGameTests.player(helper, "SendoRealPlayer", new BlockPos(2, 2, 0), packet -> {});
+		Cow target = helper.spawnWithNoFreeWill(EntityType.COW, new BlockPos(2, 2, 4));
+		LivingComponentAction component = LivingComponentAction.getComponent(user);
+		try {
+			setLatency(user, latencyMillis);
+			PlayerPower power = PowerClass.PLAYER_POWER.attachGet(user);
+			power.setPowerType(ModPlayerPowers.HAMON.get());
+			HamonData hamon = PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).orElseThrow();
+			helper.assertTrue(hamon.learnSkill(ModHamonSkills.SENDO_WAVE_KICK.get()), "Could not grant kick skill");
+			hamon.setBreathStability(hamon.getMaxBreathStability());
+			hamon.setEnergy(hamon.getMaxEnergy());
+			for (int tick = 0; tick < 5 && !user.onGround(); tick++) {
+				user.connection.tick();
+			}
+			HamonSendoWaveKickAbility ability = (HamonSendoWaveKickAbility) power.getAbility("sendo_wave_kick");
+			helper.assertTrue(ability.checkSpecificConditions(power).isPositive(), "Kick fixture cannot start");
+			Vec3 from = user.position();
+
+			EntityActionInstance action = ability.initActionOnAbilityUse(helper.getLevel(), user, user, null);
+			component.setAction(action, user, SyncType.NO_SYNC);
+			for (int tick = 0; tick < ticksUntilTheLeap; tick++) {
+				serverTick(user, component);
+				helper.assertTrue(user.onGround(), "Fixture: the server does not see the user on the ground before the leap arrives");
+				helper.assertTrue(component.getAction() == action && action.getPhase() == ActionPhase.PERFORM,
+						"The kick ended in tick " + tick + ", before its user's client could leap");
+			}
+			float health = target.getHealth();
+			double[] height = { 0.31D, 0.53D, 0.67D, 0.73D, 0.70D, 0.60D, 0.42D, 0.16D };
+			for (int step = 0; step < height.length; step++) {
+				clientMoves(user, from.add(0.0D, height[step], 0.35D * (step + 1)), false);
+				serverTick(user, component);
+				helper.assertTrue(component.getAction() == action && action.getPhase() == ActionPhase.PERFORM,
+						"The kick ended in flight, at step " + step);
+			}
+			helper.assertTrue(target.getHealth() < health, "The kick struck nobody on its way");
+			clientMoves(user, from.add(0.0D, 0.0D, 3.0D), true);
+			serverTick(user, component);
+			helper.assertTrue(action.isOver() && component.getAction() == null, "Landing did not end the kick");
+
+			hamon.setEnergy(hamon.getMaxEnergy());
+			HamonFormGameTests.raise(user);
+			helper.assertTrue(HamonData.formOf(user).kickLandingWaves() > 0, "Fixture: the raised user's landing sends no wave");
+			EntityActionInstance held = ability.initActionOnAbilityUse(helper.getLevel(), user, user, null);
+			component.setAction(held, user, SyncType.NO_SYNC);
+			for (int tick = 0; tick < 20 + Math.min(40, 2 * latencyMillis / 50); tick++) {
+				serverTick(user, component);
+			}
+			helper.assertTrue(held.isOver(), "A kick whose leap never arrives goes on for ever");
+			helper.assertTrue(helper.getLevel().getEntitiesOfClass(HamonSendoOverdriveEntity.class, user.getBoundingBox().inflate(4.0D)).isEmpty(),
+					"A kick that never left the ground sent a landing wave");
+		}
+		finally {
+			component.setAction(null, SyncType.NO_SYNC);
+			helper.getLevel().getEntitiesOfClass(HamonSendoOverdriveEntity.class, user.getBoundingBox().inflate(4.0D))
+					.forEach(HamonSendoOverdriveEntity::discard);
+			target.discard();
+			user.discard();
+		}
+	}
+
+	// what the keep-alive packets would have told by then
+	private static void setLatency(ServerPlayer user, int millis) {
+		try {
+			Field latency = ServerCommonPacketListenerImpl.class.getDeclaredField("latency");
+			latency.setAccessible(true);
+			latency.setInt(user.connection, millis);
+		}
+		catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("ServerCommonPacketListenerImpl.latency is not reachable", e);
+		}
+	}
+
+	// as the server does it: the level's tick with the actions first, then the connection's with the player's own
+	private static void serverTick(ServerPlayer user, LivingComponentAction component) {
+		user.tickCount++;
+		component.tick();
+		user.connection.tick();
+	}
+
+	private static void clientMoves(ServerPlayer user, Vec3 to, boolean onGround) {
+		user.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(to.x, to.y, to.z, onGround));
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 80)

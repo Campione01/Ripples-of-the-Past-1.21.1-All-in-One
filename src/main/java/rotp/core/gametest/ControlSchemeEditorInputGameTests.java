@@ -12,6 +12,9 @@ import rotp.core.client.ui.screen_jojomenu.ControlSchemeEditorInput;
 import rotp.core.client.ui.screen_jojomenu.ControlSchemeEditorInput.KeyCapture;
 import rotp.core.client.ui.screen_jojomenu.ControlSchemeEditorInput.SlotKey;
 import rotp.core.core.JojoMod;
+import rotp.core.powersystem.ability.controls.ControlSchemeSettings;
+import rotp.core.powersystem.ability.controls.ControlSchemeSettings.Keybind;
+import com.google.gson.JsonParser;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -128,6 +131,29 @@ public final class ControlSchemeEditorInputGameTests {
 		Set<String> screen = methodRefs(helper, SCREEN);
 		helper.assertTrue(screen.contains(INPUT + ".cycleSlot(I[ZZ)I"),
 				"ControlSchemeScreen scrolling over a slot does not move the HUD selection");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void keyOfAMoveThatIsGoneHasNoRow(GameTestHelper helper) {
+		String file = """
+				{"groups":{"moveset_default_group":{"hotbars":[],"keybinds":[
+				{"ability":"heal","key":"key.keyboard.h"},
+				{"ability":"move_of_a_removed_add_on","key":"key.keyboard.g","active":"ALWAYS"},
+				{"ability":"bone_meal","key":"key.keyboard.b"}]}}}
+				""";
+		ControlSchemeSettings saved = ControlSchemeSettings.fromJson(JsonParser.parseString(file).getAsJsonObject());
+		String before = saved.toJson().toString();
+		List<Keybind> keys = saved.groups.get("moveset_default_group").keybinds;
+		List<String> rows = ControlSchemeEditorInput.keyRows(keys, key -> key.ability, Set.of("bone_meal", "heal")::contains)
+				.stream().map(key -> key.ability).toList();
+		helper.assertTrue(rows.equals(List.of("heal", "bone_meal")),
+				"the key list must have a row for each known move and none for one that is gone: " + rows);
+		helper.assertTrue(keys.size() == 3 && saved.toJson().toString().equals(before),
+				"the key without a row must stay among the player's saved keys: " + saved.toJson());
+		helper.assertTrue(methodRefs(helper, SCREEN).contains(INPUT
+				+ ".keyRows(Ljava/util/List;Ljava/util/function/Function;Ljava/util/function/Predicate;)Ljava/util/List;"),
+				"ControlSchemeScreen does not choose its key rows by the known moves");
 		helper.succeed();
 	}
 

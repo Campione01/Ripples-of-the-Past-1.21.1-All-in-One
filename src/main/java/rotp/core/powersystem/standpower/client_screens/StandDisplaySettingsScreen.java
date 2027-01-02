@@ -3,6 +3,8 @@ package rotp.core.powersystem.standpower.client_screens;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
@@ -11,6 +13,7 @@ import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.PaperConfirmScreen;
 import rotp.core.client.ui.utils.ResetConfirmation;
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.StandAuraLook;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.config.client.StandInView;
 import rotp.core.config.client.screen.PaperKit;
@@ -39,6 +42,7 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 	private PaperKit.Action aimAssistButton;
 	private PaperKit.Action auraEnabledButton;
 	private PaperKit.Action auraModeButton;
+	private PaperKit.Action auraMovementButton;
 	private static final int AURA_PARAMETERS_PER_PAGE = 5;
 	private boolean auraPage;
 	private int auraParameterPage;
@@ -112,17 +116,17 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 		int x = getWindowX(this) + 20;
 		int y = getWindowY(this) + 30;
 		int controlWidth = getWindowWidth() - 40;
-		int halfWidth = (controlWidth - 4) / 2;
 		int height = PaperKit.CONTROL_HEIGHT;
 		StandAuraSettings aura = settings().standAura;
 
 		captions.add(new Caption(Component.translatable("jojo_ripples.stand_display.aura_settings"), y));
 		y += CAPTION_HEIGHT;
-		auraEnabledButton = addRenderableWidget(new PaperKit.Action(x, y, halfWidth, height, auraEnabledMessage(), () -> {
+		auraEnabledButton = addRenderableWidget(new PaperKit.Action(x, y, controlWidth, height, auraEnabledMessage(), () -> {
 			ClientModSettings.edit(settings -> settings.standAura.enabled = !settings.standAura.enabled, false);
 			auraEnabledButton.setMessage(auraEnabledMessage());
 		}));
-		auraModeButton = addRenderableWidget(new PaperKit.Action(x + halfWidth + 4, y, halfWidth, height, auraModeMessage(), () -> {
+		y += ROW_STEP;
+		auraModeButton = addRenderableWidget(new PaperKit.Action(x, y, controlWidth, height, auraModeMessage(), () -> {
 			ClientModSettings.edit(settings -> settings.standAura.mode =
 					settings.standAura.mode == StandAuraSettings.Mode.AUTO
 							? StandAuraSettings.Mode.OPEN
@@ -130,12 +134,17 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 			auraModeButton.setMessage(auraModeMessage());
 		}));
 
-		int firstParameter = auraParameterPage * AURA_PARAMETERS_PER_PAGE;
-		int lastParameter = Math.min(firstParameter + AURA_PARAMETERS_PER_PAGE, StandAuraSettings.PARAMETERS.size());
-		for (int index = firstParameter; index < lastParameter; index++) {
-			StandAuraSettings.Parameter parameter = StandAuraSettings.PARAMETERS.get(index);
-			addRenderableWidget(new AuraParameterSlider(x, y + 26 + (index - firstParameter) * ROW_STEP, controlWidth,
-					parameter, aura));
+		if (auraParameterPage == 0) {
+			addAuraLook(x, y + 26, controlWidth, aura);
+		}
+		else {
+			int firstParameter = (auraParameterPage - 1) * AURA_PARAMETERS_PER_PAGE;
+			int lastParameter = Math.min(firstParameter + AURA_PARAMETERS_PER_PAGE, StandAuraSettings.PARAMETERS.size());
+			for (int index = firstParameter; index < lastParameter; index++) {
+				StandAuraSettings.Parameter parameter = StandAuraSettings.PARAMETERS.get(index);
+				addRenderableWidget(new AuraParameterSlider(x, y + 26 + (index - firstParameter) * ROW_STEP, controlWidth,
+						parameter, aura));
+			}
 		}
 
 		int navigationY = getWindowY(this) + getWindowHeight() - 20 - height;
@@ -156,7 +165,7 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 		PaperKit.Action next = addRenderableWidget(new PaperKit.Action(pagerX + PAGER_WIDTH - ARROW_WIDTH, navigationY,
 				ARROW_WIDTH, height, Component.literal(">"), () -> openAuraPage(auraParameterPage + 1)));
 		next.active = auraParameterPage + 1 < auraPageCount();
-		addRenderableWidget(new PaperKit.Action(x + controlWidth - widths[1], navigationY, widths[1], height, resetLabel,
+		PaperKit.Action reset = addRenderableWidget(new PaperKit.Action(x + controlWidth - widths[1], navigationY, widths[1], height, resetLabel,
 				() -> ResetConfirmation.ask(
 						answer -> minecraft.setScreen(new PaperConfirmScreen(this,
 								Component.translatable("jojo_ripples.stand_display.aura_reset.title"),
@@ -166,6 +175,41 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 							ClientModSettings.edit(settings -> settings.standAura.resetParameters(), false);
 							rebuildWidgets();
 						})));
+		// it is of the sliders, which the first page has none of
+		reset.visible = auraParameterPage > 0;
+	}
+
+	/** The aura's first page: what the settings screen shows before its fine tuning. */
+	private void addAuraLook(int x, int y, int width, StandAuraSettings aura) {
+		addAuraChoice(x, y, width, "aura_style", () -> settings().standAura.style,
+				settings -> settings.standAura.choose(next(StandAuraLook.values(), settings.standAura.style)));
+		addAuraChoice(x, y + ROW_STEP, width, "aura_target", () -> settings().standAura.target,
+				settings -> settings.standAura.target = next(StandAuraSettings.Target.values(), settings.standAura.target));
+		addAuraChoice(x, y + ROW_STEP * 2, width, "aura_color_source", () -> settings().standAura.colorSource,
+				settings -> settings.standAura.colorSource = next(StandAuraSettings.ColorSource.values(), settings.standAura.colorSource));
+		addRenderableWidget(new AuraSpeedSlider(x, y + ROW_STEP * 3, width, aura));
+		auraMovementButton = addRenderableWidget(new PaperKit.Action(x, y + ROW_STEP * 4, width, PaperKit.CONTROL_HEIGHT,
+				auraMovementMessage(), () -> {
+					ClientModSettings.edit(settings -> settings.standAura.reactToMovement = !settings.standAura.reactToMovement, false);
+					auraMovementButton.setMessage(auraMovementMessage());
+				}));
+	}
+
+	private void addAuraChoice(int x, int y, int width, String key, Supplier<Enum<?>> value, Consumer<ClientModSettings.Settings> toNext) {
+		PaperKit.Action[] button = new PaperKit.Action[1];
+		button[0] = addRenderableWidget(new PaperKit.Action(x, y, width, PaperKit.CONTROL_HEIGHT, auraChoiceMessage(key, value.get()), () -> {
+			ClientModSettings.edit(toNext, false);
+			button[0].setMessage(auraChoiceMessage(key, value.get()));
+		}));
+	}
+
+	private static Component auraChoiceMessage(String key, Enum<?> value) {
+		String text = "jojo_ripples.stand_display." + key;
+		return Component.translatable(text, Component.translatable(text + "." + value.name().toLowerCase(Locale.ROOT)));
+	}
+
+	private static <E extends Enum<E>> E next(E[] values, E value) {
+		return values[(value.ordinal() + 1) % values.length];
 	}
 
 	private static final int ARROW_WIDTH = 18;
@@ -206,6 +250,11 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 				Component.translatable(settings().standAura.enabled ? "options.on" : "options.off"));
 	}
 
+	private Component auraMovementMessage() {
+		return Component.translatable("jojo_ripples.stand_display.aura_react_to_movement",
+				Component.translatable(settings().standAura.reactToMovement ? "options.on" : "options.off"));
+	}
+
 	private Component auraModeMessage() {
 		return Component.translatable("jojo_ripples.stand_display.aura_mode",
 				Component.translatable("jojo_ripples.stand_display.aura_mode."
@@ -213,7 +262,7 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 	}
 
 	private static int auraPageCount() {
-		return (StandAuraSettings.PARAMETERS.size() + AURA_PARAMETERS_PER_PAGE - 1) / AURA_PARAMETERS_PER_PAGE;
+		return 1 + (StandAuraSettings.PARAMETERS.size() + AURA_PARAMETERS_PER_PAGE - 1) / AURA_PARAMETERS_PER_PAGE;
 	}
 
 	private void updateControls() {
@@ -366,6 +415,30 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 					settings.standOthersTransparency = transparency;
 				}
 			}, false);
+		}
+	}
+
+	private static class AuraSpeedSlider extends PaperSlider {
+		private static final double PLACES = 100.0D;
+
+		private AuraSpeedSlider(int x, int y, int width, StandAuraSettings settings) {
+			super(x, y, width, Mth.inverseLerp(settings.flowSpeed, StandAuraSettings.MIN_FLOW_SPEED, StandAuraSettings.MAX_FLOW_SPEED));
+			updateMessage();
+		}
+
+		private float speed() {
+			return (float) (Math.round(Mth.lerp(value, StandAuraSettings.MIN_FLOW_SPEED, StandAuraSettings.MAX_FLOW_SPEED) * PLACES) / PLACES);
+		}
+
+		@Override
+		protected void updateMessage() {
+			setMessage(Component.translatable("jojo_ripples.stand_display.aura_flow_speed", String.format(Locale.ROOT, "%.2f", speed())));
+		}
+
+		@Override
+		protected void applyValue() {
+			float speed = speed();
+			ClientModSettings.edit(settings -> settings.standAura.flowSpeed = speed, false);
 		}
 	}
 

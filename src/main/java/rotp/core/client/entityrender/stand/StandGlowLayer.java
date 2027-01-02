@@ -76,7 +76,8 @@ public class StandGlowLayer<
 			return;
 		}
 		M model = getParentModel();
-		VertexConsumer vertexBuilder = buffer.getBuffer(RenderType.outline(glowTexture));
+		VertexConsumer vertexBuilder = buffer.getBuffer(ModRenderTypes.standOutline(
+				RenderType.outline(glowTexture), glowTexture, renderState.bodyOutlineShare()));
 		model.renderClassicLayerToBuffer(poseStack, vertexBuilder, ClientUtil.MAX_LIGHT,
 				OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
 	}

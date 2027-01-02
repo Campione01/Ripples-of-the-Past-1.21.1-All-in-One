@@ -13,8 +13,10 @@ import java.util.stream.Stream;
 
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandArrowPoolOverrides;
 import rotp.core.api.stand.StandAwakeningOverrides;
+import rotp.core.api.stand.StandHearersSoundEvent;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
@@ -43,6 +45,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -61,6 +64,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -77,7 +81,8 @@ public class StandUtil {
 				.filter(ModStands.PLAYER_CAN_GET_FROM_ARROW::contains)
 				.filter(stand -> !StandArrowPoolOverrides
 						.isExcluded(stand.getId()))
-				.filter(stand -> !isStandBanned(stand, clientSide));
+				.filter(stand -> !isStandBanned(stand, clientSide))
+				.filter(stand -> !JojoModConfig.getCommonConfigInstance(clientSide).isOnPlayerArrowPoolBlacklist(stand.getId()));
 	}
 
 	// 1.16 bannedStands config: out of arrows, random rolls, discs and the creative tab
@@ -86,18 +91,31 @@ public class StandUtil {
 				&& JojoModConfig.getCommonConfigInstance(clientSide).isStandBanned(standType.getId());
 	}
 	
-	/** The random roll's refusal when every Stand left is one other players hold (rule 2). */
+	/** The random roll's refusal when every Stand left has a user already or is kept from Arrows. */
 	public static final String ALL_STANDS_HELD = "jojo.arrow.all_stands_held";
 
-	/** Selects a Stand for a random player awakening, including registered overrides. */
+	private enum Draw {
+		/** By an operator's word, in the place of whatever Stand they have: discs do not count. */
+		COMMAND,
+		/** Whatever else awakens a player. */
+		AWAKENING,
+		ARROW
+	}
+
+	/** Selects a Stand for a random player awakening that is no Arrow's, including registered overrides. */
 	public static Either<StandType, Component> randomStandOrError(Player player, RandomSource random) {
-		return rollAwakening(player, random).result();
+		return rollAwakening(player, random, Draw.AWAKENING).result();
 	}
 
 	public record AwakeningRoll(Either<StandType, Component> result, boolean claimed, @Nullable String refusalTranslationKey) {}
 
+	/** What an Arrow gives a player now: as {@link #randomStandOrError}, without {@link AppearedStands#isKeptFromArrows}. */
 	public static AwakeningRoll rollAwakening(Player player, RandomSource random) {
-		Either<StandType, Component> roll = selectRandomStand(player, random, true);
+		return rollAwakening(player, random, Draw.ARROW);
+	}
+
+	private static AwakeningRoll rollAwakening(Player player, RandomSource random, Draw draw) {
+		Either<StandType, Component> roll = selectRandomStand(player, random, draw);
 		StandAwakeningOverrides.Claim claim = StandAwakeningOverrides.findClaim(player, roll.left().orElse(null));
 		if (claim == null) {
 			return new AwakeningRoll(roll, false, null);
@@ -125,7 +143,8 @@ public class StandUtil {
 		StandRandomPoolFilter mode = JojoModConfig.getCommonConfigInstance(false).standArrowMode.get();
 		List<StandType> candidates = new ArrayList<>();
 		if (mode != StandRandomPoolFilter.NONE) {
-			candidates.addAll(PlayerStandAssignmentConfig.limitToAssignedStands(player, standsForPlayerArrow().toList()));
+			candidates.addAll(StandUniqueness.filterForPlayer(player,
+					PlayerStandAssignmentConfig.limitToAssignedStands(player, standsForPlayerArrow().toList()), StandType::getId));
 		}
 		// The override can name a Stand outside the normal Arrow pool, but never one excluded by a disc.
 		candidates.add(registered);
@@ -140,13 +159,35 @@ public class StandUtil {
 
 	/** Selects from the ordinary random pool for administrative Stand and disc grants. */
 	public static Either<StandType, Component> unadjustedRandomStandOrError(Player player, RandomSource random) {
-		return selectRandomStand(player, random, false);
+		return selectRandomStand(player, random, Draw.COMMAND);
 	}
 
-	private static Either<StandType, Component> selectRandomStand(Player player, RandomSource random, boolean awakening) {
+	/**
+	 * How many different Stands an Arrow could give this player now: what {@link #rollAwakening} draws from. Whom standArrowMode
+	 * would prefer just now is not in it. Server side.
+	 */
+	public static int countArrowStands(ServerPlayer player) {
+		return drawPool(player, Draw.ARROW).map(stands -> (int) stands.stream().filter(stand -> safeRandomWeight(stand) > 0.0D).count(),
+				nothing -> 0);
+	}
+
+	private static Either<StandType, Component> selectRandomStand(Player player, RandomSource random, Draw draw) {
 		if (player.level().isClientSide()) {
 			throw new IllegalStateException("Can only use this function to get a random Stand on server side");
 		}
+		return drawPool(player, draw).flatMap(pool -> {
+			// 1.16 standArrowMode: LEAST_TAKEN / NOT_TAKEN narrow the pool server-wide
+			List<StandType> stands = limitByTakenCount(JojoModConfig.getCommonConfigInstance(false).standArrowMode.get(), player, pool);
+			if (stands.isEmpty()) {
+				return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
+			}
+			return randomWeightedStand(stands, random).<Either<StandType, Component>>map(Either::left)
+					.orElseGet(() -> Either.right(Component.translatable("jojo.arrow.no_stand_weights")));
+		});
+	}
+
+	/** What can be had by this draw now, or the refusal when that is nothing. Never empty. */
+	private static Either<List<StandType>, Component> drawPool(Player player, Draw draw) {
 		List<StandType> stands = standsForPlayerArrow().toList();
 		if (stands.isEmpty()) {
 			return Either.right(Component.translatable("jojo.arrow.no_stands"));
@@ -156,21 +197,24 @@ public class StandUtil {
 		if (stands.isEmpty()) {
 			return Either.right(Component.translatable("jojo.arrow.assigned_banned", player.getName()));
 		}
-		// 1.16 standArrowMode: LEAST_TAKEN / NOT_TAKEN narrow the pool server-wide
-		StandRandomPoolFilter mode = JojoModConfig.getCommonConfigInstance(false).standArrowMode.get();
-		stands = awakening ? limitStandPool(mode, player, stands) : limitByTakenCount(mode, player, stands);
-		if (stands.isEmpty()) {
-			return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
+		// before the ranking by taken Stands: one that cannot be had could win it alone
+		stands = draw == Draw.COMMAND ? StandUniqueness.filterForReplacement(player, stands)
+				: StandUniqueness.filterForPlayer(player, stands, StandType::getId);
+		MinecraftServer server = player.getServer();
+		if (draw == Draw.ARROW) {
+			stands = stands.stream().filter(stand -> !AppearedStands.isKeptFromArrows(server, stand.getId())).toList();
 		}
-		// rule 2: in multiplayer, never a Stand another player holds
-		stands = StandUniqueness.filterForPlayer(player, stands, StandType::getId);
 		if (stands.isEmpty()) {
 			return Either.right(Component.translatable(ALL_STANDS_HELD));
 		}
-		Optional<StandType> selected = randomWeightedStand(stands, random);
-		return selected.<Either<StandType, Component>>map(Either::left)
-				.orElseGet(() -> Either.right(
-						Component.translatable("jojo.arrow.no_stand_weights")));
+		if (draw != Draw.COMMAND) {
+			stands = withoutThoseOnDiscs(server, stands);
+		}
+		return stands.isEmpty() ? Either.right(Component.translatable("jojo.arrow.all_stands_taken")) : Either.left(stands);
+	}
+
+	private static List<StandType> withoutThoseOnDiscs(@Nullable MinecraftServer server, List<StandType> stands) {
+		return stands.stream().filter(stand -> !StandUniquenessApi.isOnExcludedDisc(server, stand.getId())).toList();
 	}
 
 	// 1.16 StandUtil.StandRandomPoolFilter (config key standArrowMode)
@@ -184,10 +228,7 @@ public class StandUtil {
 
 	public static List<StandType> limitStandPool(@Nullable StandRandomPoolFilter filter, Player player, List<StandType> stands) {
 		// Rank only eligible candidates. An excluded disc could otherwise win LEAST_TAKEN by itself.
-		MinecraftServer server = player.getServer();
-		List<StandType> available = stands.stream()
-				.filter(stand -> !StandUniquenessApi.isOnExcludedDisc(server, stand.getId())).toList();
-		return limitByTakenCount(filter, player, available);
+		return limitByTakenCount(filter, player, withoutThoseOnDiscs(player.getServer(), stands));
 	}
 
 	private static List<StandType> limitByTakenCount(@Nullable StandRandomPoolFilter filter, Player player, List<StandType> stands) {
@@ -418,11 +459,11 @@ public class StandUtil {
 
 	
 	public static void broadcastSound(ServerLevel level, Vec3 pos, Holder<SoundEvent> sound, 
-			boolean onlyForStandUsers, StandPower userPower, 
+			boolean onlyForStandUsers, StandPower userPower,
 			SoundSource category, float volume, float pitch) {
-		PlayLevelSoundEvent.AtPosition event = EventHooks.onPlaySoundAtPosition(level, pos.x, pos.y, pos.z, sound, category, volume, pitch);
+		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, null, pos, sound, category, volume, pitch, onlyForStandUsers, true);
 		if (event.isCanceled() || event.getSound() == null) return;
-		
+
 		sound = event.getSound();
 		category = event.getSource();
 		volume = event.getNewVolume();
@@ -449,7 +490,7 @@ public class StandUtil {
 	public static void broadcastSoundWithCondition(ServerLevel level, Vec3 pos, Holder<SoundEvent> sound,
 			boolean onlyForStandUsers, StandPower userPower,
 			SoundSource category, float volume, float pitch, Predicate<ServerPlayer> playerFilter) {
-		PlayLevelSoundEvent.AtPosition event = EventHooks.onPlaySoundAtPosition(level, pos.x, pos.y, pos.z, sound, category, volume, pitch);
+		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, null, pos, sound, category, volume, pitch, onlyForStandUsers, true);
 		if (event.isCanceled() || event.getSound() == null) return;
 		
 		sound = event.getSound();
@@ -468,6 +509,34 @@ public class StandUtil {
         		player.connection.send(vanillaPacket);
         	}
         }
+	}
+
+	/**
+	 * A plain positional sound for those who can hear Stands alone, as 1.16's MCUtil.playSound with playerCanHearStands: what
+	 * Level.playSound sends, to the players of the level in its range who can hear Stands. Server side. Posts a
+	 * {@link StandHearersSoundEvent}, which a listener may cancel or change; emitter is the entity it names as making the
+	 * sound, null for a sound of a place.
+	 */
+	public static void playSoundToStandHearers(ServerLevel level, @Nullable Entity emitter, Vec3 pos, Holder<SoundEvent> sound,
+			SoundSource source, float volume, float pitch) {
+		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, emitter, pos, sound, source, volume, pitch, true, false);
+		if (event.isCanceled() || event.getSound() == null) return;
+		ClientboundSoundPacket packet = new ClientboundSoundPacket(event.getSound(), event.getSource(), pos.x, pos.y, pos.z,
+				event.getNewVolume(), event.getNewPitch(), level.getRandom().nextLong());
+		double radius = event.getSound().value().getRange(event.getNewVolume());
+		for (ServerPlayer player : level.players()) {
+			if (entityCanHearStands(player) && player.distanceToSqr(pos) < radius * radius) {
+				player.connection.send(packet);
+			}
+		}
+	}
+
+	private static PlayLevelSoundEvent.AtPosition postPositionSound(ServerLevel level, @Nullable Entity emitter, Vec3 pos,
+			Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, boolean standHearersOnly,
+			boolean standSkinSound) {
+		return standHearersOnly
+				? NeoForge.EVENT_BUS.post(new StandHearersSoundEvent(level, emitter, pos, sound, source, volume, pitch, standSkinSound))
+				: EventHooks.onPlaySoundAtPosition(level, pos.x, pos.y, pos.z, sound, source, volume, pitch);
 	}
 
 	public static void playStandEntitySound(StandEntity standEntity, SoundEvent sound, float volume, float pitch) {

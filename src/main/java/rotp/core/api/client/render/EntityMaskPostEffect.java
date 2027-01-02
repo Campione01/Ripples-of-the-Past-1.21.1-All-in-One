@@ -8,6 +8,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.SequencedMap;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
@@ -21,8 +24,11 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryStack;
 
 import rotp.core.client.cosmos.CosmosRenderExtent;
+import rotp.core.client.hitfeel.HitStop;
+import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.shader.core.RenderTargetState;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -32,13 +38,15 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 
+import net.minecraft.Util;
 import net.minecraft.client.Camera;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -66,13 +74,13 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * <p>The core owns every offscreen target. Requests are identity-keyed,
  * drained before capture, and rerendered through the registered entity
  * renderer into a forced mask buffer. The compositor can sample only that
- * mask, its entity-depth attachment, and the public current main-target depth.
+ * mask, its entity-depth attachment, the public current main-target depth, and
+ * a copy of the picture so far (EntityMaskCompositeContext.copyScene).
  * No Iris or Super Resolution target or texture is acquired or replaced.</p>
  */
 @OnlyIn(Dist.CLIENT)
 public final class EntityMaskPostEffect implements AutoCloseable {
 	private static final int TRACKED_TEXTURE_UNITS = 12;
-	private static final int PRIVATE_BUFFER_SIZE = 786432;
 	private static final ResourceLocation WHITE_TEXTURE =
 			ResourceLocation.withDefaultNamespace(
 					"textures/misc/white.png");
@@ -88,23 +96,48 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			ThreadLocal.withInitial(() -> 0);
 	private static final VertexConsumer DISCARDING_VERTICES =
 			new DiscardingVertexConsumer();
+	/** An enchanted item writes to its glint and to itself in one, which must not be the same consumer twice. */
+	private static final VertexConsumer DISCARDING_GLINT =
+			new DiscardingVertexConsumer();
+	private static final MaskBuffers MASK_BUFFERS = new MaskBuffers();
 
 	@Nullable private static TextureTarget maskTarget;
 	@Nullable private static TextureTarget auraTarget;
 	/** Under an Iris pack: the world's depth at the mask's size, read from the pack's final target (see packSceneDepth). */
 	@Nullable private static TextureTarget packSceneDepth;
+	/** As large as the last effect of another scale wanted it: two scales in one frame would each make it anew every frame. */
+	@Nullable private static TextureTarget restingAuraTarget;
+	/** The picture before an effect that draws its entities anew, only made for one that asks (see copyScene). */
+	@Nullable private static TextureTarget sceneColour;
 	private static int maskTargetWidth = -1;
 	private static int maskTargetHeight = -1;
 	private static int auraTargetWidth = -1;
 	private static int auraTargetHeight = -1;
+	/** Of the group whose mask was drawn last. */
+	private static final MaskExtent MASK_EXTENT = new MaskExtent();
+	/** Where the mask holds the group drawn last; null when that is not known, and all of it has to be cleared. */
+	@Nullable private static ScreenRect maskUsed;
+	/**
+	 * Room past an effect's reach, in texels of the aura target: one for the soft edge ({@code uAntiAlias} is a texel's
+	 * height), one for a texel whose middle lies outside the quad, one for the mask's own pixels.
+	 */
+	private static final int ROOM_TEXELS = 3;
+	private static final OutlineField OUTLINE_FIELD = new OutlineField(true);
+	private static final OutlineField ROUGH_OUTLINE_FIELD = new OutlineField(false);
+	/** Texels of the aura target to one of the rough field, each way. */
+	static final int ROUGH_TEXELS = 4;
+	/** What a pass costs is reckoned and not measured: the rough field has to save so many times what it takes. */
+	private static final int ROUGH_SAVES_TIMES = 2;
+	private static final Matrix4f CLIP_SPACE = new Matrix4f();
 
 	private final ResourceLocation id;
 	private final int order;
 	private final Compositor compositor;
 	private final Object queueLock = new Object();
-	private final IdentityHashMap<Entity, QueuedRequest> queued =
+	/** By the entity or the {@link MaskSubject}. */
+	private final IdentityHashMap<Object, QueuedRequest> queued =
 			new IdentityHashMap<>();
-	private final List<Entity> queueOrder = new ArrayList<>();
+	private final List<Object> queueOrder = new ArrayList<>();
 	private final FailureEpisodeLatch runtimeFailure =
 			new FailureEpisodeLatch();
 	private boolean closed;
@@ -161,18 +194,90 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	}
 
 	/**
-	 * Queues the exact object identity for this frame.
-	 *
-	 * <p>A later request for the same object replaces its group and padding
-	 * without moving its stable queue position.</p>
+	 * How far an effect reaches past its entities' silhouette, asked once its group's scales are known. Client, render
+	 * thread.
+	 */
+	@FunctionalInterface
+	public interface Reach {
+		/**
+		 * @param auraThicknessScale {@link EntityMaskCompositeContext#auraThicknessScale()} of the group
+		 * @param blockScale         {@link EntityMaskCompositeContext#blockScale()} of the group
+		 * @return the reach in shape units (half the screen's height = 1), not below 0. What the effect draws farther out
+		 *         is cut off; what it does not need is paid for in every frame.
+		 */
+		float shapeUnits(float auraThicknessScale, float blockScale);
+	}
+
+	/**
+	 * Queues the exact object identity for this frame, with the same reach at every distance: {@code shapePadding}
+	 * shape units, held to 0 to 1. See {@link #queue(Entity, Object, Reach)}.
 	 */
 	public boolean queue(
 			Entity entity,
 			Object groupKey,
 			float shapePadding) {
-		requireOpen();
+		float boundedPadding =
+				Mth.clamp(shapePadding, 0.0F, 1.0F);
+		return queue(entity, groupKey, (auraThicknessScale, blockScale) -> boundedPadding);
+	}
+
+	/**
+	 * Queues the exact object identity for this frame.
+	 *
+	 * <p>A later request for the same object replaces its group and reach
+	 * without moving its stable queue position.</p>
+	 *
+	 * @return false where nothing was queued: while a mask is being drawn, or without a world depth to read
+	 */
+	public boolean queue(
+			Entity entity,
+			Object groupKey,
+			Reach reach) {
 		Objects.requireNonNull(entity, "entity");
-		Objects.requireNonNull(groupKey, "groupKey");
+		return enqueue(entity, new QueuedRequest(entity, null, groupKey, reach, false));
+	}
+
+	/**
+	 * As {@link #queue(Entity, Object, Reach)}, for an effect that draws a Stand anew ({@link
+	 * EntityMaskCompositeContext#copyScene}). Under a shader pack Stands are laid over the pack's finished image after the other
+	 * effects; this one then comes after them, and so finds the Stand in the picture.
+	 */
+	public boolean queueOverStands(
+			Entity entity,
+			Object groupKey,
+			Reach reach) {
+		Objects.requireNonNull(entity, "entity");
+		return enqueue(entity, new QueuedRequest(entity, null, groupKey, reach, true));
+	}
+
+	/** As {@link #queue(Entity, Object, Reach)}, for what is no entity. */
+	public boolean queue(
+			MaskSubject subject,
+			Object groupKey,
+			Reach reach) {
+		Objects.requireNonNull(subject, "subject");
+		return enqueue(subject, new QueuedRequest(null, subject, groupKey, reach, false));
+	}
+
+	/**
+	 * As {@link #queueOverStands(Entity, Object, Reach)}, for what is no entity: where it is nearer than the Stands. They are
+	 * tested against the pack's own depth, which does not know it, and would be laid over it.
+	 *
+	 * @param groupKey what the compositor gets as {@link EntityMaskCompositeContext#groupKey()}, never null
+	 * @return as {@link #queue(Entity, Object, Reach)}
+	 */
+	public boolean queueOverStands(
+			MaskSubject subject,
+			Object groupKey,
+			Reach reach) {
+		Objects.requireNonNull(subject, "subject");
+		return enqueue(subject, new QueuedRequest(null, subject, groupKey, reach, true));
+	}
+
+	private boolean enqueue(Object subject, QueuedRequest request) {
+		requireOpen();
+		Objects.requireNonNull(request.groupKey(), "groupKey");
+		Objects.requireNonNull(request.reach(), "reach");
 		if (isCapturePass()) {
 			return false;
 		}
@@ -181,16 +286,11 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				minecraft, minecraft.getMainRenderTarget())) {
 			return false;
 		}
-		float boundedPadding =
-				Mth.clamp(shapePadding, 0.0F, 1.0F);
 		synchronized (queueLock) {
-			if (!queued.containsKey(entity)) {
-				queueOrder.add(entity);
+			if (!queued.containsKey(subject)) {
+				queueOrder.add(subject);
 			}
-			queued.put(
-					entity,
-					new QueuedRequest(
-							entity, groupKey, boundedPadding));
+			queued.put(subject, request);
 		}
 		return true;
 	}
@@ -242,8 +342,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			}
 			List<QueuedRequest> drained =
 					new ArrayList<>(queueOrder.size());
-			for (Entity entity : queueOrder) {
-				QueuedRequest request = queued.get(entity);
+			for (Object subject : queueOrder) {
+				QueuedRequest request = queued.get(subject);
 				if (request != null) {
 					drained.add(request);
 				}
@@ -318,15 +418,49 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	@Nullable
 	private static PackFinalTarget compositeOverPack;
 
+	/** Of the frame being drawn under an Iris pack, what waits until its Stands are in the picture; null for none. */
+	private record FrameOverStands(List<FrameEffect> effects, RenderLevelStageEvent event) {}
+
+	@Nullable
+	private static FrameOverStands frameOverStands;
+
 	private static void runFrame(RenderLevelStageEvent event, @Nullable WorldTarget worldTarget) {
+		boolean standsComeLater = worldTarget == null && ClientRenderCompatibility.snapshot().irisShaderPackInUse();
 		List<FrameEffect> frameEffects = new ArrayList<>();
+		List<FrameEffect> overStands = new ArrayList<>();
 		for (EntityMaskPostEffect effect : snapshot) {
 			List<QueuedRequest> requests = effect.drainQueue();
-			if (!requests.isEmpty()) {
+			if (requests.isEmpty()) {
+				continue;
+			}
+			List<QueuedRequest> now = new ArrayList<>();
+			List<QueuedRequest> later = new ArrayList<>();
+			for (QueuedRequest request : requests) {
+				(standsComeLater && request.overStands() ? later : now).add(request);
+			}
+			if (!now.isEmpty()) {
 				frameEffects.add(
-						new FrameEffect(effect, requests));
+						new FrameEffect(effect, now));
+			}
+			if (!later.isEmpty()) {
+				overStands.add(new FrameEffect(effect, later));
 			}
 		}
+		frameOverStands = overStands.isEmpty() ? null : new FrameOverStands(overStands, event);
+		drawFrame(frameEffects, event, worldTarget);
+	}
+
+	/** Called by the core once the Stands are laid over a pack's finished image, before the hand clears its depth. */
+	@ApiStatus.Internal
+	public static void afterStands() {
+		FrameOverStands frame = frameOverStands;
+		frameOverStands = null;
+		if (frame != null) {
+			drawFrame(frame.effects(), frame.event(), null);
+		}
+	}
+
+	private static void drawFrame(List<FrameEffect> frameEffects, RenderLevelStageEvent event, @Nullable WorldTarget worldTarget) {
 		if (frameEffects.isEmpty()) {
 			return;
 		}
@@ -338,6 +472,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 
 		RenderStateScope state = RenderStateScope.capture();
+		// The mask's shader moves its picture by this matrix, which the game's entity shaders do not look at.
+		RenderSystem.resetTextureMatrix();
 		compositeIntoWorld = worldTarget;
 		PackFinalTarget pack = worldTarget == null && ClientRenderCompatibility.snapshot().irisShaderPackInUse()
 				? state.packFinalTarget() : null;
@@ -451,17 +587,32 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		boolean renderedAny = false;
 		boolean attemptedGroup = false;
 		boolean groupFailed = false;
+		float aspect = (float) mainTarget.viewWidth
+				/ Math.max(mainTarget.viewHeight, 1);
+		DepthRange depthRange = DepthRange.of(event.getProjectionMatrix());
+		maskUsed = null;
 		for (RenderGroup group : groups.values()) {
-			if (group.bounds().isEmpty()) {
-				continue;
-			}
 			attemptedGroup = true;
 			try {
+				MASK_EXTENT.begin(maskModelView, event.getProjectionMatrix());
 				renderGroupMask(
 						minecraft,
 						event,
 						group.requests(),
 						maskModelView);
+				maskUsed = MASK_EXTENT.around(
+						0.0F,
+						aspect,
+						1.0F / Math.max(maskTargetWidth, 1),
+						1.0F / Math.max(maskTargetHeight, 1));
+				ScreenRect bounds = MASK_EXTENT.around(
+						group.reach(),
+						aspect,
+						(float) ROOM_TEXELS / currentAuraTarget.viewWidth,
+						(float) ROOM_TEXELS / currentAuraTarget.viewHeight);
+				if (bounds.isEmpty()) {
+					continue;
+				}
 				EntityMaskCompositeContext context =
 						new EntityMaskCompositeContext(
 								group.key(),
@@ -471,17 +622,19 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 								group.blockScale(),
 								group.anchorX(),
 								group.anchorY(),
-								group.bounds().minU(),
-								group.bounds().minV(),
-								group.bounds().maxU(),
-								group.bounds().maxV(),
+								bounds.minU(),
+								bounds.minV(),
+								bounds.maxU(),
+								bounds.maxV(),
 								currentAuraTarget.viewWidth,
 								currentAuraTarget.viewHeight,
 								mainTarget.viewWidth,
 								mainTarget.viewHeight,
 								Objects.requireNonNull(maskTarget),
 								currentAuraTarget,
-								sceneTarget);
+								sceneTarget,
+								depthRange,
+								group.reach());
 				frameEffect.effect().compositor.composite(context);
 				renderedAny |= context.drewComposite();
 			}
@@ -534,20 +687,26 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		EntityRenderDispatcher dispatcher =
 				Minecraft.getInstance().getEntityRenderDispatcher();
 		for (QueuedRequest request : requests) {
-			if (!canRender(request.entity())) {
-				continue;
+			PreparedRequest prepared;
+			AABB box;
+			if (request.subject() != null) {
+				prepared = new PreparedRequest(request, null, Vec3.ZERO, 0.0F);
+				box = request.subject().bounds();
 			}
-			PreparedRequest prepared = prepareRequest(
-					dispatcher, request, partialTick(event, request.entity()));
-			ProjectedBounds projected = projectEntityBounds(
-					prepared,
+			else {
+				if (!canRender(request.entity())) {
+					continue;
+				}
+				prepared = prepareRequest(
+						dispatcher, request, ClientUtil.partialTick(event.getPartialTick(), request.entity()));
+				box = drawnBox(prepared);
+			}
+			ProjectedScale projected = projectScale(
+					box,
 					event,
 					maskModelView,
 					mainTarget.viewWidth,
 					mainTarget.viewHeight);
-			if (projected.bounds().isEmpty()) {
-				continue;
-			}
 			mutable.computeIfAbsent(
 					request.groupKey(),
 					MutableRenderGroup::new)
@@ -609,21 +768,23 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		currentMaskTarget.setClearColor(
 				0.0F, 0.0F, 0.0F, 0.0F);
 		currentMaskTarget.bindWrite(true);
-		currentMaskTarget.clear(Minecraft.ON_OSX);
+		clearUsedMask(currentMaskTarget);
 
-		RenderType maskRenderType =
-				MaskRenderTypeHolder.MASK_RENDER_TYPE;
-		try (ByteBufferBuilder storage =
-				new ByteBufferBuilder(PRIVATE_BUFFER_SIZE)) {
-			MultiBufferSource.BufferSource delegate =
-					MultiBufferSource.immediate(storage);
-			MultiBufferSource forcedMask =
-					new ForcedMaskBuffer(
-							delegate, maskRenderType);
+		MultiBufferSource.BufferSource delegate =
+				MASK_BUFFERS.begin();
+		MultiBufferSource forcedMask =
+				new ForcedMaskBuffer(delegate, MASK_BUFFERS);
+		boolean drawn = false;
+		try {
 			runCapturePass(() -> {
 				Vec3 cameraPosition =
 						event.getCamera().getPosition();
 				for (PreparedRequest request : requests) {
+					MaskSubject subject = request.request().subject();
+					if (subject != null) {
+						subject.draw(copyTopPose(event.getPoseStack()), cameraPosition, forcedMask);
+						continue;
+					}
 					Entity entity = request.entity();
 					if (!canRender(entity)) {
 						continue;
@@ -657,6 +818,42 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				}
 			});
 			delegate.endBatch();
+			drawn = true;
+		}
+		finally {
+			if (!drawn) {
+				// What a failed group had written would be drawn as part of the next one.
+				MASK_BUFFERS.release();
+			}
+		}
+	}
+
+	/**
+	 * Clears what the last group left: with a group for each body, the whole mask each time would be most of the work. What
+	 * is used is not known again until the next group has been drawn whole.
+	 */
+	private static void clearUsedMask(TextureTarget mask) {
+		ScreenRect used = maskUsed;
+		maskUsed = null;
+		if (used == null) {
+			mask.clear(Minecraft.ON_OSX);
+			return;
+		}
+		if (used.isEmpty()) {
+			return;
+		}
+		int left = Mth.floor(used.minU() * mask.viewWidth);
+		int bottom = Mth.floor(used.minV() * mask.viewHeight);
+		RenderSystem.enableScissor(
+				left,
+				bottom,
+				Mth.ceil(used.maxU() * mask.viewWidth) - left,
+				Mth.ceil(used.maxV() * mask.viewHeight) - bottom);
+		try {
+			mask.clear(Minecraft.ON_OSX);
+		}
+		finally {
+			RenderSystem.disableScissor();
 		}
 	}
 
@@ -695,7 +892,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			renderer.render(
 					entity,
 					yaw,
-					partialTick,
+					HitStop.partialTick(entity.getId(), entity.tickCount, partialTick),
 					poseStack,
 					forcedMask,
 					LightTexture.FULL_BRIGHT);
@@ -712,6 +909,131 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		return copy;
 	}
 
+	/** @return the picture {@link EntityMaskCompositeContext#copyScene} promises */
+	static RenderTarget copyScene(EntityMaskCompositeContext context) {
+		int width = context.maskTarget().viewWidth;
+		int height = context.maskTarget().viewHeight;
+		if (sceneColour == null) {
+			sceneColour = new TextureTarget(width, height, true, Minecraft.ON_OSX);
+		}
+		else if (sceneColour.viewWidth != width || sceneColour.viewHeight != height) {
+			sceneColour.resize(width, height, Minecraft.ON_OSX);
+		}
+		sceneColour.setFilterMode(GL11.GL_LINEAR);
+		int left = Mth.floor(context.minU() * width);
+		int bottom = Mth.floor(context.minV() * height);
+		int right = Mth.ceil(context.maxU() * width);
+		int top = Mth.ceil(context.maxV() * height);
+		PackFinalTarget pack = compositeOverPack;
+		RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+		int fromX = pack != null ? pack.x() : 0;
+		int fromY = pack != null ? pack.y() : 0;
+		float scaleX = pack != null ? (float) pack.width() / width : 1.0F;
+		float scaleY = pack != null ? (float) pack.height() / height : 1.0F;
+		GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, pack != null ? pack.framebuffer() : main.frameBufferId);
+		GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, sceneColour.frameBufferId);
+		GL30.glBlitFramebuffer(
+				fromX + Math.round(left * scaleX), fromY + Math.round(bottom * scaleY),
+				fromX + Math.round(right * scaleX), fromY + Math.round(top * scaleY),
+				left, bottom, right, top, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+		if (compositeIntoWorld != null && compositeIntoWorld.entityLayer()) {
+			layOverScene(context, main, compositeIntoWorld.target());
+		}
+		return sceneColour;
+	}
+
+	/**
+	 * Fabulous holds Stands and translucent entities in a layer of their own until its transparency pass: the copied picture
+	 * gets them too, and as its depth the nearer one of the world's and theirs.
+	 */
+	private static void layOverScene(EntityMaskCompositeContext context, RenderTarget main, RenderTarget layer) {
+		TextureTarget scene = Objects.requireNonNull(sceneColour);
+		ShaderInstance blit = ModShaders.privateTargetBlit();
+		ShaderInstance depth = ModShaders.privateTargetDepthResolve();
+		if (blit == null || depth == null) {
+			return;
+		}
+		RenderSystem.disableCull();
+		RenderSystem.depthMask(true);
+		scene.bindWrite(true);
+		RenderSystem.clearDepth(1.0D);
+		RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+		RenderSystem.enableBlend();
+		blendPremultiplied();
+		RenderSystem.disableDepthTest();
+		RenderSystem.colorMask(true, true, true, true);
+		// As in blitAuraIntoWorld: the draw fills Sampler0 from slot 0.
+		RenderSystem.setShaderTexture(0, layer.getColorTextureId());
+		blit.setSampler("Sampler0", layer.getColorTextureId());
+		drawPart(blit, scene, context);
+		RenderSystem.disableBlend();
+		RenderSystem.colorMask(false, false, false, false);
+		RenderSystem.enableDepthTest();
+		RenderSystem.depthFunc(GL11.GL_LEQUAL);
+		try {
+			depth.setSampler("DepthSampler", main.getDepthTextureId());
+			drawPart(depth, scene, context);
+			depth.setSampler("DepthSampler", layer.getDepthTextureId());
+			drawPart(depth, scene, context);
+		}
+		finally {
+			RenderSystem.colorMask(true, true, true, true);
+		}
+	}
+
+	private static void drawPart(ShaderInstance shader, RenderTarget into, EntityMaskCompositeContext context) {
+		drawClipQuad(shader, () -> into.bindWrite(true), context.minU(), context.minV(), context.maxU(), context.maxV());
+	}
+
+	/** @return the texture {@link EntityMaskCompositeContext#findOutline} promises */
+	static int findOutline(EntityMaskCompositeContext context, float trailX, float trailY) {
+		return OUTLINE_FIELD.find(
+				context.maskTarget(), context.width(), context.height(), part(context), reachTexels(context), trailX, trailY);
+	}
+
+	/** See {@link EntityMaskCompositeContext#outlinePays}. */
+	static boolean outlinePays(EntityMaskCompositeContext context, int readsOtherwise) {
+		return OutlineField.pays(
+				context.width(), context.height(), part(context), reachTexels(context), readsOtherwise);
+	}
+
+	/** @return the texture {@link EntityMaskCompositeContext#findRoughOutline} promises */
+	static int findRoughOutline(EntityMaskCompositeContext context) {
+		return ROUGH_OUTLINE_FIELD.find(
+				context.maskTarget(), rough(context.width()), rough(context.height()), part(context), roughReachTexels(context), 0.0F, 0.0F);
+	}
+
+	/** See {@link EntityMaskCompositeContext#roughOutlinePays}. */
+	static boolean roughOutlinePays(EntityMaskCompositeContext context, int readsSaved) {
+		return OutlineField.pays(
+				rough(context.width()), rough(context.height()), part(context), roughReachTexels(context),
+				readsSaved * ROUGH_TEXELS * ROUGH_TEXELS / ROUGH_SAVES_TIMES);
+	}
+
+	private static int rough(int texels) {
+		return Mth.positiveCeilDiv(texels, ROUGH_TEXELS);
+	}
+
+	private static int roughReachTexels(EntityMaskCompositeContext context) {
+		return rough(reachTexels(context)) + ROOM_TEXELS;
+	}
+
+	private static ScreenRect part(EntityMaskCompositeContext context) {
+		return new ScreenRect(context.minU(), context.minV(), context.maxU(), context.maxV());
+	}
+
+	private static int reachTexels(EntityMaskCompositeContext context) {
+		return Mth.ceil(Math.min(context.reach() * 0.5F, 1.0F) * context.height()) + ROOM_TEXELS;
+	}
+
+	/** Of the picture an effect joins: with Fabulous graphics the depth of its layer is in the copied picture alone. */
+	static int sceneDepthTexture(EntityMaskCompositeContext context) {
+		WorldTarget worldTarget = compositeIntoWorld;
+		boolean layerInPicture = context.sceneColour() != null && worldTarget != null && worldTarget.entityLayer();
+		RenderTarget scene = layerInPicture ? context.sceneColour() : context.sceneTarget();
+		return scene.getDepthTextureId();
+	}
+
 	static void drawComposite(
 			EntityMaskCompositeContext context,
 			ShaderInstance shader,
@@ -719,7 +1041,6 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 					uniformUpdater) {
 		RenderTarget mask = context.maskTarget();
 		RenderTarget aura = context.auraTarget();
-		RenderTarget scene = context.sceneTarget();
 		WorldTarget worldTarget = compositeIntoWorld;
 		RenderSystem.enableBlend();
 		// A straight-alpha shader into the cleared target leaves premultiplied colour over its coverage; the coverage
@@ -741,13 +1062,21 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		RenderSystem.colorMask(true, true, true, true);
 		shader.safeGetUniform("uDepthWriteAlpha").set(
 				worldTarget != null ? worldTarget.depthWriteAlpha() : 2.0F);
+		shader.safeGetUniform("uDepthRange").set(
+				context.depthRange().near(), context.depthRange().nearOverFar());
 
 		shader.setSampler(
 				"uMaskTex", mask.getColorTextureId());
 		shader.setSampler(
 				"uEntityDepthTex", mask.getDepthTextureId());
 		shader.setSampler(
-				"uSceneDepthTex", scene.getDepthTextureId());
+				"uSceneDepthTex", sceneDepthTexture(context));
+		// A shader keeps its samplers from draw to draw, and an outline of long ago may have been deleted.
+		shader.setSampler(
+				"uNearestTex", context.outlineTexture() != 0 ? context.outlineTexture() : mask.getColorTextureId());
+		RenderTarget picture = context.sceneColour() != null ? context.sceneColour() : mask;
+		shader.setSampler("uSceneColorTex", picture.getColorTextureId());
+		shader.safeGetUniform("uMaskSize").set((float) mask.viewWidth, (float) mask.viewHeight);
 		shader.safeGetUniform("uTexelSize").set(
 				1.0F / Math.max(mask.viewWidth, 1),
 				1.0F / Math.max(mask.viewHeight, 1));
@@ -860,62 +1189,41 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
 	}
 
-	private static void drawClipQuad(
+	static void drawClipQuad(
 			ShaderInstance shader,
 			Runnable bindDrawTarget,
 			float minU,
 			float minV,
 			float maxU,
 			float maxV) {
-		Matrix4f projection =
-				new Matrix4f(RenderSystem.getProjectionMatrix());
-		VertexSorting sorting = RenderSystem.getVertexSorting();
-		Matrix4fStack modelView =
-				RenderSystem.getModelViewStack();
-		modelView.pushMatrix();
+		float minX = clipCoordinate(minU);
+		float minY = clipCoordinate(minV);
+		float maxX = clipCoordinate(maxU);
+		float maxY = clipCoordinate(maxV);
+		// The corners are in clip space: the shader is handed identities, and the game's own matrices are left alone.
+		shader.setDefaultUniforms(
+				VertexFormat.Mode.QUADS,
+				CLIP_SPACE,
+				CLIP_SPACE,
+				Minecraft.getInstance().getWindow());
+		shader.apply();
 		try {
-			modelView.identity();
-			RenderSystem.applyModelViewMatrix();
-			RenderSystem.setProjectionMatrix(
-					new Matrix4f(), VertexSorting.ORTHOGRAPHIC_Z);
-			float minX = clipCoordinate(minU);
-			float minY = clipCoordinate(minV);
-			float maxX = clipCoordinate(maxU);
-			float maxY = clipCoordinate(maxV);
-			try (ByteBufferBuilder storage =
-					new ByteBufferBuilder(256)) {
-				BufferBuilder builder = new BufferBuilder(
-						storage,
-						VertexFormat.Mode.QUADS,
-						DefaultVertexFormat.POSITION_TEX);
-				builder.addVertex(minX, minY, 0.0F)
-						.setUv(minU, minV);
-				builder.addVertex(maxX, minY, 0.0F)
-						.setUv(maxU, minV);
-				builder.addVertex(maxX, maxY, 0.0F)
-						.setUv(maxU, maxV);
-				builder.addVertex(minX, maxY, 0.0F)
-						.setUv(minU, maxV);
-				shader.setDefaultUniforms(
-						VertexFormat.Mode.QUADS,
-						RenderSystem.getModelViewMatrix(),
-						RenderSystem.getProjectionMatrix(),
-						Minecraft.getInstance().getWindow());
-				shader.apply();
-				try {
-					bindDrawTarget.run();
-					BufferUploader.draw(builder.buildOrThrow());
-				}
-				finally {
-					shader.clear();
-				}
-			}
+			bindDrawTarget.run();
+			BufferBuilder builder = Tesselator.getInstance().begin(
+					VertexFormat.Mode.QUADS,
+					DefaultVertexFormat.POSITION_TEX);
+			builder.addVertex(minX, minY, 0.0F)
+					.setUv(minU, minV);
+			builder.addVertex(maxX, minY, 0.0F)
+					.setUv(maxU, minV);
+			builder.addVertex(maxX, maxY, 0.0F)
+					.setUv(maxU, maxV);
+			builder.addVertex(minX, maxY, 0.0F)
+					.setUv(minU, maxV);
+			BufferUploader.draw(builder.buildOrThrow());
 		}
 		finally {
-			RenderSystem.setProjectionMatrix(
-					projection, sorting);
-			modelView.popMatrix();
-			RenderSystem.applyModelViewMatrix();
+			shader.clear();
 		}
 	}
 
@@ -923,12 +1231,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		return framebufferUv * 2.0F - 1.0F;
 	}
 
-	private static ProjectedBounds projectEntityBounds(
-			PreparedRequest request,
-			RenderLevelStageEvent event,
-			Matrix4f modelView,
-			int width,
-			int height) {
+	/** An entity's box where it is drawn, with a little room. */
+	private static AABB drawnBox(PreparedRequest request) {
 		Entity entity = request.entity();
 		float partialTick = request.partialTick();
 		double interpolatedX = Mth.lerp(
@@ -937,15 +1241,23 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				partialTick, entity.yOld, entity.getY());
 		double interpolatedZ = Mth.lerp(
 				partialTick, entity.zOld, entity.getZ());
-		AABB box = entity.getBoundingBox()
+		return entity.getBoundingBox()
 				.move(
 						interpolatedX - entity.getX(),
 						interpolatedY - entity.getY(),
 						interpolatedZ - entity.getZ())
 				.move(request.renderOffset())
 				.inflate(0.25D);
-		ProjectionBounds projectionBounds =
-				new ProjectionBounds();
+	}
+
+	private static ProjectedScale projectScale(
+			AABB box,
+			RenderLevelStageEvent event,
+			Matrix4f modelView,
+			int width,
+			int height) {
+		ProjectedHeight projectedHeight =
+				new ProjectedHeight();
 		Vec3 camera = event.getCamera().getPosition();
 		Matrix4f projection = event.getProjectionMatrix();
 		float aspectRatio = (float) Math.max(width, 1) / Math.max(height, 1);
@@ -965,15 +1277,14 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			for (double y : ys) {
 				for (double z : zs) {
 					if (!projectCorner(
-							projectionBounds,
+							projectedHeight,
 							x,
 							y,
 							z,
 							camera,
 							modelView,
 							projection)) {
-						return new ProjectedBounds(
-								ScreenRect.full(),
+						return new ProjectedScale(
 								estimateThicknessByDistance(
 										box, camera),
 								blockScale, anchorX, anchorY);
@@ -981,27 +1292,16 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				}
 			}
 		}
-		if (!projectionBounds.hasProjectedPoint) {
-			return new ProjectedBounds(
-					ScreenRect.empty(), 1.0F, blockScale, anchorX, anchorY);
+		if (!projectedHeight.hasProjectedPoint) {
+			return new ProjectedScale(
+					estimateThicknessByDistance(
+							box, camera),
+					blockScale, anchorX, anchorY);
 		}
 
-		float sourceWidth = Math.max(width, 1);
-		float sourceHeight = Math.max(height, 1);
-		float aspect = sourceWidth / sourceHeight;
-		float shapePadding = request.shapePadding();
-		float paddingU = Math.max(
-				shapePadding
-						/ Math.max(aspect * 2.0F, 0.0001F),
-				8.0F / sourceWidth)
-				+ 300.0F / sourceWidth;
-		float paddingV = Math.max(
-				shapePadding * 0.5F,
-				8.0F / sourceHeight)
-				+ 300.0F / sourceHeight;
 		float projectedHeightInShapeSpace = Math.max(
-				(projectionBounds.maxV
-						- projectionBounds.minV) * 2.0F,
+				(projectedHeight.maxV
+						- projectedHeight.minV) * 2.0F,
 				0.0001F);
 		float worldHeight =
 				Math.max((float) box.getYsize(), 0.0001F);
@@ -1010,12 +1310,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						/ worldHeight * 8.0F,
 				0.18F,
 				2.6F);
-		return new ProjectedBounds(
-				ScreenRect.fromUnclamped(
-						projectionBounds.minU - paddingU,
-						projectionBounds.minV - paddingV,
-						projectionBounds.maxU + paddingU,
-						projectionBounds.maxV + paddingV),
+		return new ProjectedScale(
 				thicknessScale,
 				blockScale, anchorX, anchorY);
 	}
@@ -1028,8 +1323,26 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		return projection.m11() / Math.max(clipW, 0.05F);
 	}
 
+	/**
+	 * What turns a depth into a distance: a depth d lies near / ((1 - d) + d x nearOverFar) blocks before the eye.
+	 *
+	 * @param near        the near plane, in blocks
+	 * @param nearOverFar the near plane over the far one, 0 without a far one
+	 */
+	record DepthRange(float near, float nearOverFar) {
+		/** Of a perspective projection, also one that view bobbing or a hurt tilt has been multiplied into. */
+		static DepthRange of(Matrix4f projection) {
+			float length = projection.m03() * projection.m03() + projection.m13() * projection.m13()
+					+ projection.m23() * projection.m23();
+			float scale = -(projection.m02() * projection.m03() + projection.m12() * projection.m13()
+					+ projection.m22() * projection.m23()) / length;
+			float offset = projection.m32() + scale * projection.m33();
+			return new DepthRange(offset / (scale - 1.0F), Math.max((scale + 1.0F) / (scale - 1.0F), 0.0F));
+		}
+	}
+
 	private static boolean projectCorner(
-			ProjectionBounds bounds,
+			ProjectedHeight height,
 			double x,
 			double y,
 			double z,
@@ -1050,9 +1363,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			return false;
 		}
 		if (ndcZ >= -1.0F && ndcZ <= 1.0F) {
-			bounds.include(
-					ndcX * 0.5F + 0.5F,
-					ndcY * 0.5F + 0.5F);
+			height.include(ndcY * 0.5F + 0.5F);
 		}
 		return true;
 	}
@@ -1077,16 +1388,6 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				2.6F);
 	}
 
-	private static float partialTick(
-			RenderLevelStageEvent event, Entity entity) {
-		return capturePartialTick(event.getPartialTick(),
-				entity.level().tickRateManager().isEntityFrozen(entity));
-	}
-
-	static float capturePartialTick(DeltaTracker tracker, boolean entityFrozen) {
-		return tracker.getGameTimeDeltaPartialTick(!entityFrozen);
-	}
-
 	private static void ensureMaskTarget(int width, int height) {
 		if (maskTarget != null
 				&& maskTargetWidth == width
@@ -1108,14 +1409,22 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				&& auraTargetHeight == height) {
 			return;
 		}
-		if (auraTarget != null) {
-			auraTarget.destroyBuffers();
+		TextureTarget rested = restingAuraTarget;
+		restingAuraTarget = auraTarget;
+		auraTargetWidth = width;
+		auraTargetHeight = height;
+		if (rested != null && rested.width == width && rested.height == height) {
+			auraTarget = rested;
+			return;
+		}
+		if (rested != null) {
+			rested.destroyBuffers();
 		}
 		// The depth holds each aura texel's entity depth when the aura joins the world before translucent terrain.
 		auraTarget = new TextureTarget(
 				width, height, true, Minecraft.ON_OSX);
-		auraTargetWidth = width;
-		auraTargetHeight = height;
+		// It is smaller than the screen: enlarged texel by texel its edges would be stairs.
+		auraTarget.setFilterMode(GL11.GL_LINEAR);
 	}
 
 	private static void releaseTargetsRaw() {
@@ -1127,10 +1436,21 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			auraTarget.destroyBuffers();
 			auraTarget = null;
 		}
+		if (restingAuraTarget != null) {
+			restingAuraTarget.destroyBuffers();
+			restingAuraTarget = null;
+		}
 		if (packSceneDepth != null) {
 			packSceneDepth.destroyBuffers();
 			packSceneDepth = null;
 		}
+		if (sceneColour != null) {
+			sceneColour.destroyBuffers();
+			sceneColour = null;
+		}
+		MASK_BUFFERS.release();
+		ROUGH_OUTLINE_FIELD.release();
+		OUTLINE_FIELD.release();
 		maskTargetWidth = -1;
 		maskTargetHeight = -1;
 		auraTargetWidth = -1;
@@ -1228,7 +1548,43 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		return ForcedMaskBuffer.supportsFormat(format);
 	}
 
-	private static RenderType createMaskRenderType() {
+	/**
+	 * What {@code source}, a material of an entity's format or a block's, is drawn into the mask in: whole where its picture
+	 * covers. All materials with one picture have one type, whatever else they are drawn with, and so take one draw.
+	 *
+	 * @return null for what has no outline of its own: a glint, and what only the Stand queue draws
+	 */
+	@Nullable
+	static RenderType maskRenderType(RenderType source) {
+		if (source.format() == DefaultVertexFormat.BLOCK) {
+			return new MaskRedirectRenderType(source);
+		}
+		RenderType material = ModRenderTypes.unqueued(source);
+		if (material == null) {
+			return null;
+		}
+		if (material instanceof RenderType.CompositeRenderType composite) {
+			RenderType.CompositeState state = composite.state();
+			if (state.transparencyState == RenderStateShard.GLINT_TRANSPARENCY) {
+				return null;
+			}
+			// This shader draws the whole face, whatever its picture's alpha.
+			if (state.shaderState == RenderStateShard.RENDERTYPE_ENTITY_SOLID_SHADER
+					|| state.textureState == RenderStateShard.NO_TEXTURE) {
+				return MaskRenderTypes.BY_PICTURE.apply(WHITE_TEXTURE, source.mode());
+			}
+			if (state.texturingState == RenderStateShard.DEFAULT_TEXTURING
+					&& state.textureState instanceof RenderStateShard.TextureStateShard picture
+					&& picture.texture.isPresent()) {
+				return MaskRenderTypes.BY_PICTURE.apply(picture.texture.get(), source.mode());
+			}
+		}
+		return new MaskRedirectRenderType(material, MaskRenderTypes.WITHOUT_PICTURE.apply(source.mode()));
+	}
+
+	private static RenderType createMaskRenderType(
+			VertexFormat.Mode mode,
+			RenderStateShard.EmptyTextureStateShard picture) {
 		RenderStateShard.OutputStateShard output =
 				new RenderStateShard.OutputStateShard(
 						"jojo_ripples_entity_mask_target",
@@ -1241,12 +1597,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						() -> {});
 		RenderType.CompositeState state =
 				RenderType.CompositeState.builder()
-						.setTextureState(
-								new RenderStateShard
-										.TextureStateShard(
-												WHITE_TEXTURE,
-												false,
-												false))
+						.setTextureState(picture)
 						.setShaderState(
 								new RenderStateShard
 										.ShaderStateShard(
@@ -1263,14 +1614,14 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						.setWriteMaskState(
 								RenderStateShard.COLOR_DEPTH_WRITE)
 						.createCompositeState(false);
-		return RenderType.create(
+		return new MaskRedirectRenderType(RenderType.create(
 				"jojo_ripples_entity_mask",
 				DefaultVertexFormat.NEW_ENTITY,
-				VertexFormat.Mode.QUADS,
+				mode,
 				RenderType.BIG_BUFFER_SIZE,
 				false,
 				false,
-				state);
+				state));
 	}
 
 	@FunctionalInterface
@@ -1278,10 +1629,13 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		void composite(EntityMaskCompositeContext context);
 	}
 
+	/** Of one of the two: an entity or a subject. */
 	private record QueuedRequest(
-			Entity entity,
+			@Nullable Entity entity,
+			@Nullable MaskSubject subject,
 			Object groupKey,
-			float shapePadding) {}
+			Reach reach,
+			boolean overStands) {}
 
 	private record FrameEffect(
 			EntityMaskPostEffect effect,
@@ -1289,9 +1643,10 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 
 	private record PreparedRequest(
 			QueuedRequest request,
-			EntityRenderer<?> renderer,
+			@Nullable EntityRenderer<?> renderer,
 			Vec3 renderOffset,
 			float partialTick) {
+		@Nullable
 		private Entity entity() {
 			return request.entity();
 		}
@@ -1300,8 +1655,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			return request.groupKey();
 		}
 
-		private float shapePadding() {
-			return request.shapePadding();
+		private Reach reach() {
+			return request.reach();
 		}
 	}
 
@@ -1309,7 +1664,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			Object key,
 			List<PreparedRequest> requests,
 			List<Entity> entities,
-			ScreenRect bounds,
+			float reach,
 			float auraThicknessScale,
 			float blockScale,
 			float anchorX,
@@ -1319,7 +1674,6 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		private final Object key;
 		private final List<PreparedRequest> requests =
 				new ArrayList<>();
-		private ScreenRect bounds = ScreenRect.empty();
 		private float auraThicknessScale = 0.18F;
 		private float blockScale;
 		private float anchorX;
@@ -1331,13 +1685,12 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 
 		private void add(
 				PreparedRequest request,
-				ProjectedBounds projected) {
+				ProjectedScale projected) {
 			if (requests.isEmpty()) {
 				anchorX = projected.anchorX();
 				anchorY = projected.anchorY();
 			}
 			requests.add(request);
-			bounds = bounds.union(projected.bounds());
 			auraThicknessScale = Math.max(
 					auraThicknessScale,
 					projected.auraThicknessScale());
@@ -1347,12 +1700,17 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		private RenderGroup freeze() {
 			List<Entity> entities = requests.stream()
 					.map(PreparedRequest::entity)
+					.filter(Objects::nonNull)
 					.toList();
+			float reach = 0.0F;
+			for (PreparedRequest request : requests) {
+				reach = Math.max(reach, request.reach().shapeUnits(auraThicknessScale, blockScale));
+			}
 			return new RenderGroup(
 					key,
 					List.copyOf(requests),
 					entities,
-					bounds,
+					reach,
 					auraThicknessScale,
 					blockScale,
 					anchorX,
@@ -1360,8 +1718,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
-	private record ProjectedBounds(
-			ScreenRect bounds,
+	private record ProjectedScale(
 			float auraThicknessScale,
 			float blockScale,
 			float anchorX,
@@ -1395,22 +1752,18 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
-	private record ScreenRect(
+	/** A part of the screen in framebuffer UV, 0 to 1. */
+	record ScreenRect(
 			float minU,
 			float minV,
 			float maxU,
 			float maxV) {
-		private static ScreenRect full() {
-			return new ScreenRect(
-					0.0F, 0.0F, 1.0F, 1.0F);
-		}
-
-		private static ScreenRect empty() {
+		static ScreenRect empty() {
 			return new ScreenRect(
 					0.0F, 0.0F, 0.0F, 0.0F);
 		}
 
-		private static ScreenRect fromUnclamped(
+		static ScreenRect fromUnclamped(
 				float minU,
 				float minV,
 				float maxU,
@@ -1428,67 +1781,53 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 					Mth.clamp(maxV, 0.0F, 1.0F));
 		}
 
-		private boolean isEmpty() {
+		boolean isEmpty() {
 			return maxU <= minU || maxV <= minV;
-		}
-
-		private ScreenRect union(ScreenRect other) {
-			if (isEmpty()) {
-				return other;
-			}
-			if (other.isEmpty()) {
-				return this;
-			}
-			return new ScreenRect(
-					Math.min(minU, other.minU),
-					Math.min(minV, other.minV),
-					Math.max(maxU, other.maxU),
-					Math.max(maxV, other.maxV));
 		}
 	}
 
-	private static final class ProjectionBounds {
+	private static final class ProjectedHeight {
 		private boolean hasProjectedPoint;
-		private float minU = Float.POSITIVE_INFINITY;
 		private float minV = Float.POSITIVE_INFINITY;
-		private float maxU = Float.NEGATIVE_INFINITY;
 		private float maxV = Float.NEGATIVE_INFINITY;
 
-		private void include(float u, float v) {
+		private void include(float v) {
 			hasProjectedPoint = true;
-			minU = Math.min(minU, u);
 			minV = Math.min(minV, v);
-			maxU = Math.max(maxU, u);
 			maxV = Math.max(maxV, v);
 		}
 	}
 
-	private static final class ForcedMaskBuffer
+	/** What a renderer draws in a group's capture, of one group. */
+	static final class ForcedMaskBuffer
 			implements MultiBufferSource {
-		private final MultiBufferSource delegate;
-		private final RenderType maskRenderType;
+		private final MultiBufferSource.BufferSource delegate;
+		private final MaskBuffers buffers;
 		private final IdentityHashMap<RenderType, RenderType>
-				blockMaskRenderTypes = new IdentityHashMap<>();
+				maskRenderTypes = new IdentityHashMap<>();
 
-		private ForcedMaskBuffer(
-				MultiBufferSource delegate,
-				RenderType maskRenderType) {
+		ForcedMaskBuffer(
+				MultiBufferSource.BufferSource delegate,
+				MaskBuffers buffers) {
 			this.delegate = delegate;
-			this.maskRenderType = maskRenderType;
+			this.buffers = buffers;
 		}
 
 		@Override
 		public VertexConsumer getBuffer(RenderType renderType) {
 			VertexFormat format = renderType.format();
-			if (format == DefaultVertexFormat.NEW_ENTITY) {
-				return delegate.getBuffer(maskRenderType);
+			if (format == DefaultVertexFormat.POSITION_TEX) {
+				return DISCARDING_GLINT;
 			}
-			if (format == DefaultVertexFormat.BLOCK) {
-				RenderType redirected =
-						blockMaskRenderTypes.computeIfAbsent(
+			if (supportsFormat(format)) {
+				RenderType maskRenderType =
+						maskRenderTypes.computeIfAbsent(
 								renderType,
-								MaskRedirectRenderType::new);
-				return delegate.getBuffer(redirected);
+								EntityMaskPostEffect::maskRenderType);
+				if (maskRenderType != null) {
+					buffers.keepOpen(maskRenderType);
+					return delegate.getBuffer(maskRenderType);
+				}
 			}
 			return DISCARDING_VERTICES;
 		}
@@ -1500,11 +1839,80 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * The buffers of a group: one for each mask type, all open until the group is drawn. Whatever turns a renderer asks for
+	 * its materials in, each is one draw, and what it was given before stays good to write to. They go through the game's own
+	 * buffer source, which Iris and the batching mods know. The memory is kept from group to group. Render thread.
+	 */
+	static final class MaskBuffers {
+		/** Holds a player's model; a larger one lets it grow. */
+		private static final int FIRST_BYTES = 32768;
+		private final List<ByteBufferBuilder> memory =
+				new ArrayList<>();
+		private final SequencedMap<RenderType, ByteBufferBuilder>
+				open = new LinkedHashMap<>();
+
+		/** The source of the next group; the one before must be drawn. */
+		MultiBufferSource.BufferSource begin() {
+			open.clear();
+			return MultiBufferSource.immediateWithBuffers(
+					open, memory(0));
+		}
+
+		private void keepOpen(RenderType maskRenderType) {
+			if (!open.containsKey(maskRenderType)) {
+				open.put(maskRenderType, memory(open.size() + 1));
+			}
+		}
+
+		private ByteBufferBuilder memory(int index) {
+			if (index == memory.size()) {
+				memory.add(new ByteBufferBuilder(FIRST_BYTES));
+			}
+			return memory.get(index);
+		}
+
+		void release() {
+			open.clear();
+			memory.forEach(ByteBufferBuilder::close);
+			memory.clear();
+		}
+	}
+
+	/** Draws into the mask, whatever its source draws into, and notes in {@link #MASK_EXTENT} what it covers. */
 	private static final class MaskRedirectRenderType
 			extends RenderType {
+		private final RenderType source;
+
+		/** A material whose picture only its own state knows: one that moves, several at once, a class of its own. */
+		private MaskRedirectRenderType(
+				RenderType material,
+				RenderType mask) {
+			super(
+					"jojo_ripples_entity_mask_own_picture",
+					mask.format(),
+					mask.mode(),
+					mask.bufferSize(),
+					false,
+					false,
+					() -> {
+						// Without a picture of its own it stays whole.
+						RenderSystem.setShaderTexture(0, WHITE_TEXTURE);
+						material.setupRenderState();
+						RenderSystem.colorMask(true, true, true, true);
+						RenderSystem.depthMask(true);
+						mask.setupRenderState();
+					},
+					() -> {
+						mask.clearRenderState();
+						material.clearRenderState();
+					});
+			this.source = material;
+		}
+
 		private MaskRedirectRenderType(RenderType source) {
 			super(
-					"jojo_ripples_entity_mask_block",
+					"jojo_ripples_entity_mask_redirect",
 					source.format(),
 					source.mode(),
 					source.bufferSize(),
@@ -1518,6 +1926,18 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						}
 					},
 					source::clearRenderState);
+			this.source = source;
+		}
+
+		@Override
+		public void draw(MeshData mesh) {
+			MASK_EXTENT.add(mesh);
+			super.draw(mesh);
+		}
+
+		@Override
+		public String toString() {
+			return name + "[" + source + "]";
 		}
 	}
 
@@ -1565,19 +1985,29 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
-	private static final class MaskRenderTypeHolder {
-		private static final RenderType MASK_RENDER_TYPE =
-				createMaskRenderType();
+	private static final class MaskRenderTypes {
+		private static final BiFunction<ResourceLocation, VertexFormat.Mode, RenderType>
+				BY_PICTURE = Util.memoize((picture, mode) ->
+						createMaskRenderType(mode,
+								new RenderStateShard.TextureStateShard(
+										picture, false, false)));
+		private static final Function<VertexFormat.Mode, RenderType>
+				WITHOUT_PICTURE = Util.memoize(mode ->
+						createMaskRenderType(mode,
+								RenderStateShard.NO_TEXTURE));
 	}
 
 	private static final class RenderStateScope {
 		private final RenderTargetState targetState;
 		private final GlStateBackup glState;
+		/** The backup keeps the scissor's switch alone. */
+		private final int[] scissorBox;
 		private final float[] shaderColor;
 		@Nullable private final ShaderInstance shader;
 		private final Matrix4f projection;
 		private final VertexSorting vertexSorting;
 		private final Matrix4f modelView;
+		private final Matrix4f textureMatrix;
 		private final int activeTexture;
 		private final int[] textureBindings;
 		private final int[] shaderTextures;
@@ -1585,21 +2015,25 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		private RenderStateScope(
 				RenderTargetState targetState,
 				GlStateBackup glState,
+				int[] scissorBox,
 				float[] shaderColor,
 				@Nullable ShaderInstance shader,
 				Matrix4f projection,
 				VertexSorting vertexSorting,
 				Matrix4f modelView,
+				Matrix4f textureMatrix,
 				int activeTexture,
 				int[] textureBindings,
 				int[] shaderTextures) {
 			this.targetState = targetState;
 			this.glState = glState;
+			this.scissorBox = scissorBox;
 			this.shaderColor = shaderColor;
 			this.shader = shader;
 			this.projection = projection;
 			this.vertexSorting = vertexSorting;
 			this.modelView = modelView;
+			this.textureMatrix = textureMatrix;
 			this.activeTexture = activeTexture;
 			this.textureBindings = textureBindings;
 			this.shaderTextures = shaderTextures;
@@ -1618,6 +2052,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 					RenderSystem.getVertexSorting();
 			Matrix4f modelView = new Matrix4f(
 					RenderSystem.getModelViewMatrix());
+			Matrix4f textureMatrix = new Matrix4f(
+					RenderSystem.getTextureMatrix());
 			int activeTexture =
 					GlStateManager._getActiveTexture();
 			int[] textureBindings =
@@ -1637,14 +2073,18 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			GlStateManager._activeTexture(activeTexture);
 			targetState.capture();
 			RenderSystem.backupGlState(glState);
+			int[] scissorBox = new int[4];
+			GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBox);
 			return new RenderStateScope(
 					targetState,
 					glState,
+					scissorBox,
 					shaderColor,
 					shader,
 					projection,
 					vertexSorting,
 					modelView,
+					textureMatrix,
 					activeTexture,
 					textureBindings,
 					shaderTextures);
@@ -1664,10 +2104,12 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				targetState.restore();
 			}
 			RenderSystem.restoreGlState(glState);
+			GlStateManager._scissorBox(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
 			RenderSystem.setProjectionMatrix(
 					projection, vertexSorting);
 			RenderSystem.getModelViewStack().set(modelView);
 			RenderSystem.applyModelViewMatrix();
+			RenderSystem.setTextureMatrix(textureMatrix);
 			RenderSystem.setShaderColor(
 					shaderColor[0],
 					shaderColor[1],

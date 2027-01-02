@@ -40,6 +40,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 	static final float IRIS_TRANSLUCENT_COVER = 0.5F;
 	/** Coverage from which a Stand writes its depth into the main target, as vanilla's translucent entities discard below 0.1. */
 	static final float MAIN_DEPTH_WRITE_ALPHA = 0.1F;
+	private static final float NO_SHELL_MOVED = -1.0F;
 	private static final GpuSectionTimer COMPOSITE_TIMER = new GpuSectionTimer("stand_translucency_composite");
 
 	private final RenderTarget buffer;
@@ -60,6 +61,8 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 	private boolean restoreIrisWorldTarget;
 	private boolean acceptingSurfaceDraws;
 	private boolean opaqueDepthCaptured;
+	/** Where a void shell stands in the world's depth since it was moved in this frame; {@link #NO_SHELL_MOVED} if none was. */
+	private float movedShellDepth = NO_SHELL_MOVED;
 
 	public StandTranslucencyFramebuffer(Minecraft minecraft) {
 		buffer = createMainTargetBuffer(minecraft);
@@ -118,6 +121,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		usedThisFrame = false;
 		restoreIrisWorldTarget = false;
 		opaqueDepthCaptured = false;
+		movedShellDepth = NO_SHELL_MOVED;
 	}
 
 	/**
@@ -138,6 +142,30 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		}
 		RenderTarget fabulousEntityLayer = minecraft.levelRenderer.getItemEntityTarget();
 		compositeAndReset(fabulousEntityLayer != null ? fabulousEntityLayer : minecraft.getMainRenderTarget());
+	}
+
+	/**
+	 * Called just before an effect moves its void shell in the world's depth from the far plane to a plain distance, for the
+	 * shader pack's sake. To the late composite the shell stays where it was, or whatever stands beyond that distance would be
+	 * hidden by it, or half hidden as by water.
+	 */
+	public void beforeShellDepthMoves(float movedTo) {
+		if (!acceptingSurfaceDraws || EntityMaskPostEffect.isCapturePass()) {
+			return;
+		}
+		movedShellDepth = movedTo;
+		if (!usedThisFrame || opaqueDepthCaptured) {
+			return;
+		}
+		// No Stand was queued before the translucent terrain, so nobody has kept the depth yet.
+		RenderTargetState bound = new RenderTargetState();
+		bound.capture();
+		try {
+			captureOpaqueDepth(Minecraft.getInstance().getMainRenderTarget());
+		}
+		finally {
+			bound.restore();
+		}
 	}
 
 	private void captureOpaqueDepth(RenderTarget main) {
@@ -190,6 +218,11 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 			targetState.restore();
 		}
 		restoreIrisWorldTarget = false;
+	}
+
+	/** Whether the level is being drawn, a shader pack's shadow map within it too, and not a figure on a screen. */
+	public boolean drawsLevel() {
+		return acceptingSurfaceDraws;
 	}
 
 	public boolean canResolveBodySurface() {
@@ -607,6 +640,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		if (usedThisFrame) {
 			compositeAndReset(null);
 		}
+		EntityMaskPostEffect.afterStands();
 	}
 
 	public void finishFrame() {
@@ -737,6 +771,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 			compositeShader.setSampler("TranslucentDepthSampler", (pass.translucentDepth() != null
 					? pass.translucentDepth() : sceneDepthBuffer).getDepthTextureId());
 			compositeShader.safeGetUniform("TranslucentCover").set(pass.translucentCover());
+			compositeShader.safeGetUniform("MovedShellDepth").set(movedShellDepth);
 			compositeShader.safeGetUniform("DepthWriteAlpha").set(pass.depthWriteAlpha());
 			compositeShader.apply();
 

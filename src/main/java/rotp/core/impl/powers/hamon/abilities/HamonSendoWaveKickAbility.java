@@ -5,6 +5,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.hamon.HamonForm;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.power.ModPlayerPowers;
@@ -24,7 +26,12 @@ import rotp.core.util.functions.MathUtil;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.entity.HamonSendoOverdriveEntity;
 
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
@@ -57,6 +64,11 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 		setDefaultPhaseLength(ActionPhase.WINDUP, 0);
 		setDefaultPhaseLength(ActionPhase.PERFORM, SendoWaveKickInstance.USUAL_SENDO_WAVE_KICK_DURATION);
 		setDefaultPhaseLength(ActionPhase.RECOVERY, 0);
+	}
+
+	@Override
+	protected Limb usedLimb() {
+		return Limb.LEGS;
 	}
 
 	@Override
@@ -110,6 +122,7 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 
 	public static class SendoWaveKickInstance extends HamonActionRuntimeAbility.HamonRuntimeActionInstance {
 		private static final int USUAL_SENDO_WAVE_KICK_DURATION = 10;
+		private static final int MAX_LEAP_DELAY_TICKS = 40;
 		private final Set<UUID> damagedEntities = new HashSet<>();
 		private int positionWaitingTimer = 0;
 		private boolean gavePoints;
@@ -181,13 +194,14 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 			damagedEntities.clear();
 			user.setOnGround(false);
 			if (level.isClientSide()) {
+				HamonForm form = HamonData.formOf(user);
 				Vec3 leap = Vec3.directionFromRotation(Mth.clamp(user.getXRot(), -45.0F, -18.0F), user.getYRot())
-						.scale(1.0D + user.getAttributeValue(Attributes.MOVEMENT_SPEED) * 5.0D);
-				user.setDeltaMovement(leap.x, leap.y * 0.5D, leap.z);
+						.scale(1.0D + user.getAttributeValue(Attributes.MOVEMENT_SPEED) * form.kickLeapSpeedShare(5.0D));
+				user.setDeltaMovement(leap.x, leap.y * form.kickLeapRiseShare(0.5D), leap.z);
 				user.hurtMarked = true;
 			}
 			else {
-				positionWaitingTimer = -1;
+				positionWaitingTimer = 0;
 				hitTargets(user, level);
 			}
 		}
@@ -207,6 +221,9 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 				return;
 			}
 			if (shouldStop(user)) {
+				if (hasFlown()) {
+					sendLandingWave(user);
+				}
 				forceStop();
 				syncPhaseChanges();
 				return;
@@ -214,12 +231,42 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 			hitTargets(user, level());
 		}
 
+		private void sendLandingWave(LivingEntity user) {
+			HamonForm form = HamonData.formOf(user);
+			if (form.kickLandingWaves() <= 0) {
+				return;
+			}
+			BlockPos ground = user.blockPosition().below();
+			HamonSendoOverdriveEntity wave = new HamonSendoOverdriveEntity(level(), user, Direction.Axis.Y)
+					.setRadius(form.kickLandingRadius(), StandUserSize.power(user))
+					.setWaveDamage(HamonSendoOverdriveAbility.WAVE_DAMAGE)
+					.setWavesCount(form.kickLandingWaves());
+			wave.moveTo(Vec3.atCenterOf(ground).subtract(0.0D, wave.getBbHeight() * 0.5D, 0.0D));
+			wave.setBlockTarget(ground, Direction.UP);
+			level().addFreshEntity(wave);
+		}
+
+		// The user's client leaps once the action has reached it. Until its first position off the ground arrives here, the
+		// server's own tick of a player finds them on the ground, which is no landing. 1.16's client leapt on the press.
 		private boolean shouldStop(LivingEntity user) {
-			if (positionWaitingTimer >= 0) {
+			if (!hasFlown()) {
+				if (user.onGround()) {
+					return ++positionWaitingTimer >= USUAL_SENDO_WAVE_KICK_DURATION + leapDelayTicks(user);
+				}
 				positionWaitingTimer = -1;
 			}
-			return positionWaitingTimer < 0 && (user.onGround() || !user.level().getFluidState(user.blockPosition()).isEmpty())
-					|| positionWaitingTimer >= USUAL_SENDO_WAVE_KICK_DURATION;
+			return user.onGround() || !user.level().getFluidState(user.blockPosition()).isEmpty();
+		}
+
+		private boolean hasFlown() {
+			return positionWaitingTimer < 0;
+		}
+
+		// Twice what the game has measured: its latency is an average that starts at 0 when the player joins and follows slowly.
+		// A client can stretch it by late answers, and nobody strikes the user as long as the kick waits.
+		private static int leapDelayTicks(LivingEntity user) {
+			return user instanceof ServerPlayer player ? Math.min(MAX_LEAP_DELAY_TICKS,
+					Mth.ceil(2.0F * player.connection.latency() / SharedConstants.MILLIS_PER_TICK)) : 0;
 		}
 
 		private void hitTargets(LivingEntity user, Level level) {

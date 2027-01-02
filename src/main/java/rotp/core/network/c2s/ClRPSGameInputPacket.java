@@ -388,7 +388,7 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
     private static void finishGame(ServerSavedData data, ServerPlayer player, RockPaperScissorsGame game) {
         boolean playerWon = game.playerWonMatch();
         PacketDistributor.sendToPlayer(player, RPSGameStatePacket.gameOver(playerWon));
-        ModCriteriaTriggers.triggerRpsGame(player, playerWon, game.opponentWonMatch());
+        ModCriteriaTriggers.triggerRpsGame(player, playerWon, game.boyIIManTookStand());
         if (playerWon) {
             player.awardStat(ModCustomStats.RPS_WON);
         }

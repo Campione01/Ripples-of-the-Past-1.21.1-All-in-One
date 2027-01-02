@@ -1236,6 +1236,40 @@ public final class FateLedgerGameTests {
 		});
 	}
 
+	// The owner, room #860: a Stand has one user, by whatever way it comes. Whoever has it by now keeps it.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "stand_taken")
+	public static void aFatedStandThatSomebodyElseHasByNowDoesNotCome(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		scene.afterTest(GameTestStandUsers.counted(scene.server)::close);
+		StandType theWorld = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("the_world"));
+		StandType starPlatinum = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+		Cow user = cow(helper, 2, 2);
+		StandPower power = PowerClass.STAND.attachGet(user);
+		StandPower other = PowerClass.STAND.attachGet(pig(helper, 3, 3));
+		power.setStand(starPlatinum);
+		LedgerRecording recording = record(scene, "stand_taken", null);
+
+		helper.runAfterDelay(1, () -> power.setStand(theWorld));
+		helper.runAfterDelay(3, () -> {
+			Ledger ledger = recording.cut();
+			helper.assertTrue(nodes(ledger, user.getUUID(), FateKinds.STAND_CHANGE).size() == 1,
+					"Setup: the Stand gained is no node: " + ledger.nodes());
+			// as after a rewind, and another one has got it in the meantime
+			power.setStand(starPlatinum);
+			other.setStand(theWorld);
+			helper.assertTrue(other.getPowerType() == theWorld, "Setup: the pig did not get the free Stand");
+			LedgerSession fate = apply(scene, ledger, ApplyRequest.plain());
+			scene.when(() -> !fate.running(), 20, "it has come due", () -> {
+				helper.assertTrue(power.getPowerType() == starPlatinum && other.getPowerType() == theWorld,
+						"The cow has " + power.getPowerType() + " and the pig " + other.getPowerType());
+				helper.assertTrue(fate.summary().applied() == 0 && fate.summary().voided() == 1,
+						"What did not happen counts as happened: " + fate.summary());
+				helper.succeed();
+			});
+		});
+	}
+
 	// A creature's conversion comes again at its moment, and what befell the creature it became then befalls the one
 	// it becomes now, which is another creature with another id.
 	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "conversion")
@@ -1244,7 +1278,10 @@ public final class FateLedgerGameTests {
 		ServerLevel level = scene.level;
 		scene.floor(2);
 		Cow attacker = cow(helper, 2, 2);
-		UUID pigId = pig(helper, 3, 3).getUUID();
+		Pig user = pig(helper, 3, 3);
+		UUID pigId = user.getUUID();
+		StandType theWorld = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("the_world"));
+		PowerClass.STAND.attachGet(user).setStand(theWorld);
 		WholeWorldSession session = scene.open("fate_conversion");
 		LedgerRecording[] recording = new LedgerRecording[1];
 		LedgerSession[] fate = new LedgerSession[1];
@@ -1276,6 +1313,9 @@ public final class FateLedgerGameTests {
 					&& nodes(ledger, becameThen[0], FateKinds.INJURY).size() == 1 && healthThen[0] < 20.0F,
 					"the conversion is a node that names what the creature became, whose injury is a node of its own: "
 							+ ledger.nodes());
+			helper.assertTrue(nodes(ledger, pigId, FateKinds.STAND_CHANGE).isEmpty()
+					&& nodes(ledger, becameThen[0], FateKinds.STAND_CHANGE).isEmpty(),
+					"its Stand goes on with it, which is neither a loss nor a gain: " + ledger.nodes());
 			WorldHistory.runAtSafePoint(scene.server, () -> {
 				RewindTransaction rewind = session.prepareRewind(RewindRequest.EVERYTHING);
 				if (!rewind.run()) {
@@ -1293,6 +1333,8 @@ public final class FateLedgerGameTests {
 				List<ZombifiedPiglin> now = level.getEntitiesOfClass(ZombifiedPiglin.class, new AABB(scene.at(2, 2, 2)).inflate(6.0));
 				helper.assertTrue(level.getEntity(pigId) == null && now.size() == 1 && !now.get(0).getUUID().equals(becameThen[0]),
 						"at its moment the pig is converted again, into a new creature: " + now);
+				helper.assertTrue(StandPower.getOptional(now.get(0)).map(StandPower::getPowerType).orElse(null) == theWorld,
+						"and the pig's Stand is that one's");
 				helper.assertTrue(now.get(0).getHealth() == healthThen[0] && fate[0].summary().applied() == 2,
 						"and what befell the creature it became then befalls this one: " + now.get(0).getHealth() + " for "
 								+ healthThen[0] + ", " + fate[0].summary());

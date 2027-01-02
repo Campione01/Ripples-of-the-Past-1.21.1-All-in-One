@@ -33,6 +33,7 @@ import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.uniqueness.CreatureStands;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.server.level.ServerLevel;
@@ -440,7 +441,12 @@ final class AreaWrite {
 				}
 			});
 		}
+		safely("recording the creatures' Stands", () -> CreatureStands.settleThoseBack(level.getServer()));
 		AreaChange.Rewind rewind = change.rewind();
+		if (rewind != null) {
+			beings.restored().stream().filter(back -> rewind.turnedBack().containsKey(back.getUUID()))
+					.forEach(back -> runtime.goesOnAs(rewind.turnedBack().get(back.getUUID()), back));
+		}
 		if (rewind != null && !rewind.isAgain()) {
 			safely("telling the abilities of time", () -> RewindAppliedEvent.post(online(place.label().owner()), level,
 					rewind.gameTime(), place.shape().bounds(), place.label().source(), rewind.staying(), rewind.staying()));

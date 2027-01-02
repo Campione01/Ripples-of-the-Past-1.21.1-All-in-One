@@ -21,6 +21,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.returneffect.LifeformReturnEffect;
 import rotp.core.customobjects.ObjectEntity;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
 import rotp.core.util.functions.NBTUtil;
 
@@ -63,6 +64,7 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     public static final int MAX_COPY_TICKS = 300 * 20;
     public static final String GENE_COPY_TAG = "jojo_ripples:ge_lifeform_copy";
     static final String BORN_TAG = "jojo_ripples:ge_lifeform_born";
+    static final String BORN_WITH_STAND_TAG = "jojo_ripples:ge_lifeform_stand";
     /** The modifier of its maximum health its creator's tier gives a lifeform at birth (LifeformTier#birthHealthFactor). */
     public static final ResourceLocation BIRTH_HEALTH = JojoMod.resLoc("lifeform_birth_health");
     private static final int RELOCATE_INTERVAL = 20;
@@ -252,6 +254,15 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         return creature.getPersistentData().contains(BORN_TAG, Tag.TAG_LONG);
     }
 
+    /**
+     * Whether the Stand is part of the life it was given (Coco Jumbo with Mr. President): then it is no second user's. One
+     * born before that was written down has the stamp of its birth alone.
+     */
+    public static boolean isBornWithStand(Entity creature) {
+        return creature.getPersistentData().getBoolean(BORN_WITH_STAND_TAG)
+                || creature.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get() && hasBirthStamp(creature);
+    }
+
     /** The creature's own birth stamp survives unloading and removal of its roster record. */
     public static boolean isPermanent(Entity creature) {
         CompoundTag data = creature.getPersistentData();
@@ -409,7 +420,23 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
                 return found;
             }
         }
+        for (ServerLevel candidate : server.getAllLevels()) {
+            Entity found = findFormerTarget(candidate);
+            if (found != null) {
+                return found;
+            }
+        }
         return null;
+    }
+
+    // a struck pig is the same lifeform as a zombified piglin, and turns back into the same source
+    @Override
+    public void onTargetTurned(LivingEntity into) {
+        super.onTargetTurned(into);
+        if (getTarget() == into) {
+            remember(into);
+            index();
+        }
     }
 
     private void remember(@Nullable Entity target) {
@@ -698,7 +725,7 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             cancelReturnCast();
             Entity target = getTarget();
             if (isGeneCopy() && getTargetUUID() != null) {
-                LifeformCopyReturns.restore(serverLevel, getTargetUUID(), target, sourceItem);
+                LifeformCopyReturns.restore(serverLevel, getTargetUUID(), target, sourceItem, getStandUser());
             }
             else if (target != null && !forgotten && !usingReturnSource && !returnedByOrder
                     && countsTowardLimit(level.getGameTime())) {

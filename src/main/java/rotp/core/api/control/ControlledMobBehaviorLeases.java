@@ -42,6 +42,7 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 /**
@@ -254,6 +255,12 @@ public final class ControlledMobBehaviorLeases {
 				&& mob.level() instanceof ServerLevel) {
 			releaseSubject(mob);
 		}
+	}
+
+	@SubscribeEvent
+	static void onServerStopped(ServerStoppedEvent event) {
+		SUBJECTS.values().stream().filter(state -> state.key.scope == event.getServer())
+				.toList().forEach(ControlledMobBehaviorLeases::detachState);
 	}
 
 	@SubscribeEvent
@@ -576,7 +583,8 @@ public final class ControlledMobBehaviorLeases {
 					&& mob.getTarget() == claimed) {
 				beginInternalTargetChange(mob);
 				try {
-					mob.setTarget(null);
+					// The lease lets go of the target it gave, which is no hold on whoever has become proof meanwhile.
+					PowerEffectImmunity.runAfterPass(mob, Kind.CONTROL, () -> mob.setTarget(null));
 				}
 				finally {
 					endInternalTargetChange(mob);

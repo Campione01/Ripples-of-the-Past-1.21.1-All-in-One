@@ -43,6 +43,11 @@ def pehkui_mirror = providers.gradleProperty('pehkuiMaven')
         .orElse(providers.gradleProperty('rotpAddonsDir').map { "${it}/../.bootstrap/pehkui-maven" })
         .orElse(providers.systemProperty('rotp.addon.workspace').map { "${it}/.bootstrap/pehkui-maven" })
         .orNull
+// The JEI and EMI APIs, each in a folder beside it, where there is one; else from the maven of its author.
+def viewer_api = { String folder, String online ->
+    def mirror = pehkui_mirror ? file("${pehkui_mirror}/../${folder}") : null
+    uri(mirror?.directory ? mirror : online)
+}
 
 repositories {
     mavenLocal()
@@ -52,6 +57,15 @@ repositories {
             includeModule('virtuoel', 'Pehkui')
             includeModule('maven.modrinth', 'pehkui')
         }
+    }
+    maven {
+        url = viewer_api('jei-maven', 'https://maven.blamejared.com/')
+        content { includeGroup('mezz.jei') }
+    }
+    maven {
+        // maven.terraformersmc.com, which EMI names, sends its files on to here
+        url = viewer_api('emi-maven', 'https://repo.sleeping.town/')
+        content { includeGroup('dev.emi') }
     }
     // JLayer (the Resolve music's MP3 decoder) from the project itself, so the build stays offline; its pom names a parent
     // pom this folder does not have, so only the jar is read
@@ -268,6 +282,12 @@ configurations {
 
 dependencies {
     compileOnly("${pehkui_mirror ? 'virtuoel:Pehkui' : 'maven.modrinth:pehkui'}:3.8.3+1.21-neoforge") {
+        transitive = false
+    }
+    compileOnly("mezz.jei:jei-${minecraft_version}-common-api:${jei_version}") {
+        transitive = false
+    }
+    compileOnly("dev.emi:emi-neoforge:${emi_version}+${minecraft_version}:api") {
         transitive = false
     }
     implementation "net.neoforged:neoforge:${neo_version}"
@@ -989,8 +1009,12 @@ tasks.register('configScreenLogicSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the settings screen against a stand-in server: read-only, preview, refusal, one request at a time.'
     dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    // the aura's paper page is measured with the game's fonts: the bitmaps of its jar, the Unicode one of its asset cache
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath + files(
+            layout.buildDirectory.file("moddev/artifacts/neoforge-${neo_version}-client-extra-aka-minecraft-resources.jar"))
     mainClass = 'rotp.core.config.editor.client.ConfigScreenLogicSmokeTest'
+    dependsOn 'downloadAssets'
+    systemProperty 'rotp.assetsRoot', new File(gradle.gradleUserHomeDir, 'caches/neoformruntime/assets').path
 }
 
 tasks.register('resolveBgmSmokeTest', JavaExec) {
@@ -1171,6 +1195,12 @@ def bootstrapSmoke = { JavaExec task ->
     task.doFirst { dir.mkdirs() }
 }
 
+// It asks the game's own render types for their masks, and reads the sources from the project's folder.
+tasks.named('entityMaskPostEffectSmokeTest', JavaExec) { JavaExec task ->
+    bootstrapSmoke(task)
+    task.workingDir = projectDir
+}
+
 // SodiumVertexWriterSmokeTest scales the alpha of raw vertices through MemoryUtil, which loads the LWJGL natives.
 tasks.named('addonApiSmokeTest', JavaExec) { JavaExec task ->
     task.classpath = task.classpath + configurations.bootstrapSmokeNatives
@@ -1232,6 +1262,14 @@ tasks.register('standHudMountSmokeTest', JavaExec) {
     args 'mount'
 }
 
+tasks.register('heldBodyPartialTickSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that what is drawn on a held or slowed body outside the level\'s own pass stays on it.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.util.functions.HeldBodyPartialTickSmokeTest'
+}
+
 tasks.register('soulClientFlowSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the dying player\'s own view, keys and death screen while their soul ascends.'
@@ -1247,6 +1285,22 @@ tasks.register('standHudOxygenSmokeTest', JavaExec) {
     bootstrapSmoke(it)
     mainClass = 'rotp.core.client.ui.hud_misc.StandHudRegressionSmokeTest'
     args 'oxygen'
+}
+
+tasks.register('hudStandGoneSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that no HUD element draws a Stand, user or power that a client tick took away after the HUD asked for it.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.ui.hud_power.HudStandGoneSmokeTest'
+}
+
+tasks.register('standAtTheCameraSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies what is left of the own Stand right before the camera, body and arms, in each look and with each switch.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.entityrender.stand.StandAtTheCameraSmokeTest'
 }
 
 tasks.register('borrowedAbilityNameSmokeTest', JavaExec) {
@@ -1460,6 +1514,14 @@ tasks.register('standAuraFxIntegrationSmokeTest', JavaExec) {
     systemProperty 'standAuraProjectDir', project.projectDir.absolutePath
 }
 
+tasks.register('standAuraMotionSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies how the Stand aura answers to a moving body: the same at any frame rate, nothing at rest or switched off.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.entityrender.stand.aura.StandAuraMotionSmokeTest'
+}
+
 tasks.register('guiDepthHeadroomSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the GUI far-plane headroom: every HUD layer keeps room above its base, nothing drawn moves.'
@@ -1475,6 +1537,15 @@ tasks.register('guiDepthRuleSmokeTest', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.ui.GuiDepthRuleSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('steeredStandLookRuleSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a Stand source reads its user\'s look in a new place: a steered Stand goes by its own.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.subsystems.target.SteeredStandLookRuleSmokeTest'
     workingDir projectDir
 }
 
@@ -1757,6 +1828,15 @@ tasks.register('bodyPartClothesSmokeTest', JavaExec) {
     systemProperty 'rotp.projectDir', projectDir.absolutePath
 }
 
+tasks.register('sunburstLookSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the plans, cracks, light and pieces of an undead body burnt open by its own Hamon.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.impl.powers.hamon.sunburst.client.SunburstLookSmokeTest'
+    systemProperty 'rotp.projectDir', projectDir.absolutePath
+}
+
 tasks.register('clientPowerCacheTeardownSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that the client power cache is cleared when the client leaves a world and that no power update runs after that.'
@@ -1845,8 +1925,11 @@ tasks.named('check').configure {
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
     dependsOn tasks.named('standHudMountSmokeTest')
     dependsOn tasks.named('standHudOxygenSmokeTest')
+    dependsOn tasks.named('hudStandGoneSmokeTest')
+    dependsOn tasks.named('standAtTheCameraSmokeTest')
     dependsOn tasks.named('borrowedAbilityNameSmokeTest')
     dependsOn tasks.named('soulClientFlowSmokeTest')
+    dependsOn tasks.named('heldBodyPartialTickSmokeTest')
     dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')
     dependsOn tasks.named('classicLookSmokeTest')
@@ -1874,7 +1957,9 @@ tasks.named('check').configure {
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('firstPersonArmLayersSmokeTest')
     dependsOn tasks.named('bodyPartClothesSmokeTest')
+    dependsOn tasks.named('sunburstLookSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
+    dependsOn tasks.named('standAuraMotionSmokeTest')
     dependsOn tasks.named('entityMaskPostEffectSmokeTest')
     dependsOn tasks.named('animationLoaderForeignFilesSmokeTest')
     dependsOn tasks.named('animationScalarScaleSmokeTest')
@@ -1884,6 +1969,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('misshapenControlsSmokeTest') // lane MISHEAL (R772.1)
     dependsOn tasks.named('guiDepthHeadroomSmokeTest')
     dependsOn tasks.named('guiDepthRuleSmokeTest')
+    dependsOn tasks.named('steeredStandLookRuleSmokeTest')
     dependsOn tasks.named('standSurfaceDiagnosticSmokeTest')
     dependsOn tasks.named('listPagingSmokeTest')
     dependsOn tasks.named('hudBarsSmokeTest')

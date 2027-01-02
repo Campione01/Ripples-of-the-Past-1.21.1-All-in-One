@@ -86,10 +86,11 @@ public class TimeStopShaderManager {
             active = false;
             return;
         }
+        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
         Optional<TimeStopState.Instance> activeInstance = TimeStopState.getClientDisplayInstance(new ChunkPos(mc.player.blockPosition()));
         if (activeInstance.isEmpty()) {
             if (endFadeRunning() && !shouldSuppressShaderForAwareness()) {
-                updateEndFadeTimeline(ClientUtil.partialTick(event.getPartialTick(), true));
+                updateEndFadeTimeline(partialTick);
                 return;
             }
             reset();
@@ -118,7 +119,6 @@ public class TimeStopShaderManager {
 		backgroundWasReplaced = false;
 		this.active = true;
         this.activeInstanceId = instance.id();
-		float partialTick = ClientUtil.partialTick(event.getPartialTick(), true);
 		int timelineLength = ClientTimeStopHandler.getTimeStopLength();
 		updateTimeline(instance, timelineLength, ClientTimeStopHandler.getTimeStopTicks(), partialTick);
 		if (TimeStopState.getClientSegment(instance.id()).mayExtend()) {
@@ -329,8 +329,7 @@ public class TimeStopShaderManager {
 			center.set(0.5f, 0.5f);
 			return;
 		}
-		float partialTick = ClientUtil.partialTick(event.getPartialTick(), true);
-		Vec3 pos = user.getPosition(partialTick).add(0, user.getBbHeight() * 0.5f, 0);
+		Vec3 pos = user.getPosition(ClientUtil.partialTick(event.getPartialTick(), user)).add(0, user.getBbHeight() * 0.5f, 0);
 		ClientUtil.PosOnScreen posOnScreen = ClientUtil.posOnScreen(pos, event.getCamera(),
 				event.getModelViewMatrix(), event.getProjectionMatrix());
 		if (!posOnScreen.isOnScreen()) {

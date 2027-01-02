@@ -28,6 +28,9 @@ import net.minecraft.world.phys.Vec3;
  * lands, for another instant move that lands the same way (King Crimson's Time Erase step): the reach a user walks in a
  * number of ticks, the target, the landing position, the landing a blink refuses and the ticks a trip implies. The blink
  * itself uses these. Server side; the cost, cooldown, teleport and effects are the caller's.
+ * <p>
+ * While the user steers their Stand from afar they see through its eyes, and "the user's look" below is the Stand's: what is
+ * near by is what its crosshair meets, and with nothing there the user's body goes, from where it stands, the way it looks.
  */
 public final class BlinkLanding {
 	/** The farthest a blink goes, whatever the ticks. */
@@ -103,7 +106,7 @@ public final class BlinkLanding {
 		}
 		double distance = targetEntity.getBbWidth() + user.getBbWidth();
 		return user.distanceToSqr(targetEntity) > distance * distance
-				? targetEntity.position().subtract(user.getLookAngle().scale(distance))
+				? targetEntity.position().subtract(look(user).scale(distance))
 				: user.position();
 	}
 
@@ -114,7 +117,7 @@ public final class BlinkLanding {
 	}
 
 	private static Vec3 missPos(ServerLevel level, LivingEntity user, double maxDistance) {
-		Vec3 pos = user.getEyePosition().add(user.getLookAngle().scale(maxDistance));
+		Vec3 pos = user.getEyePosition().add(look(user).scale(maxDistance));
 		BlockPos blockPos = BlockPos.containing(pos);
 		while (blockPos.getY() > level.getMinBuildHeight() && level.isEmptyBlock(blockPos.below())) {
 			blockPos = blockPos.below();
@@ -134,8 +137,8 @@ public final class BlinkLanding {
 		// 1.16 EntityStandType.clientHitResult: with the Stand out, a vanilla miss became the Stand's precision ray
 		StandEntity summoned = power != null ? power.getSummonedStandEntity() : null;
 		if (target.getType() == ActionTarget.TargetType.EMPTY && summoned != null && StandEntityPunchAbility.aimAssist(user)) {
-			target = StandPrecisionRay.trace(user, summoned, StandPrecisionRay.reach(user, summoned), 0.0D, true,
-					wallsHideEntities);
+			target = StandPrecisionRay.trace(ActionTargetRange.standLooker(summoned, user), summoned,
+					StandPrecisionRay.reach(user, summoned), 0.0D, true, wallsHideEntities);
 		}
 		if (target.getType() == ActionTarget.TargetType.ENTITY) {
 			Entity entity = target.getEntity();
@@ -155,9 +158,13 @@ public final class BlinkLanding {
 
 	// 1.16 JojoModUtil.rayTrace: the nearest pickable living entity on the look ray, else the block by its outline
 	private static ActionTarget lookTarget(LivingEntity user, double maxDistance, boolean wallsHideEntities) {
-		List<ActionTarget> targets = StandPrecisionRay.clipTargets(user, maxDistance,
+		List<ActionTarget> targets = StandPrecisionRay.clipTargets(user, look(user), maxDistance,
 				entity -> canTarget(user, entity), 0.0D, 0.0D, wallsHideEntities);
 		return targets.isEmpty() ? ActionTarget.EMPTY : targets.get(0);
+	}
+
+	private static Vec3 look(LivingEntity user) {
+		return ActionTargetRange.standLooker(user).getLookAngle();
 	}
 
 	private static boolean canTarget(LivingEntity user, Entity entity) {

@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 
 import rotp.core.api.client.render.StandAuraFx;
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.StandAuraLook;
 import rotp.core.config.client.StandAuraSettings;
 
 public final class StandAuraFxIntegrationSmokeTest {
@@ -17,6 +18,11 @@ public final class StandAuraFxIntegrationSmokeTest {
     public static void main(String[] args) throws Exception {
         verifyDefaults();
         verifyModeAndSanitization();
+        verifyLookTable();
+        verifyChoosingALook();
+        verifySettingsFiles();
+        verifyDrawing();
+        verifyTargetAndColor();
         verifyPersistence();
         verifyIdentityQueue();
         verifyMistRequests();
@@ -31,6 +37,8 @@ public final class StandAuraFxIntegrationSmokeTest {
         verifyProductionWiring(root);
         verifyMistWiring(root);
         verifyMistShaderContract(root);
+        verifyBandReach(root);
+        verifyLookShader(root);
         System.out.println(
                 "Stand Aura FX integration smoke test passed: "
                         + "upstreamMode=AUTO, parameters=23, "
@@ -97,6 +105,12 @@ public final class StandAuraFxIntegrationSmokeTest {
         settings.enabled = false;
         check(!settings.automaticAura(true, true),
                 "disabled aura retained visual behavior");
+        check(!settings.visible(), "a disabled aura counts as visible");
+        settings.enabled = true;
+        check(settings.visible(), "the aura at its default opacity counts as invisible");
+        settings.globalAlpha = 0.0F;
+        check(!settings.visible(), "an aura at opacity 0 is still drawn");
+        settings.enabled = false;
 
         settings.chaos = Float.NaN;
         settings.globalAlpha = 99.0F;
@@ -214,12 +228,6 @@ public final class StandAuraFxIntegrationSmokeTest {
         check(close(StandAuraMist.widthBlocks(settings), 0.60F, 1.0E-6F),
                 "the mist does not follow the aura thickness setting");
         settings.auraThickness = 0.45F;
-        check(close(StandAuraMist.shapePadding(5.0F, 1.4281F, settings), 0.69F * 1.4281F / 5.0F + 0.02F, 1.0E-6F)
-                        && StandAuraMist.shapePadding(0.1F, 1.4281F, settings) == 1.0F
-                        && StandAuraMist.shapePadding(200.0F, 1.4281F, settings) == 0.08F
-                        && StandAuraMist.shapePadding(5.0F, Float.NaN, settings)
-                                == StandAuraMist.shapePadding(5.0F, 1.4281F, settings),
-                "the mist's clip padding does not follow its reach at the entity's distance");
         check(StandAuraMist.noiseTime(12000 + 7, 0.25F) == 7.25F
                         && StandAuraMist.noiseTime(-3, 0.5F) == 11997.5F,
                 "the mist's noise time does not wrap");
@@ -229,6 +237,77 @@ public final class StandAuraFxIntegrationSmokeTest {
                         && StandAuraMist.PUFF_ALPHA == 0.1F && StandAuraMist.PUFF_RISE == 0.011F
                         && StandAuraMist.PUFF_TOP_DAMPING == 0.7F,
                 "the shader-pack mist drifted from gate A's ruling (smaller, more, fainter, nearer)");
+    }
+
+    /**
+     * The band's reach against the shader's own width, evaluated with its patterns at every corner of their range: what is
+     * cut off past the reach would be seen as a straight edge.
+     */
+    private static void verifyBandReach(Path root) throws Exception {
+        String fragment = compact(read(root,
+                "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh"));
+        require(fragment, "constfloatWIDEST=" + StandAuraMaskCompositor.WIDEST + ";");
+        require(fragment, "constfloatOUTLINE_LEAD=0.00158;");
+        check(StandAuraMaskCompositor.OUTLINE_LEAD == 0.00158F, "the band's reach leaves out what its shader takes off the distance");
+        require(fragment, "if(sampleMask(vUv)>=MASK_THRESHOLD){discard;}floatdistanceToMask=NONE;");
+        require(fragment, "constintRAYS=" + StandAuraMaskCompositor.RAYS + ";constfloatRAY_STEP=0.16/48.0;");
+        check(StandAuraMaskCompositor.RAY_STEP == 0.16F / 48.0F, "the reads along rays are reckoned with another step");
+        require(fragment, "if(distanceToMask>WIDEST){discard;}");
+        require(fragment, "floatshellPosition=min(auraWidth+edgeWarp,widest-antiAlias);");
+        // no farther than the trail is long, which StandAuraMotion.longest leaves room for
+        require(fragment, "floatwidest=WIDEST;if(uTrail!=vec2(0.0)){");
+        require(fragment, "widest/=1.0+length(uTrail);");
+        // the nearest pixel, the rays and the distance drawn by go by one stretch, or the band is cut between two limbs
+        String stretch = compact(read(root, "src/main/resources/assets/jojo_ripples/shaders/include/outline_stretch.glsl"));
+        require(stretch, "floatalong=dot(outward,trail)/max(length(outward),0.5);return1.0+(along>0.0?along:along*TRAIL_FRONT);");
+        String outline = compact(read(root, "src/main/resources/assets/jojo_ripples/shaders/core/mask_outline.fsh"));
+        for (String shader : new String[] {fragment, outline}) {
+            require(shader, "#moj_import<jojo_ripples:outline_stretch.glsl>");
+        }
+        require(outline, "if(uTrail!=vec2(0.0)){floatstretch=stretchToward(-toPixel,uTrail);squared/=stretch*stretch;}");
+        require(outline, "floatsquared=measured(found-0.5-middle);");
+        require(outline, "floatsquared=measured(vec2(x,y)+0.5-middle);");
+        require(fragment, "if(uTrail!=vec2(0.0)){distanceToMask/=stretchToward(vUv*uMaskSize-(nearestPlace-0.5),uTrail);}");
+        require(fragment, "stretch=stretchToward(-vec2(cos(angle),sin(angle)),uTrail);");
+        require(fragment, "while(before<min(uRaysReach,best*stretch)){");
+        require(fragment, "found/=stretch;if(found<best){");
+        require(fragment, "floatspikePulse=(mix(0.012,0.020,chaos)*tongue1+mix(0.010,0.018,chaos)*tongue2"
+                + "+mix(0.008,0.016,chaos)*tongue3)*uAuraThickness;");
+        require(fragment, "floatauraWidth=mix(uBaseAuraWidth,uBaseAuraWidth*0.80,chaos)"
+                + "+mix(uAuraWidthChaos*0.54,uAuraWidthChaos,chaos)*jagged+spikePulse"
+                + "+mix(0.000,uAuraWidthChaos*0.36,chaos)*smoothstep(0.55,0.95,n4);");
+        require(fragment, "floatedgeWarp=mix(0.000,uEdgeWarpStrength,chaos)*(n4-0.5)"
+                + "+mix(0.000,uEdgeWarpStrength*0.8,chaos)*(tongue-0.5);");
+        require(fragment, "floatouterMask=1.0-smoothstep(shellPosition-antiAlias,shellPosition+antiAlias,distanceToMask);");
+        for (float chaos : new float[] {0.0F, 0.2F, 0.5F, 1.0F}) {
+            for (float share : new float[] {0.0F, 0.1F, 0.5F, 1.0F}) {
+                for (float scale : new float[] {0.18F, 1.0F, 2.6F}) {
+                    StandAuraSettings settings = new StandAuraSettings();
+                    settings.chaos = chaos;
+                    settings.baseAuraWidth = 0.5F * share;
+                    settings.auraWidthChaos = 0.5F * share;
+                    settings.edgeWarpStrength = 0.2F * share;
+                    settings.auraThickness = 2.0F * share;
+                    float thickness = scale * settings.auraThickness;
+                    float widest = thickness * (settings.baseAuraWidth * (1.0F - 0.2F * chaos)
+                            + settings.auraWidthChaos * (0.54F + 0.46F * chaos)
+                            + 0.030F + 0.024F * chaos
+                            + settings.auraWidthChaos * 0.36F * chaos
+                            + settings.edgeWarpStrength * chaos * 0.9F);
+                    float needed = Math.min(widest, StandAuraMaskCompositor.WIDEST) + StandAuraMaskCompositor.OUTLINE_LEAD;
+                    check(close(reachAtRest(settings, scale), needed, 1.0E-6F),
+                            "the band's reach at chaos " + chaos + ", settings at " + share + ", scale " + scale
+                                    + " is not what the shader can draw: " + needed);
+                }
+            }
+        }
+        StandAuraSettings usual = new StandAuraSettings();
+        check(reachAtRest(usual, 0.18F) < 0.013F && reachAtRest(usual, 2.6F) < 0.13F,
+                "the usual band asks for more of the screen than it can fill");
+    }
+
+    private static float reachAtRest(StandAuraSettings settings, float thicknessScale) {
+        return StandAuraMaskCompositor.bandReach(StandAuraDrawing.of(settings, false), thicknessScale, 1.0F);
     }
 
     // The puffs are the gated prototype's (realm work realfx lane-electric tools/core_aura.py puffs, PUFF after ruling
@@ -454,24 +533,44 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(api, "public static void renderAura(Entity entity, int auraColor, Style style, float strength)");
         require(requests, "return new Decision(true, request.color(), request.style(), request.strength());");
         requireOrder(layer, "alpha *= decision.strength();", "if (alpha <= 0.0F) {", "StandAuraMaskCompositor.queue(");
+        requireOrder(layer, "alpha *= decision.strength();", "alpha *= state.bodyOutlineShare();", "if (alpha <= 0.0F) {");
         requireOrder(livingLayer, "float strength = decision.strength();", "strength <= 0.0F", "StandAuraMaskCompositor.queue(");
+        // A pack's shadow map also draws the viewer's own body and whoever is behind the camera, and a screen its figures: no
+        // aura is asked for there, and the request is not taken from the world's pass.
+        require(compact(requests), "staticbooleaninTheWorldsPass(){ModShadersshaders=ModShaders.getInstance();"
+                + "returnshaders!=null&&shaders.standTranslucencyFramebuffer!=null"
+                + "&&shaders.standTranslucencyFramebuffer.drawsLevel()&&!ClientRenderCompatibility.isIrisShadowPass();}");
+        require(compact(read(root, "src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java")),
+                "publicbooleandrawsLevel(){returnacceptingSurfaceDraws;}");
+        for (String asker : new String[] {layer, livingLayer, shell}) {
+            requireOrder(asker, "if (!settings.visible()", "return;", "StandAuraRenderRequests.decisionFor(entity");
+            requireOrder(asker, "|| !StandAuraRenderRequests.inTheWorldsPass()) {", "return;",
+                    "StandAuraRenderRequests.decisionFor(entity");
+        }
         require(requests, "StandAuraMist.endFrame();");
         require(requests, "StandAuraMist.clear();");
-        requireOrder(compositor, "boolean mist = style == StandAuraFx.Style.MIST;",
-                "? StandAuraShaders.mist()", "mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL),");
-        require(compositor, "mist ? mistPadding(entity, settings) : shapePadding(settings));");
-        require(compositor, "private record AuraGroup(int color, int alphaBits, StandAuraFx.Style style)");
+        requireOrder(compositor, "boolean mist = decision.mist();",
+                "? StandAuraShaders.mist()", "mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL,");
+        // The shader's own uniforms: uWidth is widthBlocks x blockScale and the search ends at uWidth x (1 + uPlume).
+        require(compact(compositor), "Reachreach=mist?(auraThicknessScale,blockScale)->StandAuraMist.reachBlocks(settings)*blockScale"
+                + ":(auraThicknessScale,blockScale)->bandReach(drawing,auraThicknessScale,blockScale);");
+        require(compositor, "private record AuraGroup(int entityId, int color, int alphaBits, StandAuraFx.Style style, StandAuraDrawing drawing)");
+        require(compact(compositor), "newAuraGroup(entity.getId(),color&0xFFFFFF,");
         requireOrder(compositor, "boolean mist = group.style() == StandAuraFx.Style.MIST;",
                 "StandAuraShaders.applyMistUniforms(", "StandAuraShaders.applyCompositeUniforms(");
         require(compact(compositor), "if(mist){StandAuraShaders.applyMistUniforms(activeShader,activeContext,"
-                + "group.color(),group.alpha());}else{StandAuraShaders.applyCompositeUniforms(");
+                + "group.color(),group.alpha(),roughOutline);}else{StandAuraShaders.applyCompositeUniforms(");
+        // Told that it has the outline without having it, the mist's shader would begin its rays anywhere.
+        require(compact(compositor), "booleanroughOutline=mist&&EntityMaskCompositeContext.canFindOutline()"
+                + "&&context.roughOutlinePays(MIST_READS_SAVED);if(roughOutline){context.findRoughOutline();}");
+        require(shaders, "shader.safeGetUniform(\"uRoughOutline\").set(roughOutline ? 1.0F : 0.0F);");
         require(compact(compositor), "ShaderInstanceshader=mist?StandAuraShaders.mist():StandAuraShaders.composite();"
                 + "if(shader==null){return;}");
-        require(shell, "StandAuraMaskCompositor.queue(entity, color, decision.strength(), decision.style());");
-        requireOrder(layer, "entity, color, alpha, decision.style())) {", "if (decision.mist()) {",
+        require(shell, "StandAuraMaskCompositor.queue(entity, color, decision.strength(), decision);");
+        requireOrder(layer, "entity, color, alpha, decision)) {", "if (decision.mist()) {",
                 "StandAuraMist.render(");
         requireOrder(layer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture, false)");
-        requireOrder(livingLayer, "entity, color, strength, decision.style())) {", "if (decision.mist()) {",
+        requireOrder(livingLayer, "entity, color, strength, decision)) {", "if (decision.mist()) {",
                 "StandAuraMist.render(");
         requireOrder(livingLayer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture(entity))");
         requireOrder(mist, "if (EntityMaskPostEffect.isCapturePass()", "|| ClientRenderCompatibility.isIrisShadowPass()",
@@ -488,6 +587,244 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(shaders, "JojoMod.resLoc(\"stand_aura_mist\")");
         require(shaders, "StandAuraMist.widthBlocks(settings) * blockScale);");
         require(shaders, "StandAuraMist.ALPHA * settings.globalAlpha * alpha);");
+        require(compact(shaders), "shader.safeGetUniform(\"uTime\").set(drawing.seconds("
+                + "context.primaryEntity().tickCount,context.partialTick()));");
+    }
+
+    /** One table of numbers, and the classic look is nothing but the parameters' own defaults. */
+    private static void verifyLookTable() {
+        StandAuraSettings classic = new StandAuraSettings();
+        for (StandAuraLook look : StandAuraLook.values()) {
+            for (StandAuraSettings.Parameter parameter : StandAuraSettings.PARAMETERS) {
+                float number = look.number(parameter);
+                check(number >= parameter.minimum() && number <= parameter.maximum(),
+                        look + " sets " + parameter.name() + " past its bounds: " + number);
+                boolean usual = number == parameter.defaultValue();
+                check(usual || look != StandAuraLook.CLASSIC && look != StandAuraLook.CUSTOM, look + " changes " + parameter.name());
+                // the mist, an add-on's own aura and the player's machine go by these
+                check(usual || !List.of("globalAlpha", "auraThickness", "framebufferScale").contains(parameter.name()),
+                        look + " changes " + parameter.name() + ", which is not of the ordinary aura alone");
+            }
+            for (float share : new float[] {look.waves(), look.glow(), look.haze()}) {
+                check(share >= 0.0F && share <= 1.0F, look + " has a share outside 0 to 1: " + share);
+            }
+            boolean plain = look.waves() == 0.0F && look.glow() == 0.0F && look.haze() == 0.0F;
+            check(plain == (look == StandAuraLook.CLASSIC || look == StandAuraLook.CUSTOM), look + " takes the shader's other branch or not");
+            StandAuraSettings settings = new StandAuraSettings();
+            settings.choose(look);
+            check(reachAtRest(settings, 2.6F) < 1.3F * reachAtRest(classic, 2.6F),
+                    look + " reaches more than three tenths farther than the classic look");
+        }
+    }
+
+    private static void verifyChoosingALook() {
+        StandAuraSettings settings = new StandAuraSettings();
+        settings.framebufferScale = 0.75F;
+        settings.choose(StandAuraLook.ANIME_FLAME);
+        check(settings.style == StandAuraLook.ANIME_FLAME && settings.shape() == StandAuraLook.ANIME_FLAME
+                        && holds(settings, StandAuraLook.ANIME_FLAME) && settings.framebufferScale == 0.75F,
+                "choosing a look does not load its numbers and leave the fineness alone");
+        parameter("framebufferScale").set(settings, 1.0F);
+        check(settings.style == StandAuraLook.ANIME_FLAME, "the fineness turned the look");
+        settings.sanitize();
+        check(settings.style == StandAuraLook.ANIME_FLAME, "a look does not stand its own check");
+
+        parameter("chaos").set(settings, 0.5F);
+        check(settings.style == StandAuraLook.CUSTOM && settings.shape() == StandAuraLook.ANIME_FLAME && settings.chaos == 0.5F
+                        && settings.baseAuraWidth == StandAuraLook.ANIME_FLAME.number(parameter("baseAuraWidth")),
+                "a moved slider does not make the look the player's own, begun from the one it was");
+        check(parameter("chaos").defaultIn(settings) == StandAuraLook.ANIME_FLAME.number(parameter("chaos")),
+                "a slider's default is not the number of the look it was begun from");
+        settings.choose(StandAuraLook.SUBTLE);
+        settings.choose(StandAuraLook.INTENSE);
+        check(holds(settings, StandAuraLook.INTENSE), "the second look chosen in a row did not load its numbers");
+        settings.choose(StandAuraLook.CUSTOM);
+        check(settings.style == StandAuraLook.CUSTOM && settings.shape() == StandAuraLook.ANIME_FLAME && settings.chaos == 0.5F,
+                "the player's own numbers did not come back");
+        parameter("chaos").reset(settings);
+        check(settings.style == StandAuraLook.ANIME_FLAME, "with every number the look's again it is not that look");
+
+        parameter("rimAlpha").set(settings, 1.5F);
+        parameter("globalAlpha").set(settings, 0.4F);
+        settings.resetParameters();
+        check(settings.style == StandAuraLook.ANIME_FLAME && holds(settings, StandAuraLook.ANIME_FLAME)
+                        && settings.framebufferScale == 0.5F,
+                "the reset does not go back to the look the numbers were begun from");
+        settings.choose(StandAuraLook.CUSTOM);
+        check(settings.style == StandAuraLook.CUSTOM && holds(settings, StandAuraLook.ANIME_FLAME),
+                "CUSTOM with nothing put aside does not begin with the numbers in force");
+        settings.resetParameters();
+        check(settings.style == StandAuraLook.ANIME_FLAME, "the reset leaves CUSTOM standing");
+    }
+
+    /** Old files, broken ones, and what is saved: read as the game reads them. */
+    private static void verifySettingsFiles() throws Exception {
+        Path directory = Files.createTempDirectory("stand-aura-looks-");
+        Path file = directory.resolve("client_settings.json");
+        try {
+            for (String old : new String[] {
+                    "{}", "{\"standAura\": {\"enabled\": true}}", "{\"standAura\": null}", "{\"standAura\": 5}",
+                    "{\"standAura\": {\"chaos\": 0.2, \"globalAlpha\": 0.9, \"auraWidthChaos\": 0.028}}"}) {
+                StandAuraSettings read = readSettings(file,old).standAura;
+                check(read.style == StandAuraLook.CLASSIC && holds(read, StandAuraLook.CLASSIC)
+                                && read.target == StandAuraSettings.Target.STAND_AND_USER
+                                && read.colorSource == StandAuraSettings.ColorSource.STAND && read.flowSpeed == 1.0F
+                                && read.reactToMovement,
+                        "a file with the aura's defaults is not the classic look: " + old);
+            }
+            StandAuraSettings fine = readSettings(file,"{\"standAura\": {\"framebufferScale\": 0.75}}").standAura;
+            check(fine.style == StandAuraLook.CLASSIC && fine.framebufferScale == 0.75F, "the fineness alone made an old file CUSTOM");
+            StandAuraSettings moved = readSettings(file,"{\"standAura\": {\"enabled\": false, \"mode\": \"OPEN\", \"noiseScale\": 12.5}}").standAura;
+            check(moved.style == StandAuraLook.CUSTOM && moved.shape() == StandAuraLook.CLASSIC && moved.noiseScale == 12.5F
+                            && !moved.enabled && moved.mode == StandAuraSettings.Mode.OPEN && moved.chaos == 0.2F && moved.reactToMovement,
+                    "an old file with a slider moved lost something or is not the player's own");
+
+            ClientModSettings.Settings broken = readSettings(file,"""
+                    {
+                      "standTransparency": 40.0,
+                      "standAura": {
+                        "enabled": "yes", "mode": 3, "style": {}, "target": 7, "colorSource": "NOWHERE", "customColor": "red",
+                        "flowSpeed": "fast", "reactToMovement": 0, "chaos": "much", "globalAlpha": [], "rimAlpha": 1e999, "coreAlpha": 99,
+                        "ownNumbers": 5
+                      }
+                    }
+                    """);
+            StandAuraSettings kept = broken.standAura;
+            check(broken.standTransparency == 40.0F, "a broken aura value cost the player the rest of the file");
+            check(kept.enabled && kept.mode == StandAuraSettings.Mode.AUTO && kept.target == StandAuraSettings.Target.STAND_AND_USER
+                            && kept.colorSource == StandAuraSettings.ColorSource.STAND && kept.flowSpeed == 1.0F && kept.reactToMovement
+                            && kept.customColor == StandAuraSettings.FALLBACK_COLOR
+                            && kept.chaos == 0.2F && kept.globalAlpha == 0.9F && kept.rimAlpha == 0.42F && kept.coreAlpha == 2.0F
+                            && kept.style == StandAuraLook.CUSTOM,
+                    "broken aura values did not fall back one by one");
+            StandAuraSettings bounds = readSettings(file,"{\"standAura\": {\"flowSpeed\": 9, \"customColor\": -4.5}}").standAura;
+            check(bounds.flowSpeed == StandAuraSettings.MAX_FLOW_SPEED && bounds.customColor == 0, "values past their bounds were not held");
+
+            StandAuraSettings tuned = readSettings(file,"{\"standAura\": {\"style\": \"SUBTLE\", \"chaos\": 0.9, \"flowSpeed\": 0.5}}").standAura;
+            check(tuned.style == StandAuraLook.SUBTLE && holds(tuned, StandAuraLook.SUBTLE) && tuned.flowSpeed == 0.5F,
+                    "a saved look does not take its numbers from the look");
+            check(readSettings(file,"{\"standAura\": {\"style\": \"LATER\", \"chaos\": 0.9}}").standAura.style == StandAuraLook.CUSTOM
+                            && readSettings(file,"{\"standAura\": {\"style\": \"LATER\"}}").standAura.style == StandAuraLook.CLASSIC,
+                    "a look this version does not know is not told by its numbers");
+
+            Files.deleteIfExists(file);
+            ClientModSettings.init(file.toFile());
+            ClientModSettings.edit(settings -> {
+                settings.standAura.choose(StandAuraLook.INTENSE);
+                parameter("noiseScale").set(settings.standAura, 20.0F);
+                settings.standAura.customColor = 0x12AB34;
+                settings.standAura.reactToMovement = false;
+            }, false);
+            StandAuraSettings own = ClientModSettings.readDetached(file.toFile()).standAura;
+            check(own.style == StandAuraLook.CUSTOM && own.shape() == StandAuraLook.INTENSE && own.noiseScale == 20.0F
+                            && own.customColor == 0x12AB34 && !own.reactToMovement,
+                    "the player's own look did not survive saving");
+            ClientModSettings.edit(settings -> settings.standAura.choose(StandAuraLook.CLASSIC), false);
+            StandAuraSettings aside = ClientModSettings.readDetached(file.toFile()).standAura;
+            check(aside.style == StandAuraLook.CLASSIC && holds(aside, StandAuraLook.CLASSIC), "the look chosen did not survive saving");
+            aside.choose(StandAuraLook.CUSTOM);
+            check(aside.shape() == StandAuraLook.INTENSE && aside.noiseScale == 20.0F,
+                    "the numbers put aside did not survive saving");
+            try (var files = Files.list(directory)) {
+                check(files.toList().equals(List.of(file)), "a file was given up as invalid over an aura value");
+            }
+        }
+        finally {
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(directory);
+        }
+    }
+
+    /** The classic look at the usual speed is the aura as it was, bit for bit; an add-on's scene is out of the look's reach. */
+    private static void verifyDrawing() {
+        StandAuraSettings settings = new StandAuraSettings();
+        StandAuraDrawing usual = StandAuraDrawing.of(settings, false);
+        check(usual.numbers() == settings && usual.shape() == StandAuraLook.CLASSIC, "the classic look draws with other numbers");
+        for (int tick : new int[] {0, 7, 11999, 12000, 1234567, -3}) {
+            for (float partial : new float[] {0.0F, 0.3F, 0.99F}) {
+                check(Float.floatToIntBits(usual.seconds(tick, partial))
+                                == Float.floatToIntBits(StandAuraMist.noiseTime(tick, partial) * 0.05F),
+                        "the classic look's clock is not the one it had");
+            }
+        }
+        settings.flowSpeed = 2.5F;
+        StandAuraDrawing fast = StandAuraDrawing.of(settings, false);
+        check(close(fast.seconds(101, 0.0F) - fast.seconds(100, 0.0F), 0.05F * 2.5F, 1.0E-5F), "the speed does not count");
+        for (int tick = 0; tick < 30000; tick += 13) {
+            check(fast.seconds(tick, 0.5F) <= 601.0F, "a fast flow runs past what the shader's hash can tell apart");
+        }
+        check(StandAuraDrawing.of(settings, true).flowSpeed() == 1.0F, "the speed reaches into an add-on's scene");
+
+        settings.choose(StandAuraLook.INTENSE);
+        parameter("globalAlpha").set(settings, 0.4F);
+        check(StandAuraDrawing.of(settings, false).shape() == StandAuraLook.INTENSE, "own numbers lost the look they were begun from");
+        StandAuraDrawing scene = StandAuraDrawing.of(settings, true);
+        check(scene.shape() == StandAuraLook.CLASSIC && scene.numbers().chaos == 0.2F && scene.numbers().rimAlpha == 0.42F
+                        && scene.numbers().globalAlpha == 0.4F && settings.chaos == StandAuraLook.INTENSE.number(parameter("chaos")),
+                "a look reaches into an add-on's scene, or the player's opacity does not");
+        // The drawing is part of the group by which a body gets its mask: two askings in a frame must meet in one.
+        check(StandAuraDrawing.of(settings, true).equals(scene), "two askings for one scene are not one group");
+        parameter("globalAlpha").set(settings, 0.7F);
+        settings.sanitize();
+        check(StandAuraDrawing.of(settings, true).numbers().globalAlpha == 0.7F, "a scene keeps the settings of before the edit");
+        StandAuraSettings own = new StandAuraSettings();
+        parameter("noiseScale").set(own, 20.0F);
+        check(StandAuraDrawing.of(own, true).numbers() == own, "numbers of the player's own no longer count for an add-on's aura");
+        check(new StandAuraRenderRequests.Decision(true, 0x123456).ofScene()
+                        && !new StandAuraRenderRequests.Decision(true, null).ofScene(),
+                "a request with a colour is an add-on's scene, one without is the ordinary aura");
+    }
+
+    private static void verifyTargetAndColor() {
+        check(StandAuraSettings.Target.STAND_AND_USER.includes(true) && StandAuraSettings.Target.STAND_AND_USER.includes(false)
+                        && StandAuraSettings.Target.STAND.includes(true) && !StandAuraSettings.Target.STAND.includes(false)
+                        && !StandAuraSettings.Target.USER.includes(true) && StandAuraSettings.Target.USER.includes(false),
+                "the aura shows on others than chosen");
+        StandAuraSettings settings = new StandAuraSettings();
+        settings.customColor = 0x12AB34;
+        check(StandAuraColors.own(settings, true) == null, "a colour of one's own is used without having been chosen");
+        settings.colorSource = StandAuraSettings.ColorSource.CUSTOM;
+        check(StandAuraColors.own(settings, true) == 0x12AB34 && StandAuraColors.own(settings, false) == null,
+                "a colour of one's own is not for one's own Stand and body alone");
+    }
+
+    /** What the looks add to the band's shader stands behind their uniform, and its inputs are all declared on both sides. */
+    private static void verifyLookShader(Path root) throws Exception {
+        String fragment = read(root, "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh");
+        String json = read(root, "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.json");
+        String shaders = read(root, "src/main/java/rotp/core/client/entityrender/stand/aura/StandAuraShaders.java");
+        String requests = read(root, "src/main/java/rotp/core/client/entityrender/stand/aura/StandAuraRenderRequests.java");
+        Matcher declared = Pattern.compile("\"name\": \"(u[A-Za-z]+)\"").matcher(json);
+        while (declared.find()) {
+            check(Pattern.compile("uniform \\w+ " + declared.group(1) + ";").matcher(fragment).find(),
+                    "the band's JSON names " + declared.group(1) + ", which its shader lacks");
+        }
+        Matcher set = Pattern.compile("safeGetUniform\\(\"(u[A-Za-z]+)\"\\)").matcher(
+                shaders.substring(shaders.indexOf("static void applyCompositeUniforms(")));
+        while (set.find()) {
+            require(json, "\"name\": \"" + set.group(1) + "\"");
+        }
+        requireOrder(fragment, "float shellPosition = min(auraWidth + edgeWarp, widest - antiAlias);", "if (uLook.x > 0.0) {",
+                "float outerMask = 1.0 - smoothstep(");
+        requireOrder(fragment, "float innerRimAlpha = rim * uRimAlpha;", "if (uLook != vec3(0.0)) {",
+                "vec3 auraInnerColor = mix(");
+        requireOrder(requests, "if (request != null) {", "if (!settings.target.includes(entity instanceof StandEntity)) {",
+                "return new Decision(automaticFor(owner, settings), null);");
+    }
+
+    private static ClientModSettings.Settings readSettings(Path file, String json) throws Exception {
+        Files.writeString(file, json);
+        return ClientModSettings.readDetached(file.toFile());
+    }
+
+    private static boolean holds(StandAuraSettings settings, StandAuraLook look) {
+        return StandAuraSettings.lookParameters().stream()
+                .allMatch(parameter -> parameter.get(settings) == look.number(parameter));
+    }
+
+    private static StandAuraSettings.Parameter parameter(String name) {
+        return StandAuraSettings.PARAMETERS.stream()
+                .filter(parameter -> parameter.name().equals(name)).findFirst().orElseThrow();
     }
 
     private static void verifyMistShaderContract(Path root) throws Exception {
@@ -501,7 +838,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         while (declared.find()) {
             names.add(declared.group(1));
         }
-        check(names.size() == 19, "the mist shader declares " + names.size() + " samplers and uniforms, not 19");
+        check(names.size() == 23, "the mist shader declares " + names.size() + " samplers and uniforms, not 23");
         for (String name : names) {
             check(Pattern.compile("uniform \\w+ " + name + ";").matcher(fragment).find()
                             && fragment.split("\\b" + name + "\\b", -1).length > 2,
@@ -517,17 +854,37 @@ public final class StandAuraFxIntegrationSmokeTest {
             setCount++;
             check(names.contains(set.group(1)), "the mist sets uniform " + set.group(1) + " that its JSON lacks");
         }
-        check(setCount == 12, "the mist sets " + setCount + " of its own uniforms, not 12");
+        check(setCount == 13, "the mist sets " + setCount + " of its own uniforms, not 13");
         require(fragment, "const int DIRECTION_COUNT = 16;");
         require(fragment, "const int STEP_COUNT = 20;");
         require(fragment, "const int BISECTIONS = 4;");
         require(fragment, "float limit = inside ? width * uInner * 1.2 : width * (1.0 + uPlume);");
         require(fragment, "((float(directionIndex) + turn) / float(DIRECTION_COUNT))");
+        // Begun later, in another order and given up early, the rays have to find what they found when each was cast whole:
+        // half a texel's diagonal and a whole one is the most the rough field can be off, and of two hits as near the lower wins.
+        Matcher margin = Pattern.compile("const float ROUGH_MARGIN = ([0-9.]+);").matcher(fragment);
+        check(margin.find() && Float.parseFloat(margin.group(1)) > 1.5F * (float) Math.sqrt(2.0D),
+                "the mist's rays begin beyond where the rough outline can still be off");
+        require(compact(fragment), "hitDistance<best||hitDistance==best&&directionIndex<bestIndex");
+        require(compact(fragment), "stepIndex<=STEP_COUNT&&previousDistance<best;");
         require(fragment, "(blocks.y - uTime * uRise) * uFreq");
         require(fragment, "? exp(-1.8 * outward) * (1.0 - smoothstep(0.55, 1.0, outward))");
         require(fragment, ": smoothstep(-uInner, 0.0, u);");
         require(fragment, "coverage * (0.22 + 0.78 * smoothstep(0.25, 0.85, flow)) * uAlpha,");
-        require(fragment, "&& sceneDepth\n                < nearestEntityDepth - DEPTH_BIAS) {\n        discard;");
+        // Both styles let the scene be as much nearer than the body, in blocks, before it hides the aura.
+        String band = read(root, "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh");
+        for (String shader : new String[] {fragment, band}) {
+            require(shader, "const float HIDDEN_FROM_BLOCKS = 0.25;");
+            require(compact(shader), "floatblocksAway(floatdepth){return"
+                    + "uDepthRange.x/((1.0-depth)+depth*uDepthRange.y);}");
+        }
+        require(compact(fragment), "if(nearestEntityDepth<VALID_DEPTH_MAX){alpha*=1.0-smoothstep(0.0,HIDDEN_FROM_BLOCKS,"
+                + "blocksAway(nearestEntityDepth)-blocksAway(sceneDepth));}if(alpha<=0.001){discard;}");
+        // one pixel's depth alone made stripes beside a foot on the ground; the rays have no field to look beside in
+        require(compact(band), "if(nearestEntityDepth<VALID_DEPTH_MAX){"
+                + "floatbodyDepth=uRaysReach>0.0?nearestEntityDepth:outlineDepth(nearest,nearestEntityDepth);"
+                + "alpha*=1.0-smoothstep(0.0,HIDDEN_FROM_BLOCKS,blocksAway(bodyDepth)-blocksAway(sceneDepth));}"
+                + "if(alpha<=0.001){discard;}");
         require(fragment, "gl_FragDepth = alpha >= max(uDepthWriteAlpha, uDepthWriteFloor)");
         // No bright outer edge: nothing here brightens the outside of the band.
         check(!fragment.contains("uEdge") && !fragment.contains("uRim") && !fragment.contains("tongue"),
@@ -649,8 +1006,8 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(shaders,
                 "ResourceLocation.withDefaultNamespace(\"position_tex\")");
         require(shaders,
-                "ResourceLocation.withDefaultNamespace("
-                        + "\"rendertype_entity_solid\")");
+                "loadPrivateTargetCoreShader(event, "
+                        + "JojoMod.resLoc(\"entity_mask\")");
         check(!shaders.contains(
                         "GameRenderer.getRendertypeEntitySolidShader"),
                 "private mask shader can fall back to Iris's world target");
@@ -781,10 +1138,11 @@ public final class StandAuraFxIntegrationSmokeTest {
         check(!livingLayer.contains("RenderType.entityTranslucent(")
                         && !layer.contains("RenderType.entityTranslucent("),
                 "an aura shell went back to the shader pack's entity program");
-        require(fragment, "const int DIRECTION_COUNT = 16;");
-        require(fragment, "const int STEP_COUNT = 48;");
+        // The band gets its outline from EntityMaskCompositeContext.findOutline; without it the shells are drawn.
+        require(fragment, "uniform sampler2D uNearestTex;");
+        require(compact(compositor), "||!mist&&!EntityMaskCompositeContext.canFindOutline()");
+        require(compact(compositor), "if(!mist&&raysReach<=0.0F){context.findOutline(trail[0],trail[1]);}context.draw(");
         require(fragment, "uniform sampler2D uSceneDepthTex;");
-        require(fragment, "vec2 maskUv(vec2 p)");
         require(fragment,
                 "vec2 relativeScale = max(");
         require(fragment,

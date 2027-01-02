@@ -11,6 +11,7 @@ import org.joml.Vector3f;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import rotp.core.client.rendertype.ModRenderTypes;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.subsystems.soul.SoulAscensionLook;
 import rotp.core.subsystems.soul.SoulAscensionLook.Cell;
 import rotp.core.subsystems.soul.SoulAscensionLook.Layout;
@@ -67,9 +68,11 @@ public final class SoulDescentFx {
 			return null;
 		}
 		Vec3 eye = camera.getPosition();
-		double x = Mth.lerp(partialTick, body.xo, body.getX());
-		double y = Mth.lerp(partialTick, body.yo, body.getY());
-		double z = Mth.lerp(partialTick, body.zo, body.getZ());
+		// the light comes down in the frame's time, onto the body where it is drawn
+		float drawn = ClientUtil.partialTick(body);
+		double x = Mth.lerp(drawn, body.xo, body.getX());
+		double y = Mth.lerp(drawn, body.yo, body.getY());
+		double z = Mth.lerp(drawn, body.zo, body.getZ());
 		PoseStack pose = new PoseStack();
 		pose.translate(x - eye.x, y - eye.y, z - eye.z);
 		Site site = site(body);

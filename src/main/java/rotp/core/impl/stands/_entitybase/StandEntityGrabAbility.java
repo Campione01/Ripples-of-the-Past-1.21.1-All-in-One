@@ -6,7 +6,9 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.HeldInPlace;
 import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandGrabFallbacks;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.powersystem.Power;
@@ -53,6 +55,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.EventHooks;
 
 public class StandEntityGrabAbility extends StandEntityAbility {
@@ -71,6 +74,9 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 	}
 
 	public static class StandEntityGrab extends EntityActionInstance {
+		private static final double BLOCKS_AHEAD = 2;
+		/** Server: the Stand goes to what {@link StandGrabFallbacks} names, for nothing was in reach at the press or since. */
+		private boolean reachesElsewhere;
 
 		public StandEntityGrab(EntityActionType ability) {
 			super(ability);
@@ -78,10 +84,58 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 
 		@Override
 		public void onActionSet(EntityActionInstance prevAction) {
-			setStandOffset(0, 2, StandOffsetFromUser.Rotations.HEAD_XY, false);
+			// The server says where to; a client may see something else in reach, and keeps the place sent with the action.
+			if (!level().isClientSide() || getSyncedStandOffset() == null) {
+				Vec3 elsewhere = performer instanceof StandEntity standEntity ? placeElsewhere(standEntity) : null;
+				reachesElsewhere = elsewhere != null;
+				if (reachesElsewhere) {
+					setStandOffset(elsewhere, StandOffsetFromUser.Rotations.HEAD, ((StandEntity) performer).isArmsOnlyMode());
+				}
+				else {
+					goAhead();
+				}
+			}
 			keepStandAimedAtTarget();
 			aimAs = AimingEntity.STAND;
 			tossStandHeldItems(EquipmentSlot.OFFHAND);
+		}
+
+		private void goAhead() {
+			setStandOffset(0, BLOCKS_AHEAD, StandOffsetFromUser.Rotations.HEAD_XY, false);
+		}
+
+		@Override
+		public void actionTick() {
+			if (reachesElsewhere && getPhase() == ActionPhase.WINDUP && performer instanceof StandEntity standEntity
+					&& placeElsewhere(standEntity) == null) {
+				reachesElsewhere = false;
+				goAhead();
+				standEntity.offsetFromUser.syncToTracking();
+			}
+		}
+
+		/** Where the Stand goes instead of ahead of its user: to the side of what it may reach for elsewhere, with nothing ahead. */
+		@Nullable
+		private static Vec3 placeElsewhere(StandEntity standEntity) {
+			LivingEntity user = standEntity.getUser();
+			return user != null && !standEntity.isManuallyControlled()
+					&& StandGrabFallbacks.find(standEntity, user) instanceof HeldInPlace held && !isAnythingAhead(standEntity, user)
+					? held.holderPlace() : null;
+		}
+
+		private static boolean isAnythingAhead(StandEntity standEntity, LivingEntity user) {
+			double reach = BLOCKS_AHEAD * standEntity.offsetFromUser.horizontalScale(user)
+					+ standEntity.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
+			return HitResultUtil.clip(user.getEyePosition(), user.getLookAngle(),
+					standEntity.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE), reach, standEntity.level(),
+					entity -> canTake(standEntity, user, entity), user, 0, ClipContext.Block.OUTLINE).getType() != TargetType.EMPTY;
+		}
+
+		private static boolean canTake(StandEntity standEntity, @Nullable LivingEntity user, Entity entity) {
+			return !entity.is(user) && StandEntityPunchAbility.canStandHit(standEntity, entity)
+					&& !(entity instanceof LivingEntity living && (
+							LivingComponentGrab.getEntityGrabbedBy(living) != null
+							|| LivingComponentGrab.getEntityGrabbing(living) != null));
 		}
 
 		@Override
@@ -89,14 +143,15 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 			Level level = level();
 			if (performer instanceof StandEntity standEntity) {
 				LivingEntity user = standEntity.getUser();
-				ActionTarget target = HitResultUtil.clipEntityLook(standEntity,
-						entity -> !entity.is(user) && StandEntityPunchAbility.canStandHit(standEntity, entity)
-								&& !(entity instanceof LivingEntity living && (
-										LivingComponentGrab.getEntityGrabbedBy(living) != null
-										|| LivingComponentGrab.getEntityGrabbing(living) != null)),
-						0);
+				ActionTarget target = HitResultUtil.clipEntityLook(standEntity, entity -> canTake(standEntity, user, entity), 0);
 				if (target.getType() != TargetType.ENTITY) {
 					target = blockInView(standEntity, user);
+				}
+				if (target.getType() == TargetType.EMPTY && user != null && !standEntity.isManuallyControlled()) {
+					LivingEntity elsewhere = StandGrabFallbacks.find(standEntity, user);
+					if (elsewhere != null) {
+						target = new ActionTarget(elsewhere);
+					}
 				}
 				if (!level.isClientSide()) {
 					switch (target.getType()) {

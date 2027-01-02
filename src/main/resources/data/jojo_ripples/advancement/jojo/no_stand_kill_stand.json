@@ -20,7 +20,8 @@
       "trigger": "jojo_ripples:player_killed_entity",
       "conditions": {
         "power": {
-          "classification": "stand"
+          "classification": "stand",
+          "type": "none"
         },
         "killed_power": {
           "classification": "stand"

@@ -1,0 +1,5 @@
+{
+  "values": [
+    { "id": "rotp_mds:memory_disc", "required": false }
+  ]
+}

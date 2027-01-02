@@ -165,9 +165,16 @@ public final class CoreStandMotionFixesGameTests {
 		helper.assertTrue(ArmsOnlyTrunk.BONES.equals(List.of("stand_pos", "body_rot", "body", "torso", "torso_bend")),
 				"The trunk's bones are " + ArmsOnlyTrunk.BONES);
 		String calc = source("client/entityanim/PreFrameEntityAnimCalc.java");
-		int asked = calc.indexOf("if (stand != null && stand.isArmsOnlyMode()) {\n\t\t\t\t\tfor (String trunkBone : ArmsOnlyTrunk.BONES) {");
-		helper.assertTrue(asked >= 0 && calc.indexOf("ArmsOnlyTrunk.keepOnlyTheTurn(trunk.positionOffset, trunk.rotationOffset);", asked) > asked,
-				"The clip's pose does not go through the trunk rule, or not only in arms-only mode");
+		// ArmsOnlyTrunkSmokeTest runs the calculator's rule on real clips; a frame's own path to it needs a client, so it is read
+		int posed = calc.indexOf("pose = anim.calcAnimPose(molangVariables, windupPose, timeSeconds, 1);");
+		int asked = calc.indexOf("if (stand != null && stand.isArmsOnlyMode()) {\n\t\t\t\t\tkeepOnlyTheTrunksTurn(pose);\n\t\t\t\t}", posed);
+		int shown = calc.indexOf("jojo_ripples$setModelPose(AnimatedEntity.PoseType.UNMODIFIED, pose);", posed);
+		helper.assertTrue(posed >= 0 && asked > posed && shown > asked,
+				"The clip's pose does not go through the trunk rule before it is shown, or not only in arms-only mode");
+		int rested = calc.indexOf("AnimFramePose rest = anim.calcAnimPose(");
+		int ruled = calc.indexOf("keepOnlyTheTrunksTurn(rest);", rested);
+		helper.assertTrue(rested >= 0 && ruled > rested && calc.indexOf("armsModePose.keep(rest,", rested) > ruled,
+				"The pose the arms rest in after a barrage is kept without the trunk rule");
 		helper.succeed();
 	}
 

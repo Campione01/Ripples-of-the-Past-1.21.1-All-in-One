@@ -1,9 +1,11 @@
 package rotp.core.item;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.customobjects.entity_projectile.LightBeamEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
-import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.util.functions.JojoModUtil;
@@ -48,7 +50,8 @@ public class AjaStoneItem extends Item {
 				hamon.hamonPointsFromAction(HamonStat.STRENGTH, getHamonChargeCost());
 				hamon.syncOnUpdate(player);
 				JojoModUtil.sayVoiceLine(player, getHamonChargeVoiceLine());
-				emitHamonSparkParticles(level, player, hamon.getHamonDamageMultiplier() / HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 1.5F);
+				emitHamonSparkParticles(level, player, hamon.getStrengthLevelFactor() / HamonData.MAX_HAMON_STRENGTH_MULTIPLIER * 1.5F);
+				UndeadHamonBurn.move(player, Weight.MIDDLE, Limb.of(hand));
 				return InteractionResultHolder.sidedSuccess(stack, false);
 			}
 		}
@@ -138,7 +141,7 @@ public class AjaStoneItem extends Item {
 		double x = sparkVec.x;
 		double y = sparkVec.y;
 		double z = sparkVec.z;
-		serverLevel.sendParticles(ModParticles.HAMON_SPARK.get(), x, y, z, count, 0.05, 0.05, 0.05, 0.25);
+		serverLevel.sendParticles(HamonData.sparkOf(player), x, y, z, count, 0.05, 0.05, 0.05, 0.25);
 		float volume = Math.min(intensity * 2.0F, 1.0F);
 		level.playSound(null, x, y, z, ModSoundEvents.HAMON_SPARK.get(), SoundSource.AMBIENT,
 				volume, 1.0F + (player.getRandom().nextFloat() - 0.5F) * 0.15F);

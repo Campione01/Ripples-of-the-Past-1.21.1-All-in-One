@@ -8,13 +8,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import rotp.core.JojoModConfig;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.stand.StandPowerTransitions;
-import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItems;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standdisc.StandDiscItem;
@@ -37,18 +36,23 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.CompoundContainer;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
@@ -73,7 +77,6 @@ import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -164,6 +167,41 @@ public final class WorldHistoryOriginsGameTests {
 		item.playerTouch(player);
 		helper.assertTrue(!item.isAlive(), "the player did not pick up " + stack);
 		return stack;
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "mount_wardrobe")
+	public static void theRiderKeepsTheOnlyHelmetTakenFromAMountsWardrobe(GameTestHelper helper) {
+		new WorldHistoryOriginsGameTests(helper, true).wardrobe();
+	}
+
+	private void wardrobe() {
+		var mount = helper.spawnWithNoFreeWill(EntityType.HORSE, 2, 2, 2);
+		UUID id = mount.getUUID();
+		var clothes = mount.getData(ModDataAttachmentTypes.HUMANOID_CLOTHES);
+		clothes.setItem(0, new ItemStack(Items.IRON_HELMET));
+		float health = mount.getHealth();
+		WholeWorldSession session = mark("mount_wardrobe");
+		helper.runAfterDelay(2, () -> {
+			helper.assertTrue(user.startRiding(mount, true), "the rider must mount the horse");
+			// A mount menu backed by the creature's attachment, with empty slots to fill the remaining row space.
+			Container slots = new CompoundContainer(clothes, new SimpleContainer(27 - clothes.getContainerSize()));
+			user.openMenu(new SimpleMenuProvider((window, bag, player) -> ChestMenu.threeRows(window, bag, slots), Component.empty()));
+			helper.assertTrue(user.containerMenu instanceof ChestMenu, "the rider must open the wardrobe");
+			user.containerMenu.clicked(0, 0, ClickType.QUICK_MOVE, user);
+			user.closeContainer();
+			user.stopRiding();
+			helper.assertTrue(clothes.isEmpty(), "the helmet must have left the attachment");
+			count(user.getInventory(), Items.IRON_HELMET, 1);
+			mount.setHealth(health - 5);
+		});
+		helper.runAfterDelay(4, () -> rewind(session, () -> {
+			var back = scene.level.getEntity(id);
+			helper.assertTrue(back instanceof Horse horse && horse.getHealth() == health,
+					"the horse must return to the mark");
+			count(back.getData(ModDataAttachmentTypes.HUMANOID_CLOTHES), Items.IRON_HELMET, 0);
+			count(user.getInventory(), Items.IRON_HELMET, 1);
+			helper.assertTrue(lying().isEmpty(), "the helmet must not also drop");
+		}));
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "chests_ordinary")
@@ -798,12 +836,8 @@ public final class WorldHistoryOriginsGameTests {
 	}
 
 	private void discs() {
-		ModConfigSpec.ConfigValue<MultiplayerMode> mode = JojoModConfig.COMMON_SPEC.getValues()
-				.get(List.of("Stand settings", "Stand uniqueness", "multiplayerMode"));
-		MultiplayerMode before = mode.get();
-		scene.afterTest(() -> mode.set(before));
-		mode.set(MultiplayerMode.ALWAYS);
-		helper.assertTrue(StandUniqueness.isOneAtATime(scene.server, ModStands.HIEROPHANT_GREEN.getId()),
+		scene.afterTest(GameTestStandUsers.playersCounted()::close);
+		helper.assertTrue(StandUniqueness.isOneAtATime(ModStands.HIEROPHANT_GREEN.getId()),
 				"the server must allow only one Stand of this family");
 		StandHolders holders = StandHolders.get(scene.server);
 		List<String> old = holders.discRecords();

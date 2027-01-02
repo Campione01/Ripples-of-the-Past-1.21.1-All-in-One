@@ -1,5 +1,8 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -22,6 +25,11 @@ public class HamonSpeedBoostAbility extends HamonActionRuntimeAbility {
 	public HamonSpeedBoostAbility(AbilityType<?> abilityType, AbilityId abilityId) {
 		// 1.16 had no hold and no phases: the click performs at once, so the default phases stay.
 		super(abilityType, abilityId, SpeedBoostInstance::new);
+	}
+
+	@Override
+	protected Limb usedLimb() {
+		return Limb.BODY;
 	}
 
 	@Override
@@ -66,7 +74,7 @@ public class HamonSpeedBoostAbility extends HamonActionRuntimeAbility {
 			if (efficiency >= 1.0F && afterimages) {
 				AfterimageEntity.addAfterimages(user, Math.min((int) (effectStr * 7F / 1.5F), 7), duration);
 			}
-			if (!user.hasEffect(MobEffects.MOVEMENT_SPEED)) {
+			if (!user.hasEffect(MobEffects.MOVEMENT_SPEED) && NativeGifts.level(user, NativeGift.SPEED) == 0) {
 				hamon.hamonPointsFromAction(HamonData.HamonStat.CONTROL, ENERGY_COST);
 			}
 			user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, duration, speedLvl, false, true));

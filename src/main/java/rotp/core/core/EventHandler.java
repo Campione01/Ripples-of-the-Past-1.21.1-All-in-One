@@ -5,13 +5,19 @@ import javax.annotation.Nullable;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.LifeformReflection;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.fate.FateLedger;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.ElementTags;
 import rotp.core.api.interplay.InterplayRules;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.api.timestop.StoppedTime;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.JojoModConfig;
 import rotp.core.entityattachment.DataEventListeners;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -34,6 +40,7 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -44,6 +51,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.powersystem.standpower.entity.StandUserGuard;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.timestop.TimeStopTravel;
@@ -54,11 +62,11 @@ import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.ProjectileHamonChargeState;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.hamon.abilities.HamonPlantItemInfusionAbility;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.impl.powers.vampirism.SunWeakness;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismUtil;
 import rotp.core.impl.powers.pillarman.PillarmanData;
-import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanBladeBarrageAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanBladeDashAttackAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanUnnaturalAgilityAbility;
@@ -69,7 +77,6 @@ import rotp.core.impl.powers.hamon.abilities.HamonSendoWaveKickAbility;
 import rotp.core.impl.powers.hamon.abilities.HamonSnakeMufflerAbility;
 import rotp.core.impl.powers.vampirism.abilities.VampirismFreezeAbility;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
-import rotp.core.impl.powers.zombie.ZombieData;
 import rotp.core.impl.stands.boyiiman.BoyIIManStandPartTakenEffect;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
 import rotp.core.impl.stands.crazydiamond.CrazyDAngeloRockPunchEffect;
@@ -196,8 +203,7 @@ public class EventHandler {
 		PlayerPower playerPower = PlayerPower.get(entity);
 		float standLeapStrength = standPower != null && standPower.hasPower()
 				&& standPower.isLeapUnlocked() ? standPower.leapStrength() : 0.0F;
-		float playerLeapStrength = playerPower != null && playerPower.hasPower()
-				&& playerPower.isLeapUnlocked() ? playerPower.leapStrength() : 0.0F;
+		float playerLeapStrength = playerPower != null ? playerPower.strongestLeapStrength() : 0.0F;
 		float leapStrength = Math.max(standLeapStrength, playerLeapStrength);
 		if (leapStrength > 0.0F) {
 			event.setDistance(reduceLeapFallDistance(
@@ -319,6 +325,16 @@ public class EventHandler {
 		}
 	}
 
+	/**
+	 * A creature that may have died goes on as another one with its Stand: the disc of its death is not to come any more,
+	 * and one that lies there already is taken back.
+	 *
+	 * @return false if somebody or something has that disc by now, and the Stand with it
+	 */
+	public static boolean takeDeathDiscBack(LivingEntity creature) {
+		return DEATH_DISCS.remove(creature) != null || StandDiscItem.takeBackFromGround(creature);
+	}
+
 	private static void issueDeathDisc(LivingEntity dead, StandInstance stand) {
 		ItemStack disc = StandDiscItem.withStand(stand);
 		StandDiscItem.markPutOut(dead, disc);
@@ -415,6 +431,9 @@ public class EventHandler {
 				&& !CoreWeaknesses.isRemoved(entity, CoreWeaknesses.HAMON)) {
 			amount = HamonSpreadEffect.reduceUndeadHealing(entity.getEffect(ModStatusEffects.HAMON_SPREAD), amount);
 		}
+		if (amount > 0 && SunburstState.existing(entity).filter(SunburstState::healingRests).isPresent()) {
+			amount = VampireSunBurnEffect.reduceUndeadHealing();
+		}
 		if (amount <= 0) {
 			event.setCanceled(true);
 		}
@@ -427,7 +446,8 @@ public class EventHandler {
 		LivingEntity target = event.getEntity();
 		DamageSource dmgSource = event.getSource();
 		Entity attacker = dmgSource.getEntity();
-		if (target.level().isClientSide() || attacker == null || target.is(attacker) || !target.isAlive()) {
+		if (target.level().isClientSide() || attacker == null || target.is(attacker) || !target.isAlive()
+				|| StoppedTime.holds(target)) {
 			return;
 		}
 		if (attacker instanceof LivingEntity attackerLiving && attacker.is(dmgSource.getDirectEntity())) {
@@ -470,8 +490,8 @@ public class EventHandler {
 			event.setCanceled(true);
 			return;
 		}
-		// Counting attackers keep the legacy exemption.
-		if (countingLifeform(origin, now) == null) {
+		// Counting attackers keep the legacy exemption. A lifeform frozen in stopped time takes the blow itself.
+		if (countingLifeform(origin, now) == null && !StoppedTime.holds(target)) {
 			LivingEntity recipient = dmgSource.getEntity() instanceof LivingEntity attacker ? attacker : origin;
 			boolean dealtDamage = LifeformReflection.reflect(creator, target, recipient, dmgSource, event.getAmount());
 			event.setCanceled(true);
@@ -550,18 +570,7 @@ public class EventHandler {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void reduceDamageToFrozenTimeStopTargets(LivingDamageEvent.Pre event) {
-		LivingEntity target = event.getEntity();
-		if (target.level().isClientSide() || !(target.level() instanceof ServerLevel serverLevel)) {
-			return;
-		}
-		TimeStopState state = serverLevel.getData(ModDataAttachmentTypes.TIME_STOP.get());
-		if (state.shouldFreeze(target)) {
-			float multiplier = JojoModConfig.getCommonConfigInstance(false).timeStopDamageMultiplier.get().floatValue();
-			if (multiplier < 1 && DefencePiercing.piercesMitigation(event.getSource())) {
-				return;
-			}
-			event.setNewDamage(event.getNewDamage() * multiplier);
-		}
+		event.setNewDamage(LateDefences.pastStoppedTime(event.getEntity(), event.getSource(), event.getNewDamage()));
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOW)
@@ -584,7 +593,9 @@ public class EventHandler {
 	public static void onPillarmanUtilityIncomingDamage(LivingIncomingDamageEvent event) {
 		// 1.16 onLivingHurtStart: a guarding Stand takes a hit it can take first; the checks below still run
 		StandUserGuard.redirectToGuardingStand(event);
-		if (!DefencePiercing.piercesGuard(event.getSource()) && (VampirismFreezeAbility.onUserIncomingDamage(event)
+		// Owner, 2026-12-31: whoever a stop of time holds neither evades nor strikes back; a raised guard still stands.
+		if (!DefencePiercing.piercesGuard(event.getSource()) && !StoppedTime.holds(event.getEntity())
+				&& (VampirismFreezeAbility.onUserIncomingDamage(event)
 				|| PillarmanBladeDashAttackAbility.onUserIncomingDamage(event)
 				|| PillarmanBladeBarrageAbility.onUserIncomingDamage(event)
 				|| PillarmanUnnaturalAgilityAbility.onUserIncomingDamage(event))) {
@@ -599,14 +610,15 @@ public class EventHandler {
 	@SubscribeEvent(priority = EventPriority.HIGH)
 	public static void onHamonProtectionIncomingDamage(LivingIncomingDamageEvent event) {
 		boolean piercesGuard = DefencePiercing.piercesGuard(event.getSource());
-		if (!piercesGuard && HamonSendoWaveKickAbility.onUserIncomingDamage(event)) {
+		boolean answers = !piercesGuard && !StoppedTime.holds(event.getEntity());
+		if (answers && HamonSendoWaveKickAbility.onUserIncomingDamage(event)) {
 			event.setCanceled(true);
 			return;
 		}
-		if (!piercesGuard && HamonRebuffOverdriveAbility.onUserIncomingDamage(event)) {
+		if (answers && HamonRebuffOverdriveAbility.onUserIncomingDamage(event)) {
 			return;
 		}
-		if (!piercesGuard && HamonSnakeMufflerAbility.onUserIncomingDamage(event)) {
+		if (answers && HamonSnakeMufflerAbility.onUserIncomingDamage(event)) {
 			event.setCanceled(true);
 			return;
 		}
@@ -653,6 +665,7 @@ public class EventHandler {
 							HamonAbilityHelpers.hamonHurt(target, hamonUser, 1.5F);
 							hamon.hamonPointsFromAction(HamonData.HamonStat.STRENGTH, energyCost);
 							OilItem.setWeaponOilUses(weapon, oilUses - 1);
+							UndeadHamonBurn.carriedBy(hamonUser, Limb.MAIN_ARM);
 						}
 						finally {
 							applyingOiledWeaponHamonDamage = false;
@@ -719,7 +732,7 @@ public class EventHandler {
 		LivingEntity entity = event.getEntity();
 		MobEffectInstance instance = event.getEffectInstance();
 		if (instance != null && !entity.level().isClientSide()
-				&& (VampirismData.isKeptPassiveEffect(entity, instance) || ZombieData.isKeptPassiveEffect(entity, instance))) {
+				&& PassiveEffects.keepOwn(entity, instance)) {
 			event.setCanceled(true);
 		}
 	}
@@ -809,23 +822,17 @@ public class EventHandler {
 			return;
 		}
 		Player player = event.getEntity();
-		if (player.isSpectator() || !player.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) {
-			return;
-		}
 		BlockPos pos = event.getHitVec().getBlockPos();
 		BlockState blockState = player.level().getBlockState(pos);
-		if (!blockState.is(Blocks.TRIPWIRE)) {
+		if (!HamonRopeTrapAbility.answersAHand(player, blockState)) {
 			return;
 		}
-		PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).ifPresent(hamon -> {
-			if (hamon.isSkillLearned(ModHamonSkills.ROPE_TRAP.get())) {
-				event.setCanceled(true);
-				event.setCancellationResult(InteractionResult.SUCCESS);
-				if (!player.level().isClientSide()) {
-					HamonRopeTrapAbility.ropeTrap(player, pos, blockState, player.level(), hamon);
-				}
-			}
-		});
+		event.setCanceled(true);
+		event.setCancellationResult(InteractionResult.SUCCESS);
+		if (!player.level().isClientSide()) {
+			HamonRopeTrapAbility.ropeTrap(player, pos, blockState, player.level(),
+					PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).orElseThrow());
+		}
 	}
 
 	static final int MAGICIANS_RED_FURNACE_LIT_TICKS = 12000;
@@ -891,18 +898,11 @@ public class EventHandler {
 			return;
 		}
 		Player player = event.getEntity();
-		if (player.isSpectator() || player.level().isClientSide() || !(player.level() instanceof ServerLevel level)
-				|| ModStatusEffects.isStunned(player)) {
-			return;
-		}
 		Entity target = event.getTarget();
-		if (!(target instanceof PrimedTnt) && !(target instanceof MinecartTNT)) {
+		if (!(player.level() instanceof ServerLevel level) || !PillarmanData.eatsPrimedTnt(player, target)) {
 			return;
 		}
-		PillarmanData pillarman = PlayerPower.getPowerData(player, ModPlayerPowers.PILLAR_MAN).orElse(null);
-		if (pillarman == null || pillarman.getMode() != PillarmanMode.HEAT) {
-			return;
-		}
+		PillarmanData pillarman = PlayerPower.getPowerData(player, ModPlayerPowers.PILLAR_MAN).orElseThrow();
 		int fuse = eatPrimedTntTarget(level, target);
 		if (fuse < 0) {
 			return;
@@ -1000,6 +1000,9 @@ public class EventHandler {
 
 	/** What the core does as an entity joins a level; also run for a copy kept outside the world (EntitySimulations). */
 	public static void onEntityJoined(Entity entity, Level level, boolean loadedFromDisk) {
+		if (entity instanceof LivingEntity living && !level.isClientSide()) {
+			NativeGifts.onJoin(living);
+		}
 		/* 
 		 * Attach the power data to the player.
 		 * The capabilities system is now strictly per-EntityType, can't have an instanceof check anymore 
@@ -1036,9 +1039,10 @@ public class EventHandler {
 		ProjectileHamonChargeState.get(event.getProjectile()).onTargetHit(event.getRayTraceResult());
 	}
 
-	// rule G1: a rewind ends the time stops that began after its point inside its region
+	// rule G1: a rewind ends the time stops that began after its point inside its region; and the souls of deaths since then
 	@SubscribeEvent
 	public static void onRewindApplied(RewindAppliedEvent event) {
+		SoulEntity.endLetGoSince(event);
 		var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();
 		if (event.getLevel().hasData(attachmentType)) {
 			event.getLevel().getData(attachmentType).endStopsBegunAfter(event.getRewindPoint(), event.getRegion(),
@@ -1118,7 +1122,7 @@ public class EventHandler {
 		BlockPos pos1 = BlockPos.containing(hitbox.minX + 0.001D, hitbox.minY + 0.001D, hitbox.minZ + 0.001D);
 		BlockPos pos2 = BlockPos.containing(hitbox.maxX - 0.001D, hitbox.maxY - 0.001D, hitbox.maxZ - 0.001D);
 		BlockPos.MutableBlockPos blockPos = new BlockPos.MutableBlockPos();
-		if (!level.hasChunksAt(pos1, pos2)) {
+		if (!FinishedChunks.areReady(level, pos1, pos2)) {
 			return;
 		}
 		for (int x = pos1.getX(); x <= pos2.getX(); ++x) {
@@ -1126,7 +1130,8 @@ public class EventHandler {
 				for (int z = pos1.getZ(); z <= pos2.getZ(); ++z) {
 					blockPos.set(x, y, z);
 					BlockState blockState = level.getBlockState(blockPos);
-					if (!blockState.isAir() && blockState.getBlock() instanceof BaseFireBlock) {
+					if (!blockState.isAir() && blockState.getBlock() instanceof BaseFireBlock
+							&& FinishedChunks.isReadyWithNeighbours(level, blockPos)) {
 						JojoModUtil.destroyBlock(level, blockPos, false, null);
 					}
 				}
@@ -1157,6 +1162,7 @@ public class EventHandler {
 			Player newEntity = event.getEntity();
 			boolean wasDeath = event.isWasDeath();
 			data.onClone(newEntity, wasDeath);
+			keepHealthOfNewBody(original, newEntity, wasDeath);
 			// after the loop so the PlayerPower stamina factor is already cloned
 			StandPower newStandPower = StandPower.get(newEntity);
 			if (newStandPower != null) {
@@ -1165,6 +1171,19 @@ public class EventHandler {
 		}
 	}
 	
+	// ServerPlayer.restoreFrom has set the new body's health by the most it has without any modifier
+	private static void keepHealthOfNewBody(Player original, Player newBody, boolean wasDeath) {
+		float mostWithoutPowers = newBody.getMaxHealth();
+		PlayerPower power = PlayerPower.get(newBody);
+		if (power != null) {
+			power.onNewBody();
+		}
+		NativeGifts.refresh(newBody);
+		if (newBody.getMaxHealth() > mostWithoutPowers) {
+			newBody.setHealth(wasDeath ? newBody.getMaxHealth() : original.getHealth());
+		}
+	}
+
 	@SubscribeEvent
 	public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
 		ServerPlayer player = (ServerPlayer) event.getEntity();

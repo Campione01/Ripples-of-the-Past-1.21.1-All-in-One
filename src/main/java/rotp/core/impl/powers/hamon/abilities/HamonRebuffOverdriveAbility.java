@@ -1,6 +1,8 @@
 package rotp.core.impl.powers.hamon.abilities;
 
 import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.StandUserSize;
@@ -102,7 +104,17 @@ public class HamonRebuffOverdriveAbility extends HamonActionRuntimeAbility {
 		if (!check.isPositive()) {
 			return check;
 		}
+		HamonData hamon = getHamonData(context);
+		if (!isCreative(context) && !hamon.hasEnergy(ENERGY_COST, user)) {
+			return ConditionCheck.createNegative("no_energy_hamon");
+		}
 		return user != null && hasFreeHands(user) ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("hands");
+	}
+
+	// the punch pays its own energy, and only where it lands
+	@Override
+	protected void burnUndeadUser(LivingEntity user) {
+		UndeadHamonBurn.move(user, Weight.ofEnergy(ENERGY_COST), usedLimb());
 	}
 
 	// 1.16 HamonRebuffOverdrive.canBeUsedDuringPlayerAction: during its own continuous action while it can be cancelled

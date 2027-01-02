@@ -9,9 +9,12 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
+import rotp.core.api.power.NativeGifts;
+import rotp.core.api.power.OldSaveEffects;
 import rotp.core.customobjects.StatusEffectModified;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
@@ -77,6 +80,22 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 		return effect;
 	}
 
+	@WrapOperation(method = "readAdditionalSaveData",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;setHealth(F)V"))
+	private void jojo_ripples$rememberTheHealthOfAnOldSave(LivingEntity being, float savedHealth, Operation<Void> original) {
+		original.call(being, savedHealth);
+		if (level() != null && !level().isClientSide()) {
+			OldSaveEffects.onHealthLoaded(being, savedHealth);
+		}
+	}
+
+	@Inject(method = "tickEffects", at = @At("HEAD"))
+	private void jojo_ripples$tickNativeGifts(CallbackInfo ci) {
+		if (!level().isClientSide()) {
+			NativeGifts.tick((LivingEntity) (Object) this);
+		}
+	}
+
 	// ffs, why did they have to remove the LivingEntity parameter from MobEffect#addAttributeModifiers
 	// at least they also added Entity parameter to give context about which entity is giving the effect FeelsOkayMan
 	@Inject(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z", at = @At("RETURN"))
@@ -91,6 +110,15 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 		if (effect.is(ModStatusEffects.TIME_STOP)) {
 			TimeStopState.revokeInvalidMovementGrant((LivingEntity) (Entity) this);
 		}
+	}
+
+	// The removal of what lay over a power's own effect is cancelled once the power's alone is left (PassiveEffects.keepOwn).
+	// Something was taken off all the same, and who takes an effect off to keep it goes by this answer.
+	@WrapMethod(method = "removeEffect")
+	private boolean jojo_ripples$answerForWhatLayOverAPowersEffect(Holder<MobEffect> effect, Operation<Boolean> original) {
+		LivingEntity target = (LivingEntity) (Object) this;
+		MobEffectInstance before = target.getEffect(effect);
+		return original.call(effect) || before != null && target.getEffect(effect) != before;
 	}
 
 	@Inject(method = "removeEffectNoUpdate", at = @At("RETURN"))

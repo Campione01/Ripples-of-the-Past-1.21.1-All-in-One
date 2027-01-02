@@ -5,9 +5,11 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.StandPower;
 
+import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameRules;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -19,8 +21,9 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * Keeps a dead player from respawning until their own soul's ascension is over (owner, 12-22), whichever button or mod
  * asks for it: ServerGamePacketListenerSoulRespawnMixin brings the client's request here. Powers that bring a player
  * back ask the player list itself and are not held up. A hold begins with the soul, or with its wait for stopped time
- * to resume, and ends with whatever ends either, the player's return to life among them; the client then hears that no
- * soul comes any more, on which its death screen opens. Kept by player object: a respawn or a new login makes another.
+ * to resume, and ends with whatever ends either, the player's return to life among them, or with the player's skip where
+ * the server allows one; the client then hears that no soul comes any more, on which its death screen opens. Kept by
+ * player object: a respawn or a new login makes another.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class SoulRespawnHold {
@@ -73,6 +76,23 @@ public final class SoulRespawnHold {
 			return false;
 		}
 		return true;
+	}
+
+	/**
+	 * The dead player asks to go on before their soul's end (ClRemovePlayerSoulEntityPacket). Where the server allows it
+	 * (soulAscensionSkip) the soul lets them go and rises on without them, and they respawn as after its end. Changes
+	 * nothing for a player who waits for no soul, or not for this one: another's, one that is over or already let them go.
+	 */
+	public static void skip(ServerPlayer player, int soulId) {
+		SoulRespawnHold hold = HOLDS.get(player);
+		if (hold == null || hold.soul == null || hold.soul.getId() != soulId || hold.isOver(player)
+				|| !JojoModConfig.getCommonConfigInstance(false).soulAscensionSkip.get()) {
+			return;
+		}
+		HOLDS.remove(player);
+		hold.soul.letGo(player);
+		player.connection.send(new ClientboundSetCameraPacket(player));
+		hold.power.tellNoSoulComes();
 	}
 
 	@SubscribeEvent

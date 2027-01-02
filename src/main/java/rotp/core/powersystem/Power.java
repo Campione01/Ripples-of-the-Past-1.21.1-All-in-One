@@ -60,12 +60,22 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 			return;
 		}
 		beforePowerDataTick();
+		tickPowerData();
+	}
+
+	/** Each tick the power's timers run: the data of what it has. */
+	protected void tickPowerData() {
 		PowerData curPowerData = getCurTypeData();
 		if (curPowerData != null) {
 			curPowerData.tick(this);
 		}
 	}
-	
+
+	/** What the data and the abilities of a type get as their power: this, or a PlayerPower's view of that type. */
+	protected Power<?> asHeld(@Nullable PowerType type) {
+		return this;
+	}
+
 	/** Each tick the power's timers run (not while the user is paused in stopped time), right before its data's tick. */
 	protected void beforePowerDataTick() {}
 	
@@ -167,7 +177,7 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 		if (dataEntry == null) {
 			PowerData data = powerType.newDataInstance();
 			this.powerData.put(id, Either.left(data));
-			data.onInit(this);
+			data.onInit(asHeld(powerType));
 			return data;
 		}
 		else {
@@ -245,7 +255,7 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 	protected boolean cachedMovesThisTick;
 	public AvailableAbilities updateAvailableMoves() {
 		if (!cachedMovesThisTick) {
-			_curAvailableMoves.update(this, getMoveset());
+			_curAvailableMoves.update(asHeld(getPowerType()), getMoveset());
 			cachedMovesThisTick = true;
 		}
 		return _curAvailableMoves;
@@ -342,10 +352,13 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 		return this.powerData;
 	}
 	
+	/** Each type's data by the type's id. */
+	protected static final String POWERS_DATA_KEY = "powersData";
+
 	@Override
 	public CompoundTag serializeNBT(HolderLookup.Provider provider) {
 		CompoundTag nbt = new CompoundTag();
-		
+
 		if (!powerData.isEmpty()) {
 			CompoundTag dataNbt = new CompoundTag();
 			for (var dataEntry : powerData.entrySet()) {
@@ -354,7 +367,7 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 				.ifLeft(data -> dataNbt.put(key, data.serializeNBT(provider)))
 				.ifRight(danaEntryNbt -> dataNbt.put(key, danaEntryNbt));
 			}
-			nbt.put("powersData", dataNbt);
+			nbt.put(POWERS_DATA_KEY, dataNbt);
 		}
 		
 		return nbt;
@@ -362,7 +375,7 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 
 	@Override
 	public void deserializeNBT(HolderLookup.Provider provider, CompoundTag nbt) {
-		NBTUtil.getCompoundOptional(nbt, "powersData").ifPresent(dataNbt -> {
+		NBTUtil.getCompoundOptional(nbt, POWERS_DATA_KEY).ifPresent(dataNbt -> {
 			for (String key : dataNbt.getAllKeys()) {
 				if (dataNbt.get(key) instanceof CompoundTag compound) {
 					this.powerData.put(ResourceLocation.parse(key), Either.right(compound));

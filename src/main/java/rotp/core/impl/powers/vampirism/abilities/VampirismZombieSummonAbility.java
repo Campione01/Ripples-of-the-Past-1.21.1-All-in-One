@@ -27,11 +27,6 @@ public class VampirismZombieSummonAbility extends VampirismActionAbility {
 	}
 
 	@Override
-	public void setCooldownOnUse(Power<?> context) {
-		setVampirismCooldown(context, 100, 100);
-	}
-
-	@Override
 	public ConditionCheck checkSpecificConditions(Power<?> context) {
 		ConditionCheck check = super.checkSpecificConditions(context);
 		if (!check.isPositive()) {
@@ -62,9 +57,11 @@ public class VampirismZombieSummonAbility extends VampirismActionAbility {
 				return;
 			}
 			LivingEntity user = getPowerUser();
-			if (user == null || zombieLimitReached(user) || !consumeBlood(user, 100.0F)) {
+			if (user == null || !(ability instanceof VampirismZombieSummonAbility summon)
+					|| zombieLimitReached(user) || !consumeBlood(user, summon.getBloodCostGate())) {
 				return;
 			}
+			summon.setVampirismCooldown(summon.getUserPower(user), 100, 100);
 			int count = level.getDifficulty().getId();
 			for (int i = 0; i < count; i++) {
 				HungryZombieEntity zombie = new HungryZombieEntity(level);

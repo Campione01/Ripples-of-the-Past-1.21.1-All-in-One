@@ -88,6 +88,8 @@ public final class HistoryImagePoolGameTests {
 			long unique = pool.uniqueBytes();
 			long owned = pool.ownBytes();
 			long used = session.usage().bytes();
+			// The mark also notes where the horse went out of memory, once however often it leaves.
+			long noted = EntityLedger.BYTES_PER_CREATED + EntityLedger.BYTES_PER_PLACE;
 			// Deliver two leave notifications without a join in between: a join would clear the first image.
 			helper.assertTrue(EntityWeaknesses.setSuppression(horse, CoreWeaknesses.HAMON, CoreWeaknesses.HALF),
 					"the horse must have a kept weakness grade");
@@ -95,7 +97,7 @@ public final class HistoryImagePoolGameTests {
 			TagBytes first = session.ledger.keptAttachments.get(horse.getUUID());
 			helper.assertTrue(first != null && pool.uniqueBytes() == unique + first.size()
 					&& pool.ownBytes() == owned + first.size()
-					&& session.usage().bytes() == used + EntityLedger.BYTES_PER_CREATED + first.size(),
+					&& session.usage().bytes() == used + noted + first.size(),
 					"the mark must own one kept image and its ledger entry");
 
 			helper.assertTrue(EntityWeaknesses.setSuppression(horse, CoreWeaknesses.HAMON, CoreWeaknesses.FULL),
@@ -104,7 +106,7 @@ public final class HistoryImagePoolGameTests {
 			TagBytes second = session.ledger.keptAttachments.get(horse.getUUID());
 			helper.assertTrue(second != null && !first.sameData(second) && pool.uniqueBytes() == unique + second.size()
 					&& pool.ownBytes() == owned + second.size()
-					&& session.usage().bytes() == used + EntityLedger.BYTES_PER_CREATED + second.size(),
+					&& session.usage().bytes() == used + noted + second.size(),
 					"replacing the grade must release its old image and reuse the ledger entry");
 
 			runtime.entityJoined(horse, true);

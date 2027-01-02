@@ -9,29 +9,46 @@ import java.util.Set;
 import java.util.UUID;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModItems;
+import rotp.core.mechanics.standarrow.ArrowStandCount;
 import rotp.core.mechanics.standarrow.StandArrowItem;
+import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.network.c2s.ClNoParamsPacket;
+import rotp.core.network.s2c.ArrowStandCountPacket;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.StandUtil.StandRandomPoolFilter;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.uniqueness.AppearedStandsData;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 import com.mojang.authlib.GameProfile;
 import com.mojang.datafixers.util.Either;
 
 import io.netty.buffer.Unpooled;
+import net.minecraft.SharedConstants;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -135,6 +152,228 @@ public final class StandPoolFilterGameTests {
 		helper.succeed();
 	}
 
+	// The owner, room #889: a Stand that only harms its bearer is kept from the players' draw, and from nothing else.
+	@GameTest(template = "empty")
+	public static void theArrowBlacklistKeepsAStandFromThePlayersDrawOnly(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ModConfigSpec.ConfigValue<List<? extends String>> blacklist = specValue("playerArrowPoolBlacklist");
+		ModConfigSpec.ConfigValue<StandRandomPoolFilter> mode = specValue("standArrowMode");
+		List<? extends String> previous = blacklist.get();
+		StandRandomPoolFilter previousMode = mode.get();
+		StandType chosen = freeChoices(StandHolders.get(level.getServer())).getFirst();
+		FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "ArrowBlacklist"));
+		helper.assertTrue(Set.copyOf(blacklist.getDefault()).equals(Set.of("cheaptrickaddon:cheap_trick", "survivor:survivor")),
+				"By default Cheap Trick and Survivor are kept out, and nothing else: " + blacklist.getDefault());
+		try {
+			mode.set(StandRandomPoolFilter.NONE);
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), chosen.getId());
+			blacklist.set(List.of(chosen.getId().toString()));
+			helper.assertTrue(StandUtil.standsForPlayerArrow().noneMatch(stand -> stand == chosen)
+					&& StandUtil.randomStandOrError(player, player.getRandom()).right().isPresent()
+					&& StandUtil.unadjustedRandomStandOrError(player, player.getRandom()).right().isPresent(),
+					"A player still draws a blacklisted Stand");
+
+			RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+			new JojoModConfig.Common.SyncedValues(JojoModConfig.getCommonConfigInstance(false)).writeToBuf(buf);
+			JojoModConfig.applySyncedConfig(new JojoModConfig.Common.SyncedValues(buf));
+			helper.assertTrue(!buf.isReadable() && StandUtil.standsForPlayerArrow(true).noneMatch(stand -> stand == chosen),
+					"The Arrow's tooltip on a client counts a blacklisted Stand");
+
+			CreativeModeTab tab = ModItems.MAIN_TAB.get();
+			tab.buildContents(new CreativeModeTab.ItemDisplayParameters(level.enabledFeatures(), false, level.registryAccess()));
+			helper.assertTrue(tab.getDisplayItems().stream().map(StandDiscItem::getStandInstance)
+					.anyMatch(stand -> stand != null && stand.getStandType() == chosen), "Its disc has left the Creative tab");
+			ItemStack disc = StandDiscItem.withStand(new StandInstance(chosen));
+			player.setItemInHand(InteractionHand.MAIN_HAND, disc);
+			disc.use(level, player, InteractionHand.MAIN_HAND);
+			helper.assertTrue(power(player).getPowerType() == chosen, "Its disc no longer gives it");
+			power(player).setStand(null);
+
+			blacklist.set(List.of());
+			helper.assertTrue(StandUtil.randomStandOrError(player, player.getRandom()).left().orElse(null) == chosen,
+					"Taken off the blacklist, it is not drawn again");
+		}
+		finally {
+			blacklist.set(previous);
+			mode.set(previousMode);
+			JojoModConfig.resetSyncedConfig();
+			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
+			power(player).setStand(null);
+			player.discard();
+		}
+		helper.succeed();
+	}
+
+	// The owner, room #860: what has appeared by nature is out of the Arrow's draw while the server's setting says so.
+	@GameTest(template = "empty", batch = "rotp_arrow_skips_appeared")
+	public static void anArrowSkipsTheStandsThatHaveAppeared(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		MinecraftServer server = level.getServer();
+		StandHolders holders = StandHolders.get(server);
+		ModConfigSpec.ConfigValue<Boolean> skip = uniqueness("arrowsSkipAppearedStands");
+		ModConfigSpec.ConfigValue<StandRandomPoolFilter> mode = specValue("standArrowMode");
+		boolean previousSkip = skip.get();
+		StandRandomPoolFilter previousMode = mode.get();
+		List<StandType> choices = freeChoices(holders);
+		StandType appeared = choices.getFirst();
+		StandType other = choices.getLast();
+		var storage = server.overworld().getDataStorage();
+		AppearedStandsData before = AppearedStandsData.get(server);
+		UUID someone = UUID.randomUUID();
+		FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "ArrowAppeared"));
+		helper.assertTrue(skip.getDefault(), "The setting is not on by default");
+		try {
+			storage.set(AppearedStandsData.FILE_NAME, new AppearedStandsData());
+			mode.set(StandRandomPoolFilter.NONE);
+			skip.set(true);
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), appeared.getId());
+			helper.assertTrue(arrow(player) == appeared, "Setup: the Arrow does not draw the only Stand there is");
+			AppearedStands.add(server, appeared.getId());
+			Either<StandType, Component> empty = StandUtil.rollAwakening(player, player.getRandom()).result();
+			helper.assertTrue(empty.right().map(message -> message.getContents() instanceof TranslatableContents text
+							&& StandUtil.ALL_STANDS_HELD.equals(text.getKey())).orElse(false),
+					"With nothing left to awaken the Arrow says " + empty);
+			helper.assertTrue(StandUtil.randomStandOrError(player, player.getRandom()).left().orElse(null) == appeared
+							&& StandUtil.unadjustedRandomStandOrError(player, player.getRandom()).left().orElse(null) == appeared
+							&& StandUniquenessApi.canPlayerGain(player, appeared.getId()),
+					"What is no Arrow's draw heeds the list");
+
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), other.getId());
+			mode.set(StandRandomPoolFilter.LEAST_TAKEN);
+			holders.setHeld(someone, other.getId());
+			helper.assertTrue(arrow(player) == other, "The Stand that has appeared won the ranking by taken Stands, and nothing was left");
+			helper.assertTrue(StandUniqueness.playerStandAtArrowGrant(player, appeared).result().left().orElse(null) == other
+							&& StandUniqueness.standAtArrowGrant(EntityType.HUSK.create(level), appeared) == null,
+					"A Stand that has appeared while the virus ran is given to a player or a creature");
+
+			skip.set(false);
+			helper.assertTrue(arrow(player) == appeared, "With the setting off the list still holds a Stand back from Arrows");
+			AppearedStands.neverAgain(server, appeared.getId());
+			helper.assertTrue(arrow(player) == other, "Erased for good, a Stand comes by an Arrow with the setting off");
+		}
+		finally {
+			storage.set(AppearedStandsData.FILE_NAME, before);
+			holders.setHeld(someone, null);
+			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
+			skip.set(previousSkip);
+			mode.set(previousMode);
+			player.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "rotp_arrow_number")
+	public static void theNumberOfAnArrowsStandsIsWhatItCanGive(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		MinecraftServer server = level.getServer();
+		StandHolders holders = StandHolders.get(server);
+		ModConfigSpec.ConfigValue<Boolean> skip = uniqueness("arrowsSkipAppearedStands");
+		ModConfigSpec.ConfigValue<Boolean> discs = discExclusion();
+		ModConfigSpec.ConfigValue<StandRandomPoolFilter> mode = specValue("standArrowMode");
+		boolean previousSkip = skip.get();
+		boolean previousDiscs = discs.get();
+		StandRandomPoolFilter previousMode = mode.get();
+		List<StandType> choices = freeChoices(holders);
+		StandType first = choices.getFirst();
+		StandType second = choices.getLast();
+		var storage = server.overworld().getDataStorage();
+		AppearedStandsData before = AppearedStandsData.get(server);
+		UUID disc = UUID.randomUUID();
+		UUID someone = UUID.randomUUID();
+		FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "ArrowNumber"));
+		try {
+			storage.set(AppearedStandsData.FILE_NAME, new AppearedStandsData());
+			skip.set(true);
+			discs.set(true);
+			mode.set(StandRandomPoolFilter.LEAST_TAKEN);
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), first.getId());
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), second.getId());
+			holders.setHeld(someone, first.getId());
+			helper.assertTrue(StandUtil.countArrowStands(player) == 2,
+					"Of two Stands the Arrow counts " + StandUtil.countArrowStands(player));
+			holders.setHeld(someone, null);
+			AppearedStands.add(server, first.getId());
+			helper.assertTrue(StandUtil.countArrowStands(player) == 1 && arrow(player) == second,
+					"One has appeared, and the Arrow counts " + StandUtil.countArrowStands(player));
+			holders.putOnDisc(disc, second.getId());
+			helper.assertTrue(StandUtil.countArrowStands(player) == 0 && arrow(player) == null,
+					"The other one lies on a disc, and the Arrow counts " + StandUtil.countArrowStands(player));
+			skip.set(false);
+			helper.assertTrue(StandUtil.countArrowStands(player) == 1 && arrow(player) == first,
+					"The list no longer counts, and the Arrow counts " + StandUtil.countArrowStands(player));
+		}
+		finally {
+			storage.set(AppearedStandsData.FILE_NAME, before);
+			holders.takeFromDisc(disc, second.getId());
+			holders.setHeld(someone, null);
+			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
+			skip.set(previousSkip);
+			discs.set(previousDiscs);
+			mode.set(previousMode);
+			player.discard();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "rotp_arrow_tooltip")
+	public static void theServerAnswersAnArrowsTooltipOnceASecond(GameTestHelper helper) {
+		List<StandType> choices = freeChoices(StandHolders.get(helper.getLevel().getServer()));
+		List<Integer> told = new ArrayList<>();
+		ServerPlayer player = GameTestPlayers.addServerPlayer(helper, "ArrowTooltip", helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)),
+				packet -> {
+					if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof ArrowStandCountPacket answer) {
+						told.add(answer.count());
+					}
+				});
+		Runnable question = () -> SummonKeyWithoutStandGameTests.press(player, ClNoParamsPacket.PacketType.ASK_ARROW_STAND_COUNT);
+		Runnable cleanUp = () -> {
+			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
+			player.discard();
+		};
+		int second = ArrowStandCount.SECONDS_BETWEEN_ANSWERS * SharedConstants.TICKS_PER_SECOND;
+		int[] number = new int[2];
+		orCleanUp(cleanUp, () -> {
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), choices.getFirst().getId());
+			number[0] = StandUtil.countArrowStands(player);
+			question.run();
+			helper.assertValueEqual(told, List.of(number[0]), "What the client is told at its first question");
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), choices.getLast().getId());
+			number[1] = StandUtil.countArrowStands(player);
+			helper.assertTrue(number[0] != number[1], "Nothing has changed: the Arrow counts " + number[1] + " still");
+			question.run();
+			helper.assertValueEqual(told, List.of(number[0]), "What the client is told when it asks twice at once");
+		});
+		helper.startSequence()
+				.thenExecuteAfter(second - 1, () -> orCleanUp(cleanUp, () -> {
+					question.run();
+					helper.assertValueEqual(told, List.of(number[0]), "What the client is told a tick before the second is over");
+				}))
+				.thenExecuteAfter(1, () -> orCleanUp(cleanUp, () -> {
+					question.run();
+					helper.assertValueEqual(told, List.of(number[0], number[1]), "What the client is told a second later");
+				}))
+				.thenExecuteAfter(second, () -> orCleanUp(cleanUp, () -> {
+					question.run();
+					helper.assertValueEqual(told, List.of(number[0], number[1]), "What the client is told while the number is the same");
+				}))
+				.thenExecute(cleanUp)
+				.thenSucceed();
+	}
+
+	private static void orCleanUp(Runnable cleanUp, Runnable step) {
+		try {
+			step.run();
+		}
+		catch (RuntimeException failure) {
+			cleanUp.run();
+			throw failure;
+		}
+	}
+
+	private static StandType arrow(FakePlayer player) {
+		return StandUtil.rollAwakening(player, player.getRandom()).result().left().orElse(null);
+	}
+
 	private static List<StandType> freeChoices(StandHolders holders) {
 		return StandUtil.standsForPlayerArrow()
 				.filter(stand -> holders.getOnDisc(stand.getId()) == 0 && stand.getStandStats().getRandomWeight() > 0)
@@ -143,7 +382,11 @@ public final class StandPoolFilterGameTests {
 	}
 
 	private static ModConfigSpec.ConfigValue<Boolean> discExclusion() {
-		return JojoModConfig.COMMON_SPEC.getValues().get(List.of("Stand settings", "Stand uniqueness", "excludeDiscStands"));
+		return uniqueness("excludeDiscStands");
+	}
+
+	private static ModConfigSpec.ConfigValue<Boolean> uniqueness(String key) {
+		return JojoModConfig.COMMON_SPEC.getValues().get(List.of("Stand settings", "Stand uniqueness", key));
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)

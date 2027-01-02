@@ -58,7 +58,8 @@ public class StandEntityUnsummonAction extends SpecialEntityActionType {
 		public void actionTick() {
 			if (performer instanceof StandEntity standEntity && beginOrContinueUnsummoning(standEntity)) {
 				applyUnsummonOffset(standEntity);
-				if (standEntity.level().isClientSide()) {
+				// the arms of the arms' mode fade by how far they are out (StandEntity#getArmsExtent)
+				if (standEntity.level().isClientSide() && !standEntity.isArmsOfMode()) {
 					applyUnsummonTranslucency(standEntity);
 				}
 			}
@@ -121,7 +122,7 @@ public class StandEntityUnsummonAction extends SpecialEntityActionType {
 					LivingEntity user = getPowerUser();
 					if (user != null) {
 						// 1.16: no unsummon sound for a Stand summoned under a second ago
-						if (standEntity.tickCount > MIN_TICKS_FOR_UNSUMMON_SOUND) {
+						if (standEntity.tickCount > MIN_TICKS_FOR_UNSUMMON_SOUND && !standEntity.comesUnheard()) {
 							StandPower userPower = StandPower.get(user);
 							PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new StandEntitySoundPacket(standEntity,
 									userPower != null && userPower.hasPower() ? userPower.getPowerType().getUnsummonSound() : ModSoundEvents.STAND_UNSUMMON, 1, 1));
@@ -164,7 +165,7 @@ public class StandEntityUnsummonAction extends SpecialEntityActionType {
 		@Override
 		public boolean canBeCancelledInto(EntityActionType cancellingAbility) {
 			if (performer instanceof StandEntity standEntity) {
-				return !standEntity.isArmsOnlyMode() && cancellingAbility != this.ability;
+				return (!standEntity.isArmsOnlyMode() || standEntity.isArmsOfMode()) && cancellingAbility != this.ability;
 			}
 			return true;
 		}

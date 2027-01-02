@@ -113,7 +113,7 @@ public final class HistoryDoubles {
 		return newBarBossType;
 	}
 
-	private static boolean enabled() {
+	static boolean enabled() {
 		return Boolean.getBoolean("neoforge.gameTestServer")
 				&& JojoMod.MOD_ID.equals(System.getProperty("neoforge.enabledGameTestNamespaces"));
 	}

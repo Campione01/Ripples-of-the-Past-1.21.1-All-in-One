@@ -14,6 +14,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSpecialActions;
+import rotp.core.network.s2c.StandSkinSoundPacket;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -27,7 +28,9 @@ import rotp.core.powersystem.standpower.datapack.StandTypeClass;
 import rotp.core.powersystem.standpower.type.StandActionCancel;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
+import rotp.core.util.functions_network.PacketDistributor2;
 import rotp.core.util.objects_java.DefaultedValue;
+import rotp.core.util.sound.MultiSoundEventResolver;
 import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.impl.stands._entitybase.StandEntityUnsummonAction;
 import com.google.gson.JsonElement;
@@ -392,6 +395,29 @@ public class EntityStandType extends StandType {
 		return summonAllowed(user, standPower, beforeTheSummon, addToWorld);
 	}
 
+	/**
+	 * Whether the summon of this Stand hands its user what its skills ask for (a gun, a blade). A skill pressed with the Stand
+	 * away then calls it first, as the summon key does, and is asked with the thing in the hand ({@link StandCalledByPress}).
+	 * Server side.
+	 */
+	public boolean handsOverItsTool() {
+		return false;
+	}
+
+	/**
+	 * A body for a question alone (StandPower#askAsIfOut), at its user's place and never in the world: no summon, so none of
+	 * what a summon does, pays or tells. Server side.
+	 */
+	StandEntity bodyToAsk(LivingEntity user) {
+		StandEntity standEntity = entityType.value.create(user.level());
+		EntitySimulations.madeFor(standEntity, user);
+		standEntity.withStandType(this);
+		standEntity.refreshDimensions();
+		standEntity.copyPosition(user);
+		standEntity.copyStandUserRotation(user);
+		return standEntity;
+	}
+
 	private boolean summonAllowed(LivingEntity user, StandPower standPower, Consumer<StandEntity> beforeTheSummon, boolean addToWorld) {
 //		if (!withoutNameVoiceLine && !user.isShiftKeyDown()) {
 //			SoundEvent shout = summonShoutSupplier.get();
@@ -434,7 +460,9 @@ public class EntityStandType extends StandType {
 				standEntity.syncUserSize();
 				standEntity.placeForSummonUnlessPositioned(user);
 				level.addFreshEntity(standEntity);
-				standEntity.playStandSummonSound();
+				if (!standEntity.comesUnheard()) {
+					standEntity.playStandSummonSound();
+				}
 				// action sounds played before the auto-summoned Stand was added (1.16 phase standSound)
 				StandUtil.flushPendingStandEntitySounds(standEntity);
 				standPower.sendStandEntityLink(standEntity.getId());
@@ -447,6 +475,25 @@ public class EntityStandType extends StandType {
 		}
 	}
 	
+	/**
+	 * The arms' mode sounds as its user enters it, and the arms that come for each blow in it do not. False: these sound like
+	 * any other arms, and the entering is silent.
+	 */
+	static final boolean ARMS_MODE_SOUNDS_ON_ENTERING = true;
+
+	/**
+	 * The user's client has entered the arms' mode: the summon sound at the user, for all who would hear the Stand come. With
+	 * the whole Stand out its recall is heard and nothing on top of it. Server side.
+	 */
+	public void onArmsModeEntered(LivingEntity user, StandPower standPower) {
+		if (!ARMS_MODE_SOUNDS_ON_ENTERING || standPower.isWholeStandOut()) return;
+		StandEntity body = bodyToAsk(user);
+		PacketDistributor2.sendToPlayersTrackingEntity(user,
+				hearer -> body.isVisibleForAll() || StandUtil.entityCanHearStands(hearer), true,
+				StandSkinSoundPacket.play(user.position(), MultiSoundEventResolver.resolve(getSummonSound(user)), standPower,
+						body.getSoundSource(), 1.0F, 1.0F));
+	}
+
 	public void triggerFullSummonAdvancement(LivingEntity user, StandEntity standEntity) {
 		if (user instanceof ServerPlayer player && standEntity != null && !standEntity.isArmsOnlyMode()) {
 			ModCriteriaTriggers.triggerSummonStand(player);
@@ -483,6 +530,22 @@ public class EntityStandType extends StandType {
 			if (standEntity != null) {
 				settleStandBeforeForcedUnsummon(standEntity);
 			}
+		}
+	}
+
+	/**
+	 * Ends the recall of a Stand on its way back at once, as if it had come to its end: for a press of the arms' mode, whose
+	 * arms cannot come while the body leaves. Server side.
+	 */
+	public void finishRecall(LivingEntity user, StandPower standPower, StandEntity standEntity) {
+		boolean wasByUser = standPower.isUnsummonedByItsUser();
+		standPower.setUnsummonedByItsUser(true);
+		try {
+			standEntity.stopRetraction();
+			forceUnsummon(user, standPower);
+		}
+		finally {
+			standPower.setUnsummonedByItsUser(wasByUser);
 		}
 	}
 

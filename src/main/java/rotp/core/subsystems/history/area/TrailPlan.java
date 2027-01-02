@@ -96,6 +96,7 @@ final class TrailPlan {
 	private final Set<UUID> standsOut = new LinkedHashSet<>();
 	private final Map<UUID, TagBytes> kept = new HashMap<>();
 	private final Set<UUID> letOut = new HashSet<>();
+	private final Map<UUID, UUID> turnedBack = new HashMap<>();
 	private final List<AreaGifts.Gift> gifts = new ArrayList<>();
 
 	private TrailPlan(AreaChunks chunks, AreaShape shape, List<Trail.Past> past, Trail trail, AreaRules rules,
@@ -139,7 +140,7 @@ final class TrailPlan {
 		beings();
 		DueTicks ticks = ChunkTicks.together(past.stream().map(part -> part.moment().ticks).toList(), shape::contains);
 		AreaChange change = planner.finish(ticks, new AreaGifts.Handout(List.of(), gifts, Map.of()),
-				new AreaChange.Rewind(tick, gameTime, players, standsOut, kept, letOut, staying(), false));
+				new AreaChange.Rewind(tick, gameTime, players, standsOut, kept, letOut, staying(), turnedBack, false));
 		return forWrite ? new AreaBooks(change, shape, trail, past, since, without, isBackAsBefore(change)).balance() : change;
 	}
 
@@ -282,6 +283,10 @@ final class TrailPlan {
 			if (known != null && known.last().kept() != null) {
 				kept.put(uuid, known.last().kept());
 			}
+			Lives.Life life = lives.startedAs(uuid);
+			if (life != null) {
+				turnedBack.put(uuid, life.id());
+			}
 			callOut(uuid);
 		});
 		now.forEach((uuid, entity) -> {
@@ -417,16 +422,14 @@ final class TrailPlan {
 						|| since.containsKey(uuid) && since.get(uuid).last().what() == ComingsAndGoings.What.LEFT;
 	}
 
-	/** The players who go back, and every disc that is in or with something that goes back or goes. */
+	/** Who goes back or goes, and every disc that is in or with them. */
 	private Set<UUID> leaving() {
 		Set<UUID> leaving = new HashSet<>();
 		now.forEach((uuid, entity) -> {
 			CompoundTag saved = fates.get(uuid) != Fate.STAYS ? AreaCopies.takeData(entity) : null;
 			if (saved != null) {
 				leaving.addAll(SingleStacks.discs(saved, registries).keySet());
-				if (entity instanceof ServerPlayer) {
-					leaving.add(uuid);
-				}
+				leaving.add(uuid);
 			}
 		});
 		for (Trail.Past part : past) {

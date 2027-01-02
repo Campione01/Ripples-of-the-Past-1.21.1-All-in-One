@@ -72,6 +72,11 @@ final class QueuedLayerMaterial extends RenderType {
 		this.inQueue = inQueue;
 	}
 
+	/** The type the layer asked for. */
+	RenderType layer() {
+		return layer;
+	}
+
 	boolean isLight() {
 		return blend == Blend.LIGHT || blend == Blend.GLINT || blend == Blend.ITEM_GLINT;
 	}

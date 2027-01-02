@@ -151,6 +151,8 @@ public class ModStatusEffects {
 			TRACKED_EFFECTS.add(MISSHAPEN_FACE);
 			TRACKED_EFFECTS.add(MISSHAPEN_ARMS);
 			TRACKED_EFFECTS.add(MISSHAPEN_LEGS);
+			// the others' clients hold the body its player has left (SteeringUserBody)
+			TRACKED_EFFECTS.add(SENSORY_OVERLOAD);
 			TRACKED_EFFECTS.add(MR_PRESIDENT_TURTLE_FORM);
 		});
 	}

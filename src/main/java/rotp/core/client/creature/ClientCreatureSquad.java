@@ -14,6 +14,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /** This client's player's squad (TrCreatureSquadPacket), by network id in the level it was sent in. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
@@ -29,6 +30,12 @@ public final class ClientCreatureSquad {
 			MEMBERS.add(id);
 		}
 		sentIn = Minecraft.getInstance().level;
+	}
+
+	@SubscribeEvent
+	static void onLevelUnload(LevelEvent.Unload event) {
+		if (sentIn == event.getLevel()) sentIn = null;
+		ClientTargetMarks.unload(event.getLevel());
 	}
 
 	@SubscribeEvent

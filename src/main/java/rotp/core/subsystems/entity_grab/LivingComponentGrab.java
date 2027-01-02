@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.entity.HeldInPlace;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -32,6 +33,7 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -52,6 +54,8 @@ public class LivingComponentGrab implements TickingEntityData {
 			JojoMod.resLoc("grabbed_no_attack"), -1, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
 	static final AttributeModifier GRABBED_NO_GRAVITY = new AttributeModifier(
 			JojoMod.resLoc("grabbed_no_gravity"), -1, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+	/** How long a grabbed player is held at most, in the ticks they live through; a creature is held without limit. */
+	public static final int PLAYER_GRAB_LIMIT_TICKS = 100;
 	// Only targets with an active stopped-time hold or a throw waiting to resume.
 	private static final Set<LivingComponentGrab> STOPPED_GRAB_TARGETS = ConcurrentHashMap.newKeySet();
 
@@ -60,6 +64,7 @@ public class LivingComponentGrab implements TickingEntityData {
 	private LivingEntity grabbedTarget;
 	private boolean standGrab;
 	private long grabRevision;
+	private int playerGrabbedTicks;
 	@Nullable private StoppedCarry stoppedCarry;
 	@Nullable private PendingThrow pendingThrow;
 
@@ -110,7 +115,21 @@ public class LivingComponentGrab implements TickingEntityData {
 			}
 			else {
 				thisEntity.fallDistance = 0;
+				if (thisEntity instanceof Player && !thisEntity.level().isClientSide()) {
+					tickPlayerGrabLimit();
+				}
 			}
+		}
+	}
+
+	// Whoever is held can do nothing about it, so a player is let go after a while. What a stop of time takes is not counted.
+	private void tickPlayerGrabLimit() {
+		TimeStopState timeStop = getTimeStopState();
+		if (timeStop != null && timeStop.shouldFreeze(thisEntity)) {
+			return;
+		}
+		if (++playerGrabbedTicks >= PLAYER_GRAB_LIMIT_TICKS) {
+			grabbingEntity.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(null);
 		}
 	}
 
@@ -186,6 +205,7 @@ public class LivingComponentGrab implements TickingEntityData {
 			}
 			forgetStoppedGrab();
 			grabRevision++;
+			playerGrabbedTicks = 0;
 		}
 		if (!clientSide) {
 			Optional.ofNullable(thisEntity.getAttribute(Attributes.ATTACK_DAMAGE)).ifPresent(attackDamage -> {
@@ -255,6 +275,9 @@ public class LivingComponentGrab implements TickingEntityData {
 	}
 
 	private void positionInGrip(@Nullable TimeStopState timeStop, boolean frozen) {
+		if (thisEntity instanceof HeldInPlace held && held.holderPlace() != null) {
+			return;
+		}
 
 		HumanoidArm grabbingArm = HumanoidArm.LEFT;
 		double gripScale = grabbingEntity.getScale();

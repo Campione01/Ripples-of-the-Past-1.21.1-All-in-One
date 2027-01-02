@@ -49,13 +49,14 @@ public final class StandAuraLayer<
                 ClientModSettings.getSettingsReadOnly().standAura;
         StandEntityRenderState state =
                 RenderStateCrutches.currentStandEntityRenderState;
-        if (!settings.enabled
+        if (!settings.visible()
                 || EntityMaskPostEffect.isCapturePass()
                 || state == null
                 || state.drawsArmsAlone()
                 || state.alpha <= 0.0F
                 || state.isInvisibleToPlayer
-                        && !state.visibleForSpectator) {
+                        && !state.visibleForSpectator
+                || !StandAuraRenderRequests.inTheWorldsPass()) {
             return;
         }
 
@@ -69,17 +70,16 @@ public final class StandAuraLayer<
                 ? state.visualContext.effectiveAlpha()
                 : state.alpha;
         alpha *= decision.strength();
+        // the aura is the body's: it goes with an outlined or left out body too, whose arms stay
+        alpha *= state.bodyOutlineShare();
         if (alpha <= 0.0F) {
             return;
         }
 
-        int color = decision.color() != null
-                ? decision.color() & 0xFFFFFF
-                : state.skin != null
-                        ? state.skin.getColor() & 0xFFFFFF
-                        : StandAuraSettings.FALLBACK_COLOR;
+        int color = StandAuraColors.forStand(
+                entity, state.skin, decision.color());
         if (StandAuraMaskCompositor.queue(
-                entity, color, alpha, decision.style())) {
+                entity, color, alpha, decision)) {
             return;
         }
 
@@ -103,7 +103,8 @@ public final class StandAuraLayer<
         ResourceLocation texture =
                 renderer.getTextureLocation(typedState);
         int passes = StandAuraShellStyle.passCount();
-        float width = StandAuraShellStyle.width(entity, partialTick);
+        float width = StandAuraShellStyle.width(
+                StandAuraDrawing.of(settings, decision.ofScene()), entity, partialTick);
         float fallbackAlpha = alpha
                 * Math.min(settings.globalAlpha, 1.0F)
                 * 0.28F / passes;

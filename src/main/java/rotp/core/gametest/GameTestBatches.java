@@ -63,6 +63,9 @@ final class GameTestBatches {
 	/** The world-history rewind beside two stops held over its cells; a whole-world rewind acts on every level. */
 	static final String HELD_TIME_STOP_WORLD_HISTORY = "jojo_ripples_world_history_time_stop";
 
+	/** The same rewind behind a creature that turned in a stop held over its cells. */
+	static final String HELD_TIME_STOP_TURNING = "jojo_ripples_creature_turning_time_stop";
+
 	/** A fate ledger's node waiting for a subject that a held stop keeps frozen over its cells. */
 	static final String HELD_TIME_STOP_FATE_LEDGER = "jojo_ripples_fate_ledger_time_stop";
 	static final String HELD_TIME_STOP_FATE_WINDOW = "jojo_ripples_fate_window_time_stop";
@@ -80,6 +83,12 @@ final class GameTestBatches {
 
 	/** The plants' meadow under fast time: its stop reaches four chunks round it, over the cells beside. */
 	static final String TIME_STOP_NATURAL_FLORA = "jojo_ripples_natural_flora_time_stop";
+
+	/** The arms' mode charges a time stop while an arm rests, some ticks after its blow. */
+	static final String TIME_STOP_ARMS_MODE = "jojo_ripples_arms_mode_time_stop";
+
+	/** A cart's rider gets off some ticks after the stop began, and the cart waits in it for some more. */
+	static final String TIME_STOP_MOVING_CART = "jojo_ripples_moving_cart_time_stop";
 
 	/** A level's tick rates act on the whole level, so the test that sets them runs alone. */
 	static final String LEVEL_TICK_RATES = "jojo_ripples_level_tick_rates";

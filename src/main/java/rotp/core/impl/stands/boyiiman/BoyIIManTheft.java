@@ -10,8 +10,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.PlayerDataCarryOver;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.client.ClientProxy;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -46,8 +49,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -87,6 +88,7 @@ public final class BoyIIManTheft {
 	private static final ResourceLocation THEFT_SOURCE = JojoMod.resLoc("boy_ii_man_theft");
 	private static final ResourceLocation VICTIM_MOD = JojoMod.resLoc("boy_ii_man_victim");
 	private static final ResourceLocation HELD_MOD = JojoMod.resLoc("boy_ii_man_held");
+	private static final ResourceLocation STOLEN_STRENGTH = JojoMod.resLoc("boy_ii_man_stolen_strength");
 	private static final List<Holder<Attribute>> STAND_STATS = List.of(
 			Attributes.ATTACK_DAMAGE, Attributes.ATTACK_SPEED, Attributes.MOVEMENT_SPEED);
 	private static final ConditionCheck STOLEN = ConditionCheck.createNegative("boy_ii_man_stolen");
@@ -503,8 +505,8 @@ public final class BoyIIManTheft {
 		}
 		applyStandModifiers(entity, victimThirds(d), held);
 		if (held > 0) {
-			int amplifier = Math.max(0, (int) Math.round(held * STOLEN_POWER_MULTIPLIER) - 1);
-			entity.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 40, amplifier, true, false));
+			int level = Math.max(1, (int) Math.round(held * STOLEN_POWER_MULTIPLIER));
+			NativeGifts.lend(entity, STOLEN_STRENGTH, NativeGift.STRENGTH, level, 40);
 		}
 		dropIfEmpty(entity);
 	}
@@ -612,6 +614,7 @@ public final class BoyIIManTheft {
 	@SubscribeEvent
 	public static void onCommonSetup(FMLCommonSetupEvent event) {
 		AbilityRefusals.register(JojoMod.resLoc("boy_ii_man_theft"), BoyIIManTheft::refuseStolen);
+		PlayerDataCarryOver.register(TAG);
 	}
 
 	@SubscribeEvent
@@ -639,6 +642,10 @@ public final class BoyIIManTheft {
 	@SubscribeEvent
 	public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
 		if (event.getEntity() instanceof ServerPlayer player) {
+			// a match that ended while they were in no level could not give its thirds back
+			if (!BoyIIManMatches.isPlaying(player.getUUID())) {
+				clearVictimTemp(player);
+			}
 			onHeldChanged(player);
 		}
 	}
@@ -654,7 +661,7 @@ public final class BoyIIManTheft {
 	public static void onStartTracking(PlayerEvent.StartTracking event) {
 		if (event.getTarget() instanceof ServerPlayer target && event.getEntity() instanceof ServerPlayer tracker) {
 			PacketDistributor.sendToPlayer(tracker, new BoyIIManTheftSyncPacket(target.getId(),
-					ids(dataOrNull(target), H_ABILITIES), List.of()));
+					ids(dataOrNull(target), H_ABILITIES), tracker == target ? lockedIds(target) : List.of()));
 		}
 	}
 }

@@ -56,6 +56,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T>> extends RenderLayer<T, M> {
 	private static final RandomSource RANDOM = RandomSource.create();
@@ -129,6 +130,11 @@ public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T
 	@EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 	public static class LogoutEvents {
 		@SubscribeEvent
+		static void onLevelUnload(LevelEvent.Unload event) {
+			if (event.getLevel().isClientSide()) SPARK_HANDLERS.keySet().removeIf(entity -> entity.level() == event.getLevel());
+		}
+
+		@SubscribeEvent
 		public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
 			SPARK_HANDLERS.clear();
 		}
@@ -146,7 +152,7 @@ public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T
 		}
 
 		HamonEnergyRippleHandler sparksHandler = getSparksHandler(entity);
-		float ticks = entity.tickCount + ClientUtil.partialTick();
+		float ticks = entity.tickCount + ClientUtil.partialTick(entity);
 		sparksHandler.updateSparks(ticks, model, hamon);
 		sparksHandler.postRender(ticks);
 		return sparksHandler.sparks.get(hand == HumanoidArm.LEFT ? BipedModelPart.LEFT_ARM : BipedModelPart.RIGHT_ARM);
@@ -164,7 +170,7 @@ public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T
 		String actionName = currentActionName(entity);
 		ParticleType<?> particle = null;
 		if (hamon.isHamonWallClimbing() || HAMON_SHOCK.equals(actionName)) {
-			particle = ModParticles.HAMON_SPARK.get();
+			particle = HamonData.sparkOf(entity).getType();
 		}
 		if (particle != null) {
 			for (HumanoidArm hand : HumanoidArm.values()) {
@@ -189,7 +195,7 @@ public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T
 							(RANDOM.nextDouble() - 0.5D) * 0.4D,
 							RANDOM.nextDouble() * 0.5D - 0.45D,
 							(RANDOM.nextDouble() - 0.5D) * 0.4D);
-					sparks.addSpark(HamonEnergyRippleHandler.SparkPseudoParticle.armSpark(model, hand == HumanoidArm.RIGHT, ModParticles.HAMON_SPARK.get(), offset));
+					sparks.addSpark(HamonEnergyRippleHandler.SparkPseudoParticle.armSpark(model, hand == HumanoidArm.RIGHT, HamonData.sparkOf(entity).getType(), offset));
 				}
 			}
 		}
@@ -200,7 +206,7 @@ public class EnergyRippleLayer<T extends LivingEntity, M extends HumanoidModel<T
 						(RANDOM.nextDouble() - 0.5D) * 0.4D,
 						(RANDOM.nextDouble() - 0.5D) * (0.3D - 0.2D * controlRatio) - 0.375D,
 						RANDOM.nextDouble() * 0.2D);
-				sparks.addSpark(HamonEnergyRippleHandler.SparkPseudoParticle.legSpark(model, true, ModParticles.HAMON_SPARK.get(), offset));
+				sparks.addSpark(HamonEnergyRippleHandler.SparkPseudoParticle.legSpark(model, true, HamonData.sparkOf(entity).getType(), offset));
 			}
 		}
 	}

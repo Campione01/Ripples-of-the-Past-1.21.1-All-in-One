@@ -21,7 +21,11 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.util.functions.JojoModUtil;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.impl.powers.hamon.HamonData;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.LivingEntity;
@@ -360,7 +364,7 @@ public class HamonActionRuntimeAbility extends EntityActionAbility {
 
 	protected float getHamonEnergyNeeded(Power<?> context, int ticksHeld) {
 		float cost = energyCost;
-		if (isHamonHoldToFire()) {
+		if (isHamonHoldToFire() || isHoldAction()) {
 			cost += getHeldTickEnergyCost(context, ticksHeld) * Math.max(getHamonHoldToFireTicks() - ticksHeld, 1);
 		}
 		return cost;
@@ -388,6 +392,34 @@ public class HamonActionRuntimeAbility extends EntityActionAbility {
 	// 1.16 HamonAction.changesAuraColor: whether using the technique replaces the one the aura remembers.
 	protected boolean changesAuraColor() {
 		return true;
+	}
+
+	/** The part of the user's body the technique goes through, where an undead user's own Hamon breaks out of it. */
+	protected Limb usedLimb() {
+		return Limb.MAIN_ARM;
+	}
+
+	/**
+	 * A single technique came out: what it costs an undead user's own body ({@link UndeadHamonBurn}), by the energy asked for
+	 * at its registration. One registered without a price that is paid elsewhere calls UndeadHamonBurn where it strikes.
+	 */
+	protected void burnUndeadUser(LivingEntity user) {
+		float price = energyCost + heldTickEnergyCost * hamonHoldToFireTicks;
+		if (price > 0.0F) {
+			UndeadHamonBurn.move(user, Weight.ofEnergy(price), usedLimb());
+		}
+	}
+
+	/**
+	 * One held tick of a technique that goes on while it is held was paid: every {@link SunburstState#BEAT_TICKS} of them
+	 * burn an undead user's own body, the first at once. An attack costs a light move's loss a second, anything cheaper half.
+	 */
+	private void burnUndeadUserWhileHeld(LivingEntity user, int ticksHeld) {
+		if (heldTickEnergyCost > 0.0F && ticksHeld % SunburstState.BEAT_TICKS == 0) {
+			boolean isAttack = heldTickEnergyCost * 20.0F >= Weight.LIGHT_MAX_ENERGY;
+			float beatsPerSecond = 20.0F / SunburstState.BEAT_TICKS;
+			UndeadHamonBurn.beat(user, Weight.LIGHT, (isAttack ? 1.0F : 0.5F) / beatsPerSecond, usedLimb());
+		}
 	}
 
 	public static class HamonRuntimeActionInstance extends EntityActionInstance {
@@ -431,17 +463,29 @@ public class HamonActionRuntimeAbility extends EntityActionAbility {
 					pressed.sayHamonShout(user, hamon);
 				}
 			}
+			LivingEntity undeadToBurn = null;
 			if (!runtimeApplied && getPhase() == ActionPhase.PERFORM && getPhaseTick() < 1) {
 				runtimeApplied = true;
 				LivingEntity user = getPowerUser();
-				if (!level().isClientSide() && user != null && hamonAbility() != null
-						&& !hamonAbility().consumeRuntimeOnPerform(user)) {
-					forceStop();
-					syncPhaseChanges();
-					return;
+				if (!level().isClientSide() && user != null && hamonAbility() != null) {
+					if (!hamonAbility().consumeRuntimeOnPerform(user)) {
+						forceStop();
+						syncPhaseChanges();
+						return;
+					}
+					undeadToBurn = burnsByBeats() ? null : user;
 				}
 			}
 			super._onTick();
+			if (undeadToBurn != null && hamonAbility() != null) {
+				// after its work, which a user burst by it has still done
+				hamonAbility().burnUndeadUser(undeadToBurn);
+			}
+		}
+
+		/** Whether an undead user is burnt while the technique is held, not once as it comes out. */
+		boolean burnsByBeats() {
+			return false;
 		}
 
 		@Nullable
@@ -496,6 +540,10 @@ public class HamonActionRuntimeAbility extends EntityActionAbility {
 			super(ability);
 		}
 
+		boolean payHeldTick(HamonActionRuntimeAbility technique, LivingEntity user, HamonData hamon) {
+			return level().isClientSide() || technique.consumeHeldRuntimeTick(user, ticksHeld);
+		}
+
 		@Override
 		public void onSetPhase(ActionPhase newPhase) {
 			HamonActionRuntimeAbility hamonAbility = hamonAbility();
@@ -525,19 +573,28 @@ public class HamonActionRuntimeAbility extends EntityActionAbility {
 					syncPhaseChanges();
 					return;
 				}
-				if (!hamonAbility.consumeHeldRuntimeTick(user, ticksHeld)) {
+			}
+			if (user != null && hamon != null) {
+				if (!payHeldTick(hamonAbility, user, hamon)) {
 					forceStop();
 					syncPhaseChanges();
 					return;
 				}
-			}
-			if (user != null && hamon != null) {
 				hamonAbility.onHeldTick(this, user, context, hamon, ticksHeld);
 				if (!level().isClientSide()) {
 					hamonAbility.syncHeldRuntimeTick(user, hamon, ticksHeld);
+					if (burnsByBeats()) {
+						hamonAbility.burnUndeadUserWhileHeld(user, ticksHeld);
+					}
 				}
 			}
 			ticksHeld++;
+		}
+
+		@Override
+		boolean burnsByBeats() {
+			HamonActionRuntimeAbility hamonAbility = hamonAbility();
+			return hamonAbility != null && !hamonAbility.isHamonHoldToFire();
 		}
 
 		@Override

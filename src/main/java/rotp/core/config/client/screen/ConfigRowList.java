@@ -31,7 +31,9 @@ import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.editor.AddonConfigKeys;
+import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.ClientModSettingsScreen;
+import rotp.core.config.client.StandAuraSettings;
 import rotp.core.config.client.screen.ConfigControls.Control;
 import rotp.core.config.client.screen.ConfigControls.GlyphButton;
 import rotp.core.config.client.screen.ConfigControls.PaperAction;
@@ -129,6 +131,9 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				rows.add(new GroupRow(host, Component.translatableWithFallback(ADVANCED, "Advanced").getString(),
 						drawer.advanced().stream().map(ConfigEntry::key).toList(), open, () -> flip(folds, id)));
 				if (open) {
+					if (!searching && section.id().equals(ConfigWidgetRules.STAND_AURA_SECTION)) {
+						rows.add(new StandAuraLookRow(host));
+					}
 					addSectionRows(rows, scope, drawer.advanced(), folds, searching);
 				}
 			}
@@ -1206,6 +1211,50 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		@Override
 		public List<? extends NarratableEntry> narratables() {
 			return List.of(folder, preview);
+		}
+	}
+
+	/** Above the aura's fine sliders: the way back to the look they started from. */
+	static final class StandAuraLookRow extends Row {
+		private static final List<String> KEYS = StandAuraSettings.lookParameters().stream()
+				.map(parameter -> "standAura." + parameter.name()).toList();
+		private final ConfigScreenHost host;
+		private final PaperAction back;
+
+		StandAuraLookRow(ConfigScreenHost host) {
+			this.host = host;
+			this.back = new PaperAction(0, 0, 80, PaperUi.CONTROL_HEIGHT, Component.empty(), button -> host.confirmResetKeys(look(), KEYS));
+		}
+
+		private static Component look() {
+			return Component.translatable("jojo_ripples.stand_display.aura_style."
+					+ ClientModSettings.getSettingsReadOnly().standAura.shape().name().toLowerCase(java.util.Locale.ROOT));
+		}
+
+		@Override
+		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
+				int mouseX, int mouseY, boolean hovering, float partialTick) {
+			back.active = KEYS.stream().map(host.store()::entry).anyMatch(entry -> entry != null && ConfigWidgetRules.isModified(entry));
+			back.setMessage(Component.translatable("jojo_ripples.stand_display.aura_back_to_look", look()));
+			// from the names to the end of the controls: a look's name needs more room than the controls' column
+			back.setPosition(left + 3, top);
+			back.setWidth(width - 4 - 14 - 3 - 3);
+			back.render(graphics, mouseX, mouseY, partialTick);
+		}
+
+		@Override
+		@Nullable AbstractWidget focusedWidget() {
+			return back.isFocused() ? back : null;
+		}
+
+		@Override
+		public List<? extends GuiEventListener> children() {
+			return List.of(back);
+		}
+
+		@Override
+		public List<? extends NarratableEntry> narratables() {
+			return List.of(back);
 		}
 	}
 

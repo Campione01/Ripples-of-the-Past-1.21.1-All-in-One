@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.hamon.HamonForm;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -13,6 +14,7 @@ import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModCriteriaTriggers;
+import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
@@ -21,6 +23,8 @@ import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers.HamonAttackProperties;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -39,6 +43,7 @@ import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 
 public class HamonCharge {
 	private static final float CHARGE_KNOCKBACK = 0.75F;
+	private static final int SHOCK_TICKS = 30;
 	private static final ResourceLocation CHARGE_EFFECT = JojoMod.resLoc("hamon_charge");
 	private float damage;
 	private final int chargeTicksInitial;
@@ -48,6 +53,8 @@ public class HamonCharge {
 	private boolean gavePoints;
 	private boolean doLargeChargeDmg = true;
 	private float energySpent;
+	private int shockTicks = SHOCK_TICKS;
+	@Nullable private SimpleParticleType spark;
 
 	public HamonCharge(float damage, int chargeTicks, @Nullable LivingEntity hamonUser, float energySpent) {
 		this.damage = Math.max(damage, 0.0F);
@@ -56,8 +63,18 @@ public class HamonCharge {
 		if (hamonUser != null) {
 			this.hamonUserId = hamonUser.getUUID();
 			this.hamonUser = hamonUser;
+			// a charge can outlast the user's body, so it keeps what the form gave it
+			HamonForm form = HamonData.formOf(hamonUser);
+			this.shockTicks = form.infusionShockTicks(SHOCK_TICKS);
+			this.spark = form.spark() instanceof SimpleParticleType type ? type : null;
 		}
 		this.energySpent = Math.max(energySpent, 0.0F);
+	}
+
+	/** The spark of the form that gave this charge; null for the ordinary one. */
+	@Nullable
+	public SimpleParticleType getSpark() {
+		return spark;
 	}
 
 	public float getDamage() {
@@ -104,7 +121,7 @@ public class HamonCharge {
 				givePoints(userLiving);
 				Vec3 chargePos = chargePosition(chargedEntity, chargedBlock);
 				if (chargePos != null && doLargeChargeDmg) {
-					HamonUtil.emitHamonSparkParticles(level, null, chargePos, 4.0F);
+					HamonUtil.emitHamonSparkParticles(level, null, chargePos, 4.0F, ModSoundEvents.HAMON_SPARK.get(), 1.0F, spark);
 					knockbackFromCharge(target, chargePos, userLiving, chargedEntity);
 				}
 				// 1.16: the shock comes with the full-strength hit only, as the sparks and the knockback do
@@ -115,7 +132,7 @@ public class HamonCharge {
 						if (hamon.isSkillLearned(ModHamonSkills.HAMON_SHOCK.get())
 								&& !refusesChargeEffect(target, userLiving, chargedEntity, Kind.STATE)) {
 							PowerEffectImmunity.runAfterPass(target, Kind.STATE,
-									() -> target.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK, 30, 0, false, false)));
+									() -> target.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK, shockTicks, 0, false, false)));
 						}
 					});
 				}
@@ -151,7 +168,7 @@ public class HamonCharge {
 			modified.jojo_ripples$modifyKnockback(0.0F, chargedEntity != null ? 1.0F : 0.0F);
 		}
 		return HamonAbilityHelpers.hamonHurtWithAmount(target, amount, source,
-				HamonAttackProperties.NO_SOURCE_ENTITY_HAMON_MULTIPLIER);
+				HamonAttackProperties.NO_SOURCE_ENTITY_HAMON_MULTIPLIER.withSpark(spark));
 	}
 
 	private void givePoints(@Nullable LivingEntity userLiving) {
@@ -220,7 +237,25 @@ public class HamonCharge {
 		}
 		charge.gavePoints = tag.getBoolean("GavePoints");
 		charge.doLargeChargeDmg = !tag.contains("LargeDmg") || tag.getBoolean("LargeDmg");
+		if (tag.contains("ShockTicks")) {
+			charge.shockTicks = tag.getInt("ShockTicks");
+		}
+		charge.spark = readSpark(tag);
 		return charge;
+	}
+
+	static void writeSpark(CompoundTag tag, @Nullable SimpleParticleType spark) {
+		if (spark != null) {
+			tag.putString("Spark", BuiltInRegistries.PARTICLE_TYPE.getKey(spark).toString());
+		}
+	}
+
+	/** null, the ordinary spark, also when the add-on that gave the form is gone. */
+	@Nullable
+	static SimpleParticleType readSpark(CompoundTag tag) {
+		ResourceLocation id = tag.contains("Spark") ? ResourceLocation.tryParse(tag.getString("Spark")) : null;
+		return id != null && BuiltInRegistries.PARTICLE_TYPE.getOptional(id).orElse(null) instanceof SimpleParticleType type
+				? type : null;
 	}
 
 	public CompoundTag toNBT() {
@@ -234,6 +269,10 @@ public class HamonCharge {
 		tag.putBoolean("GavePoints", gavePoints);
 		tag.putFloat("EnergySpent", energySpent);
 		tag.putBoolean("LargeDmg", doLargeChargeDmg);
+		if (shockTicks != SHOCK_TICKS) {
+			tag.putInt("ShockTicks", shockTicks);
+		}
+		writeSpark(tag, spark);
 		return tag;
 	}
 }

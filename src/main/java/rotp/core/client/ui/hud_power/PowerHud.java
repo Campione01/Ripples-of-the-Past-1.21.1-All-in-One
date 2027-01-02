@@ -49,6 +49,7 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -317,6 +318,8 @@ public class PowerHud {
 				CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, -1, -1));
 		public PillarmanEnergy pillarmanEnergy = addElement(new PillarmanEnergy("energy_pillarman",
 				CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y, -1, -1));
+		private final HeldEnergyRow heldEnergies = addElement(new HeldEnergyRow("energy_held",
+				CoreHudLayout.BAR_X, CoreHudLayout.ENERGY_Y));
 		// right of the stamina bar and its number (applyLook)
 		public StandRange standRange = 			addElement(new StandRange("stand_range",
 				CoreHudLayout.BAR_X, CoreHudLayout.STAMINA_Y, -1, -1));
@@ -330,11 +333,23 @@ public class PowerHud {
 		public AbilityHud() {
 			applyLook(UiLook.NEW);
 			registerSharedSpecs();
+			addHeldEnergy(hamonEnergy.held(ModPlayerPowers.HAMON, BarSprites.Kind.HAMON, HamonEnergy.ICON, HamonEnergy.HAMON_COLOR));
+			addHeldEnergy(vampireEnergy.held(ModPlayerPowers.VAMPIRISM, BarSprites.Kind.VAMPIRE, VampireEnergy.ICON, VampirismPowerType.COLOR));
+			addHeldEnergy(zombieEnergy.held(ModPlayerPowers.ZOMBIE, BarSprites.Kind.ZOMBIE, ZombieEnergy.ICON, ZombiePowerType.COLOR));
+			addHeldEnergy(pillarmanEnergy.held(ModPlayerPowers.PILLAR_MAN, BarSprites.Kind.PILLARMAN, PillarmanEnergy.ICON, PillarmanPowerType.COLOR));
 		}
 
 		/**
-		 * The stamina bar and its mini bar are one element of the layout, as are the four energy bars: only one of each
-		 * shows at a time, in the same place.
+		 * Gives a power its small bar under the energy bar, for while the player holds it beside the chosen one. For add-ons,
+		 * once a power, where they add their elements ({@link #addElement}).
+		 */
+		public void addHeldEnergy(HeldEnergy energy) {
+			heldEnergies.add(energy);
+		}
+
+		/**
+		 * The stamina bar and its mini bar are one element of the layout: only one of them shows at a time. So are the four
+		 * energy bars, of which the chosen power's shows, and the held ones' small bars under it.
 		 */
 		private void registerSharedSpecs() {
 			HudLayout.register(CoreHudLayout.template(CoreHudLayout.STAMINA)
@@ -349,10 +364,10 @@ public class PowerHud {
 					.preview((graphics, frame, box) -> staminaBar.renderPreview(graphics, Minecraft.getInstance().getTimer()))
 					.build());
 			HudLayout.register(CoreHudLayout.template(CoreHudLayout.POWER_ENERGY)
-					.box(frame -> energyBar().occupiedBox())
-					.compact(frame -> energyBar().compactBox())
-					.visible(() -> isElementShown(energyBar()))
-					.relevant(() -> CoreHudSpecs.energyPower() != null)
+					.box(frame -> energyBox(false))
+					.compact(frame -> Stamina.hasNumber() ? energyBox(true) : null)
+					.visible(() -> isElementShown(energyBar()) || isElementShown(heldEnergies))
+					.relevant(() -> CoreHudSpecs.energyPower() != null || heldEnergies.isRelevant())
 					.preview((graphics, frame, box) -> energyBar().renderPreview(graphics, Minecraft.getInstance().getTimer()))
 					.build());
 		}
@@ -418,9 +433,39 @@ public class PowerHud {
 		void tickBarMotion() {
 			staminaBar.tickMotion();
 			energyBar().tickMotion();
+			heldEnergies.tickMotion();
 		}
 
-		/** The energy bar of the player's power, the Hamon one for a player with none of the four. */
+		/**
+		 * What the layout's one energy element covers: the chosen power's bar with its number beside it or under it, and the
+		 * small bars under it. Whatever of the two is drawn is placed by this box: a player who moved the element would else
+		 * have them on each other.
+		 */
+		HudBox energyBox(boolean numberUnder) {
+			EnergyBar chosen = energyBar();
+			HudBox bar = numberUnder ? chosen.compactBox() : chosen.barBox();
+			if (!isElementShown(heldEnergies)) {
+				return bar;
+			}
+			HudBox small = heldEnergies.box(chosen.getY(), numberUnder);
+			return isElementShown(chosen) ? bar.union(small) : small;
+		}
+
+		/** The y of the energy bar the small bars stand under. */
+		int energyBarY() {
+			return energyBar().getY();
+		}
+
+		/** Whether that bar has its number under it in this pass; not to be asked while the layout is packed. */
+		boolean energyNumberUnder() {
+			return HudLayout.compacted(CoreHudLayout.POWER_ENERGY);
+		}
+
+		private boolean isChosen(EnergyBar bar) {
+			return CoreHudSpecs.energyPower() != null && energyBar() == bar;
+		}
+
+		/** The energy bar of the player's chosen power, the Hamon one while that is none of the four. */
 		private EnergyBar energyBar() {
 			CoreHudLayout.Energy energy = CoreHudSpecs.energyPower();
 			return energy == null ? hamonEnergy : switch (energy) {
@@ -681,8 +726,8 @@ public class PowerHud {
 
 		@Override
 		public boolean shouldRender() {
-			standSummoned = ClientPowerCache.getPower(PowerClass.STAND).isSummoned()
-					&& !ClientGlobals.isPlayerStandFullBodyUnsummoning()
+			standSummoned = ClientGlobals.isStandRowShown(ClientPowerCache.getPower(PowerClass.STAND).isSummoned()
+							&& !ClientGlobals.isPlayerStandFullBodyUnsummoning())
 					&& !InputHandler.getInstance().isStandHudClosedWhileOut();
 			powerClass = null;
 			
@@ -917,9 +962,12 @@ public class PowerHud {
 		@Override
 		public void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			if (standPower == null || !standPower.usesResolve()) {
+				return;
+			}
 			float partialTick = ClientUtil.partialTick(deltaTracker, false);
 			Minecraft mc = Minecraft.getInstance();
-			
+
 			int x = getX();
 			int y = getY();
 			int width = getWidth();
@@ -1069,9 +1117,12 @@ public class PowerHud {
 		@Override
 		protected void checkTooltip(double mouseX, double mouseY, DeltaTracker deltaTracker) {
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-			
+			if (standPower == null || !standPower.usesResolve()) {
+				return;
+			}
+
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			if (playerPower != null && playerPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
+			if (playerPower != null && playerPower.holds(ModPlayerPowers.VAMPIRISM)) {
 				this.tooltip.set(this.tooltipVampire);
 			}
 			else {
@@ -1260,7 +1311,10 @@ public class PowerHud {
 				renderClassic(guiGraphics, deltaTracker);
 				return;
 			}
-			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			StandPower standPower = drawnPower();
+			if (standPower == null) {
+				return;
+			}
 			if (!flow.started()) {
 				// a Stand of this very frame
 				tickMotion();
@@ -1276,9 +1330,19 @@ public class PowerHud {
 					standPower.getStamina(), standPower.getMaxStamina(), numberAlpha);
 		}
 
+		/** The power whose stamina is drawn; null once its Stand is gone, which a tick since shouldRender can have done. */
+		@Nullable
+		static StandPower drawnPower() {
+			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			return standPower != null && standPower.usesStamina() ? standPower : null;
+		}
+
 		// ROTP's bar: dimmed in resolve mode, the low stamina flash a red box over the fill under the scale
 		private void renderClassic(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
-			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+			StandPower standPower = drawnPower();
+			if (standPower == null) {
+				return;
+			}
 			float staminaRatio = standPower.getStaminaRatio(ClientUtil.partialTick(deltaTracker, false));
 			int x = getX() + 8;
 			int y = getY();
@@ -1301,8 +1365,11 @@ public class PowerHud {
 
 		@Override
 		protected void checkTooltip(double mouseX, double mouseY, DeltaTracker deltaTracker) {
-			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-			
+			StandPower standPower = drawnPower();
+			if (standPower == null) {
+				return;
+			}
+
 			if (ResolveModeEffect.getResolveEffectLvl(Minecraft.getInstance().player) >= 0) {
 				this.tooltip.set(this.tooltipResolve);
 			}
@@ -1343,11 +1410,32 @@ public class PowerHud {
 			this.ink = ink;
 		}
 
-		/** What the number counts. */
+		/** What the number counts, of the power held, chosen or not. */
 		protected abstract float energy();
 
 		/** The most there can be of it; 0 while the player has not this power. */
 		protected abstract float maxEnergy();
+
+		/** The same power's small bar, for while another one is chosen. */
+		HeldEnergy held(Supplier<? extends PlayerPowerType<?>> type, BarSprites.Kind kind, GuiIcon classicIcon, int classicColor) {
+			return new HeldEnergy(type, kind, kind.emblem(BarSprites.Metal.NORMAL), classicIcon, ink, classicColor,
+					player -> energy(), player -> maxEnergy(), player -> atRest());
+		}
+
+		/** Whether the power is where it stays when nobody uses it. */
+		protected boolean atRest() {
+			return energy() >= maxEnergy();
+		}
+
+		@Override
+		public boolean shouldRender() {
+			return !hud.forContainerMenu.isTrue() && hud.isChosen(this) && hasSomethingToShow();
+		}
+
+		/** Asked while the power is the chosen one. */
+		protected boolean hasSomethingToShow() {
+			return maxEnergy() > 0;
+		}
 
 		/** A number that is still by its whole units rests: blood drains by less than one in a tick. */
 		void tickMotion() {
@@ -1361,6 +1449,11 @@ public class PowerHud {
 
 		@Override
 		public HudBox occupiedBox() {
+			return hud.energyBox(false);
+		}
+
+		/** The bar alone, with its number beside it. */
+		HudBox barBox() {
 			HudBox bar = CoreHudLayout.bar(getX(), getY(), UiLook.classic(), ink, screenWidth());
 			return Stamina.hasNumber() ? bar.union(numberBox(false)) : bar;
 		}
@@ -1425,6 +1518,20 @@ public class PowerHud {
 			return hamon != null ? hamon.getMaxBreathStability() : 0;
 		}
 
+		// a breath let go runs out, one that the body draws by itself fills up
+		@Override
+		protected boolean atRest() {
+			HamonData hamon = getHamonData();
+			if (hamon == null || hamon.getForm().breathesByItself()) {
+				return super.atRest();
+			}
+			return hamon.getEnergy() <= 0.0F && isBreathWhole(hamon);
+		}
+
+		private static boolean isBreathWhole(HamonData hamon) {
+			return hamon.getBreathStability() + 0.001F >= hamon.getMaxBreathStability();
+		}
+
 		@Override
 		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			int x = getX() + 8;
@@ -1468,15 +1575,14 @@ public class PowerHud {
 		}
 
 		@Override
-		public boolean shouldRender() {
-			if (hud.forContainerMenu.isTrue()) return false;
+		protected boolean hasSomethingToShow() {
 			HamonData hamon = getHamonData();
 			if (hamon == null) {
 				return false;
 			}
 			float maxStability = hamon.getMaxBreathStability();
 			return maxStability > 0.0F
-					&& (noEnergyHighlightTicks > 0 || hamon.getEnergy() > 0.0F || hamon.getBreathStability() + 0.001F < maxStability
+					&& (noEnergyHighlightTicks > 0 || hamon.getEnergy() > 0.0F || !isBreathWhole(hamon)
 							|| shouldRenderForHamonBreathMode());
 		}
 
@@ -1584,10 +1690,7 @@ public class PowerHud {
 
 		private HamonData getHamonData() {
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			if (playerPower == null || playerPower.getPowerType() != ModPlayerPowers.HAMON.get()) {
-				return null;
-			}
-			return playerPower.getCurTypeData(ModPlayerPowers.HAMON).orElse(null);
+			return playerPower != null ? playerPower.getCurTypeData(ModPlayerPowers.HAMON).orElse(null) : null;
 		}
 	}
 	
@@ -1623,14 +1726,6 @@ public class PowerHud {
 			}
 			renderBar(guiGraphics, this, PREVIEW);
 			renderPreviewNumber(guiGraphics);
-		}
-
-		@Override
-		public boolean shouldRender() {
-			if (hud.forContainerMenu.isTrue()) return false;
-			VampirismData vampirism = getVampirismData();
-			Player player = Minecraft.getInstance().player;
-			return vampirism != null && player != null && vampirism.getMaxBlood(player) > 0.0F;
 		}
 
 		@Override
@@ -1674,10 +1769,7 @@ public class PowerHud {
 
 		private VampirismData getVampirismData() {
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			if (playerPower == null || playerPower.getPowerType() != ModPlayerPowers.VAMPIRISM.get()) {
-				return null;
-			}
-			return playerPower.getCurTypeData(ModPlayerPowers.VAMPIRISM).orElse(null);
+			return playerPower != null ? playerPower.getCurTypeData(ModPlayerPowers.VAMPIRISM).orElse(null) : null;
 		}
 	}
 
@@ -1713,14 +1805,6 @@ public class PowerHud {
 			}
 			renderBar(guiGraphics, this, PREVIEW);
 			renderPreviewNumber(guiGraphics);
-		}
-
-		@Override
-		public boolean shouldRender() {
-			if (hud.forContainerMenu.isTrue()) return false;
-			ZombieData zombie = getZombieData();
-			Player player = Minecraft.getInstance().player;
-			return zombie != null && player != null && zombie.getMaxEnergy(player) > 0.0F;
 		}
 
 		@Override
@@ -1764,10 +1848,7 @@ public class PowerHud {
 
 		private ZombieData getZombieData() {
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			if (playerPower == null || playerPower.getPowerType() != ModPlayerPowers.ZOMBIE.get()) {
-				return null;
-			}
-			return playerPower.getCurTypeData(ModPlayerPowers.ZOMBIE).orElse(null);
+			return playerPower != null ? playerPower.getCurTypeData(ModPlayerPowers.ZOMBIE).orElse(null) : null;
 		}
 	}
 
@@ -1803,14 +1884,6 @@ public class PowerHud {
 			}
 			renderBar(guiGraphics, this, PREVIEW);
 			renderPreviewNumber(guiGraphics);
-		}
-
-		@Override
-		public boolean shouldRender() {
-			if (hud.forContainerMenu.isTrue()) return false;
-			PillarmanData pillarman = getPillarmanData();
-			Player player = Minecraft.getInstance().player;
-			return pillarman != null && player != null && pillarman.getMaxEnergy(player) > 0.0F;
 		}
 
 		@Override
@@ -1859,10 +1932,7 @@ public class PowerHud {
 
 		private PillarmanData getPillarmanData() {
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			if (playerPower == null || playerPower.getPowerType() != ModPlayerPowers.PILLAR_MAN.get()) {
-				return null;
-			}
-			return playerPower.getCurTypeData(ModPlayerPowers.PILLAR_MAN).orElse(null);
+			return playerPower != null ? playerPower.getCurTypeData(ModPlayerPowers.PILLAR_MAN).orElse(null) : null;
 		}
 	}
 
@@ -1907,8 +1977,12 @@ public class PowerHud {
 		public boolean shouldRender() {
 			if (hud.forContainerMenu.isTrue()) return false;
 			StandEntity stand = ClientGlobals.playerStandEntity;
+			if (stand == null) {
+				StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
+				return power != null && power.getKeptFinisherMeter() > 0 && ClientGlobals.isStandRowShown(false);
+			}
 			// 1.16: only while the finisher mechanic is unlocked and the meter is not empty
-			return stand != null && !ClientGlobals.isPlayerStandFullBodyUnsummoning()
+			return !ClientGlobals.isPlayerStandFullBodyUnsummoning()
 					&& StandEntity.isFinisherMechanicUnlocked(stand.getUserPower())
 					&& stand.getFinisherMeter() > 0;
 		}
@@ -1917,9 +1991,14 @@ public class PowerHud {
 		public void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			Minecraft mc = Minecraft.getInstance();
 			StandEntity stand = ClientGlobals.playerStandEntity;
-			float partialTick = ClientUtil.partialTick(deltaTracker, false);
-			float finisher = stand.getFinisherMeter(partialTick);
-			
+			StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
+			// the arms of the arms' mode may be back while their meter goes on
+			float finisher = stand != null ? stand.getFinisherMeter(ClientUtil.partialTick(deltaTracker, false))
+					: power != null ? power.getKeptFinisherMeter() : 0;
+			if (finisher <= 0) {
+				return;
+			}
+
 			int crosshairX = (guiGraphics.guiWidth() - 15) / 2;
 			int crosshairY = (guiGraphics.guiHeight() - 15) / 2;
 			
@@ -1928,7 +2007,8 @@ public class PowerHud {
 			float x = crosshairX - width / 4;
 			float y = crosshairY - height / 4;
 			// 1.16: the fill turns green once the heavy punch will be the finisher variation
-			boolean heavyVariation = stand.willHeavyFinisherVariationFire();
+			boolean heavyVariation = stand != null ? stand.willHeavyFinisherVariationFire()
+					: finisher >= StandEntity.HEAVY_FINISHER_METER && StandEntity.isFinisherVariationUnlocked(power);
 			int color = FinisherRing.tint(heavyVariation);
 
 			int fullFinishers = Mth.floor(finisher);
@@ -2013,13 +2093,14 @@ public class PowerHud {
 			InputHandler input = InputHandler.getInstance();
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
+			PlayerPower leapingPower = playerPower != null ? playerPower.leapingPower() : null;
 			LeapChoice.Pick pick = LeapChoice.pick(input != null ? input.leapBar() : LeapChoice.Bar.NONE,
-					standPower != null && standPower.isLeapUnlocked(), playerPower != null && playerPower.isLeapUnlocked());
+					standPower != null && standPower.isLeapUnlocked(), leapingPower != null);
 			return switch (pick) {
 				case STAND -> new LeapState(standPower.getLeapCooldown(), standPower.getLeapCooldownPeriod(),
 						standPower.canLeap(), LeapSource.STAND);
-				case PLAYER_POWER -> new LeapState(playerPower.getLeapCooldown(), playerPower.getLeapCooldownPeriod(),
-						playerPower.canLeap(), LeapSource.PLAYER_POWER);
+				case PLAYER_POWER -> new LeapState(leapingPower.getLeapCooldown(), leapingPower.getLeapCooldownPeriod(),
+						leapingPower.canLeap(), LeapSource.PLAYER_POWER);
 				case NONE -> null;
 			};
 		}
@@ -2173,8 +2254,12 @@ public class PowerHud {
 		@Override
 		public void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			StandEntity stand = ClientGlobals.playerStandEntity;
+			LivingEntity user = stand != null ? stand.getUser() : null;
+			if (user == null) {
+				return;
+			}
 			// 1.16 ActionsOverlayGui: stand.distanceTo(player), the measure the strength decay takes
-			double distance = stand.distanceTo(stand.getUser());
+			double distance = stand.distanceTo(user);
 			double damageFactor = stand.rangeEfficiency;
 			Font font = Minecraft.getInstance().font;
 

@@ -37,7 +37,7 @@ public final class KeybindLangGameTests {
 	private static final Pattern KEY_NAME = Pattern.compile(Pattern.quote(JojoMod.MOD_ID + ".key.") + "[a-z0-9_]+");
 	private static final Set<String> OFFICIAL_DESCRIPTIONS = Set.of(JojoMod.MOD_ID + ".key.ability_hotbar",
 			JojoMod.MOD_ID + ".key.disable_hotbars", JojoMod.MOD_ID + ".key.jojo_menu", JojoMod.MOD_ID + ".key.non_stand_mode",
-			JojoMod.MOD_ID + ".key.stand_mode", JojoMod.MOD_ID + ".key.toggle_stand", JojoMod.MOD_ID + ".key.use_special_ability");
+			JojoMod.MOD_ID + ".key.toggle_stand", JojoMod.MOD_ID + ".key.use_special_ability");
 	private static final String MEDITATION = JojoMod.MOD_ID + ".key.meditation";
 
 	@GameTest(template = "empty", timeoutTicks = 20)
