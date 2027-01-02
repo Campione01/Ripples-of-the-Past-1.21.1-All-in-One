@@ -4,11 +4,15 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+
+import rotp.core.api.power.OutsideForces;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.standpower.StandPower;
 
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
@@ -37,8 +41,51 @@ public final class OutsideCommandGameTests {
 	/** A new server player takes no damage for its first 60 ticks. */
 	private static final int PAST_SPAWN_GRACE_TICKS = 65;
 	private static final String TAG = "outside_command_test";
+	private static final String SHELTERED = TAG + "_sheltered";
+	private static boolean registered;
 
 	private OutsideCommandGameTests() {}
+
+	@GameTest(template = "empty", batch = BATCH + "optional")
+	public static void onlyRequiredPlayersFailWhenEveryoneIsSheltered(GameTestHelper helper) {
+		Scene scene = new Scene(helper);
+		if (!registered) {
+			OutsideForces.register(JojoMod.resLoc("gametest_optional_players"),
+					player -> player.getTags().contains(SHELTERED) ? OutsideForces.Shelter.EVERYTHING : null);
+			registered = true;
+		}
+		ServerPlayer sheltered = scene.survivor(1.5, 2, 2.5);
+		sheltered.addTag(SHELTERED);
+		sheltered.addTag(TAG);
+		ServerPlayer other = scene.survivor(3.5, 2, 2.5);
+		var commands = scene.history.server.getCommands();
+		String line = "give @a[tag=" + TAG + "] minecraft:stone";
+		List<List<ServerPlayer>> optional = new ArrayList<>();
+		List<CommandSyntaxException> failures = new ArrayList<>();
+		// Ask the optional question in the very same execution in which vanilla give requires players.
+		for (boolean mixed : List.of(false, true)) {
+			if (mixed) other.addTag(TAG);
+			var parsed = commands.getDispatcher().parse(line, scene.server(null));
+			var give = parsed.getContext().getCommand();
+			parsed.getContext().withCommand(context -> {
+				optional.add(List.copyOf(EntityArgument.getOptionalPlayers(context, "targets")));
+				try {
+					return give.run(context);
+				}
+				catch (CommandSyntaxException failure) {
+					failures.add(failure);
+					throw failure;
+				}
+			});
+			commands.performCommand(parsed, line);
+		}
+		scene.expect(optional.equals(List.of(List.of(), List.of(other))), "optional players returned " + optional);
+		scene.expect(failures.size() == 1 && failures.getFirst().getType() == EntityArgument.NO_PLAYERS_FOUND,
+				"required players failed with " + failures);
+		scene.expect(sheltered.getInventory().isEmpty() && other.getInventory().countItem(Items.STONE) == 1,
+				"only the unsheltered player should receive the stone");
+		scene.succeed();
+	}
 
 	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "each")
 	public static void eachCommandOfTheServerReachesAnOrdinaryPlayer(GameTestHelper helper) {

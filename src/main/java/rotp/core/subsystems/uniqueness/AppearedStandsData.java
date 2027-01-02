@@ -56,6 +56,10 @@ public final class AppearedStandsData extends SavedData {
 		return PLACES.computeIfAbsent(server, any -> new HashMap<>());
 	}
 
+	static void forgetPlaces(MinecraftServer server) {
+		PLACES.remove(server);
+	}
+
 	/** Whether a creature nobody has met has this Stand or another form of it. */
 	public static boolean isPlaceTaken(MinecraftServer server, ResourceLocation standId) {
 		return standOfPlace(server, standId) != null;

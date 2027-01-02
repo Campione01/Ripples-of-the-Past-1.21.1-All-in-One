@@ -3,12 +3,13 @@ package rotp.core.subsystems.history.items;
 import javax.annotation.Nullable;
 
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.CompoundContainer;
 import net.minecraft.world.Container;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.Hopper;
 import rotp.core.api.history.ItemWatch.HopperLinks;
 
-/** The hopper looks up the containers. Only Lithium's helper knows the slot that accepted an item. */
+/** Both hopper paths see the source slot before removal. Only Lithium's helper knows its accepting slot. */
 public final class LithiumHopperMove implements AutoCloseable {
 	private static LithiumHopperMove current;
 
@@ -39,6 +40,12 @@ public final class LithiumHopperMove implements AutoCloseable {
 			current.from = from;
 			current.to = to;
 		}
+	}
+
+	/** Vanilla passes the combined chest on to addItem even when it took from the second half. */
+	static Object source(Object from, Object to) {
+		return current != null && current.to == to && from instanceof CompoundContainer pair && pair.contains(current.from)
+				? current.from : from;
 	}
 
 	public static void accepted(Container to, int slot) {

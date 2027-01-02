@@ -209,6 +209,29 @@ public final class PowerAbilityGuardGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty")
+	public static void removingNothingCostsNothing(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			ServerPlayer holder = scene.player(1);
+			var inventory = holder.getInventory();
+			ItemStack held = new ItemStack(Items.STONE, 4);
+			inventory.setItem(1, held.copy());
+			scene.protect(holder);
+			long before = PowerAbilityGuards.unasked();
+			int calls = scene.providerCalls;
+			scene.foreign(PowerClass.STAND, () -> {
+				for (int count : List.of(0, -1)) {
+					helper.assertTrue(inventory.removeItem(1, count).isEmpty() && ItemStack.matches(inventory.getItem(1), held),
+							"Removing " + count + " must leave the stack alone");
+					helper.assertTrue(scene.providerCalls == calls && scene.commits == 0 && PowerAbilityGuards.unasked() == before,
+							"Removing " + count + " committed " + scene.commits + " times and recorded "
+									+ (PowerAbilityGuards.unasked() - before) + " refusals");
+				}
+			});
+		}
+		helper.succeed();
+	}
+
 	// Whoever turns a write away may pay for it: only what takes something may be asked about.
 	@GameTest(template = "empty")
 	public static void nobodyIsAskedAboutWhatTakesNothing(GameTestHelper helper) {
