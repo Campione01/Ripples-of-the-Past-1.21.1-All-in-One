@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
@@ -45,17 +46,19 @@ public abstract class EntityArgumentMixin {
 		}
 	}
 
-	@Inject(method = {"getOptionalPlayers", "getPlayers"}, at = @At("RETURN"), cancellable = true)
-	private static void jojo_ripples$guardPlayers(CommandContext<CommandSourceStack> context, String name,
-			CallbackInfoReturnable<Collection<ServerPlayer>> cir) throws CommandSyntaxException {
-		Collection<ServerPlayer> found = cir.getReturnValue();
+	@ModifyReturnValue(method = "getOptionalPlayers", at = @At("RETURN"))
+	private static Collection<ServerPlayer> jojo_ripples$guardOptionalPlayers(Collection<ServerPlayer> found,
+			CommandContext<CommandSourceStack> context, String name) {
+		return OutsideCommands.reached(context, name, found);
+	}
+
+	@ModifyReturnValue(method = "getPlayers", at = @At("RETURN"))
+	private static Collection<ServerPlayer> jojo_ripples$guardPlayers(Collection<ServerPlayer> found,
+			CommandContext<CommandSourceStack> context, String name) throws CommandSyntaxException {
 		Collection<ServerPlayer> reached = OutsideCommands.reached(context, name, found);
-		if (reached == found) {
-			return;
-		}
 		if (reached.isEmpty()) {
 			throw EntityArgument.NO_PLAYERS_FOUND.create();
 		}
-		cir.setReturnValue(reached);
+		return reached;
 	}
 }
