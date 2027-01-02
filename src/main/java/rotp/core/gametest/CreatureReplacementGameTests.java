@@ -19,9 +19,11 @@ import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
 import rotp.core.subsystems.creature.CreatureTurning;
 import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
 
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -32,6 +34,7 @@ import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.world.entity.monster.ZombieVillager;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
@@ -111,7 +114,19 @@ public final class CreatureReplacementGameTests {
 	}
 
 	// The transformation powder saves both bodies into one tag, restores the new id and seats the riders before Post.
+	// To be run with Twilight Forest in the server's mods as well: then it is the powder's own.
+	@SuppressWarnings("unchecked")
 	private <T extends Mob> T powder(Mob from, EntityType<T> type) {
+		if (ModList.get().isLoaded("twilightforest")) {
+			try {
+				helper.assertTrue((boolean) Class.forName("twilightforest.util.entities.EntityUtil")
+						.getMethod("convertEntity", LivingEntity.class, EntityType.class).invoke(null, from, type), "the powder changes it");
+			}
+			catch (ReflectiveOperationException failure) {
+				throw new AssertionError("The powder is another one now", failure);
+			}
+			return (T) turns.getLast();
+		}
 		helper.assertTrue(EventHooks.canLivingConvert(from, type, ticks -> {}), "Fixture: the turn is allowed");
 		List<Entity> passengers = from.getPassengers();
 		T body = from.convertTo(type, true);
@@ -137,6 +152,29 @@ public final class CreatureReplacementGameTests {
 		EventHooks.onLivingConvert(infected, cured);
 		test.requireOnly(cured, stand);
 		helper.assertTrue(test.turns.equals(List.of(infected, cured)), "one turn each way, including the cure followed by Post");
+		helper.succeed();
+	}
+
+	// To be run with MCA in the server's mods: nothing to see without it.
+	@SuppressWarnings("unchecked")
+	@GameTest(template = "empty", batch = BATCH + "mca")
+	public static void aVillagerOfMcaKeepsItsStandThroughInfectionAndCure(GameTestHelper helper) {
+		var type = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.fromNamespaceAndPath("mca", "male_villager"));
+		if (type.isEmpty()) {
+			helper.assertFalse(ModList.get().isLoaded("mca"), "MCA is there without its villager");
+			helper.succeed();
+			return;
+		}
+		CreatureReplacementGameTests test = new CreatureReplacementGameTests(helper);
+		Mob villager = helper.spawnWithNoFreeWill((EntityType<? extends Mob>) type.get(), 2, 2, 2);
+		StandInstance stand = give(villager, ModStands.SILVER_CHARIOT.get());
+		Mob infected = villager.convertTo(EntityType.ZOMBIE_VILLAGER, false);
+		helper.assertTrue(infected != null && infected.getUUID().equals(villager.getUUID()), "Fixture: MCA changes the body under the same id");
+		test.requireOnly(infected, stand);
+		Mob cured = infected.convertTo(EntityType.VILLAGER, false);
+		EventHooks.onLivingConvert(infected, cured);
+		test.requireOnly(cured, stand);
+		helper.assertTrue(test.turns.equals(List.of(infected, cured)), "one turn each way: " + test.turns);
 		helper.succeed();
 	}
 

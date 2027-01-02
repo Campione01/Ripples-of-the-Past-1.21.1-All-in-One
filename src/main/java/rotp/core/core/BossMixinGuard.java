@@ -11,6 +11,7 @@ import org.objectweb.asm.Opcodes;
 /**
  * A branch holds the mixins that need each other: one of them alone could leave a boss with half of its own rules. A changed
  * mod loses only the branch it changed, after a single warning. Without the mod all of its mixins are left out silently.
+ * Other mixins of {@code modcompat} have a branch here as well.
  */
 final class BossMixinGuard {
 	private record Branch(String name, String modId, Set<String> mixins, List<HookTarget> hooks) {
@@ -89,7 +90,10 @@ final class BossMixinGuard {
 			new Branch("winefox-resend", "touhou_little_maid_spell", Set.of("modcompat.WinefoxResendMixin"), List.of(
 					HookTarget.method(WINEFOX, "maidspell$onBlockedRemoval", "(Lnet/minecraft/world/entity/Entity$RemovalReason;)V", false))),
 			new Branch("limit-break-sun-spirit", "aether", Set.of("modcompat.SunSpiritMixin"), List.of(
-					HookTarget.method(SUN_SPIRIT, "isBossFight", "()Z", false))));
+					HookTarget.method(SUN_SPIRIT, "isBossFight", "()Z", false))),
+			new Branch("turned-villager-stand", "mca", Set.of("modcompat.VillagerLikeTurningMixin"), List.of(
+					HookTarget.method("net/conczin/mca/entity/VillagerLike", "convertPreservingUuid", "(Lnet/minecraft/world/entity/Mob;"
+							+ "Lnet/minecraft/world/entity/EntityType;ZLjava/util/function/ToDoubleFunction;)Lnet/minecraft/world/entity/Mob;", true))));
 
 	private final Predicate<String> installed;
 	private final HookTarget.ClassBytes classes;

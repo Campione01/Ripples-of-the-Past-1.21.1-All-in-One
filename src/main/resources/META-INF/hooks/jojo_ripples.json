@@ -873,6 +873,30 @@
           ]
         }
       ]
+    },
+    {
+      "modId": "mca",
+      "verified": [
+        {
+          "version": "7.8.8+1.21.1",
+          "jar": "mca-neoforge-7.8.8+1.21.1.jar",
+          "sha256": "e956eec36b09e3124ec68f1cf563eafe05fdd36ee529c87f7d0d96257d41d096",
+          "date": "2027-01-01"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "turned-villager-stand",
+          "kind": "mixin",
+          "class": "net/conczin/mca/entity/VillagerLike",
+          "method": "convertPreservingUuid",
+          "desc": "(Lnet/minecraft/world/entity/Mob;Lnet/minecraft/world/entity/EntityType;ZLjava/util/function/ToDoubleFunction;)Lnet/minecraft/world/entity/Mob;",
+          "anchors": [],
+          "members": [
+            {"kind": "method", "owner": "net/conczin/mca/entity/VillagerLike", "name": "convertPreservingUuid", "desc": "(Lnet/minecraft/world/entity/Mob;Lnet/minecraft/world/entity/EntityType;ZLjava/util/function/ToDoubleFunction;)Lnet/minecraft/world/entity/Mob;", "access": ["static"]}
+          ]
+        }
+      ]
     }
   ]
 }

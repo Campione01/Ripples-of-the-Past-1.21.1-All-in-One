@@ -56,6 +56,7 @@ public final class OptionalMixinGuardSmokeTest {
 			"server.ghostship.", "ghost_ship",
 			"com.github.yimeng261.maidspell.", "touhou_little_maid_spell",
 			"com.aetherteam.aether.", "aether",
+			"net.conczin.mca.", "mca",
 			"net.irisshaders.iris.", "iris");
 	/** One of the two alone would leave the boss or the sky half changed. */
 	private static final List<Set<String>> TOGETHER = List.of(
