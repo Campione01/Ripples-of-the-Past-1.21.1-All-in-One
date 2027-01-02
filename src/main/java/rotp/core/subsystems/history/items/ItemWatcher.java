@@ -71,8 +71,11 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.CrafterBlock;
 import net.minecraft.world.level.block.DispenserBlock;
+import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BrushableBlockEntity;
+import net.minecraft.world.level.block.entity.Hopper;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity;
 import net.minecraft.world.level.block.entity.vault.VaultBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -407,16 +410,21 @@ public final class ItemWatcher {
 
 	public static void hopper(Object source, int sourceSlot, Object destination, int slot, ItemStack stack, int count) {
 		if (!surviving) return;
-		Holder from = storage(source, sourceSlot);
-		Holder to = storage(destination, slot);
+		// A block handler without a block entity has a null owner. Use the cell NeoForge selected.
+		Holder giver = storage(LithiumHopperMove.source(source, destination), sourceSlot);
+		Holder taker = storage(destination, slot);
+		Holder from = source == null && taker != null && destination instanceof Hopper hopper
+				? place(taker.level(), BlockPos.containing(hopper.getLevelX(), hopper.getLevelY() + 1, hopper.getLevelZ())) : giver;
+		Holder to = destination == null && giver != null && source instanceof HopperBlockEntity hopper
+				? place(giver.level(), hopper.getBlockPos().relative(hopper.getBlockState().getValue(HopperBlock.FACING))) : taker;
 		if (from == null || to == null) return;
 		HistoryRuntime runtime = HistoryRuntime.of(to.level().getServer());
 		if (runtime == null || !runtime.items.followsRewinds()) return;
 		ItemWatcher watcher = runtime.items;
 		ItemForm.forEach(stack.copyWithCount(count), to.level().registryAccess(), (form, amount) -> {
 			watcher.hopperMoves.add(new HopperMove(from, to, form, amount));
-			watcher.observed(from, form, -amount);
-			watcher.observed(to, form, amount);
+			if (giver != null) watcher.observed(giver, form, -amount);
+			if (taker != null) watcher.observed(taker, form, amount);
 		});
 	}
 

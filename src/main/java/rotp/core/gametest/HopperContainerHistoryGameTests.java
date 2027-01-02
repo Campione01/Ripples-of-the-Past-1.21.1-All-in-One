@@ -20,6 +20,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -27,6 +28,7 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -87,6 +89,105 @@ public final class HopperContainerHistoryGameTests {
 	@GameTest(template = "empty", batch = "history_hopper_pull_crate", timeoutTicks = 60)
 	public static void theHolderTakesWhatTheHopperDrewOntoItsStack(GameTestHelper helper) {
 		move(helper, true);
+	}
+
+	@GameTest(template = "empty", batch = "history_hopper_composter", timeoutTicks = 130)
+	public static void theHolderKeepsBothBatchesWithoutRestoringTheFirst(GameTestHelper helper) {
+		var scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer holder = scene.player(2.5, 2, 4.5);
+		holder.setGameMode(GameType.SURVIVAL);
+		BlockPos bin = scene.at(2, 3, 2);
+		scene.level.setBlockAndUpdate(bin, Blocks.COMPOSTER.defaultBlockState().setValue(ComposterBlock.LEVEL, 8));
+		scene.level.setBlockAndUpdate(bin.above(), Blocks.HOPPER.defaultBlockState());
+		scene.level.setBlockAndUpdate(bin.below(), Blocks.HOPPER.defaultBlockState());
+		var input = (HopperBlockEntity) at(scene, bin.above());
+		var output = (HopperBlockEntity) at(scene, bin.below());
+		input.setItem(0, new ItemStack(Items.PUMPKIN_PIE, 7));
+		input.setCooldown(10);
+		output.setCooldown(3);
+		var pies = new Transfer(bin.above(), bin, new ItemStack(Items.PUMPKIN_PIE));
+		var meal = new Transfer(bin, bin.below(), new ItemStack(Items.BONE_MEAL));
+		scene.afterTest(WorldHistory.watchItems(scene.server, pies)::close);
+		scene.afterTest(WorldHistory.watchItems(scene.server, meal)::close);
+		var mark = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_composter"), holder.getUUID(),
+				new WholeWorldRequest.Square(scene.level.dimension(), new ChunkPos(bin), 1)).surviveRewinds());
+		scene.when(() -> output.countItem(Items.BONE_MEAL) == 2, 110, "two batches of bone meal", () -> {
+			helper.assertTrue(input.isEmpty() && scene.level.getBlockState(bin).getValue(ComposterBlock.LEVEL) == 0,
+					"The seven pies must have made the second batch");
+			helper.runAfterDelay(1, () -> {
+				open(holder, scene, bin.below());
+				holder.containerMenu.clicked(0, 0, ClickType.QUICK_MOVE, holder);
+				holder.closeContainer();
+				helper.assertValueEqual(holder.getInventory().countItem(Items.BONE_MEAL), 2, "bone meal taken");
+				scene.rewind(mark, RewindRequest.EVERYTHING.leaving(holder.getUUID()).withoutWhatOthersGot());
+				helper.runAfterDelay(1, () -> {
+					scene.rewound();
+					helper.assertValueEqual(scene.level.getBlockState(bin).getValue(ComposterBlock.LEVEL), 0,
+							"composter after keeping both batches, transfers in " + pies.moved + ", out " + meal.moved);
+					helper.assertTrue(at(scene, bin.above()).isEmpty() && at(scene, bin.below()).isEmpty()
+							&& holder.getInventory().countItem(Items.BONE_MEAL) == 2 && holder.getInventory().countItem(Items.PUMPKIN_PIE) == 0
+							&& holder.containerMenu.getCarried().isEmpty() && scene.itemsAround() == 0, "Only the two kept bone meal may remain");
+					helper.assertValueEqual(pies.moved, 7L, "pies composted");
+					helper.assertValueEqual(meal.moved, 2L, "bone meal extracted");
+					helper.succeed();
+				});
+			});
+		});
+	}
+
+	@GameTest(template = "empty", batch = "history_hopper_double_crate", timeoutTicks = 60)
+	public static void aPullFromTheSecondHalfDoesNotPayForWhatTheHolderTookElsewhere(GameTestHelper helper) {
+		var scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer holder = scene.player(2.5, 2, 4.5);
+		holder.setGameMode(GameType.SURVIVAL);
+		BlockPos first = scene.at(2, 3, 2);
+		BlockPos second = first.west();
+		BlockPos barrel = scene.at(3, 2, 3);
+		var north = crate.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH);
+		scene.level.setBlockAndUpdate(first, north);
+		scene.level.setBlockAndUpdate(second, north.setValue(ChestBlock.TYPE, ChestType.LEFT));
+		scene.level.setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
+		scene.level.setBlockAndUpdate(first.below(), Blocks.HOPPER.defaultBlockState());
+		var hopper = (HopperBlockEntity) at(scene, first.below());
+		hopper.setCooldown(40);
+		at(scene, second).setItem(4, new ItemStack(Items.DIAMOND));
+		at(scene, barrel).setItem(2, new ItemStack(Items.DIAMOND));
+		helper.assertTrue(scene.level.getCapability(Capabilities.ItemHandler.BLOCK, first, Direction.DOWN) == null,
+				"The double crate must have no item handler");
+		var transfer = new Transfer(second, first.below(), new ItemStack(Items.DIAMOND));
+		scene.afterTest(WorldHistory.watchItems(scene.server, transfer)::close);
+		var mark = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_double_crate"), holder.getUUID(),
+				new WholeWorldRequest.Square(scene.level.dimension(), new ChunkPos(first), 1)).surviveRewinds());
+		helper.runAfterDelay(1, () -> {
+			// In one tick the player looks in the back half, takes from the barrel and the hopper takes from the crate.
+			open(holder, scene, second);
+			holder.closeContainer();
+			open(holder, scene, barrel);
+			holder.containerMenu.clicked(2, 0, ClickType.QUICK_MOVE, holder);
+			holder.closeContainer();
+			helper.assertTrue(HopperBlockEntity.suckInItems(scene.level, hopper) && at(scene, second).isEmpty()
+					&& hopper.countItem(Items.DIAMOND) == 1 && holder.getInventory().countItem(Items.DIAMOND) == 1
+					&& at(scene, barrel).isEmpty(), "The hopper and the holder must each get one diamond");
+			scene.rewind(mark, RewindRequest.EVERYTHING.leaving(holder.getUUID()).withoutWhatOthersGot());
+			helper.runAfterDelay(1, () -> {
+				scene.rewound();
+				helper.assertTrue(at(scene, second).getItem(4).is(Items.DIAMOND) && at(scene, second).countItem(Items.DIAMOND) == 1
+						&& at(scene, first).isEmpty() && at(scene, barrel).isEmpty() && at(scene, first.below()).isEmpty()
+						&& holder.getInventory().countItem(Items.DIAMOND) == 1 && scene.itemsAround() == 0,
+						"After rewind, back slot " + at(scene, second).getItem(4) + ", barrel " + at(scene, barrel).getItem(2)
+								+ ", pulls from the back " + transfer.moved);
+				helper.assertValueEqual(transfer.moved, 1L, "pulls from the back half");
+				helper.succeed();
+			});
+		});
+	}
+
+	private static void open(ServerPlayer holder, WorldHistoryScene scene, BlockPos pos) {
+		holder.gameMode.useItemOn(holder, scene.level, holder.getMainHandItem(), InteractionHand.MAIN_HAND,
+				new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false));
+		scene.helper.assertTrue(holder.containerMenu != holder.inventoryMenu, "The holder must open the container at " + pos);
 	}
 
 	private static void move(GameTestHelper helper, boolean pull) {
