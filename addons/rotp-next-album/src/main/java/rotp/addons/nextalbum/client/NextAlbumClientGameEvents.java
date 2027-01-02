@@ -1,10 +1,14 @@
 package rotp.addons.nextalbum.client;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 import rotp.core.api.client.render.ScopedPlayerModelVisibility;
 import rotp.core.api.client.render.ScopedPlayerModelVisibility.Part;
+import rotp.core.api.entity.Humanoids;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.addons.nextalbum.NextAlbumAddon;
 import rotp.addons.nextalbum.NextAlbumIds;
 import rotp.addons.nextalbum.item.AjaStoneNecklaceItem;
@@ -16,7 +20,9 @@ import rotp.core.client.ClientGlobals;
 import rotp.core.client.input.InputHandler;
 import rotp.addons.nextalbum.config.NextAlbumClientConfig;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.HeadedModel;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.neoforged.neoforge.client.event.sound.PlaySoundEvent;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -25,9 +31,12 @@ import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -46,6 +55,10 @@ public final class NextAlbumClientGameEvents {
     // Ticks after a Variation+use press in which the server may have started
     // a charge it has not confirmed yet; keepalives bridge that trip.
     private static int pendingTicks;
+    /** How far a being may have moved on from its step by the time the sound is here. */
+    private static final double STEPPER_BLOCKS = 1.0D;
+    /** As far as a step is heard. */
+    private static final double STAND_NEARBY_BLOCKS = 16.0D;
 
     private NextAlbumClientGameEvents() {}
 
@@ -151,7 +164,8 @@ public final class NextAlbumClientGameEvents {
     }
 
     // Next Album 0.1.13 SoundEventHandler: footsteps show GO / DO / BA,
-    // explosions show a single Resolve aura at the sound position.
+    // explosions show a single Resolve aura at the sound position. R778:
+    // only the steps of beings of human shape, and only with a Stand out.
     // This event can come on a thread other than the client's (the sound
     // thread, in a pack with C2ME): no world random and no world access here.
     @SubscribeEvent
@@ -180,15 +194,51 @@ public final class NextAlbumClientGameEvents {
                     NextAlbumAddon.SOUND_BA_ORANGE.get());
             particle = words.get(random.nextInt(words.size()));
         }
+        Vec3 source = new Vec3(sound.getX(), sound.getY(), sound.getZ());
         double x = sound.getX() + (random.nextDouble() - 0.5D) * 0.3D;
         double y = sound.getY() + (random.nextDouble() - 0.5D) * 0.3D;
         double z = sound.getZ() + (random.nextDouble() - 0.5D) * 0.3D;
         minecraft.execute(() -> {
             ClientLevel level = minecraft.level;
-            if (level != null) {
+            if (level != null && (explosion
+                    || isStepOfHumanShape(minecraft, level, source) && isStandOutNearby(minecraft.player))) {
                 level.addParticle(particle, true, x, y, z, 0.0D, 0.0D, 0.0D);
             }
         });
+    }
+
+    // A sound does not say whose it is: the step is that of whoever is closest to it.
+    private static boolean isStepOfHumanShape(
+            Minecraft minecraft, ClientLevel level, Vec3 source) {
+        return level.getEntitiesOfClass(LivingEntity.class,
+                        AABB.ofSize(source, 2.0D * STEPPER_BLOCKS, 2.0D * STEPPER_BLOCKS, 2.0D * STEPPER_BLOCKS),
+                        entity -> !(entity instanceof StandEntity) && !entity.isSpectator())
+                .stream()
+                .min(Comparator.comparingDouble(entity -> entity.distanceToSqr(source)))
+                .filter(entity -> isHumanShaped(minecraft, entity))
+                .isPresent();
+    }
+
+    // Players, zombies, piglins, villagers, illagers and the like are the ones whose model has a head of its own that can
+    // wear a skull; no animal's has. The core's two tags have the last word, as in its Humanoids, which only a server can ask.
+    private static boolean isHumanShaped(
+            Minecraft minecraft, LivingEntity entity) {
+        if (entity.getType().is(Humanoids.NOT_HUMANOID)) {
+            return false;
+        }
+        return entity.getType().is(Humanoids.HUMANOID)
+                || minecraft.getEntityRenderDispatcher().getRenderer(entity) instanceof LivingEntityRenderer<?, ?> renderer
+                        && renderer.getModel() instanceof HeadedModel;
+    }
+
+    private static boolean isStandOutNearby(LocalPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        StandPower power = StandPower.get(player);
+        return power != null && power.isSummoned()
+                || !player.level().getEntitiesOfClass(StandEntity.class,
+                        player.getBoundingBox().inflate(STAND_NEARBY_BLOCKS)).isEmpty();
     }
 
     @SubscribeEvent

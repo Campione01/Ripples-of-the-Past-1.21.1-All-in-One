@@ -12,3 +12,8 @@ tasks.named('jar', Jar) {
         attributes('MixinConfigs': 'rotp_whitesnake.mixin.json')
     }
 }
+
+dependencies {
+    compileOnly project(':rotp-anubis')
+    compileOnly project(':rotp-cheap-trick')
+}

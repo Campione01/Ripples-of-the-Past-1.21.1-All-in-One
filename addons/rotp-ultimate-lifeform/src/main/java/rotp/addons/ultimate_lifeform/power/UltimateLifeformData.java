@@ -11,33 +11,36 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.customobjects.AfterimageEntity;
-import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
-import rotp.core.subsystems.target.ActionTarget;
-import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.PowerType;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerData;
+import rotp.core.powersystem.playerpower.PlayerPowerType;
+import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonWallClimbingHelper;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.util.functions.UtilFunctions;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformCombat;
-import rotp.addons.ultimate_lifeform.client.UltimateHamonAuraClient;
 import rotp.addons.ultimate_lifeform.config.UltimateLifeformConfig;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -62,10 +65,14 @@ import net.minecraft.world.phys.Vec3;
 
 public final class UltimateLifeformData extends PlayerPowerData {
     public static final float MAX_ENERGY = 12000.0F;
-    public static final int MAX_HAMON_CHARGE = 6000;
-    public static final int ARMOR_EFFECT_TICKS = 1_000_000;
+    private static final int TAKE_OFF_TICKS = 10;
     private static final int SIZE_RECOVERY_INTERVAL = 4;
     private static final double SIZE_RECOVERY_SECONDS = SIZE_RECOVERY_INTERVAL / 20.0D;
+    private static final String BLOWN_SKYWARD_TAG = "BlownSkyward";
+    private static final String CORE_HAMON_TAG = "CoreHamon";
+    private static final String HAMON_BEFORE_TAG = "HamonBefore";
+    private static final String HELD_TAG = "Held";
+    private static final String DATA_TAG = "Data";
     public static final ResourceLocation MOVEMENT_MODIFIER_ID =
             UltimateLifeformAddon.id("movement_speed");
     public static final ResourceLocation ATTACK_MODIFIER_ID =
@@ -80,28 +87,56 @@ public final class UltimateLifeformData extends PlayerPowerData {
                     ATTACK_MODIFIER_ID,
                     4.0D,
                     AttributeModifier.Operation.ADD_VALUE);
+    public static final ResourceLocation HEALTH_MODIFIER_ID =
+            UltimateLifeformAddon.id("body_health");
+    public static final ResourceLocation ARMOR_MODIFIER_ID =
+            UltimateLifeformAddon.id("body_armor");
+    private static final double HEALTH_A_LEVEL = 4.0D;
+    private static final int MAX_HEALTH_LEVEL = 20;
+    private static final String ARMOR_ON_TAG = "ArmorOn";
+    private static final ResourceLocation SPRINT =
+            UltimateLifeformAddon.id("sprint");
+    private static final ResourceLocation WATER =
+            UltimateLifeformAddon.id("water");
+    // how long the speed of a sprint and of swimming lasts after it
+    private static final int MOVING_GIFT_TICKS = 10;
 
     public enum ArmorType {
-        NONE,
-        NORMAL,
-        FIRE
+        NONE(0.0D),
+        NORMAL(20.0D),
+        FIRE(11.0D);
+
+        private final double armor;
+
+        ArmorType(double armor) {
+            this.armor = armor;
+        }
     }
 
     private float energy;
     private int sizeRecoveryTicks;
-    private int hamonCharge;
-    private int hamonCooldown;
+    // the core's Hamon was given with this body; saves from before it came
+    // have no such mark
+    private boolean coreHamonGiven;
+    // what of the core's Hamon stood here when a reversible exchange made this
+    // body, null for a body that was gained
+    @Nullable private CompoundTag hamonBefore;
+    // detached by an exchange; another one brings the body back as new data,
+    // so only one that failed attaches this same data again
+    private boolean detached;
     private PillarmanMode previousMode = PillarmanMode.NONE;
     private ArmorType armorType = ArmorType.NONE;
+    // fire takes the armor off and leaves its type
+    private boolean armorOn;
+    // a save up to R777 tells by the effects on the body whether it is on
+    private boolean armorOnInOldEffects;
     private boolean stoneForm;
     private boolean flying;
+    // how long a leap may still be on its way from the client
+    private int takeOffTicks;
     private boolean glideSeenSinceLeap;
-    private boolean nightVision;
     private boolean bladesVisible;
-    private boolean waterWalking;
-    private boolean liquidWalkedSinceTick;
-    private boolean doubleShiftPress;
-    private boolean variationSeen;
+    private boolean blownSkyward;
     private int fireDamageTaken;
     private int summonedRabbitsCount;
     private int summonedPhantomsCount;
@@ -116,8 +151,6 @@ public final class UltimateLifeformData extends PlayerPowerData {
             new HashMap<>();
     private final Set<UUID> actionHitEntities = new HashSet<>();
     @Nullable private UltimateLifeformSpec heldAbility;
-    @Nullable private LivingEntity heldTarget;
-    @Nullable private LivingEntity shockedTarget;
     private int hamonBarrageHits;
     private int immortalityLevel;
     private int heldTicks;
@@ -143,14 +176,21 @@ public final class UltimateLifeformData extends PlayerPowerData {
             HolderLookup.Provider provider) {
         CompoundTag nbt = super.serializeNBT(provider);
         nbt.putFloat("Energy", energy);
-        nbt.putInt("HamonCharge", hamonCharge);
+        nbt.putBoolean(CORE_HAMON_TAG, coreHamonGiven);
+        if (hamonBefore != null) {
+            nbt.put(HAMON_BEFORE_TAG, hamonBefore.copy());
+        }
         nbt.putString("PillarmanMode", previousMode.name());
         nbt.putString("ArmorType", armorType.name());
+        if (!armorOnInOldEffects) {
+            nbt.putBoolean(ARMOR_ON_TAG, armorOn);
+        }
         nbt.putBoolean("StoneForm", stoneForm);
         nbt.putBoolean("IsFlying", flying);
-        nbt.putBoolean("NightVision", nightVision);
         nbt.putBoolean("BladesVisible", bladesVisible);
-        nbt.putBoolean("WaterWalking", waterWalking);
+        if (blownSkyward) {
+            nbt.putBoolean(BLOWN_SKYWARD_TAG, true);
+        }
         nbt.putInt("FireDamageTaken", fireDamageTaken);
         nbt.putInt("SummonedRabbitsCount", summonedRabbitsCount);
         nbt.putInt("SummonedPhantomsCount", summonedPhantomsCount);
@@ -181,11 +221,10 @@ public final class UltimateLifeformData extends PlayerPowerData {
         super.deserializeNBT(provider, nbt);
         energy = Mth.clamp(
                 nbt.getFloat("Energy"), 0.0F, MAX_ENERGY);
-        hamonCharge = Mth.clamp(
-                nbt.getInt("HamonCharge"), 0, MAX_HAMON_CHARGE);
-        // 1.16 writeNBT kept no hamonCooldown: a loaded charge waits its
-        // 600 ticks again before it drains
-        hamonCooldown = 0;
+        coreHamonGiven = nbt.getBoolean(CORE_HAMON_TAG);
+        hamonBefore = nbt.contains(HAMON_BEFORE_TAG, Tag.TAG_COMPOUND)
+                ? nbt.getCompound(HAMON_BEFORE_TAG).copy()
+                : null;
         previousMode = parseEnum(
                 PillarmanMode.class,
                 nbt.getString("PillarmanMode"),
@@ -194,11 +233,12 @@ public final class UltimateLifeformData extends PlayerPowerData {
                 ArmorType.class,
                 nbt.getString("ArmorType"),
                 ArmorType.NONE);
+        armorOn = nbt.getBoolean(ARMOR_ON_TAG);
+        armorOnInOldEffects = !nbt.contains(ARMOR_ON_TAG);
         stoneForm = nbt.getBoolean("StoneForm");
         flying = nbt.getBoolean("IsFlying");
-        nightVision = nbt.getBoolean("NightVision");
         bladesVisible = nbt.getBoolean("BladesVisible");
-        waterWalking = nbt.getBoolean("WaterWalking");
+        blownSkyward = nbt.getBoolean(BLOWN_SKYWARD_TAG);
         fireDamageTaken = Math.max(
                 nbt.getInt("FireDamageTaken"), 0);
         summonedRabbitsCount = Math.max(
@@ -230,15 +270,12 @@ public final class UltimateLifeformData extends PlayerPowerData {
             FriendlyByteBuf buf, boolean isSentToTracking) {
         super.toBuf(buf, isSentToTracking);
         buf.writeFloat(energy);
-        buf.writeVarInt(hamonCharge);
-        buf.writeVarInt(hamonCooldown);
         buf.writeEnum(previousMode);
         buf.writeEnum(armorType);
+        buf.writeBoolean(armorOn);
         buf.writeBoolean(stoneForm);
         buf.writeBoolean(flying);
-        buf.writeBoolean(nightVision);
         buf.writeBoolean(bladesVisible);
-        buf.writeBoolean(waterWalking);
         buf.writeBoolean(wallClimbing);
         buf.writeEnum(wallFace);
         buf.writeBoolean(wallMoving);
@@ -268,16 +305,12 @@ public final class UltimateLifeformData extends PlayerPowerData {
         super.fromBuf(buf, isSentToTracking);
         energy = Mth.clamp(
                 buf.readFloat(), 0.0F, MAX_ENERGY);
-        hamonCharge = Mth.clamp(
-                buf.readVarInt(), 0, MAX_HAMON_CHARGE);
-        hamonCooldown = Math.max(buf.readVarInt(), 0);
         previousMode = buf.readEnum(PillarmanMode.class);
         armorType = buf.readEnum(ArmorType.class);
+        armorOn = buf.readBoolean();
         stoneForm = buf.readBoolean();
         flying = buf.readBoolean();
-        nightVision = buf.readBoolean();
         bladesVisible = buf.readBoolean();
-        waterWalking = buf.readBoolean();
         wallClimbing = buf.readBoolean();
         wallFace = buf.readEnum(Direction.class);
         wallMoving = buf.readBoolean();
@@ -320,16 +353,20 @@ public final class UltimateLifeformData extends PlayerPowerData {
                             && player.getAbilities().instabuild
                     ? MAX_ENERGY
                     : 0.0F;
-            hamonCharge = 0;
+            giveCoreHamon(user);
             // 1.16 onPowerGiven kept the mode of a Pillar Man made an
-            // Ultimate Lifeform by any route
-            if (oldData instanceof PillarmanData pillarman) {
+            // Ultimate Lifeform by any route, one that is still held too
+            PillarmanData pillarman = oldData instanceof PillarmanData old
+                    ? old
+                    : PlayerPower.getPowerData(
+                            user, ModPlayerPowers.PILLAR_MAN).orElse(null);
+            if (pillarman != null) {
                 previousMode = pillarman.getMode() != null
                         ? pillarman.getMode()
                         : PillarmanMode.NONE;
             }
-            applyMovementModifier(user);
-            applyAttackModifier(user);
+            applyBodyModifiers(user);
+            PassiveEffects.refresh(this, user);
             user.level().playSound(
                     null,
                     user,
@@ -343,20 +380,119 @@ public final class UltimateLifeformData extends PlayerPowerData {
         super.onPowerGiven(userPower, oldType, oldData);
     }
 
+    // The core's Hamon stands beside this body, trained to its end; what was
+    // learned before stays. UltimateHamonForm raises it while the body lasts.
+    private void giveCoreHamon(LivingEntity user) {
+        coreHamonGiven = true;
+        PlayerPower.get(user).givePower(ModPlayerPowers.HAMON.get());
+        PlayerPower.getPowerData(user, ModPlayerPowers.HAMON)
+                .ifPresent(hamon -> hamon.raiseToFull(user));
+    }
+
+    /**
+     * A reversible exchange made this body (an overwritten race): its Hamon is
+     * lent, and {@link #onReversiblePowerDetached} puts back what was here, as
+     * {@link #onPowerCleared} does when somebody takes the body by itself. A
+     * body that was gained comes back with nothing to give.
+     */
+    @Override
+    public void onReversiblePowerAttached(
+            PlayerPower power, @Nullable PlayerPowerType<?> previousType) {
+        super.onReversiblePowerAttached(power, previousType);
+        LivingEntity user = power.getUser();
+        if (armorType != ArmorType.NONE) {
+            setArmorType(user, armorType);
+        }
+        if (detached) {
+            // the lent Hamon is held again too, only its passive state is off
+            detached = false;
+            if (hamonBefore != null) {
+                PlayerPower.getPowerData(user, ModPlayerPowers.HAMON)
+                        .ifPresent(hamon -> hamon.onTemporaryPowerRestored(
+                                PlayerPower.get(user), getPowerType()));
+                giveCoreHamon(user);
+            }
+            return;
+        }
+        if (coreHamonGiven && hamonBefore == null) {
+            return;
+        }
+        CompoundTag before = new CompoundTag();
+        HamonData hamon = PlayerPower.getPowerData(
+                user, ModPlayerPowers.HAMON).orElse(null);
+        before.putBoolean(HELD_TAG, hamon != null);
+        if (hamon != null) {
+            before.put(DATA_TAG, hamon.serializeNBT(user.registryAccess()));
+        }
+        hamonBefore = before;
+        giveCoreHamon(user);
+    }
+
+    @Override
+    public void onReversiblePowerDetached(
+            PlayerPower power, @Nullable PlayerPowerType<?> nextType) {
+        super.onReversiblePowerDetached(power, nextType);
+        LivingEntity user = power.getUser();
+        detached = true;
+        takeBodyOff(user);
+        takeLentHamonBack(user);
+    }
+
+    /**
+     * Puts back what of the core's Hamon was here before a reversible exchange
+     * made this body; nothing for a body that was gained. After a death that
+     * took the body the user is the new player. Server.
+     */
+    public void takeLentHamonBack(LivingEntity user) {
+        if (hamonBefore == null) {
+            return;
+        }
+        if (!hamonBefore.getBoolean(HELD_TAG)) {
+            PlayerPower.get(user).takePower(ModPlayerPowers.HAMON.get());
+            return;
+        }
+        PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).ifPresent(hamon -> {
+            hamon.deserializeNBT(
+                    user.registryAccess(), hamonBefore.getCompound(DATA_TAG));
+            hamon.syncOnUpdate(user);
+        });
+    }
+
     @Override
     public void onPowerCleared(
             Power<?> userPower, @Nullable PowerType newType) {
-        LivingEntity user = userPower.getUser();
-        removeMovementModifier(user);
-        removeAttackModifier(user);
-        removeOwnedEffects(user);
-        clearGuardianEndpoint(user);
-        stopWallClimbing(user);
+        takeBodyOff(userPower.getUser());
+        takeLentHamonBack(userPower.getUser());
+        super.onPowerCleared(userPower, newType);
+    }
+
+    @Override
+    protected void onBodyPutBack(LivingEntity user) {
+        removeUnsavedModifiers(user);
+    }
+
+    private static void removeUnsavedModifiers(LivingEntity user) {
+        removeModifier(user, Attributes.MOVEMENT_SPEED, MOVEMENT_MODIFIER_ID);
+        removeModifier(user, Attributes.ATTACK_DAMAGE, ATTACK_MODIFIER_ID);
+        removeModifier(user, Attributes.ARMOR, ARMOR_MODIFIER_ID);
         if (user instanceof Player player) {
             UltimateLifeformPowerType.disableFlight(player);
         }
+    }
+
+    // what this body does to its user beside its data
+    private void takeBodyOff(LivingEntity user) {
+        removeUnsavedModifiers(user);
+        removeModifier(user, Attributes.MAX_HEALTH, HEALTH_MODIFIER_ID);
+        if (user.getHealth() > user.getMaxHealth()) {
+            user.setHealth(user.getMaxHealth());
+        }
+        NativeGifts.takeBack(user, SPRINT);
+        NativeGifts.takeBack(user, WATER);
+        PassiveEffects.withdraw(this, user);
+        clearGuardianEndpoint(user);
+        stopWallClimbing(user);
         clearHeldState();
-        super.onPowerCleared(userPower, newType);
     }
 
     @Override
@@ -364,17 +500,22 @@ public final class UltimateLifeformData extends PlayerPowerData {
         super.tick(userPower);
         LivingEntity user = userPower.getUser();
         tickCooldowns(PlayerPower.cooldownSteps(userPower));
-        tickHamonDecay();
-        tickDoubleShift(user);
         if (user.level().isClientSide()) {
-            tickHamonAura(user);
             // the regeneration is the server's, synced every ten ticks: the client counts it on between syncs, so that its
             // check of a press (which decides whether vanilla's click or pick goes off with it) does not refuse a move
             // the server already has the energy for
             tickEnergy(user);
             return;
         }
-        applyMovementModifier(user);
+        if (!coreHamonGiven) {
+            giveCoreHamon(user);
+        }
+        if (armorOnInOldEffects) {
+            takeOverFromOldEffects(user);
+        }
+        // 1.16 raised the attack attribute's own saved value; a modifier is
+        // gone after a login or a respawn
+        applyBodyModifiers(user);
         tickEnergy(user);
         tickSizeRecovery(user);
         tickPassives(user);
@@ -389,32 +530,10 @@ public final class UltimateLifeformData extends PlayerPowerData {
 
     public boolean beginHeld(
             LivingEntity user, UltimateLifeformSpec spec) {
-        return beginHeld(
-                user,
-                spec,
-                UltimateLifeformCombat.crosshairTarget(user));
-    }
-
-    public boolean beginHeld(
-            LivingEntity user,
-            UltimateLifeformSpec spec,
-            @Nullable ActionTarget target) {
         if (heldAbility != null) {
             return false;
         }
         heldAbility = spec;
-        ActionTarget resolvedTarget = target != null
-                ? target.resolveEntityId(user.level())
-                : ActionTarget.EMPTY;
-        // 1.16 a held action's target was the client's mouse target only
-        if (resolvedTarget.getType() == TargetType.EMPTY) {
-            resolvedTarget = UltimateLifeformCombat.crosshairTarget(user);
-        }
-        heldTarget = resolvedTarget.getType() == TargetType.ENTITY
-                        && resolvedTarget.getMainEntity()
-                                instanceof LivingEntity living
-                ? living
-                : null;
         heldTicks = 0;
         actionHitEntities.clear();
         bladesVisible = spec == UltimateLifeformSpec.BLADE_BARRAGE
@@ -494,59 +613,6 @@ public final class UltimateLifeformData extends PlayerPowerData {
         }
     }
 
-    private void tickHamonDecay() {
-        if (hamonCooldown < 600) {
-            hamonCooldown++;
-        }
-        else if (hamonCharge > 0) {
-            hamonCharge = Math.max(hamonCharge - 100, 0);
-        }
-    }
-
-    /*
-     * 1.16 UltimateLifeformData.tick on the client, ratio = charge / 6000:
-     * round(16 * ratio) rainbow aura particles a tick around the lower half
-     * of the user, and while in water, rain or a bubble column round(3 *
-     * ratio) green and core blue ones; for the camera user the aura on the
-     * first-person arms too.
-     */
-    private void tickHamonAura(LivingEntity user) {
-        float ratio = getHamonRatio();
-        boolean wet = user.isInWaterRainOrBubble();
-        if (wet) {
-            for (int index = Math.round(3.0F * ratio); index > 0; index--) {
-                spawnAura(user, UltimateLifeformAddon.HAMON_AURA_GREEN.get());
-                UltimateHamonAuraClient.thirdPersonCoreBlue(user,
-                        auraX(user), auraY(user), auraZ(user));
-            }
-        }
-        for (int index = Math.round(16.0F * ratio); index > 0; index--) {
-            spawnAura(user, UltimateLifeformAddon.HAMON_AURA_RAINBOW.get());
-        }
-        UltimateHamonAuraClient.firstPerson(user, ratio, wet);
-    }
-
-    private static void spawnAura(
-            LivingEntity user, SimpleParticleType aura) {
-        UltimateHamonAuraClient.thirdPerson(
-                aura, user, auraX(user), auraY(user), auraZ(user));
-    }
-
-    private static double auraX(LivingEntity user) {
-        return user.getX() + (user.getRandom().nextDouble() - 0.5D)
-                * (user.getBbWidth() + 0.5F);
-    }
-
-    private static double auraY(LivingEntity user) {
-        return user.getY() + user.getRandom().nextDouble()
-                * (user.getBbHeight() * 0.5F);
-    }
-
-    private static double auraZ(LivingEntity user) {
-        return user.getZ() + (user.getRandom().nextDouble() - 0.5D)
-                * (user.getBbWidth() + 0.5F);
-    }
-
     private void tickPassives(LivingEntity user) {
         if (!user.isAlive()) {
             clearHeldState();
@@ -556,103 +622,87 @@ public final class UltimateLifeformData extends PlayerPowerData {
             // back to NONE, so the armor did not come back after respawning
             if (armorType != ArmorType.NONE) {
                 armorType = ArmorType.NONE;
+                armorOn = false;
                 syncOnUpdate(user);
             }
-        }
-        int healthLevel = Math.max(
-                20 - (summonedPhantomsCount * 2
-                        + summonedRabbitsCount
-                        + healthDebuff),
-                0);
-        if (healthLevel > 0) {
-            refreshHiddenEffect(
-                    user,
-                    UltimateLifeformAddon
-                            .ULTIMATE_HEALTH_BOOST,
-                    20,
-                    healthLevel - 1);
-        }
-        else {
-            removeHiddenEffect(
-                    user,
-                    UltimateLifeformAddon
-                            .ULTIMATE_HEALTH_BOOST);
         }
         if (user instanceof Player player) {
             player.getFoodData().setFoodLevel(20);
             player.getFoodData().setSaturation(20.0F);
         }
-        // 1.16 tickUser / UltimateLifeformData.tick put these on every tick
-        // with their icons shown (EffectInstance(..., false, false, true)):
-        // Regeneration III while not burning below Y 400 among them
-        if (user.getRemainingFireTicks() < 0 && user.getY() < 400.0D) {
-            applyShownEffect(
-                    user, MobEffects.REGENERATION, 20, 2);
-        }
+        // 1.16 tickUser / UltimateLifeformData.tick put effects on every tick
+        // for what this body does by itself; the owner, 2026-12-31: what helps
+        // it is its nature (nativeGiftLevel) and no effect
         if (user.isSprinting() && !user.isFallFlying()) {
-            applyShownEffect(
-                    user, MobEffects.MOVEMENT_SPEED, 10, 3);
+            NativeGifts.lend(user, SPRINT, NativeGift.SPEED, 4, MOVING_GIFT_TICKS);
             AfterimageEntity.addAfterimages(user, 3, 100);
         }
         if (user.isSwimming() || user.isInWater()) {
-            applyShownEffect(
-                    user, MobEffects.DOLPHINS_GRACE, 10, 4);
-            applyShownEffect(
-                    user, MobEffects.WATER_BREATHING, 10, 0);
+            NativeGifts.lend(user, WATER, NativeGift.SWIMMING, 1, MOVING_GIFT_TICKS);
+            user.setAirSupply(user.getMaxAirSupply());
         }
         if (stoneForm) {
             applyShownEffect(
                     user, ModStatusEffects.STUN, 20, 0);
             applyShownEffect(
-                    user, MobEffects.DAMAGE_RESISTANCE, 40, 3);
-            applyShownEffect(
                     user, MobEffects.BLINDNESS, 40, 0);
-            applyShownEffect(
-                    user, MobEffects.FIRE_RESISTANCE, 40, 0);
-        }
-        if (nightVision) {
-            applyShownEffect(
-                    user, MobEffects.NIGHT_VISION, 400, 0);
         }
         // 1.16 UltimateArmorEffect / UltimateFireArmorEffect.applyEffectTick:
-        // a fire hit within the last 40 ticks took the armor effect off or put
-        // the fire out. The armor type stayed, as it did after milk.
+        // a fire hit within the last 40 ticks took the armor off or put the
+        // fire out. The armor type stayed.
         DamageSource lastDamage = user.getLastDamageSource();
         if (lastDamage != null
                 && (lastDamage.is(DamageTypes.IN_FIRE)
                         || lastDamage.is(DamageTypes.CAMPFIRE)
                         || lastDamage.is(DamageTypes.ON_FIRE)
                         || lastDamage.is(DamageTypes.LAVA))) {
-            if (user.hasEffect(UltimateLifeformAddon.ULTIMATE_ARMOR)) {
-                user.removeEffect(UltimateLifeformAddon.ULTIMATE_ARMOR);
+            if (isArmorOn(ArmorType.NORMAL)) {
+                loseArmor(user);
             }
-            if (user.hasEffect(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR)) {
+            if (isArmorOn(ArmorType.FIRE)) {
                 user.clearFire();
             }
         }
-        // 1.16 UltimateLifeformPowerType.tickUser: only the fire armor effect
-        // came off, the armor type stayed FIRE
+        // 1.16 UltimateLifeformPowerType.tickUser: only the fire armor came
+        // off, the armor type stayed FIRE
         if (fireDamageTaken >= 1200) {
-            user.removeEffect(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR);
             fireDamageTaken = 0;
+            if (isArmorOn(ArmorType.FIRE)) {
+                loseArmor(user);
+            }
         }
         // 1.16 UltimateArmorEffect / UltimateFireArmorEffect.applyEffectTick
         // set the Caelus flight to 0 on every tick the user glided with the
-        // armor effect on
+        // armor on
         if (user instanceof Player player
                 && player.isFallFlying()
-                && (player.hasEffect(UltimateLifeformAddon.ULTIMATE_ARMOR)
-                        || player.hasEffect(
-                                UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR))) {
+                && armorOn) {
             UltimateLifeformPowerType.disableFlight(player);
         }
-        if (user.onGround()) {
+        // The leap is the client's. A server tick between its packet and the
+        // first position off the ground finds the leaper still standing, and
+        // ends the glide: no landing, so the wings open again in the air.
+        if (flying && takeOffTicks > 0) {
+            if (user.onGround()) {
+                takeOffTicks--;
+            }
+            else {
+                takeOffTicks = 0;
+                if (user instanceof Player player && !player.isFallFlying()) {
+                    player.startFallFlying();
+                }
+            }
+        }
+        else if (user.onGround()) {
             flying = false;
         }
         // 1.16 tickUser took the flight away on every tick without a glide;
         // the flag only bridges the leap until the server sees the glide, so
         // a glide that ends in the air needs a new leap
-        if (flying && user.isFallFlying()) {
+        if (flying && takeOffTicks > 0) {
+            glideSeenSinceLeap = false;
+        }
+        else if (flying && user.isFallFlying()) {
             glideSeenSinceLeap = true;
         }
         else if (flying && glideSeenSinceLeap) {
@@ -666,49 +716,6 @@ public final class UltimateLifeformData extends PlayerPowerData {
                 && !player.isFallFlying()
                 && !flying) {
             UltimateLifeformPowerType.disableFlight(player);
-        }
-        // the fluid surface walk itself runs in Entity.move (UltimateLiquidWalking)
-        waterWalking = liquidWalkedSinceTick;
-        liquidWalkedSinceTick = false;
-    }
-
-    public void markLiquidWalking() {
-        liquidWalkedSinceTick = true;
-    }
-
-    /*
-     * 1.16 UltimateLifeformLiquidWalking.isLiquidWalking took
-     * consumeHamonCharge(waterWalkingTickCost()) without a check, so the charge
-     * could go below 0 until the next power tick set it back to 0; the port's
-     * charge stops at 0.
-     */
-    public void payLiquidWalking(LivingEntity user, int cost) {
-        consumeHamonCharge(Math.min(cost, hamonCharge));
-        if (!user.level().isClientSide()) {
-            syncOnUpdate(user);
-        }
-    }
-
-    // A double tap lasts until the Variation key is released.
-    public void setDoubleShiftPress(LivingEntity user) {
-        doubleShiftPress = true;
-        variationSeen = StandManualInput.isShiftHeld(user);
-    }
-
-    public boolean getDoubleShiftPress() {
-        return doubleShiftPress;
-    }
-
-    private void tickDoubleShift(LivingEntity user) {
-        if (!doubleShiftPress) {
-            return;
-        }
-        boolean variationHeld = StandManualInput.isShiftHeld(user);
-        if (!variationSeen) {
-            variationSeen = variationHeld;
-        }
-        else if (!variationHeld) {
-            doubleShiftPress = false;
         }
     }
 
@@ -763,7 +770,8 @@ public final class UltimateLifeformData extends PlayerPowerData {
             int total = values.length > 1
                     ? values[1]
                     : cooldown;
-            if (cooldown > 0) {
+            // a save may name moves that are gone
+            if (cooldown > 0 && UltimateLifeformSpec.byId(name) != null) {
                 abilityCooldowns.put(name, cooldown);
                 abilityCooldownTotals.put(
                         name, Math.max(total, cooldown));
@@ -816,33 +824,6 @@ public final class UltimateLifeformData extends PlayerPowerData {
         syncOnUpdate(user);
     }
 
-    public int getHamonCharge() {
-        return hamonCharge;
-    }
-
-    public float getHamonRatio() {
-        return (float) hamonCharge / MAX_HAMON_CHARGE;
-    }
-
-    public void addHamonCharge(int amount) {
-        hamonCharge = Mth.clamp(
-                hamonCharge + amount,
-                0,
-                MAX_HAMON_CHARGE);
-        hamonCooldown = 0;
-    }
-
-    public boolean consumeHamonCharge(int amount) {
-        if (amount <= 0) {
-            return true;
-        }
-        if (hamonCharge < amount) {
-            return false;
-        }
-        hamonCharge -= amount;
-        return true;
-    }
-
     public PillarmanMode getPreviousMode() {
         return previousMode;
     }
@@ -870,24 +851,42 @@ public final class UltimateLifeformData extends PlayerPowerData {
             player.stopFallFlying();
             flying = false;
         }
-        user.removeEffect(UltimateLifeformAddon.ULTIMATE_ARMOR);
-        user.removeEffect(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR);
-        // 1.16 setArmorType put the effect on once, for 1000000 ticks, with
-        // its icon shown; milk, a fire hit or 1200 cancelled fire hits could
-        // take it off again
+        // a fire hit or 1200 cancelled fire hits take it off again
+        armorOn = this.armorType != ArmorType.NONE;
         if (!user.level().isClientSide()) {
-            if (this.armorType == ArmorType.NORMAL) {
-                user.addEffect(new MobEffectInstance(
-                        UltimateLifeformAddon.ULTIMATE_ARMOR,
-                        ARMOR_EFFECT_TICKS, 0, false, false, true));
-            }
-            else if (this.armorType == ArmorType.FIRE) {
-                user.addEffect(new MobEffectInstance(
-                        UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR,
-                        ARMOR_EFFECT_TICKS, 0, false, false, true));
-            }
+            applyBodyModifiers(user);
         }
         syncOnUpdate(user);
+    }
+
+    /** Whether an armor is grown and has not been lost to fire. Both sides. */
+    public boolean isArmorOn() {
+        return armorOn;
+    }
+
+    /** {@link #isArmorOn()} for this kind of it. Both sides. */
+    public boolean isArmorOn(ArmorType type) {
+        return armorOn && armorType == type;
+    }
+
+    private void loseArmor(LivingEntity user) {
+        armorOn = false;
+        applyBodyModifiers(user);
+        syncOnUpdate(user);
+    }
+
+    // What a save up to R777 has as effects, once. The new health modifier goes
+    // on first, or the health would be cut to a human's.
+    private void takeOverFromOldEffects(LivingEntity user) {
+        armorOnInOldEffects = false;
+        armorOn = armorType == ArmorType.NORMAL
+                        && user.hasEffect(UltimateLifeformAddon.ULTIMATE_ARMOR)
+                || armorType == ArmorType.FIRE
+                        && user.hasEffect(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR);
+        applyBodyModifiers(user);
+        user.removeEffect(UltimateLifeformAddon.ULTIMATE_HEALTH_BOOST);
+        user.removeEffect(UltimateLifeformAddon.ULTIMATE_ARMOR);
+        user.removeEffect(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR);
     }
 
     public boolean isStoneForm() {
@@ -907,34 +906,27 @@ public final class UltimateLifeformData extends PlayerPowerData {
     public void setFlying(
             LivingEntity user, boolean flying) {
         this.flying = flying;
+        takeOffTicks = flying ? TAKE_OFF_TICKS : 0;
         glideSeenSinceLeap = false;
         syncOnUpdate(user);
     }
 
-    public boolean isNightVision() {
-        return nightVision;
+    @Override
+    protected int nativeGiftLevel(LivingEntity user, NativeGift gift) {
+        return switch (gift) {
+            // 1.16 tickUser: not while it burns, and not above Y 400
+            case HEALING -> user.getRemainingFireTicks() < 0
+                    && user.getY() < 400.0D ? 3 : 0;
+            case NIGHT_VISION -> 1;
+            case RESISTANCE -> stoneForm ? 4 : 0;
+            case FIRE_PROOF -> stoneForm ? 1 : 0;
+            default -> 0;
+        };
     }
 
-    public void toggleNightVision(LivingEntity user) {
-        nightVision = !nightVision;
-        // 1.16 toggleNightVision took Night Vision off on every toggle; the
-        // power tick puts it back while the toggle is on
-        user.removeEffect(MobEffects.NIGHT_VISION);
-        syncOnUpdate(user);
-    }
-
-    /*
-     * 1.16 UltimateLifeformData.writeNBT kept no NightVision: a relog or a
-     * server restart found the toggle off (the last 400-tick effect ran out),
-     * while a death or a dimension change moved the data object and kept it.
-     * The port's NBT also carries the data across a respawn, so the toggle is
-     * cleared when the player logs in.
-     */
-    public void clearNightVisionOnLogin(LivingEntity user) {
-        if (nightVision) {
-            nightVision = false;
-            syncOnUpdate(user);
-        }
+    @Override
+    protected void onNewBody(LivingEntity user) {
+        applyBodyModifiers(user);
     }
 
     // 1.16 writeNBT kept no healthDebuff either: after a relog the maximum
@@ -959,8 +951,13 @@ public final class UltimateLifeformData extends PlayerPowerData {
         syncOnUpdate(user);
     }
 
-    public boolean isWaterWalking() {
-        return waterWalking;
+    /** Thrown up by a blast and not yet back below the height at which it freezes. Server. */
+    public boolean isBlownSkyward() {
+        return blownSkyward;
+    }
+
+    public void setBlownSkyward(boolean blown) {
+        blownSkyward = blown;
     }
 
     @Nullable
@@ -970,20 +967,6 @@ public final class UltimateLifeformData extends PlayerPowerData {
 
     public int getHeldTicks() {
         return heldTicks;
-    }
-
-    public int getHamonCooldown() {
-        return hamonCooldown;
-    }
-
-    // 1.16 UltimateLifeformHamonShock.Instance.shockedTarget
-    @Nullable
-    public LivingEntity getShockedTarget() {
-        return shockedTarget;
-    }
-
-    public void setShockedTarget(@Nullable LivingEntity target) {
-        shockedTarget = target;
     }
 
     // 1.16 UltimateLifeformHamonBarrage.hurtCount, kept across holds
@@ -1008,21 +991,6 @@ public final class UltimateLifeformData extends PlayerPowerData {
 
     public void resetImmortalityLevel() {
         immortalityLevel = 0;
-    }
-
-    @Nullable
-    public LivingEntity getHeldTarget(
-            LivingEntity user, double range) {
-        LivingEntity target = heldTarget;
-        if (target == null
-                || target.level() != user.level()
-                || !target.isAlive()
-                || target == user
-                || user.isAlliedTo(target)
-                || target.distanceToSqr(user) > range * range) {
-            return null;
-        }
-        return target;
     }
 
     public boolean markActionHit(LivingEntity target) {
@@ -1489,100 +1457,80 @@ public final class UltimateLifeformData extends PlayerPowerData {
 
     private void clearHeldState() {
         heldAbility = null;
-        heldTarget = null;
-        shockedTarget = null;
         heldTicks = 0;
         bladesVisible = false;
         actionHitEntities.clear();
     }
 
-    private static void applyMovementModifier(
-            LivingEntity user) {
-        AttributeInstance speed =
-                user.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null
-                && !speed.hasModifier(MOVEMENT_MODIFIER_ID)) {
-            speed.addTransientModifier(MOVEMENT_MODIFIER);
-        }
+    // This body's own, which add to those of a vampire's body or a Pillar
+    // Man's beside it. The health is saved: the game cuts it to the most there
+    // is as it loads.
+    private void applyBodyModifiers(LivingEntity user) {
+        putModifier(user, Attributes.MOVEMENT_SPEED, MOVEMENT_MODIFIER, false);
+        putModifier(user, Attributes.ATTACK_DAMAGE, ATTACK_MODIFIER, false);
+        putModifier(user, Attributes.ARMOR, new AttributeModifier(
+                ARMOR_MODIFIER_ID,
+                armorOn ? armorType.armor : 0.0D,
+                AttributeModifier.Operation.ADD_VALUE), false);
+        int healthLevel = MAX_HEALTH_LEVEL
+                - (summonedPhantomsCount * 2
+                        + summonedRabbitsCount
+                        + healthDebuff);
+        putModifier(user, Attributes.MAX_HEALTH, new AttributeModifier(
+                HEALTH_MODIFIER_ID,
+                HEALTH_A_LEVEL * Math.max(healthLevel, 0),
+                AttributeModifier.Operation.ADD_VALUE), true);
     }
 
-    private static void removeMovementModifier(
-            LivingEntity user) {
-        AttributeInstance speed =
-                user.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null) {
-            speed.removeModifier(MOVEMENT_MODIFIER_ID);
-        }
-    }
-
-    private static void applyAttackModifier(
-            LivingEntity user) {
-        AttributeInstance attack =
-                user.getAttribute(Attributes.ATTACK_DAMAGE);
-        if (attack != null
-                && !attack.hasModifier(ATTACK_MODIFIER_ID)) {
-            attack.addTransientModifier(ATTACK_MODIFIER);
-        }
-    }
-
-    private static void removeAttackModifier(
-            LivingEntity user) {
-        AttributeInstance attack =
-                user.getAttribute(Attributes.ATTACK_DAMAGE);
-        if (attack != null) {
-            attack.removeModifier(ATTACK_MODIFIER_ID);
-        }
-    }
-
-    private static void refreshHiddenEffect(
+    private static void putModifier(
             LivingEntity user,
-            net.minecraft.core.Holder<MobEffect> effect,
-            int duration,
-            int amplifier) {
-        MobEffectInstance current = user.getEffect(effect);
-        if (current == null
-                || current.getDuration() < 5
-                || current.getAmplifier() != amplifier) {
-            user.addEffect(new MobEffectInstance(
-                    effect,
-                    duration,
-                    amplifier,
-                    false,
-                    false,
-                    false));
+            Holder<Attribute> attribute,
+            AttributeModifier modifier,
+            boolean saved) {
+        AttributeInstance instance = user.getAttribute(attribute);
+        if (instance == null
+                || modifier.equals(instance.getModifier(modifier.id()))) {
+            return;
+        }
+        instance.removeModifier(modifier.id());
+        if (modifier.amount() == 0.0D) {
+            return;
+        }
+        if (saved) {
+            instance.addPermanentModifier(modifier);
+        }
+        else {
+            instance.addTransientModifier(modifier);
         }
     }
 
+    private static void removeModifier(
+            LivingEntity user,
+            Holder<Attribute> attribute,
+            ResourceLocation id) {
+        AttributeInstance instance = user.getAttribute(attribute);
+        if (instance != null) {
+            instance.removeModifier(id);
+        }
+    }
+
+    // A vampire's cure in its last stage gives the same blindness hidden and
+    // without end (PassiveEffects); vanilla would turn that one into a shown
+    // one.
     private static void applyShownEffect(
             LivingEntity user,
-            net.minecraft.core.Holder<MobEffect> effect,
+            Holder<MobEffect> effect,
             int duration,
             int amplifier) {
-        user.addEffect(new MobEffectInstance(
-                effect, duration, amplifier, false, false, true));
-    }
-
-    private static void removeHiddenEffect(
-            LivingEntity user,
-            net.minecraft.core.Holder<MobEffect> effect) {
         MobEffectInstance current = user.getEffect(effect);
         if (current != null
                 && !current.isVisible()
-                && !current.showIcon()) {
-            user.removeEffect(effect);
+                && !current.showIcon()
+                && current.getAmplifier() >= amplifier) {
+            return;
         }
-    }
-
-    private static void removeOwnedEffects(
-            LivingEntity user) {
-        removeHiddenEffect(
-                user,
-                UltimateLifeformAddon
-                        .ULTIMATE_HEALTH_BOOST);
-        // 1.16 UltimateLifeformPowerType.onClear
-        user.removeEffect(MobEffects.NIGHT_VISION);
-        user.removeEffect(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR);
-        user.removeEffect(UltimateLifeformAddon.ULTIMATE_ARMOR);
+        user.addEffect(new MobEffectInstance(
+                effect, duration, amplifier, false, false, true));
     }
 
     private static <E extends Enum<E>> E parseEnum(

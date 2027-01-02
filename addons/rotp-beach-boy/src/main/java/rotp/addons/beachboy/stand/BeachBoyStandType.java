@@ -1,10 +1,13 @@
 package rotp.addons.beachboy.stand;
 
+import java.util.function.Consumer;
+
 import com.google.gson.JsonElement;
 
 import rotp.addons.beachboy.entity.BeachBoyHookEntity;
 import rotp.addons.beachboy.util.BeachBoyStandUtil;
 import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
@@ -20,6 +23,16 @@ public final class BeachBoyStandType extends EntityStandType {
             EntityType<? extends StandEntity> standEntityType, ResourceLocation id) {
         super(stats, moveset, standEntityType, id);
         standLeapEnabled = false;
+    }
+
+    // Every way to summon it comes by here: the summon key and a move that calls the Stand out.
+    @Override
+    public boolean summon(LivingEntity user, StandPower standPower, Consumer<StandEntity> beforeTheSummon, boolean addToWorld) {
+        if (user instanceof Player player && !user.level().isClientSide() && !BeachBoyStandUtil.hasRoomForRod(player)) {
+            ConditionCheck.sendActionFailedMessage(null, ConditionCheck.createNegative("beach_boy_no_room"), user);
+            return false;
+        }
+        return super.summon(user, standPower, beforeTheSummon, addToWorld);
     }
 
     @Override

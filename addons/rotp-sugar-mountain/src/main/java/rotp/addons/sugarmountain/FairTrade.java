@@ -8,9 +8,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.npc.AbstractVillager;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.UseAnim;
@@ -42,19 +44,42 @@ public final class FairTrade {
     }
 
     private static boolean consumable(ItemStack item) {
-        return !SunsetLedger.stamped(item) && (item.getUseAnimation() == UseAnim.EAT || item.getUseAnimation() == UseAnim.DRINK);
+        return !SunsetLedger.stamped(item) && isFood(item);
     }
 
-    private static boolean partner(ServerPlayer debtor, LivingEntity buyer) {
+    private static boolean isFood(ItemStack item) {
+        return item.getUseAnimation() == UseAnim.EAT || item.getUseAnimation() == UseAnim.DRINK;
+    }
+
+    /** Whether the target could trade with the debtor but has nothing to eat or drink in the main hand. */
+    static boolean holdsNoFood(ServerPlayer debtor, LivingEntity target) {
+        return target instanceof ServerPlayer && partner(debtor, target) && !isFood(target.getMainHandItem());
+    }
+
+    private static boolean partner(Player debtor, LivingEntity buyer) {
         return debtor != buyer && debtor.isAlive() && buyer.isAlive() && debtor.level() == buyer.level()
-                && debtor.distanceToSqr(buyer) <= 36 && (buyer instanceof ServerPlayer || buyer instanceof AbstractVillager
+                && debtor.distanceToSqr(buyer) <= 36 && (buyer instanceof Player || buyer instanceof AbstractVillager
                 || buyer instanceof Mob mob && (mob.isAlliedTo(debtor) || CreatureBonds.relation(mob, debtor).isFriendly()));
+    }
+
+    private static ItemStack drinkOf(LivingEntity buyer) {
+        return buyer instanceof Player ? buyer.getMainHandItem() : new ItemStack(Items.HONEY_BOTTLE);
+    }
+
+    /**
+     * Whether a click of this player offers what they hold to this creature. Asked for a Stand's arms' mode too, on either side:
+     * a client knows only the stamp's owner, and no mob that is merely befriended.
+     */
+    static boolean offersTo(Player debtor, Entity target) {
+        return debtor.isShiftKeyDown() && SunsetLedger.payer(debtor, debtor.getMainHandItem())
+                && target instanceof LivingEntity buyer && partner(debtor, buyer) && consumable(drinkOf(buyer));
     }
 
     @SubscribeEvent
     public static void barter(PlayerInteractEvent.EntityInteract event) {
         if (event.getEntity() instanceof ServerPlayer player && event.getHand() == InteractionHand.MAIN_HAND
-                && player.isShiftKeyDown() && event.getTarget() instanceof LivingEntity buyer && offer(player, buyer)) {
+                && player.isShiftKeyDown() && needsTrade(player) && offersTo(player, event.getTarget())
+                && event.getTarget() instanceof LivingEntity buyer && offer(player, buyer)) {
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
         }
@@ -66,7 +91,7 @@ public final class FairTrade {
         LivingEntity buyer = support ? user : target;
         if (!partner(debtor, buyer)) return false;
         ItemStack payment = debtor.getMainHandItem();
-        ItemStack drink = buyer instanceof ServerPlayer ? buyer.getMainHandItem() : new ItemStack(Items.HONEY_BOTTLE);
+        ItemStack drink = drinkOf(buyer);
         if (!consumable(drink)) return false;
         if (!support && !(buyer instanceof ServerPlayer)) return exchange(debtor, buyer, payment, drink);
         ServerPlayer recipient = support ? debtor : (ServerPlayer) buyer;

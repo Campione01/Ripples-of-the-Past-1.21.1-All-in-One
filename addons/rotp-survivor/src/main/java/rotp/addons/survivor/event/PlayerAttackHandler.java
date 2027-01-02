@@ -31,7 +31,7 @@ public final class PlayerAttackHandler {
         if (!WetHelper.isWet(player) || !AngerHelper.isAngry(player)) {
             return;
         }
-        if (SurvivorAddon.isSurvivorUser(player)) {
+        if (SurvivorAddon.isSurvivorUser(player) || SurvivorAddon.isProof(player)) {
             return;
         }
         double survivorRange = player.level().isRaining() ? RAIN_SURVIVOR_RANGE : BASE_SURVIVOR_RANGE;

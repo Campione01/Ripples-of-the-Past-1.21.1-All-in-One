@@ -17,6 +17,7 @@ import rotp.addons.scarymonsters.entity.ScaryMonstersStandEntity;
 import rotp.addons.scarymonsters.state.ScaryMonstersState;
 import rotp.addons.scarymonsters.state.ScaryPossessionData;
 import rotp.core.api.entity.PlayerVessels;
+import rotp.core.api.power.KeptUpEffects;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -95,6 +96,13 @@ public final class ScaryPossessionLogoutGameTests {
                             && target.hasEffect(MobEffects.INVISIBILITY)
                             && ScaryMonstersAddon.state(target).ownsFacet(POSSESSION),
                     "Conversion did not establish the actual player possession");
+            MobEffectInstance invisibility = target.getEffect(MobEffects.INVISIBILITY);
+            helper.assertTrue(!invisibility.isVisible() && !invisibility.showIcon(),
+                    "The possession's invisibility shows an icon or particles: " + invisibility);
+            helper.assertTrue(!KeptUpEffects.isListed(target, invisibility),
+                    "The inventory lists the possession's invisibility: " + invisibility);
+            helper.assertTrue(KeptUpEffects.isListed(control, control.getEffect(MobEffects.INVISIBILITY)),
+                    "The inventory does not list a potion of somebody free");
             ScaryOwnerDeathGameTests.assertVesselBinding(helper, target, dinosaur, GameType.SURVIVAL);
             helper.assertTrue(ScaryPossessionData.get(level).get(target.getUUID()) == null,
                     "A new possession wrote to the legacy recovery data");

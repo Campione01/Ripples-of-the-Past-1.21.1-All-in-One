@@ -39,10 +39,13 @@ public final class HermitHamon {
 
     public static boolean fireLearnedAbility(
             LivingEntity user, String abilityName) {
-        PlayerPower power = user != null
+        PlayerPower powers = user != null
                 ? PlayerPower.get(user)
                 : null;
-        if (power == null || !power.hasPower()) {
+        PlayerPower power = powers != null
+                ? powers.heldPower(ModPlayerPowers.HAMON.get())
+                : null;
+        if (power == null) {
             return false;
         }
         Ability ability = power.getAbility(abilityName);

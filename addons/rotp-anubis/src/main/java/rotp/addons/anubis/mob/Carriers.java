@@ -12,6 +12,7 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
@@ -40,6 +41,7 @@ import rotp.addons.anubis.host.Hosts;
 import rotp.addons.anubis.ledger.Sighting;
 import rotp.addons.anubis.ledger.SpiritLedger;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandNullificationEvent;
 
 /**
  * Every creature that has the spirit's sword in its hand, however it came there. It has the blade out, always: in its scabbard the
@@ -198,6 +200,18 @@ final class Carriers {
     static void onDeath(LivingDeathEvent event) {
         if (event.getEntity() instanceof Mob mob && !mob.level().isClientSide()) {
             letFall(mob);
+        }
+    }
+
+    /** A Stand nullification that reaches a creature the sword has frees it, as a death would. */
+    @SubscribeEvent
+    static void onNullified(StandNullificationEvent.Others event) {
+        List<? extends LivingEntity> reached = event.isContact() ? event.getContactBodies()
+                : event.getLevel().getEntitiesOfClass(Mob.class, event.getRegion(), LivingEntity::isAlive);
+        for (LivingEntity body : reached) {
+            if (body instanceof Mob mob && carries(mob) && Grips.of(mob) != null) {
+                letFall(mob);
+            }
         }
     }
 

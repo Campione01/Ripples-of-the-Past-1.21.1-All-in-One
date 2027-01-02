@@ -39,6 +39,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -58,6 +61,7 @@ import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.util.objects_mc.ContainerSlotInput;
 
@@ -153,6 +157,47 @@ public final class BnrwkInputPacketGameTests {
                     && power.getAbilityCooldown(Move.ITEM_BOMB.id) == 0, "The cooldown went to the wrong move");
             helper.succeed();
         });
+    }
+
+    /** R778 #992: the clockwork is wound up as the whole Stand comes, not with each blow of the arms' mode. */
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, batch = "bnrwk_arms_mode", timeoutTicks = 40)
+    public static void theArmsOfTheModeComeWithoutTheClockwork(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer user = mockPlayer(helper, "BnrwkArms");
+        user.setGameMode(GameType.SURVIVAL);
+        user.setNoGravity(true);
+        Vec3 at = helper.absoluteVec(new Vec3(1.5, 2.0, 1.5));
+        user.teleportTo(level, at.x, at.y, at.z, 0.0F, 0.0F);
+        StandPower power = PowerClass.STAND.attachGet(user);
+        helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(BnrwkAddon.STAND.get())).applied(),
+                "Could not grant the Stand");
+        power.setStamina(power.getMaxStamina());
+        int[] heard = { 0 };
+        Consumer<PlayLevelSoundEvent.AtPosition> listener = event -> {
+            if (event.getLevel() == level && event.getSound() != null && event.getSound().value() == BnrwkAddon.SUMMON.get()
+                    && event.getPosition().distanceToSqr(at) < 16.0) heard[0]++;
+        };
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, PlayLevelSoundEvent.AtPosition.class, listener);
+        try {
+            Ability punch = power.getAbility(BnrwkAddon.PUNCH);
+            long generation = user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).latestInputGeneration(KEY) + 1;
+            handle(helper, user, ClAbilityInputPacket.keyPress(KEY, generation, user, punch, punch,
+                    AbilityInput.InputEventType.PRESS_CLICK, 0, ActionTarget.EMPTY, ActionTarget.EMPTY, true));
+            handle(helper, user, ClAbilityInputPacket.releaseHold(KEY, generation));
+            StandEntity stand = power.getSummonedStandEntity();
+            helper.assertTrue(stand != null && stand.isArmsOfMode(), "Setup: no arms struck, but " + stand);
+            helper.assertTrue(heard[0] == 0, "The arms of the mode came with the clockwork");
+            BnrwkAddon.STAND.get().onUserSummonCommand(user, power);
+            helper.assertTrue(power.getSummonedStandEntity() == stand && !stand.isArmsOnlyMode(), "Setup: the whole Stand did not come");
+            helper.assertTrue(heard[0] == 1, "The whole Stand came to its arms with the clockwork " + heard[0] + " times");
+            BnrwkAddon.STAND.get().forceUnsummon(user, power);
+            helper.assertTrue(BnrwkAddon.STAND.get().summon(user, power) && heard[0] == 2,
+                    "A plain summon was heard " + (heard[0] - 1) + " times");
+        }
+        finally {
+            NeoForge.EVENT_BUS.unregister(listener);
+        }
+        helper.succeed();
     }
 
     private static void checkUseKeyContexts(GameTestHelper helper, ServerPlayer user) {

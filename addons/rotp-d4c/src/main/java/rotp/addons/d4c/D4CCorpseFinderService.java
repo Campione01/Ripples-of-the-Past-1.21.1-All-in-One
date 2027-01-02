@@ -97,21 +97,6 @@ public final class D4CCorpseFinderService {
 
     private D4CCorpseFinderService() {}
 
-    /** Donor order ({@code al.ab.am}) with the left eye followed by the right eye. */
-    static List<Item> parts() {
-        return List.of(
-                D4CAddon.SAINT_CORPSE_HEART.get(),
-                D4CAddon.SAINT_CORPSE_RIGHT_ARM.get(),
-                D4CAddon.SAINT_CORPSE_LEFT_EYE.get(),
-                D4CAddon.SAINT_CORPSE_RIGHT_EYE.get(),
-                D4CAddon.SAINT_CORPSE_EARS.get(),
-                D4CAddon.SAINT_CORPSE_LEGS.get(),
-                D4CAddon.SAINT_CORPSE_THORAX.get(),
-                D4CAddon.SAINT_CORPSE_HEAD.get(),
-                D4CAddon.SAINT_CORPSE_SPINE.get(),
-                D4CAddon.SAINT_CORPSE_LEFT_ARM.get());
-    }
-
     private static String partNameKey(Item item) {
         String path = BuiltInRegistries.ITEM.getKey(item).getPath();
         return "corpse.part." + path.substring("saint_corpse_".length());
@@ -119,7 +104,7 @@ public final class D4CCorpseFinderService {
 
     @Nullable
     private static Item partFromNameKey(String key) {
-        for (Item item : parts()) {
+        for (Item item : D4CSaintCorpse.parts()) {
             if (partNameKey(item).equals(key)) {
                 return item;
             }
@@ -143,7 +128,7 @@ public final class D4CCorpseFinderService {
             return;
         }
         boolean allObtained = true;
-        for (Item item : parts()) {
+        for (Item item : D4CSaintCorpse.parts()) {
             if (!D4CCorpseRegistry.springOnly(item) && !hasObtainedThroughFinder(player, item)) {
                 allObtained = false;
                 break;
@@ -154,7 +139,7 @@ public final class D4CCorpseFinderService {
                     "message.rotp_d4c.corpse_finder.system_closed"));
             return;
         }
-        if (has(player, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
+        if (D4CSaintCorpse.hasWhole(player)) {
             message(player, Component.translatable(
                     "message.rotp_d4c.corpse_finder.complete_no_need"));
             return;
@@ -195,10 +180,7 @@ public final class D4CCorpseFinderService {
             return;
         }
         if (next == null) {
-            message(player, Component.translatable(
-                    has(player, D4CAddon.COMPLETE_SAINT_CORPSE.get())
-                            ? "message.rotp_d4c.corpse_finder.congratulations_complete"
-                            : "message.rotp_d4c.corpse_finder.congratulations_all"));
+            message(player, Component.translatable("message.rotp_d4c.corpse_finder.congratulations_all"));
             return;
         }
         chooseTarget(player, next);
@@ -206,12 +188,7 @@ public final class D4CCorpseFinderService {
     }
 
     public static boolean hasAnyPart(Player player) {
-        for (Item item : parts()) {
-            if (has(player, item)) {
-                return true;
-            }
-        }
-        return has(player, D4CAddon.COMPLETE_SAINT_CORPSE.get());
+        return !D4CSaintCorpse.kinds(player).isEmpty();
     }
 
     static boolean has(Player player, Item item) {
@@ -236,7 +213,7 @@ public final class D4CCorpseFinderService {
     }
 
     private static boolean allHeldOrObtained(ServerPlayer player) {
-        for (Item item : parts()) {
+        for (Item item : D4CSaintCorpse.parts()) {
             if (!has(player, item) && !hasObtainedThroughFinder(player, item)) {
                 return false;
             }

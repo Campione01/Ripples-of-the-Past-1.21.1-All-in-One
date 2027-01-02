@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 import rotp.addons.d4c.D4CCorpseRegistry.HolderKind;
@@ -32,8 +31,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * One of each part per world (R773 corpse C3), with enforcement turned on for the test: copies become replicas, an
- * untokened part is adopted while its part is free, an admin-removed part is free again, crafting and Love Train keep the
- * registry right, the registry survives a save and load, and two players pass a part.
+ * untokened part is adopted while its part is free, an admin-removed part is free again, Love Train keeps the registry right, the registry survives a save and load, and two players pass a part.
  */
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -150,10 +148,10 @@ public final class D4CCorpseUniquenessGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_admin_give")
-    public static void adminGiveAdoptsReleasedLegsWithoutAPickupVisual(GameTestHelper helper) {
+    public static void adminGiveAdoptsAReleasedLegWithoutAPickupVisual(GameTestHelper helper) {
         enforced(helper, registry -> {
-            var legs = D4CAddon.SAINT_CORPSE_LEGS.get();
-            var stale = drop(helper, new ItemStack(legs));
+            var leg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
+            var stale = drop(helper, new ItemStack(leg));
             stale.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
             var recipient = D4CCorpseTestPlayers.silent(helper, "d4c-give-recipient", new Vec3(1.5D, 2.0D, 1.5D));
             var other = D4CCorpseTestPlayers.silent(helper, "d4c-give-other", new Vec3(3.5D, 2.0D, 1.5D));
@@ -165,11 +163,11 @@ public final class D4CCorpseUniquenessGameTests {
             };
             NeoForge.EVENT_BUS.addListener(witness);
             try {
-                runAdmin(recipient, "corpseadmin release legs");
-                helper.assertTrue(registry.entry(legs).state() == State.UNASSIGNED, "D4C_GIVE_RELEASE_FAILED");
-                runAdmin(recipient, "give @s " + D4CSaintCorpse.id(legs));
+                runAdmin(recipient, "corpseadmin release right_leg");
+                helper.assertTrue(registry.entry(leg).state() == State.UNASSIGNED, "D4C_GIVE_RELEASE_FAILED");
+                runAdmin(recipient, "give @s " + D4CSaintCorpse.id(leg));
 
-                var entry = registry.entry(legs);
+                var entry = registry.entry(leg);
                 helper.assertTrue(entry.state() == State.STACK && entry.holderKind() == HolderKind.PLAYER
                                 && recipient.getUUID().equals(entry.holder()),
                         "D4C_GIVE_REGISTRY_OWNER: " + entry.state() + " " + entry.holderKind() + " " + entry.holder()
@@ -178,14 +176,14 @@ public final class D4CCorpseUniquenessGameTests {
                 helper.assertTrue(joined.isEmpty(), "D4C_GIVE_VISUAL_JOIN: " + joined);
                 D4CCorpseEvents.scan(recipient);
                 var given = recipient.getInventory().getItem(0);
-                helper.assertTrue(given.is(legs) && entry.token().equals(given.get(D4CSaintCorpse.TOKEN.get()))
+                helper.assertTrue(given.is(leg) && entry.token().equals(given.get(D4CSaintCorpse.TOKEN.get()))
                                 && recipient.getInventory().countItem(D4CAddon.SAINT_CORPSE_REPLICA.get()) == 0,
                         "D4C_GIVE_REAL_PART_OR_PHANTOM_REPLICA");
 
-                runAdmin(other, "give @s " + D4CSaintCorpse.id(legs));
+                runAdmin(other, "give @s " + D4CSaintCorpse.id(leg));
                 D4CCorpseEvents.scan(other);
                 helper.assertTrue(other.getInventory().getItem(0).isEmpty()
-                                && recipient.getUUID().equals(registry.entry(legs).holder()) && joined.isEmpty(),
+                                && recipient.getUUID().equals(registry.entry(leg).holder()) && joined.isEmpty(),
                         "D4C_GIVE_DUPLICATE_RULE");
             } finally {
                 NeoForge.EVENT_BUS.unregister(witness);
@@ -198,7 +196,7 @@ public final class D4CCorpseUniquenessGameTests {
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_admin_give_overflow")
     public static void adminGiveToAFullInventoryDropsARealPart(GameTestHelper helper) {
         enforced(helper, registry -> {
-            var legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            var leg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
             var player = D4CCorpseTestPlayers.silent(helper, "d4c-give-full", new Vec3(1.5D, 2.0D, 1.5D));
             for (int slot = 0; slot < player.getInventory().items.size(); slot++) {
                 player.getInventory().setItem(slot, new ItemStack(Items.COBBLESTONE, 64));
@@ -211,19 +209,19 @@ public final class D4CCorpseUniquenessGameTests {
             };
             NeoForge.EVENT_BUS.addListener(witness);
             try {
-                runAdmin(player, "give @s " + D4CSaintCorpse.id(legs));
+                runAdmin(player, "give @s " + D4CSaintCorpse.id(leg));
                 helper.assertValueEqual(joined.size(), 1, "D4C_GIVE_OVERFLOW_COUNT");
                 var item = joined.getFirst();
-                var entry = registry.entry(legs);
-                helper.assertTrue(item.getItem().is(legs) && !item.hasPickUpDelay()
+                var entry = registry.entry(leg);
+                helper.assertTrue(item.getItem().is(leg) && !item.hasPickUpDelay()
                                 && entry.holderKind() == HolderKind.ITEM_ENTITY && item.getUUID().equals(entry.holder())
                                 && entry.token().equals(item.getItem().get(D4CSaintCorpse.TOKEN.get())),
                         "D4C_GIVE_OVERFLOW_REAL_DROP");
                 player.getInventory().setItem(0, ItemStack.EMPTY);
                 item.playerTouch(player);
                 D4CCorpseEvents.scan(player);
-                helper.assertTrue(player.getInventory().getItem(0).is(legs)
-                                && player.getUUID().equals(registry.entry(legs).holder()),
+                helper.assertTrue(player.getInventory().getItem(0).is(leg)
+                                && player.getUUID().equals(registry.entry(leg).holder()),
                         "D4C_GIVE_OVERFLOW_PICKUP");
             } finally {
                 NeoForge.EVENT_BUS.unregister(witness);
@@ -238,42 +236,33 @@ public final class D4CCorpseUniquenessGameTests {
                 player.createCommandSourceStack().withPermission(2).withSuppressedOutput(), command);
     }
 
-    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_unique_craft")
-    public static void craftingTheCompleteCorpseKeepsTheRegistryRight(GameTestHelper helper) {
-        enforced(helper, registry -> {
-            ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-unique-craft", new Vec3(1.5D, 2.0D, 1.5D));
-            D4CCorpseEyeCraftGameTests.completeAtWorkbench(helper, registry, player);
-        });
-        helper.succeed();
-    }
-
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_unique_love_train")
-    public static void loveTrainGivesTheCorpseBackInItsForm(GameTestHelper helper) {
+    public static void loveTrainGivesThePartsBackTheWayTheyWereHeld(GameTestHelper helper) {
         enforced(helper, registry -> {
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-unique-lt", new Vec3(1.5D, 2.0D, 1.5D));
-            player.getInventory().setItem(0, issueComplete(helper, registry, player));
-            D4CCorpseEvents.scan(player);
-            UUID before = player.getInventory().getItem(0).get(D4CSaintCorpse.TOKEN.get());
-            helper.assertTrue(before != null, "Setup: the complete corpse was not issued");
+            var tokens = D4CCorpseTestPlayers.issueWhole(helper, registry, player, 0);
             helper.assertTrue(D4CPhase2BService.execute(Mode.LOVE_TRAIN, player.serverLevel(), player)
-                            && registry.completeEntry().state() == State.LOVE_TRAIN,
-                    "Love Train did not take the corpse: " + registry.completeEntry().state());
+                            && D4CCorpseTestPlayers.carriedParts(player) == 0
+                            && tokens.keySet().stream().allMatch(part -> registry.entry(part).state() == State.LOVE_TRAIN),
+                    "Love Train did not take every carried part");
             helper.assertTrue(D4CPhase2BService.execute(Mode.LOVE_TRAIN_DEACTIVATE, player.serverLevel(), player),
                     "Setup: Love Train did not end");
-            ItemStack back = player.getInventory().getItem(0);
-            UUID after = back.get(D4CSaintCorpse.TOKEN.get());
-            helper.assertTrue(back.is(D4CAddon.COMPLETE_SAINT_CORPSE.get()) && after != null
-                            && after.equals(registry.completeEntry().token())
-                            && registry.completeEntry().state() == State.STACK,
-                    "the returned corpse is not the registry's: " + back + " / " + registry.completeEntry().state());
+            helper.assertTrue(D4CCorpseTestPlayers.carriedParts(player) == tokens.size(), "Not every part came back into the bag");
+            for (ItemStack back : player.getInventory().items) {
+                if (back.isEmpty()) continue;
+                helper.assertTrue(registry.activeStack(back) && registry.entry(back.getItem()).state() == State.STACK
+                                && tokens.get(back.getItem()).equals(back.get(D4CSaintCorpse.TOKEN.get())),
+                        "A returned part is not the registry's: " + back + " / " + registry.entry(back.getItem()).state());
+            }
             // the absorbed form
-            D4CCorpseEvents.absorb(player, back);
-            helper.assertTrue(D4CSaintCorpse.absorbedAll(player), "Setup: the complete corpse was not absorbed");
+            for (ItemStack back : List.copyOf(player.getInventory().items)) {
+                if (!back.isEmpty()) D4CCorpseEvents.absorb(player, back);
+            }
+            helper.assertTrue(D4CSaintCorpse.absorbedAll(player), "Setup: the parts were not absorbed");
             helper.assertTrue(D4CPhase2BService.execute(Mode.LOVE_TRAIN, player.serverLevel(), player)
                             && D4CSaintCorpse.absorbed(player).isEmpty()
-                            && D4CSaintCorpse.parts().size() == 10
                             && D4CSaintCorpse.parts().stream().allMatch(part -> registry.entry(part).state() == State.LOVE_TRAIN),
-                    "D4C_EYES_LOVE_TRAIN_TAKES_TEN");
+                    "D4C_LOVE_TRAIN_TAKES_THE_WHOLE_BODY");
             player.removeEffect(D4CAddon.LOVE_TRAIN);
             D4CCorpseService.tickPlayer(player);
             helper.assertTrue(D4CSaintCorpse.absorbedAll(player)
@@ -325,17 +314,17 @@ public final class D4CCorpseUniquenessGameTests {
         enforced(helper, registry -> {
             ServerPlayer first = D4CCorpseTestPlayers.silent(helper, "d4c-pass-a", new Vec3(1.5D, 2.0D, 1.5D));
             ServerPlayer second = D4CCorpseTestPlayers.silent(helper, "d4c-pass-b", new Vec3(3.5D, 2.0D, 1.5D));
-            first.getInventory().setItem(0, new ItemStack(D4CAddon.SAINT_CORPSE_LEGS.get()));
+            first.getInventory().setItem(0, new ItemStack(D4CAddon.SAINT_CORPSE_RIGHT_LEG.get()));
             D4CCorpseEvents.scan(first);
-            ItemStack legs = first.getInventory().getItem(0);
+            ItemStack leg = first.getInventory().getItem(0);
             first.getInventory().setItem(0, ItemStack.EMPTY);
             D4CCorpseEvents.scan(first);
-            second.getInventory().setItem(0, legs);
+            second.getInventory().setItem(0, leg);
             D4CCorpseEvents.scan(second);
-            helper.assertTrue(second.getInventory().getItem(0).is(D4CAddon.SAINT_CORPSE_LEGS.get())
-                            && second.getUUID().equals(registry.entry(D4CAddon.SAINT_CORPSE_LEGS.get()).holder()),
+            helper.assertTrue(second.getInventory().getItem(0).is(D4CAddon.SAINT_CORPSE_RIGHT_LEG.get())
+                            && second.getUUID().equals(registry.entry(D4CAddon.SAINT_CORPSE_RIGHT_LEG.get()).holder()),
                     "a passed part did not stay real with its new holder");
-            first.getInventory().setItem(0, legs.copy());
+            first.getInventory().setItem(0, leg.copy());
             D4CCorpseEvents.scan(first);
             helper.assertTrue(first.getInventory().getItem(0).is(D4CAddon.SAINT_CORPSE_REPLICA.get()),
                     "a copy that reached the first player stayed real");
@@ -387,10 +376,9 @@ public final class D4CCorpseUniquenessGameTests {
                             "the loot issued an untokened or second " + stack);
                 }
             }
-            helper.assertTrue(count == 10 && issued.contains(D4CAddon.SAINT_CORPSE_LEFT_EYE.get())
-                            && issued.contains(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get())
+            helper.assertTrue(count == D4CSaintCorpse.parts().size() && issued.containsAll(D4CSaintCorpse.parts())
                             && registry.unassigned(helper.getLevel().getGameTime()).isEmpty(),
-                    "D4C_EYES_LOOT_ISSUES_TEN_SIDES " + count);
+                    "D4C_LOOT_ISSUES_EVERY_PART " + count + ": " + issued);
         });
         helper.succeed();
     }
@@ -403,12 +391,6 @@ public final class D4CCorpseUniquenessGameTests {
 
     static boolean isD4cLoot(ItemStack stack) {
         return !stack.isEmpty() && D4CSaintCorpse.id(stack.getItem()).getNamespace().equals(D4CAddon.MOD_ID);
-    }
-
-    static ItemStack issueComplete(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player) {
-        ItemStack complete = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        helper.assertTrue(registry.allocateForIssue(complete, false, player), "D4C_EYES_COMPLETE_ISSUE_FIXTURE");
-        return complete;
     }
 
     static ItemEntity drop(GameTestHelper helper, ItemStack stack) {

@@ -1,16 +1,13 @@
 package rotp.addons.d4c;
 
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
+import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
 import net.minecraft.core.BlockPos;
@@ -115,7 +112,7 @@ public final class D4CNpcCustody {
     }
 
     static boolean hasCarriedItem(LivingEntity npc, Item item) {
-        if (npc instanceof Player || !D4CSaintCorpse.isCorpse(item)) return false;
+        if (npc instanceof Player || !D4CSaintCorpse.isPart(item)) return false;
         for (Slot slot : slots(npc, true)) {
             if (slot.stack.is(item) && (!(npc.level() instanceof ServerLevel level)
                     || D4CCompanions.real(npc, D4CCorpseRegistry.get(level.getServer()), slot.stack))) return true;
@@ -123,24 +120,44 @@ public final class D4CNpcCustody {
         return false;
     }
 
-    static @Nullable String takeForLoveTrain(LivingEntity npc, Predicate<ItemStack> take) {
+    /** Empties this slot of the creature's, as named by {@link #visitSlots}. */
+    static void clearSlot(LivingEntity npc, String key) {
         for (Slot slot : slots(npc, true)) {
-            if (slot.stack.is(D4CAddon.COMPLETE_SAINT_CORPSE.get()) && take.test(slot.stack)) {
-                slot.put.accept(ItemStack.EMPTY);
-                return slot.key;
-            }
+            if (slot.key.equals(key)) slot.put.accept(ItemStack.EMPTY);
         }
-        return null;
     }
 
-    static boolean returnToPack(LivingEntity npc, String key, ItemStack stack) {
-        for (Slot slot : slots(npc, true)) {
-            if (slot.key.equals(key) && slot.stack.isEmpty()) {
-                slot.put.accept(stack);
-                return true;
+    /**
+     * A part that comes back to this creature goes into the slot it was in, else into a free one, else into its body, a
+     * boss's too.
+     *
+     * @param key   the slot, as named by {@link #visitSlots}; any other word for none
+     * @param entry the original it is, booked to this creature already; null for a part without any (uniqueness off)
+     * @return false when it has no place here
+     */
+    static boolean putBack(LivingEntity npc, String key, ItemStack stack, @Nullable Entry entry) {
+        var registry = D4CCorpseRegistry.get(npc.getServer());
+        List<Slot> slots = slots(npc, true);
+        var bag = D4CMaidBaubles.storage(npc).stream().findFirst().orElse(null);
+        Slot free = slots.stream().filter(slot -> slot.key.equals(key) && slot.stack.isEmpty()).findFirst()
+                // A maid's bag refuses what it may not hold, and says so for each slot.
+                .orElseGet(() -> slots.stream().filter(slot -> slot.stack.isEmpty() && (bag == null ? carriesIn(slot, slots)
+                        : slot.key.startsWith("storage/0/") && bag.isItemValid(slot.index, stack))).findFirst().orElse(null));
+        if (free != null) {
+            free.put.accept(stack);
+            if (npc instanceof Mob mob) {
+                for (EquipmentSlot worn : EquipmentSlot.values()) {
+                    if (worn.getName().equals(free.key)) mob.setGuaranteedDrop(worn);
+                }
             }
+            return true;
         }
-        return false;
+        Tag payload = bodyPayload(registry, npc, entry, stack);
+        if (payload == null) return false;
+        takeIn(registry, npc, entry, stack.getItem(), payload);
+        D4CCorpseEyes.onAbsorbed(npc, List.of(stack.getItem()));
+        keep(npc);
+        return true;
     }
 
     static void reconcileSpring(LivingEntity npc, D4CCorpseRegistry registry) {
@@ -150,12 +167,8 @@ public final class D4CNpcCustody {
                 removeBody(npc, item);
             }
         }
-        // A pack animal's chest is a storage of its own. Its scan alone can place a recalled wrapper's children there.
-        boolean storage = D4CCorpseStorage.isStorageCarrier(npc);
         for (Slot slot : slots(npc)) {
-            if (storage && slot.key.startsWith("pack/")) continue;
-            if (registry.recalled(slot.stack) && registry.settleReceipt(slot.stack, HolderKind.NPC, npc.getUUID(), null,
-                    (ServerLevel) npc.level(), npc.blockPosition(), null, 0)) slot.put.accept(ItemStack.EMPTY);
+            if (registry.recalled(slot.stack)) slot.put.accept(ItemStack.EMPTY);
         }
     }
 
@@ -179,9 +192,7 @@ public final class D4CNpcCustody {
             var registry = D4CCorpseRegistry.get(level.getServer());
             UUID token = stack.get(D4CSaintCorpse.TOKEN.get());
             if (registry.recalled(stack)) {
-                if (registry.settleReceipt(stack, HolderKind.NPC, npc.getUUID(), null, level, npc.blockPosition(), null, 0)) {
-                    slot.put.accept(ItemStack.EMPTY);
-                }
+                slot.put.accept(ItemStack.EMPTY);
             } else if (registry.placeIsSilent(stack, level.getServer())) {
                 booked = false;
             } else if (token != null && carries(npc, token, stack) || !D4CCompanions.real(npc, registry, stack)) {
@@ -189,11 +200,6 @@ public final class D4CNpcCustody {
             }
         }
         return booked;
-    }
-
-    static boolean carriesReceipt(LivingEntity holder, UUID token, ItemStack except) {
-        return slots(holder, true).stream().anyMatch(slot -> slot.stack != except
-                && token.equals(slot.stack.get(D4CSaintCorpse.TOKEN.get())));
     }
 
     private static @Nullable Slot freeSlot(List<Slot> slots) {
@@ -225,68 +231,8 @@ public final class D4CNpcCustody {
                 }
             }
         }
-        return slots(npc, true).stream().filter(slot -> D4CCorpseRegistry.holds(slot.stack, part))
-                .sorted(Comparator.comparing(slot -> D4CCorpseRegistry.isWrapper(slot.stack.getItem())))
-                .anyMatch(slot -> registry.dropPartOf(npc, slot.stack, part, at, () -> slot.put.accept(ItemStack.EMPTY)));
-    }
-
-    /**
-     * A place with this creature for every part that comes loose when a wrapper it carries is opened: a free slot, the
-     * wrapper's own among them, else its body, a boss's too. Changes nothing by itself.
-     *
-     * @param wrapper the stack in the creature's slot
-     * @param kinds   the parts that stay with it
-     * @param entries their originals; one that is missing is a part without any (uniqueness off)
-     * @return puts each part into its place, once the wrapper has left its slot; null when one of them has none
-     */
-    static @Nullable Runnable placesFor(LivingEntity npc, ItemStack wrapper, List<Item> kinds, Map<Item, Entry> entries,
-            D4CCorpseRegistry registry) {
-        List<Slot> free = freeSlots(npc, wrapper, kinds);
-        Map<Item, Tag> payloads = new LinkedHashMap<>();
-        for (Item kind : kinds) {
-            Tag payload = bodyPayload(registry, npc, entries.get(kind), new ItemStack(kind));
-            if (payload != null) payloads.put(kind, payload);
-        }
-        List<Runnable> places = new ArrayList<>();
-        // Those the body cannot take in choose first.
-        for (Item kind : kinds.stream().sorted(Comparator.comparing(payloads::containsKey)).toList()) {
-            Entry entry = entries.get(kind);
-            if (!free.isEmpty()) places.add(intoSlot(registry, npc, entry, kind, free.removeFirst()));
-            else if (payloads.containsKey(kind)) places.add(intoBody(registry, npc, entry, kind, payloads.get(kind)));
-            else return null;
-        }
-        return () -> places.forEach(Runnable::run);
-    }
-
-    // A maid's bag refuses what it may not hold, and says so for each slot.
-    private static List<Slot> freeSlots(LivingEntity npc, ItemStack wrapper, List<Item> kinds) {
-        List<Slot> slots = slots(npc, true);
-        var bag = D4CMaidBaubles.storage(npc).stream().findFirst().orElse(null);
-        List<Slot> free = new ArrayList<>();
-        for (Slot slot : slots) {
-            if (slot.stack == wrapper || slot.stack.isEmpty() && (bag == null ? carriesIn(slot, slots)
-                    : slot.key.startsWith("storage/0/") && kinds.stream()
-                            .allMatch(kind -> bag.isItemValid(slot.index, new ItemStack(kind))))) free.add(slot);
-        }
-        return free;
-    }
-
-    private static Runnable intoSlot(D4CCorpseRegistry registry, LivingEntity npc, @Nullable Entry entry, Item kind,
-            Slot slot) {
-        return () -> {
-            ItemStack stack = new ItemStack(kind);
-            if (entry != null) registry.moveOriginal(entry, npc, stack);
-            slot.put.accept(stack);
-        };
-    }
-
-    private static Runnable intoBody(D4CCorpseRegistry registry, LivingEntity npc, @Nullable Entry entry, Item kind,
-            Tag payload) {
-        return () -> {
-            takeIn(registry, npc, entry, kind, payload);
-            D4CCorpseEyes.onAbsorbed(npc, List.of(kind));
-            keep(npc);
-        };
+        return slots(npc, true).stream().filter(slot -> slot.stack.is(part))
+                .anyMatch(slot -> registry.dropCarried(npc, slot.stack, at, () -> slot.put.accept(ItemStack.EMPTY)));
     }
 
     static boolean carries(LivingEntity holder, UUID token, ItemStack except) {
@@ -316,10 +262,7 @@ public final class D4CNpcCustody {
 
     private static Set<Item> distinct(List<Part> parts) {
         Set<Item> kinds = new LinkedHashSet<>();
-        for (Part part : parts) {
-            if (D4CCorpseRegistry.isWrapper(part.item)) kinds.addAll(D4CCorpseRegistry.wrappedKinds(part.item));
-            else kinds.add(part.item);
-        }
+        parts.forEach(part -> kinds.add(part.item));
         return kinds;
     }
 
@@ -347,8 +290,7 @@ public final class D4CNpcCustody {
     }
 
     static boolean hasPassive(LivingEntity npc, Item item) {
-        var kinds = passiveParts(npc);
-        return D4CSaintCorpse.isComplete(item) ? kinds.size() == D4CSaintCorpse.parts().size() : kinds.contains(item);
+        return passiveParts(npc).contains(item);
     }
 
     static boolean suppressed(LivingEntity npc) {
@@ -496,21 +438,7 @@ public final class D4CNpcCustody {
         if (slot == null || registry.recalled(stack)) return false;
         boolean plain = !D4CCorpseRegistry.enforced(level.getServer()) && !stack.has(D4CSaintCorpse.TOKEN.get())
                 && !stack.has(D4CSaintCorpse.VERSION.get());
-        if (D4CCorpseRegistry.isWrapper(stack.getItem())) {
-            var parts = D4CCorpseRegistry.wrappedKinds(stack.getItem());
-            if (parts.stream().anyMatch(part -> D4CSaintCorpse.hasAbsorbed(npc, part))
-                    || !plain && !registry.absorbNpcWrapper(npc, stack)) return false;
-            slot.put.accept(ItemStack.EMPTY);
-            if (plain) storePlainChildren(npc, parts);
-            var body = new LinkedHashSet<>(D4CSaintCorpse.absorbed(npc));
-            parts.forEach(part -> body.add(D4CSaintCorpse.id(part)));
-            D4CSaintCorpse.setAbsorbed(npc, body);
-            D4CCorpseEyes.onAbsorbed(npc, parts);
-            keep(npc);
-            return true;
-        }
         var entry = plain ? null : registry.npcStack(npc, stack);
-        // As for a wrapper: a right eye taken in alone also cures the body's infection.
         Item part = stack.getItem();
         if (!(plain || entry != null) || !intoBody(registry, npc, entry, slot)) return false;
         D4CCorpseEyes.onAbsorbed(npc, List.of(part));
@@ -559,14 +487,6 @@ public final class D4CNpcCustody {
     // Spring recalls invalidate only originals. An ordinary item's custom name carries no custody.
     static void storeComponents(LivingEntity npc, Item item, Tag payload, boolean original) {
         npc.getPersistentData().put(components(item) + (original ? "" : "/plain"), payload);
-    }
-
-    // The wrapper's children of a plain absorption need the same marker as a single plain part.
-    static void storePlainChildren(LivingEntity npc, List<Item> parts) {
-        for (Item part : parts) {
-            Tag payload = bodyComponents(npc, new ItemStack(part));
-            if (payload != null) storeComponents(npc, part, payload, false);
-        }
     }
 
     /** Absorbed while uniqueness was off: no registry entry was ever made for this body part. */
@@ -700,8 +620,9 @@ public final class D4CNpcCustody {
         if (from instanceof Player || into instanceof Player || into instanceof StandEntity
                 || !(from.level() instanceof ServerLevel level)) return;
         D4CWholeCorpse.carrySavedAt(from, into);
-        if (!D4CSaintCorpse.absorbed(from).isEmpty()
-                || StandSlots.powers(from).stream().anyMatch(power -> power.getPowerType() == D4CAddon.D4C.get())) {
+        // The core may have handed the Stand over already.
+        if (!D4CSaintCorpse.absorbed(from).isEmpty() || Stream.of(from, into).flatMap(body -> StandSlots.powers(body).stream())
+                .anyMatch(power -> power.getPowerType() == D4CAddon.D4C.get())) {
             D4CInfiniteSpin.follow(from, into);
         }
         if (D4CSaintCorpse.absorbed(from).isEmpty()) return;
@@ -757,8 +678,7 @@ public final class D4CNpcCustody {
         settle(npc, null, registry);
         for (Slot slot : slots(npc)) {
             if (registry.recalled(slot.stack)) {
-                if (registry.settleReceipt(slot.stack, HolderKind.NPC, npc.getUUID(), null, level, npc.blockPosition(),
-                        null, 0)) slot.put.accept(ItemStack.EMPTY);
+                slot.put.accept(ItemStack.EMPTY);
             } else {
                 // Not settled: one that waits for its old place, and those in a box or a bundle, which nobody has booked.
                 D4CCorpseEvents.layDown(level, npc.position(), slot.stack, slot.put);

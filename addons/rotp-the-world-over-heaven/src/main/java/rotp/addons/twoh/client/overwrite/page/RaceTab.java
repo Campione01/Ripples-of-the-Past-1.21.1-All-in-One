@@ -4,6 +4,7 @@ import static rotp.addons.twoh.client.overwrite.page.PageDraw.ERROR;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_FAINT;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_SOFT;
+import static rotp.addons.twoh.client.overwrite.page.PageDraw.LINE;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.LINE_SOFT;
 
 import java.util.ArrayList;
@@ -38,18 +39,20 @@ import rotp.addons.twoh.client.overwrite.race.RaceText;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
 import rotp.core.config.client.screen.PaperKit;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 
 /**
  * The Truth Page's race group (ADDENDUM-57), on the right page under the group icons when the target is a marked
- * creature or the reader himself: the race and its training now, then a section at a time: the training of the race now,
- * a change of race, its weaknesses, its Stands (experience, resolve gauge, each move's training), the reader's own
- * writes he can restore, and on himself the trainings kept aside. A choice is quoted by the server as soon as it settles
- * (a slider when it is let go); "inscribe" writes it for the price shown, on himself after he has said his line. Every
- * number shown is the server's: the details (race-details-3) and its quotes.
+ * creature or the reader himself: the powers it holds, then a section at a time: their trainings, one of them open; a
+ * change of race, with every power it holds to be taken by itself; its weaknesses, its Stands (experience, resolve gauge,
+ * each move's training), the reader's own writes he can restore, and on himself the trainings kept aside. A choice is
+ * quoted by the server as soon as it settles (a slider when it is let go); "inscribe" writes it for the price shown, on
+ * himself after he has said his line. Every number shown is the server's: the details (race-details-4) and its quotes.
  */
 final class RaceTab {
     /** What the page gives the group: its session and target, the reader's souls, a sound, the language. */
@@ -72,8 +75,14 @@ final class RaceTab {
     private static final int ROW_H = 20;
     private static final int CHIP_H = 16;
     private static final int SLIDER_H = 16;
-    /** The two rows for what comes of a change of race, and the gap below them. */
-    private static final int OUTCOME_H = 2 * 10 + 2;
+    private static final int FOLD_H = 14;
+    private static final int LINE_H = 10;
+    private static final int LESSON_NAME_H = LINE_H + 1;
+    /** Under what it is after a change: the row for the trainings that are kept, and the gap below. */
+    private static final int KEPT_H = LINE_H + 2;
+    private static final String BETWEEN_NAMES = " · ";
+    /** From the end of a row to its cross, which is 8 wide. */
+    private static final int CROSS_ROOM = 12;
     private static final long CONFIRM_MILLIS = 4000;
 
     private final Host host;
@@ -94,6 +103,9 @@ final class RaceTab {
     private Object viewed;
     private Section section = Section.TRAINING;
     private final Map<Field, Double> training = new EnumMap<>(Field.class);
+    /** The power whose training he has opened; null before he opens one. */
+    @Nullable
+    private ResourceLocation opened;
     private int selected = -1;
     private int slotIndex;
     private boolean fullVampire;
@@ -123,6 +135,10 @@ final class RaceTab {
     private java.util.function.DoubleConsumer sliderSink;
     private boolean sliderDrag;
 
+    // what is drawn now lies in a list between these: nothing outside of it is touched
+    private int clipTop = Integer.MIN_VALUE;
+    private int clipBottom = Integer.MAX_VALUE;
+
     private final PageHover hover;
 
     RaceTab(PageHover hover, Host host) {
@@ -132,12 +148,11 @@ final class RaceTab {
 
     // ---------------------------------------------------------------------------------------------- frame
     private boolean hover(int x, int y, int w, int h) {
-        return mouseX >= x && mouseY >= y && mouseX < x + w && mouseY < y + h;
+        return mouseX >= x && mouseY >= y && mouseX < x + w && mouseY < y + h && mouseY >= clipTop && mouseY < clipBottom;
     }
 
     private void click(int x, int y, int w, int h, Runnable action) {
-        boxes.add(new int[] {x, y, w, h, Integer.MIN_VALUE, Integer.MAX_VALUE});
-        clicks.add(action);
+        click(x, y, w, h, clipTop, clipBottom, action);
     }
 
     private void click(int x, int y, int w, int h, int top, int bottom, Runnable action) {
@@ -159,6 +174,7 @@ final class RaceTab {
 
     private void clearChoices() {
         training.clear();
+        opened = null;
         selected = -1;
         slotIndex = 0;
         fullVampire = false;
@@ -197,12 +213,16 @@ final class RaceTab {
             return tip;
         }
         int y = top;
-        PageDraw.bold(g, Component.translatable("gui.rotp_twoh.race.now", RaceText.race(d.current(), host.has())), x, y,
-                w, INK);
-        y += 11;
-        if (!d.training().isEmpty()) {
-            PageDraw.fitText(g, RaceText.summary(d.training()), x, y, w, INK_SOFT);
-            y += 10;
+        for (Component line : named("gui.rotp_twoh.race.now", names(d.held().isEmpty() ? List.of(d.current()) : d.held()),
+                w, true)) {
+            PageDraw.bold(g, line, x, y, w, INK);
+            y += LINE_H;
+        }
+        y += 1;
+        // of several, each says its training in its own section
+        if (d.held().size() <= 1 && !d.training(d.current()).isEmpty()) {
+            PageDraw.fitText(g, RaceText.summary(d.training(d.current())), x, y, w, INK_SOFT);
+            y += LINE_H;
         }
         y += 3;
         List<Section> sections = RaceChoices.sections(d, host.self());
@@ -219,7 +239,7 @@ final class RaceTab {
         int dy = detailH > 0 ? PageLayout.detailTop(y, bottom, detailH, ROW_H) : bottom + PageLayout.DETAIL_GAP;
         int listBottom = Math.max(y, dy - PageLayout.DETAIL_GAP);
         switch (section) {
-            case TRAINING -> trainingControls(g, d, x, y, w);
+            case TRAINING -> trainings(g, d, x, y, w, listBottom);
             case RACE -> list(g, raceRows(d), x, y, w, listBottom);
             case WEAKNESS -> list(g, weaknessRows(d), x, y, w, listBottom);
             case STAND -> {
@@ -234,6 +254,29 @@ final class RaceTab {
             detail(g, d, edit, q, x, dy + 2, w, bottom);
         }
         return tip;
+    }
+
+    private List<Component> names(List<ResourceLocation> powers) {
+        return powers.stream().map(power -> RaceText.race(power, host.has())).toList();
+    }
+
+    /** A sentence that ends in names, broken only between two of them: as many on a line as {@code w} has room for. */
+    private static List<Component> named(String key, List<Component> names, int w, boolean bold) {
+        List<Component> lines = new ArrayList<>();
+        MutableComponent line = null;
+        for (Component name : names) {
+            MutableComponent longer = line == null ? name.copy() : line.copy().append(BETWEEN_NAMES).append(name);
+            Component shown = lines.isEmpty() ? Component.translatable(key, longer) : longer;
+            if (line != null && PageDraw.width(bold ? shown.copy().withStyle(ChatFormatting.BOLD) : shown) > w) {
+                lines.add(lines.isEmpty() ? Component.translatable(key, line) : line);
+                longer = name.copy();
+            }
+            line = longer;
+        }
+        if (line != null) {
+            lines.add(lines.isEmpty() ? Component.translatable(key, line) : line);
+        }
+        return lines;
     }
 
     private int sectionChips(GuiGraphics g, List<Section> sections, int x, int y, int w) {
@@ -264,9 +307,17 @@ final class RaceTab {
         return at[sections.size()][1];
     }
 
-    /** A row of the section's list: its words, a second line, faded with a reason, what choosing it does. */
+    /**
+     * A row of the section's list: its words, a second line, faded with a reason, what choosing it does. One that takes
+     * something away has the page's cross at its end; {@code apart} draws a dotted line over the row.
+     */
     private record Row(Component name, @Nullable Component line, @Nullable Component locked, Runnable pick,
-            boolean chosen, @Nullable ResourceLocation stand) {}
+            boolean chosen, @Nullable ResourceLocation stand, boolean cross, boolean apart) {
+        Row(Component name, @Nullable Component line, @Nullable Component locked, Runnable pick, boolean chosen,
+                @Nullable ResourceLocation stand) {
+            this(name, line, locked, pick, chosen, stand, false, false);
+        }
+    }
 
     private void list(GuiGraphics g, List<Row> rows, int x, int top, int w, int bottom) {
         int rowW = w - PaperScroll.BAR_W - 3;
@@ -288,8 +339,14 @@ final class RaceTab {
                     tx = x + 16;
                 }
                 boolean two = r.line() != null || r.locked() != null;
-                PageDraw.name(g, r.name(), tx, two ? at + 1 : at + 6, rowW - (tx - x), r.chosen() && r.locked() == null,
-                        r.locked() != null ? INK_FAINT : INK);
+                if (r.apart()) {
+                    PageDraw.dotted(g, x - 1, x + rowW, at - 1, LINE);
+                }
+                if (r.cross()) {
+                    PageDraw.cross(g, x + rowW - CROSS_ROOM, at + 6, over);
+                }
+                PageDraw.name(g, r.name(), tx, two ? at + 1 : at + 6, rowW - (tx - x) - (r.cross() ? CROSS_ROOM + 2 : 0),
+                        r.chosen() && r.locked() == null, r.locked() != null ? INK_FAINT : INK);
                 if (r.locked() != null) {
                     PaperKit.glyph(g, PaperKit.Glyph.LOCK, tx, at + 10, INK_SOFT);
                     PageDraw.fitText(g, r.locked(), tx + 11, at + 10, rowW - (tx - x) - 11, INK_SOFT);
@@ -307,7 +364,12 @@ final class RaceTab {
             at += ROW_H;
         }
         g.disableScissor();
-        PageDraw.shadows(g, listScroll, x - 2, rowW + 1, top, bottom);
+        listEdges(g, x, top, w, bottom);
+    }
+
+    /** The shadows where the list goes on, and its bar. */
+    private void listEdges(GuiGraphics g, int x, int top, int w, int bottom) {
+        PageDraw.shadows(g, listScroll, x - 2, w - PaperScroll.BAR_W - 2, top, bottom);
         int barX = x + w - PaperScroll.BAR_W;
         boolean onBar = listScroll.scrolls() && mouseX >= barX - 1 && mouseX < barX + PaperScroll.BAR_W + 1
                 && mouseY >= top && mouseY < bottom;
@@ -316,71 +378,155 @@ final class RaceTab {
     }
 
     // ---------------------------------------------------------------------------------------------- sections
-    /** The training of the race now: Hamon's three values, a Spin lesson, a vampire's power, a Pillar Man's stage. */
-    private void trainingControls(GuiGraphics g, Details d, int x, int y, int w) {
-        Operation op = d.trainingOperation();
-        if (op == null) {
+    /** The power whose training is open: the one he opened, else its main one, else the first that has any. */
+    @Nullable
+    private ResourceLocation open(Details d) {
+        List<ResourceLocation> trained = d.trained();
+        if (opened != null && trained.contains(opened)) {
+            return opened;
+        }
+        return trained.contains(d.current()) ? d.current() : trained.isEmpty() ? null : trained.get(0);
+    }
+
+    /**
+     * One section for every power with a training: the open one is what gets written, the others say in one line what they
+     * have. A power held alone has its controls without a heading.
+     */
+    private void trainings(GuiGraphics g, Details d, int x, int top, int w, int bottom) {
+        ResourceLocation open = open(d);
+        if (open == null) {
             return;
         }
-        int headW = 0;
-        for (Field f : op.fields) {
-            headW = Math.max(headW, PageDraw.width(Component.translatable(f.key())) + 6);
+        boolean headed = d.held().size() > 1;
+        int heads = headed ? d.trained().size() * FOLD_H + 1 : 0;
+        int inner = heads + trainingHeight(d.training(open), w) > bottom - top ? w - PaperScroll.BAR_W - 3 : w;
+        int openH = trainingHeight(d.training(open), inner);
+        listScroll.layout(top, bottom - top, heads + openH);
+        if (headed) {
+            listScroll.keepInView(section + ":" + open, d.trained().indexOf(open) * FOLD_H, FOLD_H + openH);
         }
+        g.enableScissor(x, top, x + w, bottom);
+        clipTop = top;
+        clipBottom = bottom;
+        int y = top - listScroll.offset();
+        for (ResourceLocation power : d.trained()) {
+            boolean on = power.equals(open);
+            Component name = RaceText.race(power, host.has());
+            if (headed && on) {
+                PageDraw.fold(g, x, y + 2, inner, name, -1, true);
+                y += FOLD_H;
+            }
+            else if (headed) {
+                PageDraw.closedFold(g, x, y + 2, inner, name, RaceText.summary(d.training(power)));
+                click(x, y, inner, FOLD_H, () -> choose(() -> {
+                    opened = power;
+                    training.clear();
+                }));
+                y += FOLD_H;
+            }
+            if (on) {
+                y += trainingControls(g, d.training(power), x, y, inner) + 1;
+            }
+        }
+        clipTop = Integer.MIN_VALUE;
+        clipBottom = Integer.MAX_VALUE;
+        g.disableScissor();
+        listEdges(g, x, top, w, bottom);
+    }
+
+    /**
+     * The controls of one training: Hamon's three values, a Spin lesson, a vampire's power, a Pillar Man's stage. Returns
+     * their height, as {@link #trainingHeight} says it.
+     */
+    private int trainingControls(GuiGraphics g, Map<Field, Double> values, int x, int y, int w) {
+        Operation op = RaceModel.trainingOperation(values);
+        if (op == null) {
+            return 0;
+        }
+        int top = y;
         switch (op) {
             case HAMON, SPIN -> {
+                int headW = 0;
+                for (Field f : op.fields) {
+                    headW = Math.max(headW, headWidth(f));
+                }
                 for (Field f : List.of(Field.STRENGTH, Field.CONTROL, Field.BREATHING, Field.LESSON)) {
                     if (!op.fields.contains(f)) {
                         continue;
                     }
-                    double now = d.training().getOrDefault(f, (double) f.min);
+                    double now = values.getOrDefault(f, (double) f.min);
                     double v = training.getOrDefault(f, now);
+                    boolean lesson = f == Field.LESSON;
                     PageDraw.text(g, Component.translatable(f.key()), x, y + 4, INK_SOFT);
-                    slider(g, x + headW, y, w - headW, RaceChoices.range(f, now), v, RaceText.value(f, v),
+                    slider(g, x + headW, y, w - headW, RaceChoices.range(f, now), v,
+                            lesson ? Component.literal(Long.toString(Math.round(v))) : RaceText.value(f, v),
                             value -> training.put(f, value));
                     y += SLIDER_H + 3;
+                    if (lesson) {
+                        // in the slider the handle would stand in the middle of the lesson's name
+                        PageDraw.fitText(g, RaceText.value(f, v), x + headW, y - 1, w - headW, INK_SOFT);
+                        y += LESSON_NAME_H;
+                    }
                 }
             }
-            case VAMPIRE -> {
-                double now = d.training().getOrDefault(Field.FULL_POWER, 0.0);
-                double v = training.getOrDefault(Field.FULL_POWER, now);
-                chipRow(g, Component.translatable(Field.FULL_POWER.key()), List.of(
-                        new Chip(RaceText.value(Field.FULL_POWER, 0), v < 1, null,
-                                () -> training.put(Field.FULL_POWER, 0.0)),
-                        new Chip(RaceText.value(Field.FULL_POWER, 1), v >= 1, null,
-                                () -> training.put(Field.FULL_POWER, 1.0))), x, y, w);
-            }
+            case VAMPIRE -> y += chipRow(g, Component.translatable(Field.FULL_POWER.key()), powerChips(
+                    training.getOrDefault(Field.FULL_POWER, values.getOrDefault(Field.FULL_POWER, 0.0)) >= 1,
+                    full -> training.put(Field.FULL_POWER, full ? 1.0 : 0.0)), x, y, w) + 2;
             default -> {
-                double stageNow = d.training().getOrDefault(Field.STAGE, 1.0);
-                double stage = training.getOrDefault(Field.STAGE, stageNow);
-                double modeNow = d.training().getOrDefault(Field.MODE, 0.0);
-                int modeChosen = (int) Math.round(training.getOrDefault(Field.MODE, modeNow));
+                double stage = training.getOrDefault(Field.STAGE, values.getOrDefault(Field.STAGE, 1.0));
+                int modeChosen = (int) Math.round(training.getOrDefault(Field.MODE, values.getOrDefault(Field.MODE, 0.0)));
                 y += chipRow(g, Component.translatable(Field.STAGE.key()), stageChips((int) stage,
                         s -> training.put(Field.STAGE, (double) s)), x, y, w) + 2;
-                chipRow(g, Component.translatable(Field.MODE.key()), modeChips(modeChosen, stage >= 3,
-                        m -> training.put(Field.MODE, (double) m)), x, y, w);
+                y += chipRow(g, Component.translatable(Field.MODE.key()), modeChips(modeChosen, stage >= 3,
+                        m -> training.put(Field.MODE, (double) m)), x, y, w) + 2;
             }
         }
+        return y - top;
     }
 
+    private int trainingHeight(Map<Field, Double> values, int w) {
+        Operation op = RaceModel.trainingOperation(values);
+        if (op == null) {
+            return 0;
+        }
+        return switch (op) {
+            case HAMON -> 3 * (SLIDER_H + 3);
+            case SPIN -> SLIDER_H + 3 + LESSON_NAME_H;
+            case VAMPIRE -> chipsHeight(powerChips(false, full -> {}), 0, w, headWidth(Field.FULL_POWER)) + 2;
+            default -> {
+                boolean modes = training.getOrDefault(Field.STAGE, values.getOrDefault(Field.STAGE, 1.0)) >= 3;
+                yield chipsHeight(stageChips(1, s -> {}), 0, w, headWidth(Field.STAGE)) + 2
+                        + chipsHeight(modeChips(0, modes, m -> {}), 0, w, headWidth(Field.MODE)) + 2;
+            }
+        };
+    }
+
+    private static int headWidth(Field f) {
+        return PageDraw.width(Component.translatable(f.key())) + 6;
+    }
+
+    /** What it holds first, each to be taken by itself, then what it could become. */
     private List<Row> raceRows(Details d) {
         List<Row> rows = new ArrayList<>();
-        List<ResourceLocation> races = others(d);
+        List<RaceChoices.Choice> races = RaceChoices.races(d);
         for (int i = 0; i < races.size(); i++) {
-            ResourceLocation r = races.get(i);
+            RaceChoices.Choice c = races.get(i);
             int index = i;
-            rows.add(new Row(RaceText.race(r, host.has()), null, null, () -> {
+            rows.add(new Row(RaceText.race(c.power(), host.has()), null, null, () -> {
                 selected = index;
                 fullVampire = false;
                 pillarStage = 1;
                 mode = 0;
                 realm = new RealmAnswer();
-            }, selected == i, null));
+            }, selected == i, null, c.taken(), i > 0 && !c.taken() && races.get(i - 1).taken()));
         }
         return rows;
     }
 
-    private static List<ResourceLocation> others(Details d) {
-        return d.destinations().stream().filter(r -> !r.equals(d.current())).toList();
+    @Nullable
+    private RaceChoices.Choice chosenRace(Details d) {
+        List<RaceChoices.Choice> races = RaceChoices.races(d);
+        return selected >= 0 && selected < races.size() ? races.get(selected) : null;
     }
 
     private List<Row> weaknessRows(Details d) {
@@ -511,6 +657,11 @@ final class RaceTab {
     // ---------------------------------------------------------------------------------------------- chips, sliders
     private record Chip(Component label, boolean on, @Nullable Component reason, Runnable pick) {}
 
+    private static List<Chip> powerChips(boolean full, java.util.function.Consumer<Boolean> set) {
+        return List.of(new Chip(RaceText.value(Field.FULL_POWER, 0), !full, null, () -> set.accept(false)),
+                new Chip(RaceText.value(Field.FULL_POWER, 1), full, null, () -> set.accept(true)));
+    }
+
     private List<Chip> stageChips(int stage, java.util.function.IntConsumer set) {
         List<Chip> out = new ArrayList<>();
         for (int s = 1; s <= 4; s++) {
@@ -601,11 +752,14 @@ final class RaceTab {
     @Nullable
     Edit edit(Details d) {
         return switch (section) {
-            case TRAINING -> RaceModel.trainingOrder(d, training);
+            case TRAINING -> {
+                ResourceLocation open = open(d);
+                yield open == null ? null : RaceModel.trainingOrder(d, open, training);
+            }
             case RACE -> {
-                List<ResourceLocation> races = others(d);
-                yield selected >= 0 && selected < races.size() ? RaceModel.swap(d, races.get(selected), fullVampire,
-                        pillarStage, mode, realm.lasts()) : null;
+                RaceChoices.Choice c = chosenRace(d);
+                yield c == null ? null : c.taken() ? RaceModel.taking(c.power(), realm.lasts())
+                        : RaceModel.swap(d, c.power(), fullVampire, pillarStage, mode, realm.lasts());
             }
             case WEAKNESS -> {
                 if (selected < 0 || selected >= d.weaknesses().size()) {
@@ -703,26 +857,22 @@ final class RaceTab {
     private int controlsHeight(Details d, int w) {
         return switch (section) {
             case RACE -> {
-                List<ResourceLocation> races = others(d);
-                if (selected < 0 || selected >= races.size()) {
+                RaceChoices.Choice c = chosenRace(d);
+                if (c == null) {
                     yield 0;
                 }
-                ResourceLocation r = races.get(selected);
+                ResourceLocation r = c.taken() ? null : c.power();
                 int h = 0;
                 if (RaceModel.VAMPIRE.equals(r)) {
-                    h += chipsHeight(List.of(new Chip(RaceText.value(Field.FULL_POWER, 0), false, null, () -> {}),
-                            new Chip(RaceText.value(Field.FULL_POWER, 1), false, null, () -> {})), 0, w,
-                            PageDraw.width(Component.translatable(Field.FULL_POWER.key())) + 6) + 2;
+                    h += chipsHeight(powerChips(false, full -> {}), 0, w, headWidth(Field.FULL_POWER)) + 2;
                 }
                 if (RaceModel.PILLAR.equals(r)) {
-                    h += chipsHeight(stageChips(1, s -> {}), 0, w, PageDraw.width(Component.translatable(
-                            Field.STAGE.key())) + 6) + 2;
+                    h += chipsHeight(stageChips(1, s -> {}), 0, w, headWidth(Field.STAGE)) + 2;
                 }
                 if (RaceModel.PILLAR.equals(r) || RaceModel.ULTIMATE.equals(r)) {
-                    h += chipsHeight(modeChips(0, true, m -> {}), 0, w, PageDraw.width(Component.translatable(
-                            Field.MODE.key())) + 6) + 2;
+                    h += chipsHeight(modeChips(0, true, m -> {}), 0, w, headWidth(Field.MODE)) + 2;
                 }
-                yield h + switchesHeight() + OUTCOME_H;
+                yield h + switchesHeight() + after(d, c, w).size() * LINE_H + KEPT_H;
             }
             case WEAKNESS -> selected >= 0 && selected < d.weaknesses().size()
                     ? chipsHeight(gradeChips(d.weaknesses().get(selected)), 0, w, 0) + 3 + switchesHeight() : 0;
@@ -807,8 +957,9 @@ final class RaceTab {
                     null);
         }
         int by = bottom - 18;
+        boolean takes = edit instanceof RaceModel.Swap swap && swap.alone();
         Component label = Component.translatable(section == Section.RESTORE ? "gui.rotp_twoh.race.restore"
-                : "gui.rotp_twoh.page.inscribe");
+                : takes ? "gui.rotp_twoh.item_edit.remove" : "gui.rotp_twoh.page.inscribe");
         int bw = Math.max(44, PageDraw.buttonWidth(label, false));
         // what he makes of himself he speaks first, one at a time
         Component busy = host.self() && section != Section.RESTORE ? OwState.busy() : null;
@@ -832,16 +983,14 @@ final class RaceTab {
         int top = y;
         switch (section) {
             case RACE -> {
-                List<ResourceLocation> races = others(d);
-                if (selected < 0 || selected >= races.size()) {
+                RaceChoices.Choice c = chosenRace(d);
+                if (c == null) {
                     return 0;
                 }
-                ResourceLocation r = races.get(selected);
+                ResourceLocation r = c.taken() ? null : c.power();
                 if (RaceModel.VAMPIRE.equals(r)) {
-                    y += chipRow(g, Component.translatable(Field.FULL_POWER.key()), List.of(
-                            new Chip(RaceText.value(Field.FULL_POWER, 0), !fullVampire, null, () -> fullVampire = false),
-                            new Chip(RaceText.value(Field.FULL_POWER, 1), fullVampire, null, () -> fullVampire = true)),
-                            x, y, w) + 2;
+                    y += chipRow(g, Component.translatable(Field.FULL_POWER.key()),
+                            powerChips(fullVampire, full -> fullVampire = full), x, y, w) + 2;
                 }
                 if (RaceModel.PILLAR.equals(r)) {
                     y += chipRow(g, Component.translatable(Field.STAGE.key()), stageChips(pillarStage,
@@ -853,12 +1002,19 @@ final class RaceTab {
                             w) + 2;
                 }
                 y += switches(g, x, y);
-                PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.race.after", after(r)), x, y, w, INK);
-                if (!d.archived(r) && !RaceModel.HUMAN.equals(d.current())) {
-                    PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.race.keeps",
-                            RaceText.race(d.current(), host.has())), x, y + 10, w, INK_SOFT);
+                for (Component line : after(d, c, w)) {
+                    PageDraw.fitText(g, line, x, y, w, INK);
+                    y += LINE_H;
                 }
-                y += OUTCOME_H;
+                List<ResourceLocation> going = RaceChoices.going(d, c);
+                if (!going.isEmpty() && (r == null || !d.archived(r))) {
+                    MutableComponent kept = Component.empty();
+                    for (Component name : names(going)) {
+                        kept.append(kept.getSiblings().isEmpty() ? "" : BETWEEN_NAMES).append(name);
+                    }
+                    PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.race.keeps", kept), x, y, w, INK_SOFT);
+                }
+                y += KEPT_H;
             }
             case WEAKNESS -> {
                 if (selected >= 0 && selected < d.weaknesses().size()) {
@@ -883,8 +1039,16 @@ final class RaceTab {
         return y - top;
     }
 
-    /** What the race would be after the change, with how it starts. */
-    private Component after(ResourceLocation r) {
+    /** All it would hold after the choice, a human once nothing is left. */
+    private List<Component> after(Details d, RaceChoices.Choice c, int w) {
+        List<ResourceLocation> left = RaceChoices.after(d, c);
+        List<Component> names = left.isEmpty() ? names(List.of(RaceModel.HUMAN))
+                : left.stream().map(r -> r.equals(c.power()) ? started(r) : RaceText.race(r, host.has())).toList();
+        return named("gui.rotp_twoh.race.after", names, w, false);
+    }
+
+    /** What it could become, with how that starts. */
+    private Component started(ResourceLocation r) {
         Component name = RaceText.race(r, host.has());
         if (RaceModel.VAMPIRE.equals(r)) {
             return RaceText.value(Field.FULL_POWER, fullVampire ? 1 : 0);

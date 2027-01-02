@@ -1,6 +1,8 @@
 package rotp.addons.kingcrimson.state;
 
+import rotp.core.api.damage.LateDefences;
 import rotp.core.api.fate.FateLedger;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -22,8 +24,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -131,7 +131,8 @@ public final class KingCrimsonReflexErase {
         }
         float absorbed = player.getAbsorptionAmount();
         float maxHealth = player.getMaxHealth();
-        boolean kills = hit >= player.getHealth() + absorbed;
+        // A fated death kills whatever his defences would leave of it.
+        boolean kills = (fate ? hit : LateDefences.past(player, source, hit)) >= player.getHealth() + absorbed;
         boolean nearlyDead = player.getHealth() <= maxHealth * KingCrimsonConfig.lastChanceEraseHealthShare();
         boolean reflexReady = (StandAbilityFatigue.applies(power) || !power.isAbilityOnCooldown(REFLEX))
                 && StandAbilityStamina.canPay(power, KingCrimsonConfig.reflexEraseStamina());
@@ -219,8 +220,8 @@ public final class KingCrimsonReflexErase {
     /**
      * What vanilla's own defences leave of a hit, in the order LivingEntity.hurt and actuallyHurt take them: the
      * shield, a helmet under a falling block, the invulnerability frames, armour, Resistance, protection enchantments.
-     * Absorption is not taken off: the caller reads it. What other mods cut later, in the damage event, is not known
-     * here, so the passive may answer a hit that would have ended a little under its threshold.
+     * Absorption is not taken off: the caller reads it. What is cut later, in the damage event, is not counted here;
+     * whoever asks whether the hit kills takes it off with the core's LateDefences, which does not know other mods' cuts.
      */
     static float afterDefences(LivingEntity body, DamageSource source, float amount) {
         if (body.isInvulnerableTo(source) || body.isDamageSourceBlocked(source)) {
@@ -241,9 +242,9 @@ public final class KingCrimsonReflexErase {
                     (float) body.getAttributeValue(Attributes.ARMOR_TOUGHNESS));
         }
         if (!source.is(DamageTypeTags.BYPASSES_EFFECTS)) {
-            MobEffectInstance resistance = body.getEffect(MobEffects.DAMAGE_RESISTANCE);
-            if (resistance != null && !source.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
-                amount = Math.max(amount * (25 - (resistance.getAmplifier() + 1) * 5) / 25.0F, 0.0F);
+            int resistance = NativeGifts.resistanceLevel(body);
+            if (resistance > 0 && !source.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
+                amount = Math.max(amount * (25 - resistance * 5) / 25.0F, 0.0F);
             }
             if (amount > 0.0F && !source.is(DamageTypeTags.BYPASSES_ENCHANTMENTS)
                     && body.level() instanceof ServerLevel level) {

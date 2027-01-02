@@ -17,6 +17,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.killerqueenlion.KillerQueenPhase1Spec;
 import rotp.addons.killerqueenlion.entity.BubbleBombEntity;
@@ -205,9 +206,10 @@ public final class LaunchBombProjectileAbility
                                         user, stand, level())
                                 : new BubbleBombEntity(
                                         user, stand, level());
-                projectile.setShootingPosOf(user);
+                LivingEntity looker = ActionTargetRange.standLooker(stand, user);
+                projectile.setShootingPosOf(looker);
                 projectile.shootFromRotation(
-                        user,
+                        looker,
                         kind == Kind.BUBBLE ? 0.3F : 0.25F,
                         kind == Kind.BUBBLE ? 0.3F : 1.0F);
                 level().addFreshEntity(projectile);

@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.kiss.service.KissService;
 import rotp.addons.kiss.service.KissTokenService;
@@ -105,7 +106,8 @@ public final class KissBombEntity extends Entity {
                     .add(Vec3.atLowerCornerOf(token.face().getNormal()).scale(0.6D));
         }
         setTarget(targetPosition);
-        setPos(owner.getEyePosition().add(owner.getLookAngle().scale(0.35D)));
+        LivingEntity looker = ActionTargetRange.standLooker(stand, owner);
+        setPos(looker.getEyePosition().add(looker.getLookAngle().scale(0.35D)));
         return true;
     }
 

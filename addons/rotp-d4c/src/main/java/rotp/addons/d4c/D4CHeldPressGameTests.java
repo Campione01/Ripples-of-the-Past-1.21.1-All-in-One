@@ -9,7 +9,6 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.Cow;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -43,7 +42,7 @@ public final class D4CHeldPressGameTests {
         try (D4CGameTestScene scene = new D4CGameTestScene(helper, "d4c-corpse-keys", true)) {
             Cow cow = scene.cow(new Vec3(0.0D, 0.0D, 6.0D));
             lookAt(scene, cow);
-            scene.owner.getInventory().setItem(0, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+            D4CCorpseTestPlayers.giveWhole(scene.owner, 0);
             EntityActionInstance barrage = scene.pressAndHold("d4c_barrage", (short) 231);
             helper.assertTrue(barrage != null, "fixture: " + scene.fixtureFailure);
             D4CCorpseFinderGameTests.request(scene.owner);

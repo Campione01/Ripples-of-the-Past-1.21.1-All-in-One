@@ -1,5 +1,8 @@
 package rotp.addons.hermitpurple.ability;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
@@ -157,6 +160,7 @@ public final class HermitHamonFollowupAbility
                     case HEAL -> heal(hamon, target);
                     case BEAT -> beat(user, hamon, target);
                 }
+                UndeadHamonBurn.move(user, mode.weight, Limb.MAIN_ARM);
             });
             if (mode != Mode.BEAT) {
                 // 1.16 StandEntityTask paid the cost after the perform and
@@ -309,10 +313,17 @@ public final class HermitHamonFollowupAbility
     }
 
     private enum Mode {
-        OVERDRIVE,
-        SCARLET,
-        HEAL,
-        BEAT;
+        OVERDRIVE(Weight.LIGHT),
+        SCARLET(Weight.MIDDLE),
+        HEAL(Weight.LIGHT),
+        BEAT(Weight.ofEnergy(HermitPurpleSpec.HAMON_BEAT_ENERGY));
+
+        /** What it burns of an undead user's own body. */
+        private final Weight weight;
+
+        Mode(Weight weight) {
+            this.weight = weight;
+        }
 
         private static Mode from(AbilityType<?> abilityType) {
             return switch (abilityType.registryKey.getPath()) {

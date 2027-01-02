@@ -1,5 +1,7 @@
 package rotp.addons.madeinheaven.ability;
 
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.powersystem.Power;
@@ -23,9 +25,8 @@ import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import rotp.addons.madeinheaven.state.TimeAccelerationService;
 import rotp.addons.madeinheaven.state.TimeLagRates;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
@@ -44,6 +45,7 @@ public final class LightSpeedDashAbility
     public static final float CONDITION_STAMINA = 50.0F;
     public static final int AFTERIMAGE_LIFESPAN = 5;
     public static final double AFTERIMAGE_DAMAGE_RADIUS = 2.0D;
+    private static final ResourceLocation DASH_GIFTS = MadeInHeavenAddon.id(MadeInHeavenAddon.DASH_NAME);
 
     public LightSpeedDashAbility(
             AbilityType<?> abilityType, AbilityId abilityId) {
@@ -256,26 +258,12 @@ public final class LightSpeedDashAbility
                     TimeLagRates.legacyMultiplier(
                             TimeAccelerationService.phase(
                                     user.level()));
-            // 1.16 LightSpeedDash: field_76429_m = Resistance,
-            // field_206827_D = Dolphin's Grace.
-            user.addEffect(new MobEffectInstance(
-                    MobEffects.DAMAGE_RESISTANCE,
-                    10,
-                    14,
-                    false,
-                    false));
-            user.addEffect(new MobEffectInstance(
-                    MobEffects.MOVEMENT_SPEED,
-                    10,
-                    multiplier * 10,
-                    false,
-                    false));
-            user.addEffect(new MobEffectInstance(
-                    MobEffects.DOLPHINS_GRACE,
-                    10,
-                    14,
-                    false,
-                    false));
+            // 1.16 LightSpeedDash: field_76429_m = Resistance XV, Speed,
+            // field_206827_D = Dolphin's Grace; the user's by nature now, no
+            // potion effects.
+            NativeGifts.lend(user, DASH_GIFTS, NativeGift.RESISTANCE, 15, 10);
+            NativeGifts.lend(user, DASH_GIFTS, NativeGift.SPEED, multiplier * 10 + 1, 10);
+            NativeGifts.lend(user, DASH_GIFTS, NativeGift.SWIMMING, 1, 10);
             // The held check came after the Stand's tick, so a dash that
             // can no longer go on ends in the tick that paid for it.
             if (!canKeepDashing(user)) {
@@ -337,9 +325,7 @@ public final class LightSpeedDashAbility
         private void removeEffects() {
             LivingEntity user = getPowerUser();
             if (user != null && !user.level().isClientSide()) {
-                user.removeEffect(MobEffects.DAMAGE_RESISTANCE);
-                user.removeEffect(MobEffects.MOVEMENT_SPEED);
-                user.removeEffect(MobEffects.DOLPHINS_GRACE);
+                NativeGifts.takeBack(user, DASH_GIFTS);
             }
         }
     }

@@ -1,11 +1,12 @@
 package rotp.addons.blood_bottle.service;
 
+import java.util.List;
+
 import rotp.addons.blood_bottle.BloodBottleConfig;
 import rotp.addons.blood_bottle.BloodBottleEconomy;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
-import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.zombie.ZombieData;
@@ -64,11 +65,9 @@ public final class BloodBottlePowerService {
                 return DrinkResult.rejected(currentGate.status());
             }
 
-            PlayerPowerType<?> type = power.getPowerType();
-            if (type == null
-                    || type == ModPlayerPowers.HAMON.get()) {
-                return transitionToVampirism(
-                        player, power, type);
+            PlayerPowerType<?> type = fedPower(power);
+            if (type == null) {
+                return transitionToVampirism(player, power);
             }
             if (type == ModPlayerPowers.VAMPIRISM.get()) {
                 VampirismData data = PlayerPower.getPowerData(
@@ -97,29 +96,41 @@ public final class BloodBottlePowerService {
                 data.syncOnUpdate(player);
                 return DrinkResult.applied(amount, false);
             }
-            if (type == ModPlayerPowers.PILLAR_MAN.get()) {
-                PillarmanData data = PlayerPower.getPowerData(
-                                player, ModPlayerPowers.PILLAR_MAN)
-                        .orElse(null);
-                if (data == null) {
-                    return DrinkResult.rejected(
-                            Status.POWER_DATA_UNAVAILABLE);
-                }
-                float amount = bottleValue(
-                        data.getMaxEnergy(player));
-                data.addEnergy(player, amount);
-                data.syncOnUpdate(player);
-                return DrinkResult.applied(amount, false);
+            PillarmanData data = PlayerPower.getPowerData(
+                            player, ModPlayerPowers.PILLAR_MAN)
+                    .orElse(null);
+            if (data == null) {
+                return DrinkResult.rejected(
+                        Status.POWER_DATA_UNAVAILABLE);
             }
-            return DrinkResult.rejected(
-                    Status.UNSUPPORTED_PLAYER_POWER);
+            float amount = bottleValue(
+                    data.getMaxEnergy(player));
+            data.addEnergy(player, amount);
+            data.syncOnUpdate(player);
+            return DrinkResult.applied(amount, false);
         }
+    }
+
+    // Which of the held powers the blood goes to: the main one if it lives
+    // on blood, else the first here that is held. Null: drinking gives a
+    // vampire beside what is held.
+    private static PlayerPowerType<?> fedPower(PlayerPower power) {
+        List<PlayerPowerType<?>> livingOnBlood = List.of(
+                ModPlayerPowers.VAMPIRISM.get(),
+                ModPlayerPowers.PILLAR_MAN.get(),
+                ModPlayerPowers.ZOMBIE.get());
+        PlayerPowerType<?> main = power.getPowerType();
+        if (main != null && livingOnBlood.contains(main)) {
+            return main;
+        }
+        return livingOnBlood.stream()
+                .filter(type -> power.holds(type))
+                .findFirst().orElse(null);
     }
 
     private static DrinkResult transitionToVampirism(
             Player player,
-            PlayerPower power,
-            PlayerPowerType<?> previousType) {
+            PlayerPower power) {
         power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
         if (power.getPowerType()
                 != ModPlayerPowers.VAMPIRISM.get()) {
@@ -131,7 +142,7 @@ public final class BloodBottlePowerService {
                         player, ModPlayerPowers.VAMPIRISM)
                 .orElse(null);
         if (data == null) {
-            power.setPowerType(previousType);
+            power.takePower(ModPlayerPowers.VAMPIRISM.get());
             return DrinkResult.rejected(
                     Status.POWER_DATA_UNAVAILABLE);
         }
@@ -154,9 +165,14 @@ public final class BloodBottlePowerService {
 
     private static ResourceSnapshot resource(
             PlayerPower power, Player player) {
-        PlayerPowerType<?> type = power.getPowerType();
+        PlayerPowerType<?> type = fedPower(power);
         if (type == null) {
-            return ResourceSnapshot.ready(0.0F, 0.0F);
+            return PlayerPower.getPowerData(
+                            player, ModPlayerPowers.HAMON)
+                    .map(hamon -> ResourceSnapshot.ready(
+                            hamon.getEnergy(),
+                            hamon.getMaxEnergy()))
+                    .orElse(ResourceSnapshot.ready(0.0F, 0.0F));
         }
         if (type == ModPlayerPowers.VAMPIRISM.get()) {
             VampirismData data = PlayerPower.getPowerData(
@@ -166,17 +182,6 @@ public final class BloodBottlePowerService {
                     ? ResourceSnapshot.ready(
                             data.getBloodLevel(),
                             data.getMaxBlood(player))
-                    : ResourceSnapshot.rejected(
-                            Status.POWER_DATA_UNAVAILABLE);
-        }
-        if (type == ModPlayerPowers.HAMON.get()) {
-            HamonData data = PlayerPower.getPowerData(
-                            player, ModPlayerPowers.HAMON)
-                    .orElse(null);
-            return data != null
-                    ? ResourceSnapshot.ready(
-                            data.getEnergy(),
-                            data.getMaxEnergy())
                     : ResourceSnapshot.rejected(
                             Status.POWER_DATA_UNAVAILABLE);
         }
@@ -191,19 +196,15 @@ public final class BloodBottlePowerService {
                     : ResourceSnapshot.rejected(
                             Status.POWER_DATA_UNAVAILABLE);
         }
-        if (type == ModPlayerPowers.PILLAR_MAN.get()) {
-            PillarmanData data = PlayerPower.getPowerData(
-                            player, ModPlayerPowers.PILLAR_MAN)
-                    .orElse(null);
-            return data != null
-                    ? ResourceSnapshot.ready(
-                            data.getEnergy(),
-                            data.getMaxEnergy(player))
-                    : ResourceSnapshot.rejected(
-                            Status.POWER_DATA_UNAVAILABLE);
-        }
-        return ResourceSnapshot.rejected(
-                Status.UNSUPPORTED_PLAYER_POWER);
+        PillarmanData data = PlayerPower.getPowerData(
+                        player, ModPlayerPowers.PILLAR_MAN)
+                .orElse(null);
+        return data != null
+                ? ResourceSnapshot.ready(
+                        data.getEnergy(),
+                        data.getMaxEnergy(player))
+                : ResourceSnapshot.rejected(
+                        Status.POWER_DATA_UNAVAILABLE);
     }
 
     public enum Status {
@@ -211,7 +212,6 @@ public final class BloodBottlePowerService {
         INVALID_USER,
         POWER_UNAVAILABLE,
         POWER_DATA_UNAVAILABLE,
-        UNSUPPORTED_PLAYER_POWER,
         ABOVE_DRINK_THRESHOLD,
         NOT_SERVER_SIDE,
         TRANSITION_REJECTED

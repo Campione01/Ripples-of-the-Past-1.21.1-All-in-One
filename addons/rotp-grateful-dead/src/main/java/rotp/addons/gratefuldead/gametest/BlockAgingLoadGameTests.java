@@ -572,7 +572,7 @@ public final class BlockAgingLoadGameTests {
 
     // As GameTestHelper.makeMockServerPlayerInLevel, with the NeoForge channel set up: a player on the server's
     // list, which is where a record looks for its owner.
-    private static ServerPlayer owner(GameTestHelper helper) {
+    static ServerPlayer owner(GameTestHelper helper) {
         GameProfile profile = new GameProfile(UUID.randomUUID(), "gd-aging-owner");
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
         ServerPlayer player = new ServerPlayer(helper.getLevel().getServer(), helper.getLevel(), profile,

@@ -37,6 +37,7 @@ import rotp.addons.scarymonsters.ScaryMonstersService;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.addons.scarymonsters.entity.ScaryMonstersStandEntity;
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.impl.stands._entitybase.StandMeleeReach;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -97,7 +98,7 @@ public final class RangedCounter {
     public static void onImpact(ProjectileImpactEvent event) {
         if (!(event.getRayTraceResult() instanceof EntityHitResult hit)) return;
         ServerPlayer player = defender(hit.getEntity(), event.getProjectile());
-        if (player == null) return;
+        if (player == null || StoppedTime.holds(player)) return;
         Projectile projectile = event.getProjectile();
         if (projectile.isRemoved() || projectile.getType().is(EXCLUDED)
                 || !(projectile.getOwner() instanceof LivingEntity shooter) || !canCounter(player, shooter)) return;

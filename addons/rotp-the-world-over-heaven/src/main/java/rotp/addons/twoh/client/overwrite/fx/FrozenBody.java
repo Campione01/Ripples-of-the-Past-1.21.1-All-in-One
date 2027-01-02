@@ -40,42 +40,44 @@ import rotp.addons.twoh.client.overwrite.looks.LookRenderer;
  * fire and shadow passes do not. Drawing the picture later needs neither the entity nor its renderer.
  */
 final class FrozenBody implements MultiBufferSource {
-    private final FrozenMesh<RenderType> mesh;
+    private final FrozenMesh<RenderType> mesh = new FrozenMesh<>();
     private final int light;
     private final Map<RenderType, BufferBuilder> building = new LinkedHashMap<>();
     private final List<ByteBufferBuilder> memory = new ArrayList<>();
     static WeakReference<Entity> capturing = new WeakReference<>(null);
     static boolean spectator;
 
-    private FrozenBody(LivingEntity body, int light) {
-        mesh = new FrozenMesh<>(Math.max(body.getBbHeight(), body.getBbWidth()));
+    private FrozenBody(int light) {
         this.light = light;
     }
 
     /** {@code keepPose}: a killed body as it lies; else the living pose even if it has begun to tip over. */
-    static FrozenBody capture(EntityRenderDispatcher dispatcher, LivingEntity body, float partial, boolean keepPose) {
-        EntityRenderer<? super LivingEntity> renderer = dispatcher.getRenderer(body);
+    static FrozenBody capture(EntityRenderDispatcher dispatcher, Entity body, float partial, boolean keepPose) {
+        EntityRenderer<? super Entity> renderer = dispatcher.getRenderer(body);
         int light = renderer.getPackedLightCoords(body, partial);
-        FrozenBody snapshot = new FrozenBody(body, light);
+        FrozenBody snapshot = new FrozenBody(light);
         PoseStack pose = new PoseStack();
-        int deathTime = body.deathTime;
+        LivingEntity living = body instanceof LivingEntity being ? being : null;
+        int deathTime = living == null ? 0 : living.deathTime;
         var previous = capturing;
         boolean previousSpectator = spectator;
         spectator = body.isSpectator();
         capturing = new WeakReference<>(body);
         try {
-            if (!keepPose) {
-                body.deathTime = 0;
+            if (!keepPose && living != null) {
+                living.deathTime = 0;
             }
             Vec3 offset = renderer.getRenderOffset(body, partial);
             pose.translate(offset.x, offset.y, offset.z);
             float yaw = Mth.rotLerp(partial, body.yRotO, body.getYRot());
-            if (!LookRenderer.drawBare(dispatcher, body, yaw, partial, pose, snapshot, light)) {
+            if (living == null || !LookRenderer.drawBare(dispatcher, living, yaw, partial, pose, snapshot, light)) {
                 renderer.render(body, yaw, partial, pose, snapshot, light);
             }
             snapshot.read();
         } finally {
-            body.deathTime = deathTime;
+            if (living != null) {
+                living.deathTime = deathTime;
+            }
             capturing = previous;
             spectator = previousSpectator;
             snapshot.free();
@@ -87,6 +89,12 @@ final class FrozenBody implements MultiBufferSource {
     @Nullable
     AABB bounds() {
         return mesh.bounds();
+    }
+
+    /** {@link FrozenMesh#middle}. */
+    @Nullable
+    Vec3 middle() {
+        return mesh.middle();
     }
 
     @Override
@@ -155,11 +163,8 @@ final class FrozenBody implements MultiBufferSource {
         memory.clear();
     }
 
-    /**
-     * Draws the picture with its feet at {@code at} (camera-relative): shrunk by {@code scale} toward {@code centre}
-     * (camera-relative), and twisted on the camera plane when the screen pass missed the frame.
-     */
-    void draw(MultiBufferSource buffers, Vec3 at, float scale, Vec3 centre, @Nullable FrozenMesh.Twist twist) {
+    /** Draws the picture with its feet at {@code at}, shrunk by {@code scale} toward {@code centre}; both camera-relative. */
+    void draw(MultiBufferSource buffers, Vec3 at, float scale, Vec3 centre) {
         if (scale <= 0F) return;
         float[] p = new float[3];
         float cx = (float) centre.x;
@@ -168,20 +173,19 @@ final class FrozenBody implements MultiBufferSource {
         for (Map.Entry<RenderType, List<Cell>> layer : mesh.layers.entrySet()) {
             VertexConsumer out = buffers.getBuffer(layer.getKey());
             for (Cell cell : layer.getValue()) {
-                emit(out, at, cell.a(), p, cx, cy, cz, scale, twist);
-                emit(out, at, cell.b(), p, cx, cy, cz, scale, twist);
-                emit(out, at, cell.c(), p, cx, cy, cz, scale, twist);
-                emit(out, at, cell.d(), p, cx, cy, cz, scale, twist);
+                emit(out, at, cell.a(), p, cx, cy, cz, scale);
+                emit(out, at, cell.b(), p, cx, cy, cz, scale);
+                emit(out, at, cell.c(), p, cx, cy, cz, scale);
+                emit(out, at, cell.d(), p, cx, cy, cz, scale);
             }
         }
     }
 
-    private static void emit(VertexConsumer out, Vec3 at, Vertex v, float[] p, float cx, float cy, float cz, float scale,
-            @Nullable FrozenMesh.Twist twist) {
+    private static void emit(VertexConsumer out, Vec3 at, Vertex v, float[] p, float cx, float cy, float cz, float scale) {
         p[0] = (float) at.x + v.x();
         p[1] = (float) at.y + v.y();
         p[2] = (float) at.z + v.z();
-        FrozenMesh.place(p, cx, cy, cz, scale, twist);
+        FrozenMesh.place(p, cx, cy, cz, scale);
         out.addVertex(p[0], p[1], p[2], v.color(), v.u(), v.v(), OverlayTexture.NO_OVERLAY, v.light(),
                 v.nx(), v.ny(), v.nz());
     }

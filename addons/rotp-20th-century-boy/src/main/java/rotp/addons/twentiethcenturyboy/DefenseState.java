@@ -33,6 +33,7 @@ final class DefenseState {
     long protectedAt;
     long impactEnd;
     boolean heavyImpact; // Only the server emits the material particles.
+    long nextLightImpact; // Server only.
     long releaseEnd;
     long anchorDue;
     HeldInput hold;

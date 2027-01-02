@@ -1,6 +1,7 @@
 package rotp.addons.rhcp;
 
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.init.ModStatusEffects;
 
 import rotp.addons.rhcp.state.RhcpState;
@@ -24,8 +25,6 @@ import net.neoforged.fml.common.EventBusSubscriber;
  */
 @EventBusSubscriber(modid = RhcpAddon.MOD_ID)
 public final class RhcpNullification {
-    private static final int SEARCH_RADIUS = 4;
-
     private RhcpNullification() {}
 
     @SubscribeEvent
@@ -50,14 +49,22 @@ public final class RhcpNullification {
 
     // carried through a conductor's block with no collision, the creature may be left inside one
     private static void moveOutOfBlocks(ServerLevel level, LivingEntity target) {
+        Vec3 landing = RhcpService.passengerLanding(target, target.position());
+        if (landing != null) {
+            if (!landing.equals(target.position())) {
+                target.teleportTo(landing.x, landing.y, landing.z);
+            }
+            return;
+        }
+        // In midair keep the old way out and let the core protect the fall.
         AABB box = target.getBoundingBox();
-        if (level.noBlockCollision(target, box)) {
+        if (StandingPlaces.withinBounds(level, box, target.getY()) && level.noBlockCollision(target, box)) {
             return;
         }
         BlockPos origin = target.blockPosition();
         Vec3 best = null;
         double bestDistance = Double.MAX_VALUE;
-        for (int reach = 1; reach <= SEARCH_RADIUS && best == null; reach++) {
+        for (int reach = 1; reach <= RhcpService.PASSENGER_SEARCH_RADIUS_BLOCKS && best == null; reach++) {
             for (int dx = -reach; dx <= reach; dx++) {
                 for (int dy = -reach; dy <= reach; dy++) {
                     for (int dz = -reach; dz <= reach; dz++) {
@@ -66,8 +73,9 @@ public final class RhcpNullification {
                         }
                         Vec3 spot = new Vec3(origin.getX() + dx + 0.5D, origin.getY() + dy, origin.getZ() + dz + 0.5D);
                         double distance = spot.distanceToSqr(target.position());
-                        if (distance < bestDistance && level.noBlockCollision(target,
-                                box.move(spot.x - target.getX(), spot.y - target.getY(), spot.z - target.getZ()))) {
+                        AABB moved = box.move(spot.subtract(target.position()));
+                        if (distance < bestDistance && StandingPlaces.withinBounds(level, moved, target.getY())
+                                && level.noBlockCollision(target, moved)) {
                             best = spot;
                             bestDistance = distance;
                         }

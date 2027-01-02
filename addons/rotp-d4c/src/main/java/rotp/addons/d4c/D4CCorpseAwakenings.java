@@ -13,6 +13,7 @@ import com.mojang.logging.LogUtils;
 import rotp.addons.d4c.network.D4CPayloads;
 import rotp.addons.d4c.network.ReleasedStandPayload;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.init.ModParticles;
 import rotp.core.mechanics.standdisc.StandWrittenOnDisc;
 import rotp.core.powersystem.PowerClass;
@@ -64,13 +65,18 @@ public final class D4CCorpseAwakenings {
     }
 
     static void atHalfHealth(LivingEntity holder, boolean hasLeftArm, boolean absorbedHeart) {
-        if (hasLeftArm && hasSpin(holder)
-                && grant(holder, StandInstance.fromExistingStandId(TUSK), D4CAddon.SAINT_CORPSE_LEFT_ARM.getId())) {
+        if (hasLeftArm && hasSpin(holder) && awaken(holder, TUSK, D4CAddon.SAINT_CORPSE_LEFT_ARM.getId())) {
             return;
         }
         if (absorbedHeart) {
-            grant(holder, StandInstance.fromExistingStandId(D4CAddon.D4C.getId()), D4CAddon.SAINT_CORPSE_HEART.getId());
+            awaken(holder, D4CAddon.D4C.getId(), D4CAddon.SAINT_CORPSE_HEART.getId());
         }
+    }
+
+    /** Tried again with every scan and hit, so a Stand that has a user already is passed over without a word. */
+    private static boolean awaken(LivingEntity holder, ResourceLocation standId, ResourceLocation source) {
+        return !(holder instanceof ServerPlayer player && !StandUniquenessApi.canPlayerGain(player, standId))
+                && grant(holder, StandInstance.fromExistingStandId(standId), source);
     }
 
     @SubscribeEvent

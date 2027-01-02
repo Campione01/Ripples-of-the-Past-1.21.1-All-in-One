@@ -3,26 +3,31 @@ package rotp.addons.whitealbum;
 import java.util.UUID;
 
 import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModStatusEffects;
 
 @EventBusSubscriber(modid = WhiteAlbumAddon.MOD_ID)
 public final class WhiteAlbumEffects {
+    private static final ResourceLocation ICE_SPEED = WhiteAlbumAddon.id("ice_speed");
+
     private WhiteAlbumEffects() {}
 
     public static void freeze(LivingEntity user, LivingEntity target, int duration, int amplifier) {
         target.addEffect(new AppliedEffect(ModStatusEffects.FREEZE, duration, amplifier, user.getUUID()));
     }
 
+    // 1.16 Speed III for a second, now the suit's wearer's by nature
     static void iceSpeed(LivingEntity user) {
-        user.addEffect(new AppliedEffect(MobEffects.MOVEMENT_SPEED, 20, 2, user.getUUID()));
+        NativeGifts.lend(user, ICE_SPEED, NativeGift.SPEED, 3, 20);
     }
 
     static void endFreeze(LivingEntity target, StandNullificationEvent.Others event) {
@@ -33,9 +38,7 @@ public final class WhiteAlbumEffects {
     }
 
     static void endIceSpeed(LivingEntity user) {
-        if (user.getEffect(MobEffects.MOVEMENT_SPEED) instanceof AppliedEffect speed && !speed.shared) {
-            user.removeEffect(MobEffects.MOVEMENT_SPEED);
-        }
+        NativeGifts.takeBack(user, ICE_SPEED);
     }
 
     @SubscribeEvent

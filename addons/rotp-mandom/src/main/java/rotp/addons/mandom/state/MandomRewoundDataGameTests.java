@@ -14,6 +14,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -35,11 +37,17 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.payload.SyncAttachmentsPayload;
 import rotp.addons.mandom.MandomAddon;
+import rotp.core.api.entity.PlayerForms;
+import rotp.core.gametest.GameTestPlayers;
+import rotp.core.impl.stands.goldexperience.GEStuckObjectsState;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModStands;
+import rotp.core.network.s2c.TrGEStuckObjectsPacket;
 import rotp.core.network.s2c.TrSetStandEntityPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
@@ -239,6 +247,60 @@ public final class MandomRewoundDataGameTests {
                 helper.assertTrue(connection.sent.stream().anyMatch(packet -> packet instanceof ClientboundCustomPayloadPacket custom
                                 && custom.payload().equals(new TrSetStandEntityPacket(other.getId(), 0))),
                         "Nobody told his client that Star Platinum is gone: its bar would stay for a Stand that never comes out");
+                close.run();
+                helper.succeed();
+            }));
+        }))));
+    }
+
+    /** Most modules tell a body's state to whoever starts tracking it, and nobody tracks themselves: the knives are one of many. */
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_rewound_own_client", timeoutTicks = 360)
+    public static void aPlayersOwnClientIsToldWhatCameBackOnTheirBody(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        FakePlayer caster = user(helper, "MandomTellsCaster");
+        List<Packet<?>> sent = new ArrayList<>();
+        ServerPlayer other = GameTestPlayers.addServerPlayer(helper, "MandomTold",
+                helper.absoluteVec(new Vec3(3.5D, 2.0D, 1.5D)), sent::add);
+        other.setNoGravity(true);
+        other.setInvulnerable(true);
+        List<Entity> ownBodies = new ArrayList<>();
+        Consumer<PlayerEvent.StartTracking> listener = event -> {
+            if (event.getEntity() == event.getTarget()) {
+                ownBodies.add(event.getTarget());
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.StartTracking.class, listener);
+        Runnable close = () -> {
+            NeoForge.EVENT_BUS.unregister(listener);
+            caster.discard();
+            GameTestPlayers.discardAfterFailedSetup(other);
+        };
+        PlayerForms.Form cow = new PlayerForms.Form(MandomAddon.id("fixture_form"), EntityType.COW, true, false);
+        guard(close, () -> {
+            GEStuckObjectsState.get(other).setStuckKnives(3);
+            helper.assertTrue(PlayerForms.set(other, cow), "setup: the player took no other form");
+        });
+        afterBaseSample(helper, () -> guard(close, () -> helper.runAfterDelay(60, () -> guard(close, () -> {
+            GEStuckObjectsState.get(other).setStuckKnives(0);
+            PlayerForms.clear(other, cow.source());
+            helper.runAfterDelay(60, () -> guard(close, () -> {
+                sent.clear();
+                MandomRewindService.Result result = MandomRewindService.rewind(level, caster, null);
+                helper.assertTrue(result == MandomRewindService.Result.SUCCESS, "The rewind failed: " + result);
+                helper.assertTrue(GEStuckObjectsState.get(other).getStuckKnives() == 3, "setup: the knives did not come back");
+                helper.assertTrue(sent.stream().anyMatch(packet -> packet instanceof ClientboundCustomPayloadPacket custom
+                                && custom.payload().equals(new TrGEStuckObjectsPacket(other.getId(), 3))),
+                        "Nobody told the player's own client of the knives that are in their body again");
+                helper.assertTrue(PlayerForms.form(other).filter(cow::equals).isPresent(), "setup: the form did not come back");
+                helper.assertTrue(sent.stream().anyMatch(packet -> packet instanceof ClientboundCustomPayloadPacket custom
+                                && custom.payload() instanceof SyncAttachmentsPayload told
+                                && told.types().contains(ModDataAttachmentTypes.PLAYER_FORM.get())),
+                        "Nobody told the player's own client that they have the form of then again");
+                helper.assertTrue(ownBodies.equals(List.of(other)), "Asked for their own state: " + ownBodies);
+                helper.assertTrue(sent.stream().noneMatch(packet -> packet instanceof ClientboundSetPassengersPacket
+                                || packet instanceof ClientboundAddEntityPacket body && body.getId() == other.getId()),
+                        "The player's own client was sent their body as somebody else's");
                 close.run();
                 helper.succeed();
             }));

@@ -14,6 +14,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
@@ -26,6 +27,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.StandPrecisionRay;
 
 public final class RealmHomeField {
@@ -47,6 +49,8 @@ public final class RealmHomeField {
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, RealmHomeField::waiveTimeStopUpkeep);
         NeoForge.EVENT_BUS.addListener(RealmHomeField::updateManualSpeed);
         NeoForge.EVENT_BUS.addListener(RealmHomeField::holdStep);
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event ->
+                HOLDS.keySet().removeIf(stand -> stand.getServer() == event.getServer()));
     }
 
     public static boolean active(LivingEntity holder) {
@@ -147,9 +151,10 @@ public final class RealmHomeField {
             return ActionTarget.EMPTY;
         }
         // as far as the core's own aim reaches here: kept to the arena and to the chunks the realm has loaded
-        double reach = RealmReach.aimReach(caster, arena.get().centre().x, arena.get().centre().z, arena.get().radius());
+        LivingEntity looker = ActionTargetRange.standLooker(stand, caster);
+        double reach = RealmReach.aimReach(looker, arena.get().centre().x, arena.get().centre().z, arena.get().radius());
         boolean wallsHideEntities = StandSkillWalls.wallsHideEntities(caster.serverLevel(), ability);
-        var aim = StandPrecisionRay.crosshair(caster, stand, reach, false, wallsHideEntities,
+        var aim = StandPrecisionRay.crosshair(looker, stand, reach, false, wallsHideEntities,
                 entity -> entity instanceof LivingEntity target && TwohRealm.isInsideOwnRealm(caster, target)
                         && ability.canTargetEntityForAiming(stand, target));
         if (!(aim.getMainEntity() instanceof LivingEntity target)) {

@@ -78,6 +78,7 @@ import rotp.core.client.ui.hud_power.BarMotion;
 import rotp.core.client.ui.hud_power.BarReadout;
 import rotp.core.client.ui.hud_power.BarSprites;
 import rotp.core.client.ui.hud_power.Bars;
+import rotp.core.client.ui.hud_power.HeldEnergy;
 import rotp.core.client.ui.hud_power.HudElement;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
@@ -87,6 +88,7 @@ import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.playerpower.PlayerPower;
 
 @EventBusSubscriber(modid = SpinAddon.MOD_ID, value = Dist.CLIENT)
 public final class SpinClient {
@@ -156,6 +158,9 @@ public final class SpinClient {
     public static void registerHud(RegisterGuiLayersEvent event) {
         event.registerBelowAll(SpinAddon.id("hemispatial_neglect"), SpinClient::neglect);
         PowerHud.abilityHUDInstance.addElement(new EnergyHud());
+        PowerHud.abilityHUDInstance.addHeldEnergy(new HeldEnergy(SpinAddon.SPIN, BarSprites.Kind.SPIN, BarSprites.ROUND_SPIN,
+                null, null, SpinPowerType.COLOR, SpinData::energy,
+                player -> SpinData.of(player).map(SpinData::displayMax).orElse(0.0F)));
     }
 
     /** Whether this player has Spin's energy at all: the HUD layout editor shows Spin's bar to them only. */
@@ -212,7 +217,9 @@ public final class SpinClient {
             var mc = Minecraft.getInstance();
             return mc.player != null && mc.level != null && mc.gameMode != null
                     && !mc.options.hideGui && !hud.forContainerMenu.isTrue()
-                    && SpinData.of(mc.player).map(data -> data.displayMax() > 0).orElse(false);
+                    && SpinData.of(mc.player).map(data -> data.displayMax() > 0).orElse(false)
+                    // the powers' big bars share one place: the chosen power's stands there
+                    && PlayerPower.get(mc.player).getPowerType() == SpinAddon.SPIN.get();
         }
 
         @Override

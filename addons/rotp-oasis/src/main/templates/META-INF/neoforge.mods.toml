@@ -9,7 +9,7 @@ displayName="${mod_name}"
 logoFile="oasis.png"
 logoBlur=false
 authors="Gocimenya"
-credits="StandoByte and the Ripples of the Past contributors; port by Campione01"
+credits="Grasshopper (domain, liquefied items, two skins and three sounds); StandoByte and the Ripples of the Past contributors; port by Campione01"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

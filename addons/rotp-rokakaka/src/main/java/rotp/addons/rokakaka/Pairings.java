@@ -33,6 +33,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import rotp.core.api.entity.HostIdChangedEvent;
 
 /** The owner's attachment holds the paid fruit. Only loaded owners are indexed here. */
 final class Pairings {
@@ -67,6 +68,7 @@ final class Pairings {
         bus.addListener(Pairings::postTick);
         bus.addListener(Pairings::join);
         bus.addListener(Pairings::leave);
+        bus.addListener(Pairings::hostIdChanged);
         bus.addListener(Pairings::login);
         bus.addListener(Pairings::respawn);
         bus.addListener(Pairings::logout);
@@ -329,6 +331,10 @@ final class Pairings {
             player.getInventory().add(stack);
             if (!stack.isEmpty()) player.drop(stack, false);
         }
+    }
+
+    private static void hostIdChanged(HostIdChangedEvent event) {
+        RokakakaWorldData.get(event.getHost().server).refundsGoOnTo(event.getFormerId(), event.getHost().getUUID());
     }
 
     private static void login(PlayerEvent.PlayerLoggedInEvent event) {

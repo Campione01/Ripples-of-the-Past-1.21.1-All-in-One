@@ -5,6 +5,7 @@ import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 
@@ -12,6 +13,8 @@ import rotp.addons.gratefuldead.GratefulDeadAddon;
 import rotp.addons.gratefuldead.service.AgingService;
 
 public final class AgingAuraEffect extends StandEffectInstance {
+    private boolean standWasOut;
+
     public AgingAuraEffect(
             EntityCustomEffectType<?> effectType) {
         super(effectType);
@@ -60,6 +63,16 @@ public final class AgingAuraEffect extends StandEffectInstance {
                         != GratefulDeadAddon
                                 .THE_GRATEFUL_DEAD.get()) {
             remove();
+            return;
+        }
+        // Arms that an attack takes out go back by themselves; only a Stand that was wholly out is put away.
+        StandEntity stand = power.getSummonedStandEntity();
+        if (stand != null) {
+            standWasOut |= !stand.isArmsOnlyMode();
+        }
+        else if (standWasOut) {
+            remove();
+            AgingService.requestFade(level.getServer(), getStandUser().getUUID());
             return;
         }
         AgingService.tickAura(getStandUser(), tickCount);

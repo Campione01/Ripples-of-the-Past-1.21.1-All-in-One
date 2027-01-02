@@ -12,16 +12,18 @@ import rotp.addons.oasis.ground.Sunken;
  *
  * @param way the ordinal of {@link Sunken.Way}, or {@link #NOT_AT_ALL}
  * @param down whether the ground still takes him down, for {@link Sunken.Way#WAIST}
+ * @param depth the ordinal of {@link Sunken.Depth}, for {@link Sunken.Way#WAIST}
  */
-public record SunkenPayload(byte way, boolean down) implements CustomPacketPayload {
+public record SunkenPayload(byte way, boolean down, byte depth) implements CustomPacketPayload {
     public static final byte NOT_AT_ALL = -1;
-    public static final SunkenPayload OUT = new SunkenPayload(NOT_AT_ALL, false);
+    public static final SunkenPayload OUT = new SunkenPayload(NOT_AT_ALL, false, (byte) 0);
     public static final Type<SunkenPayload> TYPE = new Type<>(OasisAddon.id("sunken"));
     public static final StreamCodec<ByteBuf, SunkenPayload> CODEC = StreamCodec.composite(
-            ByteBufCodecs.BYTE, SunkenPayload::way, ByteBufCodecs.BOOL, SunkenPayload::down, SunkenPayload::new);
+            ByteBufCodecs.BYTE, SunkenPayload::way, ByteBufCodecs.BOOL, SunkenPayload::down, ByteBufCodecs.BYTE, SunkenPayload::depth,
+            SunkenPayload::new);
 
-    public SunkenPayload(Sunken.Way way, boolean down) {
-        this((byte) way.ordinal(), down);
+    public SunkenPayload(Sunken.Way way, boolean down, Sunken.Depth depth) {
+        this((byte) way.ordinal(), down, (byte) depth.ordinal());
     }
 
     @Override

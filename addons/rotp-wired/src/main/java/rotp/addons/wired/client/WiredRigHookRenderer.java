@@ -15,6 +15,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.wired.WiredHook;
 import rotp.core.client.ClientGlobals;
+import rotp.core.client.util.functions.ClientUtil;
 
 final class WiredRigHookRenderer extends EntityRenderer<WiredHook> {
     // Centre of the top crosspiece in wired_hook.geo.json, measured from the model pivot.
@@ -47,7 +48,7 @@ final class WiredRigHookRenderer extends EntityRenderer<WiredHook> {
         }
         Vec3 base = hook.getPosition(partialTick);
         Vec3 centre = centre(hook, partialTick);
-        Vec3 from = hook.getOriginPoint(partialTick);
+        Vec3 from = origin(hook, partialTick);
         Vec3 axis = axis(hook, partialTick, centre, from);
         stack.pushPose();
         try {
@@ -73,8 +74,12 @@ final class WiredRigHookRenderer extends EntityRenderer<WiredHook> {
 
     static Vec3 eye(WiredHook hook, float partialTick) {
         Vec3 centre = centre(hook, partialTick);
-        Vec3 axis = axis(hook, partialTick, centre, hook.getOriginPoint(partialTick));
+        Vec3 axis = axis(hook, partialTick, centre, origin(hook, partialTick));
         return centre.subtract(axis.scale(EYE_OFFSET));
+    }
+
+    private static Vec3 origin(WiredHook hook, float partialTick) {
+        return hook.getOriginPoint(ClientUtil.partialTickOfOther(hook.user(), partialTick));
     }
 
     private static Vec3 centre(WiredHook hook, float partialTick) {

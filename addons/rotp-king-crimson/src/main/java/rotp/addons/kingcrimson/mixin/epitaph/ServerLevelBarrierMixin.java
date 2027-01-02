@@ -132,7 +132,7 @@ public abstract class ServerLevelBarrierMixin {
         }
         if (EpitaphSandbox.sealed()) {
             EpitaphSandbox.record(new RecordedOp.Sound(EpitaphSandbox.actorKey(), ActorKey.of(player), ActorKey.NONE, x, y, z,
-                    sound, category, volume, pitch, seed));
+                    sound, category, volume, pitch, seed, false));
             SandboxPackets.viewSound(null, x, y, z, sound, category, volume, pitch, seed);
             ci.cancel();
         } else if (EpitaphSandbox.mirroring()) {
@@ -149,7 +149,7 @@ public abstract class ServerLevelBarrierMixin {
         }
         if (EpitaphSandbox.sealed()) {
             EpitaphSandbox.record(new RecordedOp.Sound(EpitaphSandbox.actorKey(), ActorKey.of(player), ActorKey.of(entity),
-                    entity.getX(), entity.getY(), entity.getZ(), sound, category, volume, pitch, seed));
+                    entity.getX(), entity.getY(), entity.getZ(), sound, category, volume, pitch, seed, false));
             SandboxPackets.viewSound(entity, entity.getX(), entity.getY(), entity.getZ(), sound, category, volume, pitch, seed);
             ci.cancel();
         } else if (EpitaphSandbox.mirroring()) {

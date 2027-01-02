@@ -13,7 +13,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import rotp.addons.beachboy.entity.BeachBoyHookEntity;
 import rotp.addons.beachboy.entity.BeachBoyStandEntity;
 import rotp.addons.beachboy.util.BeachBoyStandUtil;
-import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entityglow.EntityGlowChannel;
 import net.minecraft.client.Minecraft;
@@ -35,10 +34,11 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * 1.16 BeachBoyRemoteSenseClient: with sound sense on, every sound within 128 blocks of the user, its view or its hook
- * shows its subtitle where it was made (5 s), and the creatures and items within 48 blocks glow (moving ones blue,
- * still ones dark blue, the user itself pink while it looks through the hook). Under remote control the world goes
- * black (dense black fog) so that only the senses show.
+ * 1.16 BeachBoyRemoteSenseClient: while the user senses by sound ({@link BeachBoyStandUtil#isSensingSound}), the
+ * creatures and items within 48 blocks glow (moving ones blue, still ones dark blue, the user itself pink while it looks
+ * through the hook). Under remote control the world goes black (dense black fog) so that only the senses show, and every
+ * sound within 128 blocks of the user, its view or its hook shows its subtitle where it was made (5 s); 1.16 wrote the
+ * subtitles into the lit world too.
  */
 public final class BeachBoyRemoteSenseClient {
     private static final double SENSE_RANGE = 48.0;
@@ -61,8 +61,7 @@ public final class BeachBoyRemoteSenseClient {
     }
 
     public static boolean isSoundSenseActive() {
-        Player player = Minecraft.getInstance().player;
-        return player != null && BeachBoyStandUtil.isSoundSenseEnabled(StandPower.get(player));
+        return BeachBoyStandUtil.isSensingSound(Minecraft.getInstance().player);
     }
 
     public static void tick() {
@@ -86,6 +85,7 @@ public final class BeachBoyRemoteSenseClient {
         boolean remote = isRemoteVision();
         if (wasRemoteVision && !remote) {
             EntityGlowChannel.PILLARMAN_ENHANCED_SENSES.clear(mc.player);
+            SOUND_LABELS.clear();
         }
         wasRemoteVision = remote;
         Iterator<SoundLabel> it = SOUND_LABELS.iterator();
@@ -98,8 +98,9 @@ public final class BeachBoyRemoteSenseClient {
         tickKineticSense(mc);
     }
 
+    // Only the black view of a steered hook needs the words; in a lit world they cover it.
     public static void onSound(SoundInstance sound) {
-        if (!isSoundSenseActive() || sound == null || sound.isRelative()) {
+        if (!isRemoteVision() || sound == null || sound.isRelative()) {
             return;
         }
         SoundSource category = sound.getSource();
@@ -136,7 +137,7 @@ public final class BeachBoyRemoteSenseClient {
     }
 
     public static void renderOverlays(PoseStack poseStack, MultiBufferSource buffer, Vec3 camPos, float partialTicks) {
-        if (!isSoundSenseActive() || SOUND_LABELS.isEmpty()) {
+        if (!isRemoteVision() || SOUND_LABELS.isEmpty()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();

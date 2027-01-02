@@ -17,6 +17,8 @@ import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -28,6 +30,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.attachment.AttachmentHolder;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
@@ -45,10 +48,36 @@ public final class GerRtzWhoPaysGameTests {
     /** The stranger mines as many stones as the user places. The friend gives the user three more and makes planks. */
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_rtz_who_pays")
     public static void whoGoesBackPaysOnlyForWhatCameOutOfTheirHands(GameTestHelper helper) {
-        new RimSequence(helper, "rtz/who-pays", 7) {
+        play(helper, "rtz/who-pays", false);
+    }
+
+    /**
+     * The same with the spirit's sword in the stranger's bag. With Mandom about, Anubis saves a copy of the bag with everybody
+     * near his sword, and it is not that copy that pays.
+     */
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_rtz_who_pays_sword")
+    public static void whoGoesBackPaysOutOfTheirBagBesideTheSpiritsSword(GameTestHelper helper) {
+        play(helper, "rtz/who-pays-sword", true);
+    }
+
+    private static void play(GameTestHelper helper, String id, boolean besideTheSword) {
+        new RimSequence(helper, id, 7) {
+            private static final String SEND_THE_SPIRIT_BACK = "anubis send_back";
             private List<BlockPos> stones;
             private Client friend;
             private Client stranger;
+
+            /** One world has one spirit, and another scene may have found it. */
+            private void sendTheSpiritBack() {
+                MinecraftServer server = scene.level.getServer();
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), SEND_THE_SPIRIT_BACK);
+            }
+
+            @Override
+            boolean ready() {
+                return !besideTheSword || friend.player().saveWithoutId(new CompoundTag())
+                        .getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).contains("rotp_anubis:saved_along");
+            }
 
             @Override
             void prepare() {
@@ -66,6 +95,11 @@ public final class GerRtzWhoPaysGameTests {
                 bag().setItem(10, new ItemStack(Items.OAK_LOG));
                 friend.player().getInventory().setItem(9, new ItemStack(Items.COBBLESTONE, 3));
                 stranger.player().getInventory().setItem(0, new ItemStack(Items.IRON_PICKAXE));
+                if (besideTheSword) {
+                    sendTheSpiritBack();
+                    scene.onClose(this::sendTheSpiritBack);
+                    stranger.player().getInventory().setItem(20, GerStandProofGameTests.antiqueSword(scene, "the spirit's", true));
+                }
             }
 
             @Override

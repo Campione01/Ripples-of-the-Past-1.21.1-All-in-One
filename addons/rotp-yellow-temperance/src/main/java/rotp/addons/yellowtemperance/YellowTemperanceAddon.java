@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.entity.PlayerDataCarryOver;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -30,6 +31,7 @@ import rotp.addons.yellowtemperance.ability.YellowTemperanceToggleDollAbility;
 import rotp.addons.yellowtemperance.disguise.DisguiseMode;
 import rotp.addons.yellowtemperance.disguise.YellowTemperanceDisguiseState;
 import rotp.addons.yellowtemperance.disguise.YellowTemperanceScaleTypes;
+import rotp.addons.yellowtemperance.effect.ErosionService;
 import rotp.addons.yellowtemperance.effect.YellowTemperanceEffect;
 import rotp.addons.yellowtemperance.entity.YellowTemperanceControllerEntity;
 import rotp.addons.yellowtemperance.network.YellowTemperancePayloads;
@@ -288,6 +290,7 @@ public final class YellowTemperanceAddon {
                 YellowTemperanceGameEvents::registerAttributes);
         modEventBus.addListener(YellowTemperancePayloads::register);
         modEventBus.addListener(YellowTemperanceAddon::commonSetup);
+        PlayerDataCarryOver.register(ErosionService.CASTER_KEY);
         if (FMLEnvironment.dist.isClient()) {
             YellowTemperanceClientPreferences.migrate(FMLPaths.CONFIGDIR.get());
         }

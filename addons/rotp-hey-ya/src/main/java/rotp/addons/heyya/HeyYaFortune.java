@@ -50,7 +50,8 @@ public final class HeyYaFortune {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void miracle(LivingDamageEvent.Pre event) {
         LivingEntity user = event.getEntity();
-        if (!(user.level() instanceof ServerLevel level) || event.getNewDamage() < user.getHealth()
+        if (!(user.level() instanceof ServerLevel level)
+                || event.getNewDamage() < user.getHealth() + user.getAbsorptionAmount()
                 || event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) return;
         String rescue = MobLuckWrite.rescue(user);
         if (rescue.equals("save")) {

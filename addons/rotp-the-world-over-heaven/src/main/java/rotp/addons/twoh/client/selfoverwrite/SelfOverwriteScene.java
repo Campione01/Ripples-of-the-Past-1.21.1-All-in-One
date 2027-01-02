@@ -30,6 +30,7 @@ import rotp.addons.twoh.selfoverwrite.SelfOverwriteMoment;
 import rotp.addons.twoh.selfoverwrite.SelfOverwritePlacement;
 import rotp.addons.twoh.selfoverwrite.SelfOverwriteRun;
 import rotp.core.api.entity.PlayerForms;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -49,29 +50,31 @@ record SelfOverwriteScene(Show show, Place charge, float light, List<RimPoint> r
 
     /** The act's light as {@code eyes} see it, or null when there is none to draw. */
     @Nullable
-    static SelfOverwriteScene of(Show show, ClientLevel level, Eyes eyes, float partialTick) {
+    static SelfOverwriteScene of(Show show, ClientLevel level, Eyes eyes) {
         if (!(level.getEntity(show.userId()) instanceof LivingEntity user)) {
             return null;
         }
         boolean ownEyes = seesThemself(user);
         SelfOverwriteKind kind = show.run().kind();
+        // of the body as it is drawn, and of the camera of a user who sees it themself
+        float drawn = ClientUtil.partialTick(user);
         if (kind == SelfOverwriteKind.BLOW) {
-            return blow(show, user, eyes, partialTick, ownEyes);
+            return blow(show, user, eyes, drawn, ownEyes);
         }
         if (kind == SelfOverwriteKind.CHEST && ownEyes && !show.busy()) {
             // F1 hides the hands, and their light with them
-            return Minecraft.getInstance().options.hideGui ? null : ownHand(show, (LocalPlayer) user, eyes, partialTick);
+            return Minecraft.getInstance().options.hideGui ? null : ownHand(show, (LocalPlayer) user, eyes, drawn);
         }
         SelfOverwriteMoment moment = show.moment();
-        Place chest = show.chest != null ? show.chest : beforeBody(user, partialTick);
+        Place chest = show.chest != null ? show.chest : beforeBody(user, drawn);
         Vec3 lamp = chest.at(0.0, 0.0, LAMP_BLOCKS);
         if (show.posed) {
             return new SelfOverwriteScene(show, chest, SelfOverwriteLight.whenLaid(show.run().act(), moment),
                     SelfOverwritePlaces.chestRim(show.run().rightHand()), SelfOverwriteLight.OUTSIDE, lamp, chest,
-                    written(show, user, chest, partialTick), false);
+                    written(show, user, chest, drawn), false);
         }
         return new SelfOverwriteScene(show, chest, moment.light(), List.of(), SelfOverwriteLight.NO_HAND, lamp, chest,
-                written(show, user, chest, partialTick), false);
+                written(show, user, chest, drawn), false);
     }
 
     /** The user looks out of their own body on this client. */
@@ -111,8 +114,9 @@ record SelfOverwriteScene(Show show, Place charge, float light, List<RimPoint> r
             return SelfOverwritePlacement.before(user.getPosition(partialTick), user.getViewYRot(partialTick),
                     user.getBbWidth(), user.getBbHeight());
         }
-        return new SelfOverwritePlacement.Place(stand.getPosition(partialTick),
-                Mth.rotLerp(partialTick, stand.yBodyRotO, stand.yBodyRot),
+        float drawn = ClientUtil.partialTick(stand);
+        return new SelfOverwritePlacement.Place(stand.getPosition(drawn),
+                Mth.rotLerp(drawn, stand.yBodyRotO, stand.yBodyRot),
                 SelfOverwritePlacement.strikesDown(user.getBbHeight()));
     }
 

@@ -22,10 +22,10 @@ import rotp.addons.twoh.client.canonfx.refvideo.SoulStar;
 @OnlyIn(Dist.CLIENT)
 public final class RealSoulStar {
     public static final float[] WHITE = {1.0F, 1.0F, 1.0F};
-    public static final float[] STAR_CORE = RealMarkCracks.linear(SoulStar.STAR_WHITE);
-    public static final float[] ARM = RealMarkCracks.linear(SoulStar.STAR_ARM);
-    public static final float[] BLUE = RealMarkCracks.linear(SoulStar.STAR_BLUE);
-    public static final float[] GOLD = RealMarkCracks.linear(SoulStar.GOLD);
+    public static final float[] STAR_CORE = LinearColours.linear(SoulStar.STAR_WHITE);
+    public static final float[] ARM = LinearColours.linear(SoulStar.STAR_ARM);
+    public static final float[] BLUE = LinearColours.linear(SoulStar.STAR_BLUE);
+    public static final float[] GOLD = LinearColours.linear(SoulStar.GOLD);
     public static final float[] VAPOUR = RealErosionMath.VAPOUR_BLACK;
 
     private RealSoulStar() {}

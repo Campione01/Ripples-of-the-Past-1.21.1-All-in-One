@@ -138,7 +138,6 @@ public final class SexPistolsEntity extends StandEntity {
     @Nullable
     private UUID itemPickupTargetUuid;
     private ItemStack eatingItem = ItemStack.EMPTY;
-    private int beggingVoiceCooldown;
     private int eatingParticleTicks;
     private boolean deliveredCarriedItem;
     // 0.1.13 itemRetrieveKeepRemote: a fixed member that picks an item up
@@ -876,15 +875,14 @@ public final class SexPistolsEntity extends StandEntity {
         beggingPlayerUuid = feeder.getUUID();
         entityData.set(FOOD_BEGGING, true);
         moveToward(beggingPosition(feeder));
-        if (beggingVoiceCooldown > 0) {
-            beggingVoiceCooldown--;
-        }
-        else {
+        // one Pistol at a time, every 10 to 15 s
+        if (level() instanceof ServerLevel serverLevel
+                && SexPistolsAttachments.coordinator(owner)
+                        .claimFoodCall(serverLevel, this)) {
             playSound(
                     SexPistolsSounds.SEX_PISTOLS_HUNGRY.get(),
                     0.7F,
                     0.95F + random.nextFloat() * 0.12F);
-            beggingVoiceCooldown = 80 + random.nextInt(91);
         }
         return true;
     }

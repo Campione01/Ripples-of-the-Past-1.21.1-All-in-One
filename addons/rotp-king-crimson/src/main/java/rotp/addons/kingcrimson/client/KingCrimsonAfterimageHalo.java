@@ -9,6 +9,9 @@ import java.util.Optional;
 
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
+import org.joml.Matrix4fc;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryStack;
@@ -29,9 +32,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.logging.LogUtils;
 
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -45,7 +46,10 @@ import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
+import rotp.addons.kingcrimson.client.epitaph.EpitaphClientSession;
+import rotp.addons.kingcrimson.client.epitaph.EpitaphPhantomHalo;
 import rotp.addons.kingcrimson.entity.KingCrimsonAfterimageEntity;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * The crimson halo of Time Erase's afterimages under shader packs. The vanilla outline goes through the pack's world and cannot be
@@ -53,6 +57,9 @@ import rotp.addons.kingcrimson.entity.KingCrimsonAfterimageEntity;
  * no depth test as the outline had, blurred and laid over in crimson. Other glowing entities keep the vanilla path. Only the erasing
  * user's client holds these entities, so only that user sees it. With no shaders the same halo (owner, 2026-11-11); the vanilla red outline
  * comes back only if the halo cannot draw.
+ *
+ * <p>The phantoms of Epitaph have the same halo (the owner, 2026-12-31): those that stand in the world with the afterimages, in one
+ * draw (EpitaphPhantomHalo), those of a clip from the eye of the future (EpitaphClipOverlay).</p>
  */
 @OnlyIn(Dist.CLIENT)
 public final class KingCrimsonAfterimageHalo {
@@ -60,6 +67,14 @@ public final class KingCrimsonAfterimageHalo {
     private static final int SILHOUETTE_BYTES = 256 * 1024;
     // One step of the blur at 1080p, in the silhouette's half-size pixels.
     private static final float BLUR_STEP_AT_1080 = 3.0F;
+    /** The colour of the light, red, green and blue; the outline of a phantom's faces over the camera has it too (PhantomLook). */
+    public static final Vector3fc CRIMSON = new Vector3f(0.86F, 0.04F, 0.10F);
+
+    /** One body the halo lies around: draws itself where it stands, its vertices relative to the eye. */
+    @FunctionalInterface
+    public interface Body {
+        void draw(MultiBufferSource source);
+    }
 
     private static ShaderInstance program;
     private static RenderTarget silhouette;
@@ -82,38 +97,58 @@ public final class KingCrimsonAfterimageHalo {
     }
 
     public static void afterLevel(RenderLevelStageEvent event) {
-        if (!KingCrimsonTemporalClientState.localTimeErase()) {
+        boolean erasing = KingCrimsonTemporalClientState.localTimeErase();
+        if (!erasing && EpitaphClientSession.current() == null) {
             close();
             return;
         }
         // With no shaders too (owner, 2026-11-11: as under shader packs): the red outline is only the fallback now.
-        boolean applies = program != null && !failed;
-        KingCrimsonAfterimageEntity.setHaloReplacesOutline(applies);
-        if (!applies) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        List<KingCrimsonAfterimageEntity> afterimages = outlined(minecraft.level);
-        if (afterimages.isEmpty()) return;
+        KingCrimsonAfterimageEntity.setHaloReplacesOutline(erasing && program != null && !failed);
+        Vec3 eye = event.getCamera().getPosition();
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        List<Body> bodies = new ArrayList<>();
+        if (erasing) addAfterimages(bodies, Minecraft.getInstance(), eye);
+        EpitaphPhantomHalo.addTo(bodies, eye, partial);
+        draw(event.getModelViewMatrix(), event.getProjectionMatrix(), bodies, 1.0F);
+    }
+
+    private static void addAfterimages(List<Body> bodies, Minecraft minecraft, Vec3 eye) {
+        if (minecraft.level == null) return;
+        for (Entity entity : minecraft.level.entitiesForRendering()) {
+            if (entity instanceof KingCrimsonAfterimageEntity afterimage && afterimage.showsTimeEraseOutline()) {
+                bodies.add(source -> drawAfterimage(minecraft, afterimage, eye, ClientUtil.partialTick(afterimage), source));
+            }
+        }
+    }
+
+    private static void drawAfterimage(Minecraft minecraft, KingCrimsonAfterimageEntity afterimage, Vec3 eye, float partial,
+            MultiBufferSource source) {
+        EntityRenderer<? super KingCrimsonAfterimageEntity> renderer = minecraft.getEntityRenderDispatcher().getRenderer(afterimage);
+        double x = Mth.lerp(partial, afterimage.xOld, afterimage.getX()) - eye.x;
+        double y = Mth.lerp(partial, afterimage.yOld, afterimage.getY()) - eye.y;
+        double z = Mth.lerp(partial, afterimage.zOld, afterimage.getZ()) - eye.z;
+        PoseStack pose = new PoseStack();
+        pose.translate(x, y, z);
+        renderer.render(afterimage, Mth.lerp(partial, afterimage.yRotO, afterimage.getYRot()), partial, pose, source, LightTexture.FULL_BRIGHT);
+    }
+
+    /**
+     * Lays the halo around these bodies, seen through this view and projection, over the target that is bound now. Of this strength:
+     * 1 is an afterimage's. Does nothing for no body, and once it has failed, until nothing asks for it any more (close).
+     */
+    public static void draw(Matrix4fc view, Matrix4fc projection, List<Body> bodies, float strength) {
+        if (program == null || failed || bodies.isEmpty() || strength <= 0.0F) return;
         try {
-            draw(minecraft, event, afterimages);
+            drawOver(view, projection, bodies, strength);
         } catch (RuntimeException | LinkageError failure) {
             failed = true;
             KingCrimsonAfterimageEntity.setHaloReplacesOutline(false);
-            LOGGER.warn("The afterimage halo could not draw; afterimages go back to the vanilla outline.", failure);
+            LOGGER.warn("The afterimage halo could not draw; afterimages go back to the vanilla outline, phantoms of Epitaph go without.",
+                    failure);
         }
     }
 
-    private static List<KingCrimsonAfterimageEntity> outlined(ClientLevel level) {
-        List<KingCrimsonAfterimageEntity> found = new ArrayList<>();
-        if (level == null) return found;
-        for (Entity entity : level.entitiesForRendering()) {
-            if (entity instanceof KingCrimsonAfterimageEntity afterimage && afterimage.showsTimeEraseOutline()) {
-                found.add(afterimage);
-            }
-        }
-        return found;
-    }
-
-    private static void draw(Minecraft minecraft, RenderLevelStageEvent event, List<KingCrimsonAfterimageEntity> afterimages) {
+    private static void drawOver(Matrix4fc view, Matrix4fc projection, List<Body> bodies, float strength) {
         int drawFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int readFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int viewportX, viewportY, viewportWidth, viewportHeight;
@@ -131,7 +166,7 @@ public final class KingCrimsonAfterimageHalo {
         int previousTexture0 = RenderSystem.getShaderTexture(0);
         int previousTexture1 = RenderSystem.getShaderTexture(1);
         try {
-            drawSilhouettes(minecraft, event, afterimages);
+            drawSilhouettes(view, projection, bodies);
             float step = BLUR_STEP_AT_1080 * viewportHeight / 1080.0F;
             RenderSystem.disableDepthTest();
             RenderSystem.depthMask(false);
@@ -147,6 +182,8 @@ public final class KingCrimsonAfterimageHalo {
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFramebuffer);
             GlStateManager._viewport(viewportX, viewportY, viewportWidth, viewportHeight);
+            program.safeGetUniform("Crimson").set(CRIMSON.x(), CRIMSON.y(), CRIMSON.z());
+            program.safeGetUniform("Strength").set(Math.min(strength, 1.0F));
             fullscreen(blurred.getColorTextureId(), silhouette.getColorTextureId(), 1, 0.0F, 0.0F);
         } finally {
             RenderSystem.setShaderTexture(0, previousTexture0);
@@ -182,7 +219,7 @@ public final class KingCrimsonAfterimageHalo {
         silhouette = blurredOneWay = blurred = null;
     }
 
-    private static void drawSilhouettes(Minecraft minecraft, RenderLevelStageEvent event, List<KingCrimsonAfterimageEntity> afterimages) {
+    private static void drawSilhouettes(Matrix4fc view, Matrix4fc projection, List<Body> bodies) {
         silhouette.clear(Minecraft.ON_OSX);
         if (storage == null) storage = new ByteBufferBuilder(SILHOUETTE_BYTES);
         MultiBufferSource.BufferSource buffers = MultiBufferSource.immediate(storage);
@@ -194,27 +231,16 @@ public final class KingCrimsonAfterimageHalo {
                     ? new Silhouette(buffers.getBuffer(haloTypes.computeIfAbsent(outline.get(), HaloType::new)))
                     : NO_VERTICES;
         };
-        Camera camera = event.getCamera();
-        Vec3 eye = camera.getPosition();
-        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Matrix4f previousProjection = new Matrix4f(RenderSystem.getProjectionMatrix());
         VertexSorting previousSorting = RenderSystem.getVertexSorting();
         Matrix4fStack modelView = RenderSystem.getModelViewStack();
         modelView.pushMatrix();
-        modelView.identity().mul(event.getModelViewMatrix());
+        modelView.identity().mul(view);
         RenderSystem.applyModelViewMatrix();
-        RenderSystem.setProjectionMatrix(new Matrix4f(event.getProjectionMatrix()), VertexSorting.DISTANCE_TO_ORIGIN);
+        RenderSystem.setProjectionMatrix(new Matrix4f(projection), VertexSorting.DISTANCE_TO_ORIGIN);
         try {
-            PoseStack pose = new PoseStack();
-            for (KingCrimsonAfterimageEntity afterimage : afterimages) {
-                EntityRenderer<? super KingCrimsonAfterimageEntity> renderer = minecraft.getEntityRenderDispatcher().getRenderer(afterimage);
-                double x = Mth.lerp(partial, afterimage.xOld, afterimage.getX()) - eye.x;
-                double y = Mth.lerp(partial, afterimage.yOld, afterimage.getY()) - eye.y;
-                double z = Mth.lerp(partial, afterimage.zOld, afterimage.getZ()) - eye.z;
-                pose.pushPose();
-                pose.translate(x, y, z);
-                renderer.render(afterimage, Mth.lerp(partial, afterimage.yRotO, afterimage.getYRot()), partial, pose, source, LightTexture.FULL_BRIGHT);
-                pose.popPose();
+            for (Body body : bodies) {
+                body.draw(source);
             }
             buffers.endBatch();
         } finally {

@@ -46,11 +46,11 @@ import net.minecraft.world.item.Item;
  * layout moves it when it must make room or the player moves it. In the vanilla way (owner, 2026-11-26): the glyph, the count in the game's font with its own
  * shadow, then the selected quick-write and its price as plain text. No box, no chip, no gradient. What brings souls
  * and what drains them is seen on the count alone (owner, 2026-12-22). With the host's switch off only the count
- * shows, in grey. After the count, the Saint's Corpse as ten
+ * shows, in grey. After the count, the Saint's Corpse as
  * pips, one per part, grouped as a body is ({@link CorpsePower}); hovering them (with the chat open) tells how many he
  * has, and names the ones he lacks when he has some. While the holder
  * has turned marking off ({@link MarkToggle}), a 9 x 9 sign follows: the mark in the core's off look, hovered, what it
- * means and how to turn it back on. All of it only while the Stand is out ({@link SoulRowVisibility}). The hover and the
+ * means and how to turn it back on. All of it only while the Stand is out or in its arms' mode ({@link SoulRowVisibility}). The hover and the
  * tooltip are on the row as drawn ({@link SoulRowPlace}).
  */
 public final class SoulHud extends HudElement {
@@ -67,8 +67,6 @@ public final class SoulHud extends HudElement {
     private static final int HEIGHT = SoulRowMeasure.HEIGHT;
     private static final TagKey<Item> CORPSE_PARTS = TagKey.create(Registries.ITEM,
             ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_parts"));
-    private static final ResourceLocation COMPLETE_CORPSE =
-            ResourceLocation.fromNamespaceAndPath("rotp_d4c", "complete_saint_corpse");
     /** The row as drawn last frame and where, for the tooltip; null when none was. */
     private SoulRowPlace drawn;
     /** What shouldRender decided this frame. */
@@ -111,10 +109,10 @@ public final class SoulHud extends HudElement {
         return show != SoulRowVisibility.Show.NONE;
     }
 
-    /** The core's own test for the Stand being out, as its Stand hotbar makes it (PowerHud's stand controls). */
+    /** The core's own test for the Stand being out, as its Stand hotbar makes it (PowerHud's stand controls), or its arms' mode. */
     static boolean standOut() {
         StandPower stand = ClientPowerCache.getPower(PowerClass.STAND);
-        return stand != null && stand.isSummoned() && !ClientGlobals.isPlayerStandFullBodyUnsummoning();
+        return stand != null && ClientGlobals.isStandRowShown(stand.isSummoned() && !ClientGlobals.isPlayerStandFullBodyUnsummoning());
     }
 
     @Override
@@ -171,7 +169,7 @@ public final class SoulHud extends HudElement {
         drawn = place;
     }
 
-    /** Ten squares in groups of four, three and three, each part's lit when he has it, each with vanilla's shadow under it. */
+    /** A square for each part, in groups, lit when he has it, each with vanilla's shadow under it. */
     private static void drawPips(GuiGraphics g, int x, int y) {
         int mask = CorpsePower.mask();
         boolean full = CorpsePower.fullPower();
@@ -186,8 +184,7 @@ public final class SoulHud extends HudElement {
 
     /** Whether this server has a Saint's Corpse at all: some part item is registered. */
     public static boolean corpseOnServer() {
-        return BuiltInRegistries.ITEM.getTag(CORPSE_PARTS).map(tag -> tag.size() > 0).orElse(false)
-                || BuiltInRegistries.ITEM.containsKey(COMPLETE_CORPSE);
+        return BuiltInRegistries.ITEM.getTag(CORPSE_PARTS).map(tag -> tag.size() > 0).orElse(false);
     }
 
     /** What follows the count, left to right. */

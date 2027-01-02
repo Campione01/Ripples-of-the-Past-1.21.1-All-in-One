@@ -32,6 +32,15 @@ final class RokakakaWorldData extends SavedData {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, "rotp_rokakaka_world");
     }
 
+    /** A player has another id from now on: what is owed to the former one is owed to them. */
+    void refundsGoOnTo(UUID former, UUID player) {
+        var count = refunds.remove(former);
+        if (count != null) refunds.merge(player, count, Integer::sum);
+        var items = refundItems.remove(former);
+        if (items != null) refundItems.computeIfAbsent(player, ignored -> new ListTag()).addAll(items);
+        if (count != null || items != null) setDirty();
+    }
+
     private static CompoundTag positions(Map<Long, Long> values) {
         var nbt = new CompoundTag();
         values.forEach((pos, value) -> nbt.putLong(pos.toString(), value));

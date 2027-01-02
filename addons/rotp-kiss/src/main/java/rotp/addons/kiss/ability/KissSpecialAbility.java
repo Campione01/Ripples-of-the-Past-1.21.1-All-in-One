@@ -13,6 +13,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.subsystems.target.AimingEntity;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -189,8 +190,9 @@ public final class KissSpecialAbility extends StandEntityAbility {
         }
 
         private static ActionTarget stickerTarget(LivingEntity user) {
+            LivingEntity looker = ActionTargetRange.standLooker(user);
             return HitResultUtil.clip(
-                    user.getEyePosition(), user.getLookAngle(),
+                    looker.getEyePosition(), looker.getLookAngle(),
                     KissService.directStickerRange(user), KissService.directStickerRange(user),
                     user.level(),
                     entity -> entity instanceof LivingEntity && entity.isAlive()

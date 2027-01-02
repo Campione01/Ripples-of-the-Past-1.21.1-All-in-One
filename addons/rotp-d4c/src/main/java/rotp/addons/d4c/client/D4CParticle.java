@@ -23,6 +23,8 @@ import org.joml.Vector3f;
 public abstract class D4CParticle extends TextureSheetParticle {
     private final SpriteSet sprites;
 
+    final ClientLevel markerLevel() { return level; }
+
     private D4CParticle(
             ClientLevel level,
             double x,

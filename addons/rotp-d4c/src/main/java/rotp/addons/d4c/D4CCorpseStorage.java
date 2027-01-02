@@ -37,7 +37,6 @@ import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BrushableBlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.minecraft.world.level.block.entity.CrafterBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -305,52 +304,16 @@ public final class D4CCorpseStorage {
         return confirms(level, at, container, token, true);
     }
 
-    /** Whether the recorded storage still has a stack of this receipt other than the one seen elsewhere. */
-    D4CCorpseRegistry.Custody receiptCustody(MinecraftServer server, UUID container, UUID token, ItemStack seen) {
+    /** Whether the place of this storage is loaded, so that it can tell what it has. One that is gone tells that it has nothing. */
+    boolean canBeAsked(MinecraftServer server, UUID container) {
         Storage row = byId.get(container);
-        if (row == null) return D4CCorpseRegistry.Custody.ABSENT;
+        if (row == null) return true;
         ServerLevel level = server.getLevel(row.location.dimension);
-        if (row.inTransit || level == null) return D4CCorpseRegistry.Custody.UNKNOWN;
-        Inventory inventory;
-        if (row.carrier != null) {
-            Entity entity = level.getEntity(row.carrier);
-            if (entity == null) entity = loadedEntities.getOrDefault(level.dimension(), Map.of()).get(row.carrier);
-            if (entity == null || entity.isRemoved()) {
-                return level.areEntitiesLoaded(ChunkPos.asLong(row.location.pos))
-                        ? D4CCorpseRegistry.Custody.ABSENT : D4CCorpseRegistry.Custody.UNKNOWN;
-            }
-            if (!matches(row, entity.getPersistentData())) return D4CCorpseRegistry.Custody.ABSENT;
-            inventory = mobileInventory(entity);
-        } else {
-            LevelChunk chunk = loadedChunk(level, row.location.pos);
-            if (chunk == null) return D4CCorpseRegistry.Custody.UNKNOWN;
-            BlockEntity entity = chunk.getBlockEntity(row.location.pos);
-            if (!isStorageBlock(entity) || !matches(row, entity.getPersistentData())) return D4CCorpseRegistry.Custody.ABSENT;
-            inventory = blockInventory(entity);
-        }
-        if (inventory != null) {
-            for (int slot = inventory.firstSlot; slot < inventory.container.getContainerSize(); slot++) {
-                ItemStack stack = inventory.container.getItem(slot);
-                if (stack != seen && token.equals(stack.get(D4CSaintCorpse.TOKEN.get()))) return D4CCorpseRegistry.Custody.HELD;
-            }
-        }
-        return D4CCorpseRegistry.Custody.ABSENT;
-    }
-
-    boolean holdsCraftInput(ServerLevel level, BlockPos pos, @Nullable UUID holder, ItemStack ingredient) {
-        Storage row = byId.get(holder);
-        if (row == null || row.inTransit || !row.location.equals(Location.at(level, pos))
-                || !(loadedBlock(level, pos) instanceof CrafterBlockEntity crafter)
-                || !matches(row, crafter.getPersistentData())) return false;
-        UUID token = ingredient.get(D4CSaintCorpse.TOKEN.get());
-        boolean found = false;
-        for (int slot = 0; slot < crafter.getContainerSize(); slot++) {
-            ItemStack stack = crafter.getItem(slot);
-            if (!token.equals(stack.get(D4CSaintCorpse.TOKEN.get())) || !registry.activeStack(stack)) continue;
-            if (found || stack != ingredient) return false;
-            found = true;
-        }
-        return found;
+        if (row.inTransit || level == null) return false;
+        if (row.carrier == null) return loadedChunk(level, row.location.pos) != null;
+        Entity entity = level.getEntity(row.carrier);
+        if (entity == null) entity = loadedEntities.getOrDefault(level.dimension(), Map.of()).get(row.carrier);
+        return entity != null && !entity.isRemoved() || level.areEntitiesLoaded(ChunkPos.asLong(row.location.pos));
     }
 
     private boolean confirms(ServerLevel level, BlockPos at, UUID container, UUID token, boolean replacement) {
@@ -530,24 +493,17 @@ public final class D4CCorpseStorage {
         Map<UUID, ItemStack> conflictingSeals = new HashMap<>();
         if (inventory != null) {
             Container container = inventory.container;
-            // Resolve recalled wrappers before collecting evidence, even for newly filled earlier slots.
-            if (registry.hasSpringChanges()) {
-                for (int slot = inventory.firstSlot; slot < container.getContainerSize(); slot++) {
-                    ItemStack raw = container.getItem(slot);
-                    if (registry.recalled(raw) && registry.settleReceipt(raw, D4CCorpseRegistry.HolderKind.CONTAINER,
-                            row.id, null, level, row.location.pos, container, inventory.firstSlot)) {
-                        container.setItem(slot, ItemStack.EMPTY);
-                        container.setChanged();
-                    }
-                }
-            }
             for (int slot = inventory.firstSlot; slot < container.getContainerSize(); slot++) {
                 ItemStack stack = container.getItem(slot);
                 if (!D4CSaintCorpse.isCorpse(stack)) {
                     continue;
                 }
                 UUID oldToken = stack.get(D4CSaintCorpse.TOKEN.get());
-                if (registry.recalled(stack)) continue;
+                if (registry.recalled(stack)) {
+                    container.setItem(slot, ItemStack.EMPTY);
+                    container.setChanged();
+                    continue;
+                }
                 Integer oldSlot = row.slots.get(oldToken);
                 boolean duplicate = observed.containsKey(oldToken) || (oldSlot != null && oldSlot != slot
                         && hasToken(row, inventory, oldSlot, oldToken, false));

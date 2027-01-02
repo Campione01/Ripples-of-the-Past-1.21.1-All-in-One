@@ -8,6 +8,7 @@ import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.d4c.D4CCorpseLoan;
 import rotp.addons.d4c.D4CCorpseSlots;
 import rotp.addons.d4c.D4CLoveTrainManga;
 import rotp.addons.d4c.network.ExtractCompanionCorpsePartPayload;
@@ -21,8 +22,8 @@ import net.minecraft.world.item.ItemStack;
 
 /**
  * The vessel of D4C's Love Train in manga mode (R773; Steel Ball Run 78-81): with Ticket to Ride loaded, Love Train
- * needs a living Ticket to Ride user within {@code loveTrain.vesselRadius} blocks of the D4C user, and the complete
- * corpse held by one of them. The D4C user's Love Train makes the nearest such user the vessel, whether it wants to or
+ * needs a living Ticket to Ride user within {@code loveTrain.vesselRadius} blocks of the D4C user, and every part of
+ * the corpse with one of them. The D4C user's Love Train makes the nearest such user the vessel, whether it wants to or
  * not; only the D4C side ends it (deactivation, expiry, or a broken condition). The corpse goes into the vessel and
  * returns to whoever held it before when Love Train ends. The vessel mummifies while it carries Love Train and recovers
  * at half speed afterwards; it never dies of it.
@@ -63,7 +64,7 @@ public final class D4CLoveTrainVessel {
         }
     }
 
-    /** Where an add-on's mob keeps items that may hold the complete corpse (live stacks), and how one goes back. */
+    /** Where an add-on's mob keeps items that may be parts of the corpse (live stacks), and how one goes back. */
     public interface CorpseSource {
         Stream<ItemStack> stacks(LivingEntity holder);
 
@@ -138,6 +139,6 @@ public final class D4CLoveTrainVessel {
 
     /** Registers where an add-on's mobs keep items; call during setup, before the server starts. */
     public static void addCorpseSource(CorpseSource source) {
-        D4CLoveTrainManga.addCorpseSource(source);
+        D4CCorpseLoan.addSource(source);
     }
 }

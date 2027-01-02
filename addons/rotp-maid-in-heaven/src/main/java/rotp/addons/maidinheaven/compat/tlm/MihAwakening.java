@@ -11,12 +11,10 @@ import rotp.addons.maidinheaven.config.MihConfig;
 import rotp.addons.maidinheaven.ops.MihMaids;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandPowerTransitions;
-import rotp.core.api.stand.StandSlots;
 import rotp.addons.maidinheaven.ops.MihMilestones;
 import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
-import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -32,7 +30,7 @@ import net.minecraft.world.entity.OwnableEntity;
 /**
  * Revision 3 (owner, 2026-11-25): a TLM maid whose owner, online at that moment, holds one of the theWorldStands
  * awakens as Whitesnake with probability theWorldAwakensWhitesnake when a random mob roll gives her a Stand. Every other
- * mob, an offline owner, a banned Whitesnake or one a player holds (uniqueness rule 1) keeps the roll. Stand-bearing
+ * mob, an offline owner, a banned Whitesnake or one that somebody else has (Stand uniqueness) keeps the roll. Stand-bearing
  * Creatures' roll asks it through compat.mwp.MihMwpCompat (every random mob route); discs never pass through a roll.
  */
 public final class MihAwakening {
@@ -52,7 +50,8 @@ public final class MihAwakening {
         }
         StandType snake = StandType.getAllEnabledStands().filter(type -> WHITESNAKE.equals(type.getId()))
                 .findFirst().orElse(null);
-        if (snake == null || StandUtil.isStandBanned(snake, false) || held(player.serverLevel().getServer())) {
+        if (snake == null || StandUtil.isStandBanned(snake, false)
+                || !StandUniquenessApi.canMobGain(player.serverLevel().getServer(), WHITESNAKE, MobStandSource.ARROW)) {
             return false;
         }
         if (!StandPowerTransitions.insert(PowerClass.STAND.attachGet(maid), new StandInstance(snake)).applied()) {
@@ -62,31 +61,6 @@ public final class MihAwakening {
         MihMilestones.award(player, "egg");
         MihConstitution.awakened(maid, player.getUUID());
         return true;
-    }
-
-    private static boolean held(MinecraftServer server) {
-        if (PlayerStandRegistry.get(server).snapshot().holdings().values().stream()
-                .anyMatch(holding -> holding.heldIds(true).anyMatch(WHITESNAKE::equals))) {
-            return true;
-        }
-        if (rotp.core.subsystems.ServerDuplicateCounter.StandHolders.get(server).heldStands().containsValue(WHITESNAKE)
-                || server.getPlayerList().getPlayers().stream().anyMatch(MihAwakening::carriesSnake)) {
-            return true;
-        }
-        for (var level : server.getAllLevels()) {
-            for (Entity entity : level.getAllEntities()) {
-                if (entity instanceof net.minecraft.world.entity.Mob mob && mob.isAlive() && carriesSnake(mob)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean carriesSnake(LivingEntity entity) {
-        return StandSlots.powers(entity).stream().anyMatch(power ->
-                power.getStandInstance().map(s -> WHITESNAKE.equals(s.getStandId())).orElse(false)
-                        || WHITESNAKE.equals(power.reservedStandDuringLoan()));
     }
 
     /** The Stand she gets: Whitesnake when the rule holds, else {@code rolled}. */

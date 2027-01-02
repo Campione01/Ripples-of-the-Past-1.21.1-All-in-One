@@ -7,7 +7,7 @@ import java.util.Map;
 import javax.annotation.Nullable;
 
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
-import rotp.addons.twoh.client.canonfx.refvideo.RefTwirls;
+import rotp.addons.twoh.client.canonfx.bend.PetalFx;
 import rotp.addons.twoh.client.overwrite.OwCodes;
 import rotp.addons.twoh.client.overwrite.OwCodes.Group;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
@@ -52,20 +52,25 @@ public final class OwFx {
      * One target of a charge: an entity id (or -1), a block position for a block target, whether it is a dead record,
      * its operation's index in the catalogue (or -1), for an item in a hand which hand, whether it is the world that was
      * written on, from that position, and whether it is an item in a cell of that entity's or that block's, and in which slot
-     * that entity holds or wears it (null: elsewhere, or not known).
+     * that entity holds or wears it (null: elsewhere, or not known), and whether it is only what the target before it has
+     * become ({@link OverwriteFxPayload#isWhatItBecame}).
      */
     public record Spot(int entityId, @Nullable BlockPos pos, boolean dead, int opIndex, @Nullable InteractionHand hand,
-            boolean world, boolean cell, @Nullable EquipmentSlot slot) {
+            boolean world, boolean cell, @Nullable EquipmentSlot slot, boolean became) {
         public Spot(int entityId, @Nullable BlockPos pos, boolean dead, int opIndex, @Nullable InteractionHand hand, boolean world) {
-            this(entityId, pos, dead, opIndex, hand, world, false, null);
+            this(entityId, pos, dead, opIndex, hand, world, false, null, false);
         }
 
         public static Spot of(TargetDescriptor target, int opIndex) {
+            return of(target, opIndex, false);
+        }
+
+        public static Spot of(TargetDescriptor target, int opIndex, boolean became) {
             TargetKind kind = target.target().kind();
             return new Spot(target.entityId(), target.position(), kind == TargetKind.DEAD, opIndex,
                     kind == TargetKind.HELD_MAIN ? InteractionHand.MAIN_HAND
                             : kind == TargetKind.HELD_OFF ? InteractionHand.OFF_HAND : null, kind == TargetKind.WORLD,
-                    kind == TargetKind.CELL, OverwriteFxPayload.slotOf(target.target()));
+                    kind == TargetKind.CELL, OverwriteFxPayload.slotOf(target.target()), became);
         }
 
         /** An item in a hand or in a cell is written on, and not whoever has it. */
@@ -216,14 +221,24 @@ public final class OwFx {
         Minecraft mc = Minecraft.getInstance();
         Group fallbackGroup = OwCodes.parse(Group.class, event.group(), Group.VITAL);
         int made = 0;
-        for (Spot spot : event.spots()) {
+        int next = 0;
+        List<Spot> spots = event.spots();
+        for (Spot spot : spots) {
             if (made >= MAX_RELEASES_PER_EVENT) {
                 break;
             }
+            next++;
+            // it is bent as what it is now: nothing of it is left to bend, and a thing or a block was not erased either
+            boolean turned = next < spots.size() && spots.get(next).became();
             OpDef op = OwState.defs().op(spot.opIndex()).orElse(null);
             Group group = op != null ? op.group() : fallbackGroup;
             String path = ownPath(op);
             Entity entity = spot.entityId() >= 0 ? mc.level.getEntity(spot.entityId()) : null;
+            if (spot.became()) {
+                // the flare stays where the shape was given up
+                bend(mc.level, FxStyle.RESHAPE, spot, entity, null);
+                continue;
+            }
             boolean byItself = entity != null && spot.entityId() == event.casterId();
             Departed left = entity == null && spot.entityId() >= 0 ? LEFT.get(spot.entityId()) : null;
             boolean living = entity != null ? !OverwriteReach.isObject(entity) : left != null && left.living();
@@ -251,16 +266,12 @@ public final class OwFx {
                         .add(0, spot.world() ? FxMath.ground(mc.level, spot.pos()) : 0, 0), 1F, 1F);
                 place = stood;
             }
-            Vec3 feet = place != null ? place.feet() : null;
-            float height = place != null ? place.height() : 1F;
-            float width = place != null ? place.width() : 1F;
-            // recalling a Stand: the warp on the Stand while this client has it; with it gone already, on its user
+            // recalling a Stand: the Stand is bent while this client has it; with it gone already, its user
             Entity stand = "recall_stand".equals(path) && entity != null ? FxShapes.standOf(entity) : null;
-            if (feet != null && FxStyle.lightWarp(style)) {
+            if (!turned && FxStyle.lightWarp(style)) {
                 switch (FxStyle.twist(stand != null, byItself, byItself && FxShapes.viewerInside(entity), spot.onAnItem())) {
-                    case STAND -> RefTwirls.light(stand.getId(), stand.position(), stand.getBbHeight(), stand.getBbWidth());
-                    // every other overwrite, Revive included: the short light warp at the target
-                    case TARGET -> RefTwirls.light(spot.entityId(), feet, height, width);
+                    case STAND -> PetalFx.written(stand);
+                    case TARGET -> bend(mc.level, style, spot, entity, left);
                     case OWN_VIEW -> ownWriteAt = now;
                     case NOTHING -> {}
                 }
@@ -287,6 +298,36 @@ public final class OwFx {
                 RELEASES.bodyLeft(spot.entityId());
             }
         }
+    }
+
+    /**
+     * What is written on is bent by its own shape: a body, a thing, a block; a place by the ground it is on. A thing that is
+     * erased goes as an erased body does. A dead body is not there yet: it is bent when it has come back ({@link #revived}).
+     */
+    private static void bend(ClientLevel level, FxStyle style, Spot spot, @Nullable Entity entity, @Nullable Departed left) {
+        if (style == FxStyle.REVIVE) {
+            return;
+        }
+        if (style == FxStyle.ERASE_OBJECT && !spot.onAnItem()) {
+            Entity thing = entity != null ? entity : left != null ? left.entity().get() : null;
+            if (thing != null) {
+                EraseFx.thing(thing);
+                return;
+            }
+        }
+        if (entity != null) {
+            PetalFx.written(entity);
+        }
+        else if (spot.entityId() < 0 && spot.pos() != null) {
+            boolean onTheGround = spot.world() && level.getBlockState(spot.pos()).getShape(level, spot.pos()).isEmpty();
+            PetalFx.written(level, onTheGround ? spot.pos().below() : spot.pos());
+        }
+    }
+
+    /** A dead body has come back and is seen again. Client thread. */
+    static void revived(Entity body) {
+        PetalFx.written(body);
+        flare(body);
     }
 
     /**

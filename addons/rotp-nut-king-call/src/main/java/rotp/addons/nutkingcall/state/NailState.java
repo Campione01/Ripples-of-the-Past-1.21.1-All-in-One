@@ -6,6 +6,7 @@ import javax.annotation.Nullable;
 
 import rotp.addons.nutkingcall.NutKingCallAddon;
 import rotp.addons.nutkingcall.network.NailStatePayload;
+import rotp.core.api.history.BodyTraces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -15,7 +16,7 @@ import net.neoforged.neoforge.common.util.INBTSerializable;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /** 1.16 NailCapability: the nails, nuts and pin on a living entity, synced to its trackers and itself. */
-public final class NailState implements INBTSerializable<CompoundTag> {
+public final class NailState implements INBTSerializable<CompoundTag>, BodyTraces {
     @Nullable private LivingEntity entity;
     private int entityId = -1;
     private boolean isInGround = false;
@@ -47,6 +48,12 @@ public final class NailState implements INBTSerializable<CompoundTag> {
     public static boolean isPinned(LivingEntity entity) {
         NailState state = getExisting(entity);
         return state != null && state.isPinned();
+    }
+
+    // a rewind removes this without a packet, and the clients' copy would stay
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(body, NailStatePayload.of(new NailState(body)));
     }
 
     @Nullable

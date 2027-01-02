@@ -23,9 +23,8 @@ import rotp.addons.achtungbaby.entity.InvisibilityRuneEntity;
 
 /**
  * 1.16 RuneSnowballEntity.tick (59-72) replaced the snowball's tick: count the lifetime, move by the whole velocity
- * with block collision, and only then ray-trace one velocity ahead from the new position. The first three blocks in
- * front of the thrower are therefore crossed without an entity test, and a wall there stops the rune instead of
- * breaking it.
+ * with block collision, and only then ray-trace one velocity ahead from the new position. A wall in the first three
+ * blocks therefore stops the rune instead of breaking it. The entities in them, which 1.16 passed, are hit (R778).
  *
  * <p>The entity cases fire straight up so a rune that misses cannot reach the neighbouring tests.
  */
@@ -43,11 +42,16 @@ public final class AchtungBabyRuneGameTests {
 
     private AchtungBabyRuneGameTests() {}
 
+    // R778 A4: whoever stands right in front is hit, the one behind is not.
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40)
-    public static void runePassesATargetInItsFirstThreeBlocksAndHitsTheNextOne(GameTestHelper helper) {
+    public static void runeHitsWhoeverStandsInItsFirstThreeBlocks(GameTestHelper helper) {
+        hitsTheNearer(helper, 1.0D, () -> hitsTheNearer(helper, -0.2D, helper::succeed));
+    }
+
+    // Hit boxes are 0.9 high and widened by 0.3: at 1.0 the near one is 0.7 along the flight, at -0.2 the rune starts in it.
+    private static void hitsTheNearer(GameTestHelper helper, double nearAboveMuzzle, Runnable then) {
         ServerPlayer user = user(helper, "ABRuneNear", helper.absoluteVec(USER_AT), -90.0F, 0.0F);
-        // Hit boxes (0.9 high, widened by the 0.3 margin) at 0.7-2.2 and 3.9-5.4 blocks along the flight.
-        Pig near = target(helper, 1.0D);
+        Pig near = target(helper, nearAboveMuzzle);
         Pig far = target(helper, 4.2D);
         InvisibilityRuneEntity rune = InvisibilityRuneEntity.launch(user, false);
         helper.runAfterDelay(4, () -> {
@@ -58,11 +62,10 @@ public final class AchtungBabyRuneGameTests {
             far.discard();
             rune.discard();
             remove(helper, user);
-            helper.assertTrue(!nearHit,
-                    "The rune hit a target 1 block ahead; the 1.16 rune crossed its first 3 blocks untested");
-            helper.assertTrue(farHit, "The rune did not hit the target 4.2 blocks ahead");
+            helper.assertTrue(nearHit && !farHit, "With a target " + nearAboveMuzzle
+                    + " blocks ahead and one behind it the rune hit the near one: " + nearHit + ", the far one: " + farHit);
             helper.assertTrue(removed, "The rune outlived its hit");
-            helper.succeed();
+            then.run();
         });
     }
 

@@ -17,7 +17,7 @@ public final class GerUndiePayloads {
 
     public static void register(
             RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1");
+        var registrar = event.registrar("2");
         registrar.playToClient(
                 StatePayload.TYPE,
                 StatePayload.STREAM_CODEC,
@@ -28,7 +28,8 @@ public final class GerUndiePayloads {
                 RevivePayload::handle);
     }
 
-    public record StatePayload(int entityId, byte phase)
+    /** @param deathTicks how far the body has fallen as this is sent, for whoever comes to see it in the middle */
+    public record StatePayload(int entityId, byte phase, int deathTicks)
             implements CustomPacketPayload {
         public static final Type<StatePayload> TYPE =
                 new Type<>(GoldExperienceRequiemAddon.id(
@@ -42,7 +43,8 @@ public final class GerUndiePayloads {
                             RegistryFriendlyByteBuf buffer) {
                         return new StatePayload(
                                 buffer.readVarInt(),
-                                buffer.readByte());
+                                buffer.readByte(),
+                                buffer.readVarInt());
                     }
 
                     @Override
@@ -51,6 +53,7 @@ public final class GerUndiePayloads {
                             StatePayload payload) {
                         buffer.writeVarInt(payload.entityId());
                         buffer.writeByte(payload.phase());
+                        buffer.writeVarInt(payload.deathTicks());
                     }
                 };
 
@@ -58,7 +61,7 @@ public final class GerUndiePayloads {
                 StatePayload payload,
                 IPayloadContext context) {
             GerUndieClientState.setState(
-                    payload.entityId(), payload.phase());
+                    payload.entityId(), payload.phase(), payload.deathTicks());
         }
 
         @Override

@@ -46,6 +46,7 @@ import rotp.addons.twoh.overwrite.conversion.body.WalkingForm;
 import rotp.addons.twoh.overwrite.conversion.body.WalkingForms;
 import rotp.addons.twoh.overwrite.conversion.portal.PortalForm;
 import rotp.addons.twoh.overwrite.conversion.portal.PortalForms;
+import rotp.core.client.util.functions.ClientUtil;
 
 /** What the bearer of a walking block or portal sees of itself, and the edges, the sparks and the hum of one for everybody near it. */
 @EventBusSubscriber(modid = TheWorldOverHeavenAddon.MOD_ID, value = Dist.CLIENT)
@@ -99,7 +100,7 @@ public final class WalkingBodyClient {
                 || !(camera.getEntity() instanceof LivingEntity bearer) || bearer.isSleeping()
                 || !WalkingBodyRenderer.replaces(bearer) || isAroundEyes(bearer)) return;
         Minecraft minecraft = Minecraft.getInstance();
-        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
+        float partialTick = ClientUtil.partialTick(bearer);
         Vec3 feet = bearer.getPosition(partialTick).subtract(camera.getPosition());
         PoseStack pose = event.getPoseStack();
         pose.pushPose();
@@ -114,7 +115,7 @@ public final class WalkingBodyClient {
     public static void drawEdges(RenderHighlightEvent.Entity event) {
         WalkingBody body = Walkers.bodyOf(event.getTarget().getEntity());
         if (body == null || !BodyMining.isMinable(body.block()) || Minecraft.getInstance().options.hideGui) return;
-        Vec3 corner = body.feet(event.getDeltaTracker().getGameTimeDeltaPartialTick(true)).subtract(event.getCamera().getPosition())
+        Vec3 corner = body.feet(ClientUtil.partialTick(body.being())).subtract(event.getCamera().getPosition())
                 .subtract(0.5, 0, 0.5);
         PoseStack.Pose pose = event.getPoseStack().last();
         VertexConsumer lines = event.getMultiBufferSource().getBuffer(RenderType.lines());

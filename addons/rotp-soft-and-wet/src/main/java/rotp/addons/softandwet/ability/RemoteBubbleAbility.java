@@ -21,6 +21,7 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import static rotp.addons.softandwet.SoftAndWetTuning.*;
 
@@ -97,8 +98,9 @@ public final class RemoteBubbleAbility extends Ability {
                 || !checkConditions(power).isPositive()) {
             return;
         }
+        LivingEntity looker = ActionTargetRange.standLooker(user);
         var target = SoftAndWetPopTargeting.pick(
-                user.getEyePosition(), user.getLookAngle(), SoftAndWetPopTargeting.candidates(user),
+                looker.getEyePosition(), looker.getLookAngle(), SoftAndWetPopTargeting.candidates(user),
                 SoftAndWetPopTargeting.range(user));
         Entity entity = target.isPresent() ? level.getEntity(target.get().entityId()) : null;
         if (entity == null || !user.getUUID().equals(SoftAndWetPopTargeting.ownerOf(entity))) {
@@ -114,7 +116,8 @@ public final class RemoteBubbleAbility extends Ability {
     }
 
     public enum Move {
-        PLUNDER_WHEEL(-1, 0, true),
+        // only a choice: it needs no Stand and calls none
+        PLUNDER_WHEEL(-1, 0, false),
         BUBBLE_POP(-1, BUBBLE_POP_COOLDOWN, false),
         BUBBLE_POP_ONE(-1, BUBBLE_POP_ONE_COOLDOWN, false),
         BUBBLE_RECALL(-1, BUBBLE_RECALL_COOLDOWN, false),

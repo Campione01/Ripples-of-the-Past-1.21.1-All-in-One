@@ -77,28 +77,23 @@ public final class D4CCompanionGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void companionEyeBundleSplitsAndFullInventoryDropsOnlyTheChosenEye(GameTestHelper helper) {
+    public static void aFullInventoryDropsOnlyTheEyeTakenFromACompanion(GameTestHelper helper) {
         withWolf(helper, scene -> {
-            ItemStack left = scene.issue(D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
-            ItemStack right = scene.issue(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get());
-            UUID leftToken = left.get(D4CSaintCorpse.TOKEN.get());
-            UUID token = right.get(D4CSaintCorpse.TOKEN.get());
-            var bundle = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-            helper.assertTrue(scene.registry.assemble(List.of(left, right), bundle, scene.owner,
-                    helper.getLevel(), scene.owner.blockPosition()) != null, "Eye bundle fixture");
-            scene.owner.setItemInHand(InteractionHand.MAIN_HAND, bundle);
-            click(scene.owner, scene.wolf);
+            Item left = D4CAddon.SAINT_CORPSE_LEFT_EYE.get();
+            Item right = D4CAddon.SAINT_CORPSE_RIGHT_EYE.get();
+            UUID leftToken = scene.equip(left);
+            UUID token = scene.equip(right);
             helper.assertTrue(D4CSaintCorpse.absorbed(scene.wolf).size() == 2
-                    && token.equals(scene.registry.body(right.getItem(), scene.wolf.getUUID()).token()),
-                    "D4C_COMPANION_BUNDLE");
+                    && token.equals(scene.registry.body(right, scene.wolf.getUUID()).token()),
+                    "D4C_COMPANION_BOTH_EYES");
             var inventory = scene.owner.getInventory();
             for (int i = 0; i < inventory.items.size(); i++) inventory.setItem(i, new ItemStack(Items.DIRT, 64));
             try {
-                helper.assertTrue(D4CCompanions.extract(scene.owner, scene.wolf, right.getItem())
-                                && !D4CCompanions.extract(scene.owner, scene.wolf, right.getItem())
+                helper.assertTrue(D4CCompanions.extract(scene.owner, scene.wolf, right)
+                                && !D4CCompanions.extract(scene.owner, scene.wolf, right)
                                 && scene.drops(token).size() == 1 && scene.drops(leftToken).isEmpty()
                                 && scene.registry.activeStack(scene.drops(token).getFirst().getItem())
-                                && leftToken.equals(scene.registry.body(left.getItem(), scene.wolf.getUUID()).token())
+                                && leftToken.equals(scene.registry.body(left, scene.wolf.getUUID()).token())
                                 && D4CSaintCorpse.absorbed(scene.wolf).size() == 1,
                         "Taking the right eye must drop it once and leave the original left eye in the wolf");
             } finally {
@@ -108,62 +103,55 @@ public final class D4CCompanionGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void companionAbsorbsAllTenIdentitiesFromACompleteCorpse(GameTestHelper helper) {
+    public static void aCompanionWithEveryPartCanLendTheWholeCorpse(GameTestHelper helper) {
         withWolf(helper, scene -> {
-            var full = scene.issue(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-            var tokens = D4CSaintCorpse.parts().stream().map(item -> scene.registry.entry(item).token()).toList();
-            scene.owner.setItemInHand(InteractionHand.MAIN_HAND, full);
-            click(scene.owner, scene.wolf);
-            helper.assertTrue(scene.owner.getMainHandItem().isEmpty() && D4CSaintCorpse.absorbedAll(scene.wolf)
-                            && scene.registry.instances(D4CAddon.COMPLETE_SAINT_CORPSE.get()).isEmpty(),
-                    "D4C_COMPANION_COMPLETE_BODY");
+            var tokens = new java.util.ArrayList<UUID>();
+            for (Item part : D4CSaintCorpse.parts()) {
+                helper.assertTrue(!D4CCorpseLoan.canLend(scene.wolf), "The wolf lent a corpse without " + part);
+                tokens.add(scene.equip(part));
+            }
+            helper.assertTrue(scene.owner.getMainHandItem().isEmpty() && D4CSaintCorpse.absorbedAll(scene.wolf),
+                    "D4C_COMPANION_WHOLE_BODY");
             for (int i = 0; i < tokens.size(); i++) {
                 var entry = scene.registry.body(D4CSaintCorpse.parts().get(i), scene.wolf.getUUID());
                 helper.assertTrue(entry != null && tokens.get(i).equals(entry.token())
                         && entry.holderKind() == D4CCorpseRegistry.HolderKind.NPC, "D4C_COMPANION_CHILD_ID");
             }
-            helper.assertTrue(D4CLoveTrainManga.holdsCorpse(scene.wolf), "The complete body cannot supply Love Train");
+            helper.assertTrue(D4CCorpseLoan.canLend(scene.wolf), "The complete body cannot supply Love Train");
             helper.assertTrue(D4CCompanions.extract(scene.owner, scene.wolf, D4CSaintCorpse.parts().getFirst())
                             && tokens.getFirst().equals(scene.owner.getMainHandItem().get(D4CSaintCorpse.TOKEN.get()))
-                            && D4CSaintCorpse.absorbed(scene.wolf).size() == 9
-                            && !D4CLoveTrainManga.holdsCorpse(scene.wolf),
+                            && D4CSaintCorpse.absorbed(scene.wolf).size() == tokens.size() - 1
+                            && !D4CCorpseLoan.canLend(scene.wolf),
                     "Withdrawing one original must end the complete body");
         });
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void npcAbsorbsBothEyesAndACompleteCorpse(GameTestHelper helper) {
-        for (Item item : List.of(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get(), D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
+    public static void npcAbsorbsBothEyesAndEveryPart(GameTestHelper helper) {
+        for (boolean whole : new boolean[]{false, true}) {
             D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
                 var level = helper.getLevel();
                 var owner = D4CCorpseTestPlayers.silent(helper, "RelicKeeper", new Vec3(1.5, 2, 1.5));
                 var npc = helper.spawnWithNoFreeWill(EntityType.HUSK, 2, 2, 1);
                 try {
-                    var stack = new ItemStack(item);
-                    boolean complete = D4CSaintCorpse.isComplete(item);
-                    if (complete) {
-                        helper.assertTrue(registry.allocateFromExternal(stack, owner), "Could not issue a complete corpse");
-                    } else {
-                        var eyes = D4CSaintCorpse.parts().stream().filter(D4CSaintCorpse::isEye)
-                                .map(eye -> registry.issueArchaeology(eye, level, npc.blockPosition())).toList();
-                        helper.assertTrue(registry.assemble(eyes, stack, null, level, npc.blockPosition()) != null,
-                                "Could not assemble the NPC's eyes");
+                    var parts = D4CSaintCorpse.parts().stream().filter(part -> whole || D4CSaintCorpse.isEye(part)).toList();
+                    var tokens = new java.util.ArrayList<UUID>();
+                    for (Item part : parts) {
+                        var stack = registry.issueArchaeology(part, level, npc.blockPosition());
+                        tokens.add(stack.get(D4CSaintCorpse.TOKEN.get()));
+                        npc.setItemInHand(InteractionHand.MAIN_HAND, stack);
+                        helper.assertTrue(stack.finishUsingItem(level, npc).isEmpty() && npc.getMainHandItem().isEmpty(),
+                                "The NPC did not absorb the original in hand: " + part);
                     }
-                    var parts = D4CSaintCorpse.parts().stream().filter(part -> complete || D4CSaintCorpse.isEye(part)).toList();
-                    var tokens = parts.stream().map(part -> registry.entry(part).token()).toList();
-                    npc.setItemInHand(InteractionHand.MAIN_HAND, stack);
-                    helper.assertTrue(stack.finishUsingItem(level, npc).isEmpty() && npc.getMainHandItem().isEmpty()
-                                    && registry.instances(item).isEmpty()
-                                    && D4CSaintCorpse.absorbed(npc).size() == (complete ? 10 : 2)
-                                    && D4CLoveTrainManga.holdsCorpse(npc) == complete,
-                            "The NPC did not absorb the original wrapper in hand");
+                    helper.assertTrue(D4CSaintCorpse.absorbed(npc).size() == parts.size() && D4CCorpseLoan.canLend(npc) == whole,
+                            "The NPC did not take in every part");
                     for (int i = 0; i < parts.size(); i++) {
                         var entry = registry.body(parts.get(i), npc.getUUID());
                         helper.assertTrue(entry != null && tokens.get(i).equals(entry.token())
                                         && entry.holderKind() == D4CCorpseRegistry.HolderKind.NPC,
-                                "NPC absorption replaced a child token");
+                                "NPC absorption replaced a token");
                     }
-                    if (!complete) {
+                    if (!whole) {
                         var receipt = D4CNpcCustody.unslot(owner, npc);
                         helper.assertTrue(receipt != null && D4CSaintCorpse.absorbed(npc).size() == 1
                                         && tokens.getFirst().equals(npc.getMainHandItem().get(D4CSaintCorpse.TOKEN.get()))
@@ -180,25 +168,28 @@ public final class D4CCompanionGameTests {
                 }
             });
         }
-        checkPlainNpcPart(helper, D4CAddon.SAINT_CORPSE_HEART.get(), 1);
-        checkPlainNpcPart(helper, D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get(), 2);
-        checkPlainNpcPart(helper, D4CAddon.COMPLETE_SAINT_CORPSE.get(), 10);
+        checkPlainNpcParts(helper, List.of(D4CAddon.SAINT_CORPSE_HEART.get()));
+        checkPlainNpcParts(helper, D4CSaintCorpse.parts());
         helper.succeed();
     }
 
-    private static void checkPlainNpcPart(GameTestHelper helper, Item item, int count) {
+    private static void checkPlainNpcParts(GameTestHelper helper, List<Item> parts) {
         var level = helper.getLevel();
         var npc = helper.spawnWithNoFreeWill(EntityType.HUSK, 2, 2, 1);
         var site = npc.getBoundingBox().inflate(2.5);
         try {
-            var stack = new ItemStack(item);
+            int count = parts.size();
             var name = Component.literal("Plain relic");
-            stack.set(DataComponents.CUSTOM_NAME, name);
-            npc.setItemInHand(InteractionHand.MAIN_HAND, stack);
-            helper.assertTrue(!D4CCorpseRegistry.enforced(level.getServer()) && stack.finishUsingItem(level, npc).isEmpty()
-                            && npc.getMainHandItem().isEmpty() && D4CNpcCustody.countParts(npc) == count
-                            && D4CNpcCustody.passiveParts(npc).size() == count && D4CLoveTrainManga.holdsCorpse(npc) == (count == 10),
-                    "A plain item did not transfer its parts without uniqueness: " + item);
+            for (Item part : parts) {
+                var stack = new ItemStack(part);
+                stack.set(DataComponents.CUSTOM_NAME, name);
+                npc.setItemInHand(InteractionHand.MAIN_HAND, stack);
+                helper.assertTrue(!D4CCorpseRegistry.enforced(level.getServer()) && stack.finishUsingItem(level, npc).isEmpty()
+                        && npc.getMainHandItem().isEmpty(), "A plain part did not go in without uniqueness: " + part);
+            }
+            helper.assertTrue(D4CNpcCustody.countParts(npc) == count && D4CNpcCustody.passiveParts(npc).size() == count
+                            && D4CCorpseLoan.canLend(npc) == (count == D4CSaintCorpse.parts().size()),
+                    "The plain parts do not count without uniqueness: " + parts);
             npc.setHealth(0);
             var event = new LivingDeathEvent(npc, npc.damageSources().generic());
             D4CCorpseEvents.onDeath(event);
@@ -206,8 +197,8 @@ public final class D4CCompanionGameTests {
             var drops = level.getEntitiesOfClass(ItemEntity.class, site, drop -> D4CSaintCorpse.isCorpse(drop.getItem()));
             helper.assertTrue(drops.size() == count && D4CSaintCorpse.absorbed(npc).isEmpty()
                             && drops.stream().map(drop -> drop.getItem().getItem()).distinct().count() == count
-                            && (count != 1 || name.equals(drops.getFirst().getItem().get(DataComponents.CUSTOM_NAME))),
-                    "Death did not return the NPC's plain parts exactly once: " + item);
+                            && drops.stream().allMatch(drop -> name.equals(drop.getItem().get(DataComponents.CUSTOM_NAME))),
+                    "Death did not return the NPC's plain parts exactly once: " + parts);
         } finally {
             level.getEntitiesOfClass(ItemEntity.class, site, drop -> D4CSaintCorpse.isCorpse(drop.getItem()))
                     .forEach(ItemEntity::discard);

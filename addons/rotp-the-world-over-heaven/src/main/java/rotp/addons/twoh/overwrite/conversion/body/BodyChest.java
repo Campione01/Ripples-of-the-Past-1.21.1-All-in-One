@@ -65,14 +65,20 @@ public final class BodyChest implements Container {
         event.setCancellationResult(InteractionResult.PASS);
     }
 
+    /** Whether this being walks about as a box that opens for a click of this player. Asked for a Stand's arms' mode too, on either side. */
+    public static boolean opensFor(Player player, Entity being) {
+        WalkingBody body = Walkers.bodyOf(being);
+        return body != null && body.isBox() && !body.isInWorld() && !player.isSpectator()
+                && !(player.isSecondaryUseActive() && !(player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()));
+    }
+
     /** A block is no creature to be led, fed or traded with. A box opens, and else the thing in his hand is used. */
     @SubscribeEvent
     public static void onUse(PlayerInteractEvent.EntityInteract event) {
         WalkingBody body = Walkers.bodyOf(event.getTarget());
         if (body == null) return;
         Player player = event.getEntity();
-        boolean opens = holds(body.block()) && !body.isInWorld() && !player.isSpectator()
-                && !(player.isSecondaryUseActive() && !(player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()));
+        boolean opens = opensFor(player, event.getTarget());
         // One with a lock says so itself.
         if (opens && !player.level().isClientSide && BodyContents.open(body.being, body.block()) instanceof BaseContainerBlockEntity box
                 && box.canOpen(player)) {

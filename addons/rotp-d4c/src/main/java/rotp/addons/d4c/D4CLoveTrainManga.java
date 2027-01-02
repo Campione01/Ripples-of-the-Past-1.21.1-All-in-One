@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -17,7 +16,6 @@ import org.joml.Vector3f;
 
 import rotp.addons.d4c.api.D4CLoveTrainVessel;
 import rotp.addons.d4c.api.D4CLoveTrainVessel.Check;
-import rotp.addons.d4c.api.D4CLoveTrainVessel.CorpseSource;
 import rotp.addons.d4c.api.D4CLoveTrainVessel.Reason;
 import rotp.addons.d4c.client.D4CMummificationClient;
 import rotp.addons.d4c.network.D4CPayloads;
@@ -29,13 +27,11 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 
 import net.minecraft.core.Holder;
-import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -49,13 +45,10 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -67,13 +60,12 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.items.ItemHandlerHelper;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * D4C's Love Train in manga mode (R773, owner 2026-11-25; Steel Ball Run 74-90): the rules behind
  * {@link D4CLoveTrainVessel}. Love Train is the Corpse's gap in space centred on its unconscious vessel (SBR 78), so it
- * needs a Ticket to Ride user close to the D4C user, forced into the role; the complete corpse, held by either, goes
+ * needs a Ticket to Ride user close to the D4C user, forced into the role; the whole Corpse, held by either, goes
  * into the vessel for as long as Love Train runs and then back to whoever held it. Moving the vessel away drags the D4C
  * user after it (SBR 81) and breaks Love Train if it lasts. The vessel slowly becomes the Corpse (mummification), never
  * dies of it, and recovers faster at the shallower stages once Love Train is over.
@@ -109,25 +101,18 @@ public final class D4CLoveTrainManga {
     // on the D4C user
     static final String VESSEL = "rotp_d4c.love_train.vessel";
     static final String OUTSIDE = "rotp_d4c.love_train.outside_ticks";
-    static final String CORPSE_FROM = "rotp_d4c.love_train.corpse_from";
-    static final String CORPSE_FROM_SLOT = "rotp_d4c.love_train.corpse_from_slot";
     // on the vessel
     static final String SERVING = "rotp_d4c.love_train.serving";
     private static final String LINK_GENERATION = "rotp_d4c.love_train.link_generation";
     static final String ALLOWED = "rotp_d4c.love_train.vessel_allowed";
     static final String EXPOSURE = "rotp_d4c.mummification";
-    private static final String SENT_STAGE = "rotp_d4c.mummification_stage_sent";
+    static final String SENT_STAGE = "rotp_d4c.mummification_stage_sent";
     private static final String DARKNESS_RECOVERY_UNTIL = "rotp_d4c.love_train.darkness_recovery_until";
 
     static final int USER_CHECK_TICKS = 10;
     static final int UPDATE_TICKS = 20;
     static final int EFFECT_TICKS = 40;
     private static final int DARKNESS_RECOVERY_TICKS = 15 * 20;
-    private static final String SLOT_PLAYER = "player";
-    private static final String SLOT_COMPANION_BODY = "companion_body";
-    private static final String BORROWED_COMPONENTS = "rotp_d4c.love_train.borrowed_components";
-    private static final String LEGACY_MAID_LOAN = "rotp_d4c.love_train.maid_bauble";
-    private static final String SLOT_SOURCE = "source:";
     private static final DustParticleOptions DUST = new DustParticleOptions(new Vector3f(0.71F, 0.6F, 0.42F), 1.0F);
 
     // game tests only: Ticket to Ride counts as loaded, another Stand stands in for it, a type needs the allow toggle
@@ -135,7 +120,6 @@ public final class D4CLoveTrainManga {
     @Nullable static volatile ResourceLocation testVesselStand;
     @Nullable static volatile Predicate<LivingEntity> testRequiresAllow;
 
-    private static final List<CorpseSource> SOURCES = new CopyOnWriteArrayList<>();
     // vessels and recovering entities: entity -> its dimension
     private static final Map<UUID, ResourceKey<Level>> TRACKED = new ConcurrentHashMap<>();
 
@@ -220,10 +204,6 @@ public final class D4CLoveTrainManga {
         return vessel.getPersistentData().getBoolean(ALLOWED);
     }
 
-    public static void addCorpseSource(CorpseSource source) {
-        SOURCES.add(source);
-    }
-
     // ------------------------------------------------------------------ who can serve
 
     public static Check canServe(@Nullable LivingEntity vessel, @Nullable LivingEntity user) {
@@ -263,7 +243,7 @@ public final class D4CLoveTrainManga {
         if (user.distanceTo(vessel) > vesselRadius(user)) {
             return Check.of(Reason.OUT_OF_RANGE);
         }
-        if (!D4CPhase2BService.hasCorpseItem(user, D4CAddon.COMPLETE_SAINT_CORPSE.get()) && !holdsCorpse(vessel)) {
+        if (!D4CCorpseLoan.canLend(user) && !D4CCorpseLoan.canLend(vessel)) {
             return Check.of(Reason.NO_COMPLETE_CORPSE);
         }
         return Check.of(Reason.OK);
@@ -313,188 +293,25 @@ public final class D4CLoveTrainManga {
 
     // ------------------------------------------------------------------ the corpse
 
-    /** Loose carried parts never substitute for an intact wrapper or a completely absorbed body. */
-    static boolean holdsCorpse(LivingEntity holder) {
-        Item complete = D4CAddon.COMPLETE_SAINT_CORPSE.get();
-        if (holder instanceof Player) {
-            return D4CPhase2BService.hasCorpseItem(holder, complete);
-        }
-        if (hasNpcBody(holder) || D4CNpcCustody.hasCarriedItem(holder, complete)) return true;
-        for (CorpseSource source : SOURCES) {
-            if (source.stacks(holder).anyMatch(stack -> stack.is(complete))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // All ten originals stay in the vessel. A recalled part may already be gone from the registry while
-    // the attachment still lists it, so check both when starting Love Train and on each tether check.
-    private static boolean hasNpcBody(LivingEntity vessel) {
-        if (vessel instanceof Player || !D4CSaintCorpse.absorbedAll(vessel)) return false;
-        if (!(vessel.level() instanceof ServerLevel level) || !D4CCorpseRegistry.enforced(level.getServer())) return true;
-        var registry = D4CCorpseRegistry.get(level.getServer());
-        for (Item part : D4CSaintCorpse.parts()) {
-            var entry = registry.body(part, vessel.getUUID());
-            if (entry == null || entry.state() != D4CCorpseRegistry.State.ABSORBED
-                    || entry.holderKind() != D4CCorpseRegistry.HolderKind.NPC || entry.pendingConfirmation()) return false;
-        }
-        return true;
-    }
-
-    /**
-     * Takes the complete corpse for Love Train: from the vessel if it holds one (the Corpse is in Lucy), else from the
-     * user. Records on the user where it came from, so that it goes back there.
-     */
+    /** The whole Corpse for Love Train: the vessel's if it has it (the Corpse is in Lucy), else the user's. */
     static boolean takeCorpse(ServerPlayer user, LivingEntity vessel) {
-        CompoundTag data = user.getPersistentData();
-        if (holdsCorpse(vessel)) {
-            String slot = vessel instanceof ServerPlayer player
-                    ? D4CPhase2BService.takeCorpseFrom(player, user) ? SLOT_PLAYER : null
-                    : takeFromMob(vessel, data);
-            if (slot != null) {
-                data.putUUID(CORPSE_FROM, vessel.getUUID());
-                data.putString(CORPSE_FROM_SLOT, slot);
-                return true;
-            }
-        }
-        return D4CPhase2BService.takeCorpseFrom(user, user);
-    }
-
-    @Nullable
-    private static String takeFromMob(LivingEntity vessel, CompoundTag data) {
-        if (hasNpcBody(vessel)) return SLOT_COMPANION_BODY;
-        Item complete = D4CAddon.COMPLETE_SAINT_CORPSE.get();
-        String slot = D4CNpcCustody.takeForLoveTrain(vessel, stack -> takeMobCorpse(vessel, stack, data));
-        if (slot != null) return slot;
-        for (int index = 0; index < SOURCES.size(); index++) {
-            var found = SOURCES.get(index).stacks(vessel).filter(stack -> stack.is(complete)).findFirst();
-            if (found.isPresent() && takeMobCorpse(vessel, found.get(), data)) {
-                found.get().shrink(1);
-                return SLOT_SOURCE + index;
-            }
-        }
-        return null;
-    }
-
-    private static boolean takeMobCorpse(LivingEntity vessel, ItemStack stack, CompoundTag data) {
-        boolean enforced = D4CCorpseRegistry.enforced(vessel.getServer());
-        // Under enforcement the registry stamps the original UUID and a fresh revision on release.
-        var components = enforced ? D4CNpcCustody.bodyComponents(vessel, stack)
-                : DataComponentPatch.CODEC.encodeStart(vessel.registryAccess().createSerializationContext(NbtOps.INSTANCE),
-                        stack.getComponentsPatch()).result().orElse(null);
-        if (components == null) return false;
-        if (enforced) {
-            var level = (ServerLevel) vessel.level();
-            var registry = D4CCorpseRegistry.get(level.getServer());
-            if (registry.sight(stack, D4CCorpseRegistry.HolderKind.NONE, vessel.getUUID(), level,
-                    vessel.blockPosition()) == D4CCorpseRegistry.Verdict.REPLICA
-                    || !registry.loveTrainConsumedElsewhere(level, vessel.blockPosition(), stack, vessel.getUUID())) return false;
-        }
-        data.put(BORROWED_COMPONENTS, components);
-        return true;
+        return D4CCorpseLoan.take(user, vessel) || D4CCorpseLoan.take(user, user);
     }
 
     /** Whose Love Train runs with the corpse of this body, their own or as its vessel; null for none. */
     @Nullable
     static ServerPlayer runsWithCorpseOf(LivingEntity body) {
         if (body instanceof ServerPlayer player && D4CPhase2BService.ownsLoveTrainCorpse(player)
-                && !player.getPersistentData().hasUUID(CORPSE_FROM)) {
+                && !player.getPersistentData().hasUUID(D4CCorpseLoan.LENDER)) {
             return player;
         }
         ServerPlayer user = runningUser(body);
-        return user != null && user.getPersistentData().hasUUID(CORPSE_FROM)
-                && body.getUUID().equals(user.getPersistentData().getUUID(CORPSE_FROM)) ? user : null;
-    }
-
-    /**
-     * Love Train is over: the corpse goes back to the vessel it was taken from (its body or the slot it was in; a dead
-     * mob drops it). Only a borrowed item can fall back to the user if the vessel cannot be found.
-     *
-     * @param vesselIsKept the vessel is out of health and will not die: it gets its corpse back as a living one does
-     */
-    static boolean returnToVessel(ServerPlayer user, boolean absorbedForm, boolean vesselIsKept) {
-        CompoundTag data = user.getPersistentData();
-        if (!data.hasUUID(CORPSE_FROM)) {
-            return false;
-        }
-        UUID from = data.getUUID(CORPSE_FROM);
-        String slot = data.getString(CORPSE_FROM_SLOT);
-        data.remove(CORPSE_FROM);
-        data.remove(CORPSE_FROM_SLOT);
-        // Nothing was removed from this body. Its own death or spring recall settles each part exactly once.
-        if (SLOT_COMPANION_BODY.equals(slot)) return true;
-        Entity found = findEntity(user.server, from);
-        if (found instanceof ServerPlayer player && !player.isRemoved()) {
-            D4CPhase2BService.giveBack(player, absorbedForm);
-            return true;
-        }
-        if (SLOT_PLAYER.equals(slot)) {
-            D4CPhase2BService.giveBack(user, absorbedForm, from);
-            return true;
-        }
-        ItemStack corpse = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        var components = data.contains(LEGACY_MAID_LOAN) ? data.getCompound(LEGACY_MAID_LOAN).get("components")
-                : data.get(BORROWED_COMPONENTS);
-        data.remove(LEGACY_MAID_LOAN);
-        data.remove(BORROWED_COMPONENTS);
-        if (components != null) {
-            DataComponentPatch.CODEC.parse(user.registryAccess().createSerializationContext(NbtOps.INSTANCE), components)
-                    .result().ifPresent(corpse::applyComponents);
-        }
-        if (!(found instanceof LivingEntity mob) || mob.isRemoved()) {
-            D4CPhase2BService.giveBack(user, from, corpse);
-            return true;
-        }
-        if (mob.isDeadOrDying() && !vesselIsKept) {
-            ServerPlayer recipient = D4CCompanions.deathRecipient(mob, null);
-            if (recipient != null) {
-                D4CPhase2BService.giveBack(recipient, from, corpse);
-                return true;
-            }
-        }
-        var level = (ServerLevel) mob.level();
-        var registry = D4CCorpseRegistry.get(user.server);
-        boolean enforced = D4CCorpseRegistry.enforced(user.server);
-        if (enforced && !registry.loveTrainReturnedElsewhere(level, mob.blockPosition(), corpse, from)) return true;
-        ItemStack left = mob.isAlive() || vesselIsKept ? putBack(mob, slot, corpse) : corpse;
-        if (left.isEmpty()) {
-            if (D4CMaidBaubles.isMaid(mob)) D4CCompanions.scan(mob);
-            return true;
-        }
-        if ((mob.isAlive() || vesselIsKept) && registry.returnInParts(mob, left)) return true;
-        var entry = enforced ? registry.instance(left.getItem(), left.get(D4CSaintCorpse.TOKEN.get())) : null;
-        if (!registry.dropOriginal(level, mob.position(), left.copy(), entry) && registry.mayUseStack(user, left)) {
-            D4CCorpseEvents.keepUntilInventorySpace(user, left);
-        }
-        return true;
-    }
-
-    private static ItemStack putBack(LivingEntity mob, String slot, ItemStack corpse) {
-        if ("maid_bauble".equals(slot) && D4CMaidBaubles.isMaid(mob)) {
-            return ItemHandlerHelper.insertItem(D4CMaidBaubles.storage(mob).getFirst(), corpse, false);
-        }
-        if (slot.startsWith("storage/") || slot.startsWith("pack/")) {
-            return D4CNpcCustody.returnToPack(mob, slot, corpse) ? ItemStack.EMPTY : corpse;
-        }
-        if (slot.startsWith(SLOT_SOURCE)) {
-            int index = Integer.parseInt(slot.substring(SLOT_SOURCE.length()));
-            return index < SOURCES.size() ? SOURCES.get(index).insert(mob, corpse) : corpse;
-        }
-        for (EquipmentSlot equipment : EquipmentSlot.values()) {
-            if (equipment.getName().equals(slot) && mob.getItemBySlot(equipment).isEmpty()) {
-                mob.setItemSlot(equipment, corpse);
-                if (mob instanceof Mob holder) {
-                    holder.setGuaranteedDrop(equipment);
-                }
-                return ItemStack.EMPTY;
-            }
-        }
-        return corpse;
+        return user != null && user.getPersistentData().hasUUID(D4CCorpseLoan.LENDER)
+                && body.getUUID().equals(user.getPersistentData().getUUID(D4CCorpseLoan.LENDER)) ? user : null;
     }
 
     @Nullable
-    private static Entity findEntity(MinecraftServer server, UUID id) {
+    static Entity findEntity(MinecraftServer server, UUID id) {
         ServerPlayer player = server.getPlayerList().getPlayer(id);
         if (player != null) {
             return player;
@@ -510,9 +327,8 @@ public final class D4CLoveTrainManga {
 
     // ------------------------------------------------------------------ binding
 
-    private static final List<String> LOAN_KEYS = List.of(D4CPhase2BService.LOVE_TRAIN_CORPSE,
-            D4CPhase2BService.LOVE_TRAIN_ABSORBED_FORM, VESSEL, OUTSIDE, CORPSE_FROM, CORPSE_FROM_SLOT,
-            BORROWED_COMPONENTS, LEGACY_MAID_LOAN, SERVING, LINK_GENERATION);
+    private static final List<String> LOAN_KEYS = Stream.concat(D4CCorpseLoan.KEYS.stream(), Stream.of(
+            D4CPhase2BService.LOVE_TRAIN_CORPSE, VESSEL, OUTSIDE, SERVING, LINK_GENERATION)).toList();
     private static final String PERSISTENT = "NeoForgeData";
     private static final String EFFECTS = "active_effects";
 
@@ -656,8 +472,7 @@ public final class D4CLoveTrainManga {
         else if (!hasTicketToRide(vessel)) {
             end = MSG_END_NO_TICKET_TO_RIDE;
         }
-        else if (SLOT_COMPANION_BODY.equals(user.getPersistentData().getString(CORPSE_FROM_SLOT))
-                && !hasNpcBody(vessel)) {
+        else if (!D4CCorpseLoan.isWholeWith(user, vessel)) {
             end = MSG_END_VESSEL_CORPSE_LOST;
         }
         else {

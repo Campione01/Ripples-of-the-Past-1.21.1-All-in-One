@@ -3,6 +3,7 @@ package rotp.addons.greenday.entity;
 import java.util.UUID;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
@@ -65,6 +66,8 @@ public final class GreenDayStandEntity extends StandEntity {
         // is not its own mold source.
         long gameTime = level.getGameTime();
         UUID fieldId = state.moldFieldId();
+        // Owner, 2026-12-31: the mold does not fall in stopped time. Whoever is in it already stays in it.
+        boolean stillAir = StoppedTime.isStillAround(owner);
         for (LivingEntity target :
                 level.getEntitiesOfClass(
                         LivingEntity.class,
@@ -76,19 +79,27 @@ public final class GreenDayStandEntity extends StandEntity {
                                         instanceof StandEntity)
                                 && !GreenDayMoldState
                                         .isImmune(target))) {
-            GreenDayMoldState.get(target)
-                    .markExposed(
-                            target,
-                            owner.getUUID(),
-                            fieldId,
-                            gameTime);
+            GreenDayMoldState exposure = GreenDayMoldState.get(target);
+            if ((stillAir || StoppedTime.isStillAround(target))
+                    && !exposure.isExposedTo(owner.getUUID())) {
+                continue;
+            }
+            exposure.markExposed(
+                    target,
+                    owner.getUUID(),
+                    fieldId,
+                    gameTime);
         }
         // 1.16 GreenDayStandEntity spread the mold, paid a non-ticking 1 with
         // the result ignored, then switched the mold off once the bar read
-        // exactly 0.
+        // exactly 0. The payment is booked for the bar's own tick, or a full bar
+        // flickers, so what it leaves is reckoned here.
+        float left = power.isStaminaInfinite()
+                ? power.getStamina()
+                : power.getStamina() - power.getStaminaCostShare(MOLD_STAMINA_PER_TICK);
         power.consumeStamina(
-                MOLD_STAMINA_PER_TICK, false);
-        if (power.getStamina() == 0.0F) {
+                MOLD_STAMINA_PER_TICK, true);
+        if (left <= 0.0F) {
             state.setMoldActive(owner, false);
         }
     }

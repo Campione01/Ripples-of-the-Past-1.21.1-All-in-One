@@ -162,6 +162,8 @@ public final class WiredBaitGameTests {
         BlockPos pot = new BlockPos(ticking.getMinBlockX() + 4, anchor.getY(), ticking.getMinBlockZ() + 8);
         BlockPos still = pot.east(20);
         level.setChunkForced(ticking.x, ticking.z, true);
+        // the land takes its time, and a busy machine runs through all the ticks of the test before it is there
+        ChunkPos.rangeClosed(ticking, 2).forEach(near -> level.getChunk(near.x, near.z));
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(pot)
                         && level.getChunkSource().getChunkNow(ticking.x + 1, ticking.z) != null, "The far chunks are loading"))

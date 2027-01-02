@@ -3,7 +3,6 @@ package rotp.addons.twoh.overwrite;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -37,9 +36,6 @@ public final class CorpseCustody {
     private static final ResourceLocation VERSION = id("corpse_version");
     private static final ResourceLocation ABSORBED = id("absorbed_saint_corpse");
     private static final ResourceLocation SEALED_STAND = id("sealed_stand");
-    static final ResourceLocation COMPLETE = id("complete_saint_corpse");
-    static final ResourceLocation EYE_BUNDLE = id("saint_corpse_eye_bundle");
-    static final List<ResourceLocation> ITEMS = items();
 
     private final MethodHandle registry;
     private final MethodHandle enforced;
@@ -218,7 +214,7 @@ public final class CorpseCustody {
 
     @Nullable Entry stackEntry(Object registry, ItemStack stack) {
         UUID id = stackToken(stack);
-        if (id == null || stack.getCount() != 1 || !ITEMS.contains(BuiltInRegistries.ITEM.getKey(stack.getItem()))) {
+        if (id == null || stack.getCount() != 1 || !CorpsePower.PART_IDS.contains(BuiltInRegistries.ITEM.getKey(stack.getItem()))) {
             return null;
         }
         return stackEntry(registry, stack.getItem(), id, stackVersion(stack));
@@ -254,17 +250,8 @@ public final class CorpseCustody {
 
     private void addCarriedPart(Set<ResourceLocation> parts, Object registry, ServerPlayer player, ItemStack stack) {
         Entry current = stackEntry(registry, stack);
-        if (current == null || !current.isCarriedBy(player)) {
-            return;
-        }
-        ResourceLocation item = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        if (item.equals(COMPLETE)) {
-            parts.addAll(CorpsePower.PART_IDS);
-        } else if (item.equals(EYE_BUNDLE)) {
-            parts.add(CorpsePower.LEFT_EYE);
-            parts.add(CorpsePower.RIGHT_EYE);
-        } else {
-            parts.add(item);
+        if (current != null && current.isCarriedBy(player)) {
+            parts.add(BuiltInRegistries.ITEM.getKey(stack.getItem()));
         }
     }
 
@@ -327,13 +314,6 @@ public final class CorpseCustody {
 
     private static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MOD, path);
-    }
-
-    private static List<ResourceLocation> items() {
-        var items = new ArrayList<>(CorpsePower.PART_IDS);
-        items.add(COMPLETE);
-        items.add(EYE_BUNDLE);
-        return List.copyOf(items);
     }
 
     private static Object invoke(MethodHandle method, Object... arguments) {

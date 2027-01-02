@@ -153,17 +153,17 @@ public final class D4CMirrorCompareGameTests {
         ServerLevel copy = copy(helper);
         load(end, copy, FEET);
         BlockPos at = FEET.offset(5, 30, 5);
-        var legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+        var leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
         List<ItemEntity> joined = new ArrayList<>();
         Consumer<EntityJoinLevelEvent> listener = event -> {
             if (event.getLevel() == copy && event.getEntity() instanceof ItemEntity item) joined.add(item);
         };
         var registry = D4CCorpseRegistry.get(helper.getLevel().getServer());
-        registry.release(legs);
+        registry.release(leg);
         NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, listener);
         try (var scope = D4CCorpseRegistry.enforceForGameTest()) {
             end.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
-            copy.addFreshEntity(new ItemEntity(copy, at.getX(), at.getY(), at.getZ(), new ItemStack(legs)));
+            copy.addFreshEntity(new ItemEntity(copy, at.getX(), at.getY(), at.getZ(), new ItemStack(leg)));
             ItemEntity first = joined.getFirst();
             ItemStack part = first.getItem();
             first.discard();
@@ -171,15 +171,15 @@ public final class D4CMirrorCompareGameTests {
             ((ChestBlockEntity) copy.getBlockEntity(at)).setItem(0, packed.apply(part));
             ((ChestBlockEntity) copy.getBlockEntity(at)).setItem(1, new ItemStack(Items.STICK));
             D4CParallelTerrainMirror.copy(end, copy, FEET);
-            helper.assertTrue(copy.getBlockState(at).isAir() && joined.size() == 2 && joined.get(1).getItem().is(legs)
-                            && registry.entry(legs) != null,
+            helper.assertTrue(copy.getBlockState(at).isAir() && joined.size() == 2 && joined.get(1).getItem().is(leg)
+                            && registry.entry(leg) != null,
                     "The part went with the chest it was in: " + joined);
         }
         finally {
             NeoForge.EVENT_BUS.unregister(listener);
             joined.forEach(ItemEntity::discard);
             copy.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
-            registry.release(legs);
+            registry.release(leg);
         }
     }
 

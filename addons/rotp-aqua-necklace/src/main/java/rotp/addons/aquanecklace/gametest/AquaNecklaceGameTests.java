@@ -18,6 +18,7 @@ import rotp.addons.aquanecklace.AquaNecklaceAddon;
 import rotp.addons.aquanecklace.ability.AquaNecklaceAbilities;
 import rotp.addons.aquanecklace.entity.AquaNecklaceEntity;
 import rotp.addons.aquanecklace.entity.AquaNecklaceEntity.MaterialState;
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
@@ -59,6 +60,7 @@ import net.minecraft.server.level.GenerationChunkHolder;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
@@ -459,6 +461,40 @@ public final class AquaNecklaceGameTests {
                 }
             }
         }
+    }
+
+    // R778: 1.16 also blinded a user whose liquid Stand only hovered in a doorway beside them.
+    @GameTest(template = "empty", templateNamespace = AquaNecklaceAddon.MOD_ID, batch = BATCH,
+            timeoutTicks = FIXTURE_TIMEOUT_TICKS)
+    public static void gapsBlindTheUserOnlyWhileTheySteer(GameTestHelper helper) {
+        runWhereEntitiesTick(helper, chunks -> {
+            FakePlayer player = staminaPlayer(helper, "aqua-gap-blindness");
+            StandPower power = PowerClass.STAND.attachGet(player);
+            try {
+                AquaNecklaceEntity stand = summonForStamina(helper, player, power);
+                stand.setMaterialState(MaterialState.LIQUID);
+                // Closed, one lies over the whole block; the Stand is so thin that it floats between bars untouched.
+                fillAroundTheUser(helper, Blocks.OAK_TRAPDOOR);
+                stand.tick();
+                stand.tick();
+                helper.assertTrue(!player.hasEffect(MobEffects.BLINDNESS),
+                        "Aqua Necklace beside its user blinded them in a gap");
+                StandEntityManualControlToggle.on(helper.getLevel(), stand);
+                stand.tick();
+                helper.assertTrue(stand.isManuallyControlled() && player.hasEffect(MobEffects.BLINDNESS),
+                        "Steering Aqua Necklace through a gap left its user's sight: steered "
+                                + stand.isManuallyControlled());
+                StandEntityManualControlToggle.off(helper.getLevel(), stand, false);
+            } finally {
+                fillAroundTheUser(helper, Blocks.AIR);
+                cleanup(player, power, chunks);
+            }
+            helper.succeed();
+        });
+    }
+
+    private static void fillAroundTheUser(GameTestHelper helper, Block block) {
+        BlockPos.betweenClosed(0, 2, 0, 4, 4, 4).forEach(pos -> helper.setBlock(pos.immutable(), block));
     }
 
     @GameTest(template = "empty", templateNamespace = AquaNecklaceAddon.MOD_ID, batch = BATCH,

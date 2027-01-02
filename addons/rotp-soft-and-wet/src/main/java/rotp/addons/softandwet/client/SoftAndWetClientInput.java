@@ -4,6 +4,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -15,6 +16,7 @@ import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.event.RipplesAbilityKeyPressEvent;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 /**
  * The two held inputs whose front end lives on the client: holding the plunder slot opens the plunder wheel
@@ -79,7 +81,8 @@ public final class SoftAndWetClientInput {
                 aimKey = null;
                 aimTargetId = -1;
             } else {
-                aimTargetId = SoftAndWetPopTargeting.pick(player.getEyePosition(), player.getLookAngle(),
+                LivingEntity looker = ActionTargetRange.standLooker(player);
+                aimTargetId = SoftAndWetPopTargeting.pick(looker.getEyePosition(), looker.getLookAngle(),
                         SoftAndWetPopTargeting.candidates(player), SoftAndWetPopTargeting.range(player))
                         .map(SoftAndWetPopTargeting.Candidate::entityId)
                         .orElse(-1);

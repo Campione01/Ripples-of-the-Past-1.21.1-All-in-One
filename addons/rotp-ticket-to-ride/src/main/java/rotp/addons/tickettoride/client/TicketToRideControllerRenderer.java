@@ -122,7 +122,7 @@ public final class TicketToRideControllerRenderer
                                         / 1.5D))));
         float height = 3.5F * StandUserSize.moveSizeScale(user);
         int submittedVertices = 0;
-        Vec3 userOffset = user.getPosition(partialTick)
+        Vec3 userOffset = user.getPosition(ClientUtil.partialTick(user))
                 .subtract(entity.getPosition(partialTick));
         poseStack.pushPose();
         poseStack.translate(

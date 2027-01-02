@@ -142,7 +142,7 @@
     "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale":  "Multiplayer Phantom Speed",
     "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale.tooltip":  "Phantom run time with several players present.",
     "rotp_kingcrimson.configuration.epitaphPhantomSounds":  "Phantom Sounds",
-    "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom":  "User Follows His Phantom",
+    "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom":  "Foresee the User's Own Actions",
     "rotp_kingcrimson.configuration.epitaphStepFreesUser":  "Step Frees the User",
     "rotp_kingcrimson.configuration.epitaphStepFreesUser.tooltip":  "A Time Erase Step frees him from the track.",
     "rotp_kingcrimson.configuration.epitaphReleaseOnVoidBlow":  "Release at a Blow That No Longer Lands",

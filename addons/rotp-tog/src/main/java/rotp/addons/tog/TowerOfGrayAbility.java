@@ -2,8 +2,11 @@ package rotp.addons.tog;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import rotp.addons.tog.client.MovementKeys;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -73,6 +76,14 @@ final class TowerOfGrayAbility extends StandEntityAbility {
     }
 
     @Override
+    public void writeExtraInput(FriendlyByteBuf serverboundBuf, LivingEntity user, boolean isClientPlayer) {
+        if (move == Move.DODGE && isClientPlayer) {
+            serverboundBuf.writeByte(MovementKeys.forward());
+            serverboundBuf.writeByte(MovementKeys.left());
+        }
+    }
+
+    @Override
     public boolean shouldSetCooldownOnKeyPress(InputMethod inputMethod) {
         return move != Move.NEEDLE_PURSUIT;
     }
@@ -122,6 +133,8 @@ final class TowerOfGrayAbility extends StandEntityAbility {
     private static final class Action extends EntityActionInstance {
         private final TowerOfGrayAbility moveAbility;
         private ActionTarget pressTarget = ActionTarget.EMPTY;
+        private int keyForward;
+        private int keyLeft;
 
         Action(TowerOfGrayAbility ability) {
             super(ability);
@@ -149,6 +162,14 @@ final class TowerOfGrayAbility extends StandEntityAbility {
         }
 
         @Override
+        public void extraClientInput(FriendlyByteBuf input) {
+            if (moveAbility.move == Move.DODGE && input.readableBytes() >= 2) {
+                keyForward = Mth.clamp(input.readByte(), -1, 1);
+                keyLeft = Mth.clamp(input.readByte(), -1, 1);
+            }
+        }
+
+        @Override
         protected ActionTarget pressedTaskTarget() {
             return pressTarget;
         }
@@ -170,7 +191,12 @@ final class TowerOfGrayAbility extends StandEntityAbility {
             if (!isRestoringInputLifecycle() && next == ActionPhase.PERFORM
                     && moveAbility.move != Move.NEEDLE_PURSUIT
                     && getPerformer() instanceof TowerOfGrayEntity stand && !stand.level().isClientSide()) {
-                stand.beginMove(moveAbility.move);
+                if (moveAbility.move == Move.DODGE) {
+                    stand.dodge(keyForward, keyLeft);
+                }
+                else {
+                    stand.beginMove(moveAbility.move);
+                }
             }
         }
 

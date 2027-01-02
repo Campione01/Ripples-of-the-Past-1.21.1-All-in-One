@@ -19,6 +19,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.twoh.client.canonfx.FxClock;
 import rotp.addons.twoh.client.canonfx.CanonRandom;
 import rotp.addons.twoh.client.canonfx.FxDraw;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 
 /**
  * Infuse (CANON-FX.md 3.8). While the state stands (a message at each 20-tick pass, kept 30 ticks), a faint golden crackle
@@ -178,7 +179,7 @@ public final class InfuseFx {
 
     /** Two arcs on the faces turned to the camera, re-drawn every 3 ticks; the gold cores are gathered for the light pass. */
     private static void arcs(VertexConsumer halo, FxDraw.Ctx ctx, Entity e, float now, float partial, List<double[]> cores) {
-        Vec3 pos = e.getPosition(partial);
+        Vec3 pos = e.getPosition(FxShapes.drawnTick(e, partial));
         AABB box = e.getBoundingBox().move(pos.subtract(e.position()));
         long cycle = (long) Math.floor(now / 3.0F);
         CanonRandom rng = new CanonRandom(e.getId() * 0x9E3779B9L + cycle * 17);

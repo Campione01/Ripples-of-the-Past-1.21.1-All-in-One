@@ -14,6 +14,7 @@ import rotp.addons.twoh.client.canonfx.infuse.InfuseFx;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.canonfx.real.RealFxFrame;
 import rotp.addons.twoh.client.canonfx.real.RealFxItem;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 
 /**
  * The realistic version of infuse (CANON-FX.md 12.4.8): arcs crawling on the body; the dust burning away into embers and
@@ -64,10 +65,10 @@ public final class RealInfuse implements RealFxItem {
         ClientLevel level = frame.level();
         Vec3 eye = frame.camera();
         float now = frame.now();
-        float partial = frame.partial();
         for (int id : InfuseFx.crackling()) {
             Entity e = level.getEntity(id);
             if (e != null) {
+                float partial = FxShapes.drawnTick(e, frame.partial());
                 Vec3 feet = e.getPosition(partial);
                 float yaw = e instanceof LivingEntity living ? Mth.rotLerp(partial, living.yBodyRotO, living.yBodyRot)
                         : e.getViewYRot(partial);

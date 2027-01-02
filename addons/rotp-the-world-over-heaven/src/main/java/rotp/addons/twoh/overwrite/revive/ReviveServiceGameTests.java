@@ -71,9 +71,6 @@ import rotp.core.api.soul.SoulDescent;
 public final class ReviveServiceGameTests {
     private enum LootFate { ON_GROUND, PICKED_UP, BURNED }
 
-    private static final List<String> CORPSE_PARTS =
-            List.of("ears", "left_eye", "head", "heart", "left_arm", "right_arm", "legs", "thorax", "spine", "right_eye");
-
     private ReviveServiceGameTests() {}
 
     @GameTest(template = "empty", batch = "twohRevive")
@@ -533,7 +530,7 @@ public final class ReviveServiceGameTests {
 
             var record = fixture.row();
             if (TwohCorpseLimits.restrictionsEnabled()) {
-                equipCorpseParts(helper, fixture.caster(), 0, CORPSE_PARTS);
+                TwohMockPlayer.carry(fixture.caster(), 0, CorpsePower.PART_IDS);
             }
             var result = ReviveService.restore(fixture.caster(), record, new ArrayList<>(), 0, true);
             helper.assertValueEqual(result, ReviveService.Check.OFFLINE, "Offline hardcore restore result");
@@ -634,31 +631,30 @@ public final class ReviveServiceGameTests {
 
     private static void preparePeakRevive(GameTestHelper helper, ServerPlayer caster, ReviveRecords.DeadRecord row,
                                           boolean hardcore) {
-        var all = CORPSE_PARTS.stream().map(TwohCorpseLimits::part).collect(Collectors.toUnmodifiableSet());
+        var all = CorpsePower.allPartIds();
         var operation = TheWorldOverHeavenAddon.id("revive");
         String variant = hardcore ? "player" : "boss";
         boolean restricted = TwohCorpseLimits.restrictionsEnabled();
-        for (String eye : List.of("left_eye", "right_eye")) {
-            var nine = CORPSE_PARTS.stream().filter(part -> !part.equals(eye)).toList();
-            var incomplete = nine.stream().map(TwohCorpseLimits::part).collect(Collectors.toUnmodifiableSet());
+        for (var missing : List.of(CorpsePower.LEFT_EYE, CorpsePower.RIGHT_LEG)) {
+            var incomplete = all.stream().filter(part -> !part.equals(missing)).collect(Collectors.toUnmodifiableSet());
             var gate = TwohCorpseLimits.forParts(operation, incomplete).gates().get(variant);
             helper.assertTrue(gate != null && gate.requirement().allNine() && !gate.available(),
-                    "The " + variant + " revival gate accepted nine parts without " + eye);
+                    "The " + variant + " revival gate accepted ten parts without " + missing);
             if (restricted) {
                 TwohCorpsePartIdsGameTests.publishHeldParts(caster, incomplete);
-                helper.assertValueEqual(CorpsePower.partIds(caster), incomplete, "published nine parts without " + eye);
+                helper.assertValueEqual(CorpsePower.partIds(caster), incomplete, "published ten parts without " + missing);
                 helper.assertValueEqual(ReviveService.restore(caster, row, new ArrayList<>(), 0, hardcore),
-                        ReviveService.Check.CORPSE_ALL_NINE_REQUIRED, "Revival without " + eye + " for " + variant);
+                        ReviveService.Check.CORPSE_ALL_NINE_REQUIRED, "Revival without " + missing + " for " + variant);
                 var records = ReviveRecords.get(caster.serverLevel().getServer());
                 helper.assertTrue(records.findDead(caster.getUUID(), row.id()) != null && !records.isBack(row.identity()),
                         "The corpse gate consumed the death record or registered a return");
             }
         }
         helper.assertTrue(TwohCorpseLimits.forParts(operation, all).gates().get(variant).available(),
-                "Ten parts must unlock " + variant + " revival");
+                "Every part must unlock " + variant + " revival");
         if (restricted) {
             TwohCorpsePartIdsGameTests.publishHeldParts(caster, all);
-            helper.assertValueEqual(CorpsePower.partIds(caster), all, "published ten parts for " + variant);
+            helper.assertValueEqual(CorpsePower.partIds(caster), all, "published every part for " + variant);
         }
     }
 

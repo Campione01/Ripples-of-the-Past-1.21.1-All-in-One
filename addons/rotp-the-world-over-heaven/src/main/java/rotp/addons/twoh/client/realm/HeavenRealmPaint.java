@@ -4,6 +4,7 @@ import rotp.addons.twoh.client.gl.GlUnpack;
 import static org.lwjgl.opengl.GL30C.GL_RGBA32F;
 
 import java.nio.FloatBuffer;
+import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -27,12 +28,14 @@ import rotp.addons.twoh.client.env.EnvHeaven;
 import rotp.addons.twoh.client.fx.AscensionFx;
 import rotp.addons.twoh.client.overwrite.looks.LookRenderer;
 import rotp.core.client.cosmos.CosmosFinalPaint;
+import rotp.core.client.cosmos.CosmosPicture;
 import rotp.core.client.cosmos.CosmosShellDepth;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * The realm's background and floor marks, one fullscreen pass of {@code heaven_paint}: as the sky with no shader pack, and
- * over a pack's final image where the void shell's mask shows (REALM-FX.md 6.2). Sets the program's uniforms and its four
- * textures; slot 0 is the mask the core's final paint binds.
+ * over a pack's final image where the void shell's mask shows (REALM-FX.md 6.2). Sets the program's uniforms and its
+ * textures from slot 2 on; slot 0 is the mask and slot 1 the pack's finished picture, which the core's final paint binds.
  */
 @OnlyIn(Dist.CLIENT)
 final class HeavenRealmPaint {
@@ -40,6 +43,9 @@ final class HeavenRealmPaint {
     private static final int DATA_TEXELS = 512;   // floor marks 0..47, the sky additions 64..397 (HeavenSky55.TEXELS)
     private static final Matrix4f INVERSE = new Matrix4f();
     private static final float[] DATA = new float[DATA_TEXELS * 4];
+    private static final int FIRST_TEXTURE = 2;
+    private static final int LAST_TEXTURE = 7;
+    private static final CosmosPicture PICTURE = new CosmosPicture();
     private static final ResourceLocation SUN = ResourceLocation.withDefaultNamespace("textures/environment/sun.png");
     private static final ResourceLocation MOON = ResourceLocation.withDefaultNamespace("textures/environment/moon_phases.png");
 
@@ -91,8 +97,8 @@ final class HeavenRealmPaint {
         if (shader == null || failed) {
             return false;
         }
-        int[] previous = new int[7];
-        for (int i = 1; i < 7; i++) previous[i] = RenderSystem.getShaderTexture(i);
+        int[] previous = new int[LAST_TEXTURE + 1];
+        for (int i = FIRST_TEXTURE; i <= LAST_TEXTURE; i++) previous[i] = RenderSystem.getShaderTexture(i);
         try {
             HeavenRealmState.Frame frame = HeavenRealmState.frame(level, camera, partial);
             Vec3 origin = HeavenRealm.origin(camera);
@@ -108,20 +114,21 @@ final class HeavenRealmPaint {
                     sky == null ? -1.0 : (level.getGameTime() - sky.startGameTime() + partial) / 20.0, seconds, realistic,
                     evolved, look, look[3], DATA);
             uploadData();
-            RenderSystem.setShaderTexture(1, HeavenRealm.SKY_CUBE);
+            RenderSystem.setShaderTexture(7, HeavenRealm.SKY_CUBE);
             RenderSystem.setShaderTexture(2, HeavenRealm.GALAXY);
             RenderSystem.setShaderTexture(3, HeavenRealm.GALAXY_WASH);
             RenderSystem.setShaderTexture(4, dataTexture);
             RenderSystem.setShaderTexture(5, SUN);
             RenderSystem.setShaderTexture(6, MOON);
             EnvHeaven.Veil veil = EnvHeaven.frame();
-            CosmosFinalPaint.draw(shader, mask.texture(), 1.0F, s -> {
+            boolean overPack = mask.texture() != 0 && !glass;
+            Consumer<ShaderInstance> uniforms = s -> {
                 s.safeGetUniform("InvViewProj").set(INVERSE.set(projection).mul(view).invert());
                 s.safeGetUniform("CameraRel").set((float) (camera.x - origin.x), (float) (camera.y - origin.y),
                         (float) (camera.z - origin.z));
                 s.safeGetUniform("FloorY").set(HeavenRealm.FLOOR_TOP - (float) origin.y);
                 s.safeGetUniform("Time").set(seconds);
-                s.safeGetUniform("UseMask").set(mask.texture() != 0 && !glass ? 1 : 0);
+                s.safeGetUniform("UseMask").set(overPack ? 1 : 0);
                 s.safeGetUniform("GlassMode").set(glass ? 1 : 0);
                 s.safeGetUniform("MarkerA").set(CosmosShellDepth.bits(HeavenRealmShell.DEPTH));
                 s.safeGetUniform("MarkerB").set(CosmosShellDepth.bits(HeavenRealmShell.READ_BACK_DEPTH));
@@ -130,7 +137,7 @@ final class HeavenRealmPaint {
                 if (session != null) {
                     s.safeGetUniform("Arena").set((float) (session.arenaX() - origin.x), (float) (session.arenaZ() - origin.z),
                             session.arenaRadius());
-                    Vec3 caster = throne(level, session, partial);
+                    Vec3 caster = throne(level, session);
                     s.safeGetUniform("Clock").set((float) (caster.x - origin.x), (float) (caster.z - origin.z),
                             frame.clockRemaining(), 0.9F * AscensionFx.feetRing(session.casterId(), partial));
                 } else {
@@ -147,7 +154,13 @@ final class HeavenRealmPaint {
                         evolved ? 1.0F : 0.0F);
                 s.safeGetUniform("Sky55More").set((float) scheduled[2], (float) scheduled[3]);
                 veil(s, veil);
-            });
+            };
+            if (overPack) {
+                PICTURE.take();
+                CosmosFinalPaint.drawOver(shader, mask.texture(), PICTURE.texture(), uniforms);
+            } else {
+                CosmosFinalPaint.draw(shader, mask.texture(), 1.0F, uniforms);
+            }
             return true;
         } catch (RuntimeException | LinkageError failure) {
             failed = true;
@@ -157,7 +170,7 @@ final class HeavenRealmPaint {
             }
             return false;
         } finally {
-            for (int i = 1; i < 7; i++) RenderSystem.setShaderTexture(i, previous[i]);
+            for (int i = FIRST_TEXTURE; i <= LAST_TEXTURE; i++) RenderSystem.setShaderTexture(i, previous[i]);
         }
     }
 
@@ -181,10 +194,10 @@ final class HeavenRealmPaint {
      * The throne ring stands under the caster. While he is out of sight it is at the arena's centre, and for everybody else
      * also while he is seen as a thing: it would tell which one he is.
      */
-    private static Vec3 throne(ClientLevel level, HeavenRealmState.Session session, float partial) {
+    private static Vec3 throne(ClientLevel level, HeavenRealmState.Session session) {
         var caster = level.getEntity(session.casterId());
         boolean shown = caster != null && (caster == Minecraft.getInstance().player || !LookRenderer.isSeenAsThing(caster));
-        return shown ? caster.getPosition(partial) : new Vec3(session.arenaX(), session.floorY(), session.arenaZ());
+        return shown ? caster.getPosition(ClientUtil.partialTick(caster)) : new Vec3(session.arenaX(), session.floorY(), session.arenaZ());
     }
 
     private static void uploadData() {
@@ -203,8 +216,14 @@ final class HeavenRealmPaint {
         GlUnpack.texSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, DATA_TEXELS, 1, GL11C.GL_RGBA, GL11C.GL_FLOAT, upload, 4);
     }
 
+    /** The level is left: the copy of the picture, as large as the screen, is not kept outside the realm. */
+    static void releasePicture() {
+        PICTURE.close();
+    }
+
     static void close() {
         RenderSystem.assertOnRenderThread();
+        PICTURE.close();
         if (dataTexture != 0) {
             GlStateManager._deleteTexture(dataTexture);
             dataTexture = 0;

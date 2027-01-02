@@ -48,12 +48,14 @@ public final class InGroundView {
     private static boolean eyesInGround() {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
-        if (!OwnGround.isBusy() || player == null || minecraft.level == null || Sunken.find(player) == null) {
+        if (!OwnGround.isBusy() || player == null || minecraft.level == null || !(Sunken.find(player) instanceof Sunken sunken)) {
             return false;
         }
-        BlockPos at = BlockPos.containing(minecraft.gameRenderer.getMainCamera().getPosition());
-        BlockState state = minecraft.level.getBlockState(at);
-        return state.isSolidRender(minecraft.level, at);
+        Vec3 camera = minecraft.gameRenderer.getMainCamera().getPosition();
+        BlockPos at = BlockPos.containing(camera);
+        // Whose eyes are only just under may stand in a path or a slab, and the camera behind him may stick out of the ground.
+        return minecraft.level.getBlockState(at).isSolidRender(minecraft.level, at)
+                || sunken.eyesUnder() && player.getEyePosition().distanceToSqr(camera) < IN_HEAD_BLOCKS * IN_HEAD_BLOCKS;
     }
 
     // While the world draws its figures, and not a menu.

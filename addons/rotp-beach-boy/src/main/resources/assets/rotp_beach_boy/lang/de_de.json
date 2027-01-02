@@ -37,6 +37,7 @@
   "jojo.message.action_condition.beach_boy_reel_or_hook": "Zuerst Haken einholen oder einen Feind einhaken",
   "jojo.message.action_condition.beach_boy_need_hooked": "Zuerst ein Ziel einhaken",
   "jojo.message.action_condition.beach_boy_need_trap_target": "Auf ein Lebewesen oder einen Block anwenden",
+  "jojo.message.action_condition.beach_boy_no_room": "Dein Inventar ist voll",
   "rotp_beach_boy.ability.beach_boy_whip": "Peitschen",
   "rotp_beach_boy.ability.beach_boy_slash": "Überkopfhieb",
   "rotp_beach_boy.ability.beach_boy_rip": "Reißen",

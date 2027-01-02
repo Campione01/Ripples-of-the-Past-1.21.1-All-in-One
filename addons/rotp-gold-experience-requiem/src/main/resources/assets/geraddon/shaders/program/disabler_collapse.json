@@ -1,116 +1,29 @@
 {
-    "blend":  {
-                  "func":  "add",
-                  "srcrgb":  "one",
-                  "dstrgb":  "zero"
-              },
-    "vertex":  "blit",
-    "fragment":  "geraddon:disabler_collapse",
-    "samplers":  [
-                     {
-                         "name":  "DiffuseSampler"
-                     }
-                 ],
-    "attributes":  [
-                       "Position"
-                   ],
-    "uniforms":  [
-                     {
-                         "name":  "ProjMat",
-                         "type":  "matrix4x4",
-                         "count":  16,
-                         "values":  [
-                                        1.0,
-                                        0.0,
-                                        0.0,
-                                        0.0,
-                                        0.0,
-                                        1.0,
-                                        0.0,
-                                        0.0,
-                                        0.0,
-                                        0.0,
-                                        1.0,
-                                        0.0,
-                                        0.0,
-                                        0.0,
-                                        0.0,
-                                        1.0
-                                    ]
-                     },
-                     {
-                         "name":  "OutSize",
-                         "type":  "float",
-                         "count":  2,
-                         "values":  [
-                                        1.0,
-                                        1.0
-                                    ]
-                     },
-                     {
-                         "name":  "Time",
-                         "type":  "float",
-                         "count":  1,
-                         "values":  [
-                                        0.0
-                                    ]
-                     },
-                     {
-                         "name":  "TotalDuration",
-                         "type":  "float",
-                         "count":  1,
-                         "values":  [
-                                        1.2
-                                    ]
-                     },
-                     {
-                         "name":  "ImplosionStrength",
-                         "type":  "float",
-                         "count":  1,
-                         "values":  [
-                                        0.032
-                                    ]
-                     },
-                     {
-                         "name":  "ImplosionRadius",
-                         "type":  "float",
-                         "count":  1,
-                         "values":  [
-                                        2
-                                    ]
-                     },
-                     {
-                         "name":  "OuterFadeDistance",
-                         "type":  "float",
-                         "count":  1,
-                         "values":  [
-                                        0.48
-                                    ]
-                     },
-                     {
-                         "name":  "FadeOutStart",
-                         "type":  "float",
-                         "count":  1,
-                         "values":  [
-                                        0.72
-                                    ]
-                     },
-                     {
-                         "name":  "Center",
-                         "type":  "float",
-                         "count":  2,
-                         "values":  [
-                                        0.5,
-                                        0.5
-                                    ]
-                     },
-                     {
-                         "name":  "Visibility",
-                         "type":  "float",
-                         "count":  1,
-                         "values":  [
-                                        1.0
-                                    ]
-                     }
-                 ]
+  "blend": {"func": "add", "srcrgb": "one", "dstrgb": "zero"},
+  "vertex": "blit",
+  "fragment": "geraddon:disabler_collapse",
+  "samplers": [
+    {"name": "DiffuseSampler"},
+    {"name": "WorldDepth"}
+  ],
+  "attributes": ["Position"],
+  "uniforms": [
+    {"name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "OutSize", "type": "float", "count": 2, "values": [1.0, 1.0]},
+    {"name": "InvViewProj", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "DepthSize", "type": "float", "count": 2, "values": [1.0, 1.0]},
+    {"name": "Middle", "type": "float", "count": 3, "values": [0.0, 0.0, -8.0]},
+    {"name": "OnScreen", "type": "float", "count": 3, "values": [0.0, 0.0, 8.0]},
+    {"name": "PixelBlocks", "type": "float", "count": 1, "values": [0.01]},
+    {"name": "StandHeight", "type": "float", "count": 1, "values": [2.1]},
+    {"name": "FeetBelow", "type": "float", "count": 1, "values": [1.11]},
+    {"name": "Radius", "type": "float", "count": 1, "values": [0.84]},
+    {"name": "Dark", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Gold", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "GoldWidth", "type": "float", "count": 1, "values": [0.42]},
+    {"name": "Rest", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "ElapsedTicks", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Inside", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Visibility", "type": "float", "count": 1, "values": [0.0]}
+  ]
 }

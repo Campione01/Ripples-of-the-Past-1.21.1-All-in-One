@@ -2,10 +2,19 @@ package rotp.addons.tubularbells;
 
 import static rotp.addons.tubularbells.TubularBellsAddon.*;
 
+import java.lang.reflect.Method;
+import java.util.UUID;
+
+import com.mojang.authlib.GameProfile;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
@@ -16,10 +25,15 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.TimeFlowFields;
 import rotp.core.core.JojoRegistries;
@@ -238,6 +252,66 @@ public final class TubularBellsGameTests {
         h.assertTrue(STAND.get().summon(returned, power) && BellActions.inflate(returned, BalloonForm.DOG, Vec3.ZERO),
                 "The absent owner's next pack is locked out by destroyed dogs");
         h.succeed();
+    }
+
+    private static final TicketType<ChunkPos> ASKED_FOR = TicketType.create(MOD_ID + ":gametest_unfinished",
+            (first, second) -> Long.compare(first.toLong(), second.toLong()));
+
+    // A dog blown over the edge of land that is asked for and still being made. A look at its blocks holds the server up.
+    @GameTest(template = "balloon_room", templateNamespace = MOD_ID, timeoutTicks = 20)
+    public static void landStillBeingMadeIsNotBlownInto(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerChunkCache chunks = level.getChunkSource();
+        ChunkPos ground = new ChunkPos(h.absolutePos(BlockPos.ZERO).offset(0, 0, 65536));
+        ChunkPos land = new ChunkPos(ground.x + 1, ground.z);
+        level.getChunk(ground.x, ground.z);
+
+        ServerPlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "tbb-edge"));
+        player.setGameMode(GameType.SURVIVAL);
+        player.setPos(land.getMinBlockX() - 0.5, 100, land.getMiddleBlockZ() + 0.5);
+        player.setYRot(-90);
+        player.setYHeadRot(-90);
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_NUGGET));
+        StandPower power = PowerClass.STAND.attachGet(player);
+        power.setStand(STAND.get());
+        power.setStamina(power.getMaxStamina());
+        h.assertTrue(STAND.get().summon(player, power), "Setup: the Stand is not out");
+        float stamina = power.getStamina();
+        chunks.addRegionTicket(ASKED_FOR, land, 0, land);
+        try {
+            Method update = ServerChunkCache.class.getDeclaredMethod("runDistanceManagerUpdates");
+            update.setAccessible(true);
+            update.invoke(chunks);
+            h.assertTrue(chunks.hasChunk(land.x, land.z) && chunks.getChunkNow(land.x, land.z) == null,
+                    "Setup: the land must be asked for and not there yet");
+            blowDog(h, player);
+            h.assertTrue(chunks.getChunkNow(land.x, land.z) == null, "The server waited for the land");
+            h.assertTrue(BellState.active(player).isEmpty() && player.getMainHandItem().getCount() == 1
+                            && power.getStamina() == stamina && !power.isAbilityOnCooldown(DOG.getPath()),
+                    "No dog was blown, and it was paid for");
+
+            level.getChunk(land.x, land.z);
+            blowDog(h, player);
+            h.assertTrue(BellState.active(player).size() == 1 && player.getMainHandItem().isEmpty(),
+                    "At the same place no dog is blown once the land is there");
+        }
+        catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("ServerChunkCache.runDistanceManagerUpdates is not reachable", e);
+        }
+        finally {
+            BellState.active(player).forEach(BalloonEntity::discard);
+            chunks.removeRegionTicket(ASKED_FOR, land, 0, land);
+        }
+        h.succeed();
+    }
+
+    // The key press, then the end of the breath.
+    private static void blowDog(GameTestHelper h, ServerPlayer player) {
+        StandPower.get(player).getAbility(DOG.getPath()).onKeyPress(h.getLevel(), player, null,
+                InputMethod.CLICK, 0, BufferingState.clickOnly());
+        h.assertTrue(BellActions.inflating(player), "Setup: the breath did not begin");
+        BellState.get(player).releaseAt = h.getLevel().getGameTime();
+        BellActions.tick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Post(player));
     }
 
     private static HeldInput hold(Mob user, ResourceLocation key) {
@@ -591,6 +665,52 @@ public final class TubularBellsGameTests {
                     "Release must end guard");
             h.succeed();
         });
+    }
+
+    // A living body is put back without leaving the world: once to before it had any breath, once to before its next guard.
+    @GameTest(template = "balloon_room", templateNamespace = MOD_ID)
+    public static void aBodyPutBackToBeforeItsGuardWalksFreely(GameTestHelper h) {
+        Mob user = caster(h, Items.IRON_NUGGET);
+        double speed = user.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        h.assertTrue(!BellState.present(user), "Fixture: the user has breathed before");
+        var unbreathed = EntityStateRestore.capture(user);
+        h.assertTrue(hold(user, GUARD) != null, "The first guard did not begin");
+        h.runAfterDelay(7, () -> {
+            assertGuard(h, user, speed, true, "The first guard");
+            EntityStateRestore.restore(user, unbreathed, ProofItems.STAY);
+            h.assertTrue(!BellState.present(user), "The user put back still has the breath of since");
+            assertGuard(h, user, speed, false, "The user put back to before the first guard");
+
+            // A seal that has run out by then and is cured since: a creature whose saved breath is still that of then keeps
+            // the one it has, its guard and the pace of it together.
+            BellState.get(user).sealedUntil = h.getLevel().getGameTime();
+            StandPower power = StandPower.get(user);
+            h.assertTrue(power.isSummoned() || STAND.get().summon(user, power), "Fixture: the Stand is not out");
+            var breathed = EntityStateRestore.capture(user);
+            BellState.get(user).sealedUntil = 0;
+            h.assertTrue(hold(user, GUARD) != null, "The second guard did not begin");
+            h.runAfterDelay(7, () -> {
+                assertGuard(h, user, speed, true, "The second guard");
+                EntityStateRestore.restore(user, breathed, ProofItems.STAY);
+                h.runAfterDelay(2, () -> {
+                    h.assertTrue(BellState.present(user), "Fixture: the breath of then is gone");
+                    assertGuard(h, user, speed, false, "The user put back to before the second guard");
+                    StandPower again = StandPower.get(user);
+                    h.assertTrue(again.isSummoned() || STAND.get().summon(user, again), "Fixture: the Stand is not out again");
+                    h.assertTrue(hold(user, GUARD) != null, "The third guard did not begin");
+                    h.runAfterDelay(7, () -> {
+                        assertGuard(h, user, speed, true, "The third guard");
+                        h.succeed();
+                    });
+                });
+            });
+        });
+    }
+
+    private static void assertGuard(GameTestHelper h, Mob user, double speed, boolean guarding, String who) {
+        double now = user.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        h.assertTrue(BellActions.guarding(user) == guarding && now == (guarding ? speed * 0.5 : speed),
+                who + ": guarding " + BellActions.guarding(user) + ", speed " + now + " of " + speed);
     }
 
     @GameTest(template = "balloon_room", templateNamespace = MOD_ID)

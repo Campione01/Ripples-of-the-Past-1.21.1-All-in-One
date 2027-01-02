@@ -11,6 +11,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.PowderSnowBlock;
 import net.minecraft.world.level.material.Fluids;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TwohMockPlayer;
@@ -18,6 +19,8 @@ import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 import rotp.addons.twoh.overwrite.conversion.traits.MorphTraits;
 import rotp.addons.twoh.overwrite.conversion.weaknesses.MorphWeaknesses;
 import rotp.core.api.entity.EntityWeaknesses;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.mechanics.CoreWeaknesses;
 
 @GameTestHolder("rotp_twoh")
@@ -87,7 +90,11 @@ public final class MorphTraitCoverageGameTests {
 
     @GameTest(template = "empty", batch = "morph_traits")
     public static void morphTraitEffect(GameTestHelper helper) {
-        verifyTrait(helper, EntityType.BAT, "effect", (player, profile) -> profile.trait("effect").orElseThrow().text("effect", "").equals("minecraft:night_vision"));
+        verifyTrait(helper, EntityType.BAT, "effect", (player, profile) -> {
+            MorphTraits.tick(new PlayerTickEvent.Post(player));
+            return profile.trait("effect").orElseThrow().text("effect", "").equals("minecraft:night_vision")
+                    && NativeGifts.seesInTheDark(player) && !player.hasEffect(MobEffects.NIGHT_VISION);
+        });
     }
 
     @GameTest(template = "empty", batch = "morph_traits")
@@ -137,7 +144,11 @@ public final class MorphTraitCoverageGameTests {
 
     @GameTest(template = "empty", batch = "morph_traits")
     public static void morphTraitJumpBoost(GameTestHelper helper) {
-        verifyTrait(helper, EntityType.BREEZE, "jump_boost", (player, profile) -> profile.trait("jump_boost").orElseThrow().integer("amplifier", 0) == 2);
+        verifyTrait(helper, EntityType.BREEZE, "jump_boost", (player, profile) -> {
+            MorphTraits.tick(new PlayerTickEvent.Post(player));
+            return profile.trait("jump_boost").orElseThrow().integer("amplifier", 0) == 2
+                    && NativeGifts.level(player, NativeGift.JUMP) == 3 && !player.hasEffect(MobEffects.JUMP);
+        });
     }
 
     @GameTest(template = "empty", batch = "morph_traits")

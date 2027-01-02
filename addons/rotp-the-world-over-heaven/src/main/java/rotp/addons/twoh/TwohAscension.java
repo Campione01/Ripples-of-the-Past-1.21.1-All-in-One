@@ -31,6 +31,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 @EventBusSubscriber(modid = TheWorldOverHeavenAddon.MOD_ID)
 public final class TwohAscension {
@@ -202,6 +203,11 @@ public final class TwohAscension {
                 TwohAscensionRequirements.recordIneligibleStandKill(legacyKiller);
             }
         }
+    }
+
+    @SubscribeEvent
+    static void onServerStopped(ServerStoppedEvent event) {
+        LEGACY_STAND_KILLS.values().removeIf(player -> player.getServer() == event.getServer());
     }
 
     @SubscribeEvent

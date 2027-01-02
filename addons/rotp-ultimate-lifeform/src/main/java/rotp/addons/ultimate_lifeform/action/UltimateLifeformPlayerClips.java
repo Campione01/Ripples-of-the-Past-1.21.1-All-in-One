@@ -18,11 +18,6 @@ public final class UltimateLifeformPlayerClips {
 
     private static final Clip PILLAR_MAN_PUNCH =
             new Clip(PILLAR_MAN, "pillar_man_punch");
-    private static final Clip HAMON_BEAT = new Clip(HAMON, "hamon_beat");
-    private static final Clip SENDO_WAVE_KICK =
-            new Clip(HAMON, "sendo_wave_kick");
-    private static final Clip HAMON_SHOCK = new Clip(HAMON, "hamon_shock");
-    private static final Clip HAMON_BREATH = new Clip(HAMON, "hamon_breath");
     private static final Clip PUNCH_BARRAGE =
             new Clip(HAMON, "punch_barrage");
     private static final Clip BLADE_SLASH =
@@ -59,11 +54,7 @@ public final class UltimateLifeformPlayerClips {
     public static Clip forSpec(UltimateLifeformSpec spec) {
         return switch (spec) {
             case HEAVY_PUNCH, ULTIMATE_HAMON_OVERDRIVE -> PILLAR_MAN_PUNCH;
-            case HAMON_OVERDRIVE_BEAT -> HAMON_BEAT;
-            case ULTIMATE_HAMON_KICK -> SENDO_WAVE_KICK;
-            case HAMON_SHOCK -> HAMON_SHOCK;
-            case HAMON_BREATH -> HAMON_BREATH;
-            case ULTIMATE_BARRAGE, ULTIMATE_HAMON_BARRAGE -> PUNCH_BARRAGE;
+            case ULTIMATE_BARRAGE -> PUNCH_BARRAGE;
             case BLADE_SLASH -> BLADE_SLASH;
             case BLADE_DASH_ATTACK -> BLADE_DASH;
             case BLADE_BARRAGE -> BLADE_BARRAGE;
@@ -79,18 +70,5 @@ public final class UltimateLifeformPlayerClips {
             case ATMOSPHERIC_RIFT -> ATMOSPHERIC_RIFT;
             default -> null;
         };
-    }
-
-    /** Sendo wave kick pose by which hands hold an item (1.16 handler). */
-    public static String sendoWaveKick(
-            boolean leftHandItem, boolean rightHandItem) {
-        if (leftHandItem) {
-            return rightHandItem
-                    ? "sendo_wave_kick_lr"
-                    : "sendo_wave_kick_l";
-        }
-        return rightHandItem
-                ? "sendo_wave_kick_r"
-                : SENDO_WAVE_KICK.name();
     }
 }

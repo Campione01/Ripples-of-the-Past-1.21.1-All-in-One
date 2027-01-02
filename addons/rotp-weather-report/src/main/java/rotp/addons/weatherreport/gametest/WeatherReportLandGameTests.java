@@ -1,5 +1,7 @@
 package rotp.addons.weatherreport.gametest;
 
+import java.util.List;
+
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.BlockPos;
@@ -59,6 +61,39 @@ public final class WeatherReportLandGameTests {
             chunks.removeRegionTicket(TicketType.PORTAL, far, 0, there);
         }
         LogUtils.getLogger().info("R777_WR_LAND_PASS unfinished_land ");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "wr_blood_dries", timeoutTicks = 40)
+    public static void puddlesOfBloodDryAndSpikesStay(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos spot = helper.absolutePos(new BlockPos(1, 2, 1));
+        BlockPos beside = spot.east();
+        try {
+            for (BlockPos pos : List.of(spot, beside)) {
+                level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
+                level.setBlockAndUpdate(pos, WeatherReportAddon.BLOOD_PUDDLE.get().defaultBlockState());
+            }
+            helper.assertTrue(level.getBlockTicks().hasScheduledTick(spot, WeatherReportAddon.BLOOD_PUDDLE.get()),
+                    "A fresh puddle does not begin to dry");
+            // what the cold wind does to a puddle that has begun to dry
+            level.setBlockAndUpdate(beside, WeatherReportAddon.BLOOD_SPIKES.get().defaultBlockState());
+            helper.assertTrue(!level.getBlockTicks().hasScheduledTick(beside, WeatherReportAddon.BLOOD_SPIKES.get()),
+                    "Blood spikes begin to dry");
+            for (BlockPos pos : List.of(spot, beside)) {
+                level.getBlockState(pos).tick(level, pos, level.getRandom());
+            }
+            helper.assertTrue(level.getBlockState(spot).isAir()
+                            && level.getBlockState(beside).is(WeatherReportAddon.BLOOD_SPIKES.get()),
+                    "The puddle did not dry, or the spikes went with it");
+        }
+        finally {
+            for (BlockPos pos : List.of(spot, beside)) {
+                level.removeBlock(pos, false);
+                level.removeBlock(pos.below(), false);
+            }
+        }
+        LogUtils.getLogger().info("R777_WR_LAND_PASS blood_dries ");
         helper.succeed();
     }
 

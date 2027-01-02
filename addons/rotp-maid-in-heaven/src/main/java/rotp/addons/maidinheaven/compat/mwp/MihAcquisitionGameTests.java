@@ -20,6 +20,7 @@ import rotp.addons.maidinheaven.config.MihConfig;
 import rotp.addons.maidinheaven.ops.MihMaids;
 import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.core.JojoModConfig;
+import rotp.core.gametest.GameTestStandUsers;
 import rotp.core.init.ModItems;
 import rotp.core.mechanics.standarrow.StandArrowEntity;
 import rotp.core.mechanics.standarrow.StandArrowItem;
@@ -406,6 +407,7 @@ public final class MihAcquisitionGameTests {
 
     @GameTest(template = "empty", batch = "mih_feedback_mob")
     public static void mobHoldingSnakeBlocksEgg(GameTestHelper helper) {
+        var counted = GameTestStandUsers.counted(helper.getLevel().getServer());
         var user = recorder(helper, "mih-mob", OWNER_AT);
         var holder = maid(helper, user, MAID_AT, true);
         try {
@@ -422,6 +424,7 @@ public final class MihAcquisitionGameTests {
             holder.discard();
             clearStand(user);
             disconnect(user);
+            counted.close();
         }
     }
 

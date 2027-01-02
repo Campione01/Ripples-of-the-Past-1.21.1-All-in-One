@@ -1,20 +1,25 @@
 package rotp.addons.d4c;
 
-import java.util.List;
 import java.util.UUID;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.storage.ServerLevelData;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -41,7 +46,7 @@ public final class D4CCorpseEyeGameTests {
         ItemStack left = new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
         player.getInventory().setItem(0, left);
         D4CCorpseService.tickPlayer(player);
-        helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "The left eye must not grant Night Vision");
+        helper.assertTrue(!D4CCorpsePassiveGameTests.seesInTheDark(player), "The left eye must not grant Night Vision");
 
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 160), source);
         helper.assertTrue(player.getEffect(MobEffects.MOVEMENT_SLOWDOWN).getDuration() == 160,
@@ -101,6 +106,65 @@ public final class D4CCorpseEyeGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
+    public static void rightEyeIsQuietAboutOwnChestsAndWhoeverStandsStill(GameTestHelper helper) {
+        BlockPos at = new BlockPos(3, 2, 1);
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            var level = helper.getLevel();
+            var clock = (ServerLevelData) level.getLevelData();
+            long now = level.getGameTime();
+            helper.setBlock(at, Blocks.CHEST);
+            ChestBlockEntity chest = helper.getBlockEntity(at);
+            try (var eye = new D4CRecordingServerPlayer(helper, "QuietEye", helper.absoluteVec(SELF));
+                    var other = new D4CRecordingServerPlayer(helper, "QuietEyeTarget",
+                            helper.absoluteVec(SELF.add(12, 0, 0)))) {
+                ServerPlayer player = eye.player;
+                var head = D4CAddon.SAINT_CORPSE_HEAD.get();
+                player.getInventory().setItem(0, new ItemStack(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get()));
+                player.getInventory().setItem(1, new ItemStack(head));
+                other.player.getInventory().setItem(0, new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get()));
+                D4CCorpseEvents.scan(player);
+                D4CCorpseEvents.scan(other.player);
+                ItemStack putAway = player.getInventory().getItem(1);
+                player.getInventory().setItem(1, ItemStack.EMPTY);
+                D4CCorpseEvents.scan(player);
+                chest.setItem(0, putAway);
+                registry.storage().scanLevel(level);
+                helper.assertTrue(registry.entry(head).holderKind() == D4CCorpseRegistry.HolderKind.CONTAINER
+                                && D4CCorpseGuidance.nearestPull(player).distanceInBlocks() == 2,
+                        "Fixture: the head is not booked to the chest beside its owner");
+
+                eye.clear();
+                var first = D4CCorpseGuidance.update(player);
+                helper.assertTrue(first != null && first.distanceInBlocks() == 12 && heartbeats(eye) == 1,
+                        "The eye must point past the own chest at the other player's heart, got " + first);
+                clock.setGameTime(now + 100);
+                helper.assertTrue(D4CCorpseGuidance.update(player) == null && heartbeats(eye) == 1
+                                && eye.actionBarMessages().size() == 1, "The eye repeated itself to a player at rest");
+                player.setPos(player.getX() + 2, player.getY(), player.getZ());
+                clock.setGameTime(now + 200);
+                var closer = D4CCorpseGuidance.update(player);
+                helper.assertTrue(closer != null && closer.distanceInBlocks() == 10 && heartbeats(eye) == 1,
+                        "A step closer must be told without a second heartbeat, got " + closer);
+                player.setPos(player.getX() - 1, player.getY(), player.getZ());
+                clock.setGameTime(now + 1200);
+                helper.assertTrue(D4CCorpseGuidance.update(player) != null && heartbeats(eye) == 2,
+                        "After a minute the part must be heard again");
+            } finally {
+                clock.setGameTime(now);
+                chest.clearContent();
+                helper.setBlock(at, Blocks.AIR);
+                D4CCorpseGuidance.clear();
+            }
+        });
+        helper.succeed();
+    }
+
+    private static long heartbeats(D4CRecordingServerPlayer heard) {
+        return heard.packets(ClientboundSoundPacket.class).stream()
+                .filter(packet -> packet.getSound().value() == SoundEvents.WARDEN_HEARTBEAT).count();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
     public static void heartAndEarsExtendThePullOnceEach(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "PullGuide", SELF);
@@ -108,11 +172,14 @@ public final class D4CCorpseEyeGameTests {
                     helper.absoluteVec(SELF.add(2, 0, 0)))) {
                 holder.player.getInventory().setItem(0, new ItemStack(D4CAddon.SAINT_CORPSE_HEAD.get()));
                 D4CCorpseEvents.scan(holder.player);
-                ItemStack bundle = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
+                ItemStack left = new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
+                ItemStack right = new ItemStack(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get());
                 var heart = D4CAddon.SAINT_CORPSE_HEART.get();
-                helper.assertTrue(registry.allocateFromExternal(bundle, player) && registry.setLimit(heart, 2),
-                        "The fixture needs a genuine eye bundle and two distinct hearts");
-                player.getInventory().setItem(0, bundle);
+                helper.assertTrue(registry.allocateFromExternal(left, player) && registry.allocateFromExternal(right, player)
+                                && registry.setLimit(heart, 2),
+                        "The fixture needs two genuine eyes and two distinct hearts");
+                player.getInventory().setItem(0, right);
+                player.getInventory().setItem(3, left);
                 ItemStack firstHeart = new ItemStack(heart);
                 player.setItemInHand(InteractionHand.OFF_HAND, firstHeart);
                 D4CCorpseEvents.scan(player);
@@ -145,13 +212,10 @@ public final class D4CCorpseEyeGameTests {
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "WholeGuide", SELF);
             try (var holder = new D4CRecordingServerPlayer(helper, "WholeTarget",
                     helper.absoluteVec(SELF.add(2, 0, 0)))) {
-                ItemStack whole = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
                 var head = D4CAddon.SAINT_CORPSE_HEAD.get();
-                helper.assertTrue(registry.setLimit(head, 2) && registry.allocateFromExternal(whole, player),
-                        "The fixture needs a genuine whole corpse and space for a distant second head");
-                player.getInventory().setItem(0, whole);
+                helper.assertTrue(registry.setLimit(head, 2), "The fixture needs space for a distant second head");
+                D4CCorpseTestPlayers.issueWhole(helper, registry, player, 0);
                 holder.player.getInventory().setItem(0, new ItemStack(head));
-                D4CCorpseEvents.scan(player);
                 D4CCorpseEvents.scan(holder.player);
                 assertPull(helper, player, holder.player, 96, 0, true);
                 assertPull(helper, player, holder.player, 127, 0, false);
@@ -182,37 +246,31 @@ public final class D4CCorpseEyeGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void theEyeBundleCombinesBothPassivesAndKeepsStamina(GameTestHelper helper) {
+    public static void bothEyesTogetherGiveBothPassivesAndBothStaminaBonuses(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
-            ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "EyeBundleEffects", SELF);
+            ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "BothEyes", SELF);
             ItemStack left = new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
             ItemStack right = new ItemStack(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get());
-            ItemStack bundle = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-            helper.assertTrue(registry.allocateFromExternal(left, player) && registry.allocateFromExternal(right, player)
-                            && registry.assemble(List.of(left, right), bundle, player,
-                                    player.serverLevel(), player.blockPosition()) != null,
-                    "Fixture must assemble genuine eyes");
-            player.getInventory().setItem(0, bundle);
+            helper.assertTrue(registry.allocateFromExternal(left, player) && registry.allocateFromExternal(right, player),
+                    "Fixture must have genuine eyes");
+            player.getInventory().setItem(0, left);
+            player.getInventory().setItem(1, right);
             D4CCorpseService.tickPlayer(player);
-            helper.assertTrue(StandEffectResistanceEvent.multiplier(player) == 0.5D
-                            && D4CCorpseEyes.hasRightEyeGuidance(player) && !player.hasEffect(MobEffects.NIGHT_VISION),
-                    "The bundle must give both new passives without granting Night Vision");
-            helper.assertTrue(D4CCorpseService.staminaCapacityMultiplier(player) == 1.6F
-                            && D4CCorpseService.staminaRegenerationMultiplier(player) == 1.3F,
-                    "The eye bundle must keep both parts' stamina bonuses");
-            player.setShiftKeyDown(true);
-            var split = player.gameMode.useItem(player, player.serverLevel(), bundle, InteractionHand.MAIN_HAND);
-            player.setShiftKeyDown(false);
-            helper.assertTrue(split.consumesAction() && !player.isUsingItem()
-                            && D4CSaintCorpse.absorbed(player).isEmpty()
-                            && player.getInventory().countItem(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get()) == 0
-                            && StandEffectResistanceEvent.multiplier(player) == 0.5D
-                            && D4CCorpseEyes.hasRightEyeGuidance(player)
-                            && D4CCorpseService.staminaCapacityMultiplier(player) == 1.6F
-                            && D4CCorpseService.staminaRegenerationMultiplier(player) == 1.3F,
-                    "Sneaking use must split the eyes without changing their passives or stamina bonuses");
+            assertBothEyes(helper, player, "carried");
+            helper.assertTrue(D4CCorpseEvents.absorb(player, right).isEmpty(), "The right eye did not go in");
+            D4CCorpseService.tickPlayer(player);
+            assertBothEyes(helper, player, "one of them absorbed");
         });
         helper.succeed();
+    }
+
+    private static void assertBothEyes(GameTestHelper helper, ServerPlayer player, String how) {
+        helper.assertTrue(StandEffectResistanceEvent.multiplier(player) == 0.5D
+                        && D4CCorpseEyes.hasRightEyeGuidance(player) && !D4CCorpsePassiveGameTests.seesInTheDark(player),
+                "Both eyes, " + how + ", must give both passives without granting Night Vision");
+        helper.assertTrue(D4CCorpseService.staminaCapacityMultiplier(player) == 1.6F
+                        && D4CCorpseService.staminaRegenerationMultiplier(player) == 1.3F,
+                "Both eyes, " + how + ", must give both parts' stamina bonuses");
     }
 
     @GameTest(template = "empty", batch = BATCH)

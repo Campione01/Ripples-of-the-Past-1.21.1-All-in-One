@@ -38,6 +38,8 @@ import rotp.addons.twoh.overwrite.taken.HitSource;
 import rotp.addons.twoh.overwrite.taken.TakenEffects;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.powersystem.standpower.type.SummonedStand;
 
@@ -143,7 +145,8 @@ final class PastFights {
         LivingEntity healer = PastWatch.actor();
         boolean byAnother = healer != null && healer != being;
         // A full stomach heals all day long; that is no event.
-        if (!byAnother && health < PastRules.current().log().leastHealingPoints() && !being.hasEffect(MobEffects.REGENERATION)) return;
+        boolean regenerates = being.hasEffect(MobEffects.REGENERATION) || NativeGifts.level(being, NativeGift.HEALING) > 0;
+        if (!byAnother && health < PastRules.current().log().leastHealingPoints() && !regenerates) return;
         PastLogs.add(being, byAnother ? Optional.of(PastBeing.of(healer)) : Optional.empty(), new Healed(health, being.getHealth()));
     }
 

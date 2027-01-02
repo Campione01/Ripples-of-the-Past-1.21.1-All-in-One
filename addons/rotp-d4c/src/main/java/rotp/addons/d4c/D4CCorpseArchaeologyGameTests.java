@@ -64,7 +64,7 @@ public final class D4CCorpseArchaeologyGameTests {
                 seedArm(player, 0.0D, 0.01D);
                 later.unpackLootTable(player);
                 helper.assertTrue(!D4CCorpseUniquenessGameTests.isD4cLoot(later.getItem())
-                                && registry.unassigned(level.getGameTime()).size() == 9,
+                                && registry.unassigned(level.getGameTime()).size() == D4CSaintCorpse.parts().size() - 1,
                         "PALM_ARM_SPENT: a second brush gave another part or a replica");
             }
             finally {

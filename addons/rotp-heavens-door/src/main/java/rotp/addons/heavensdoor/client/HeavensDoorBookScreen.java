@@ -95,7 +95,9 @@ public final class HeavensDoorBookScreen extends Screen {
                         : null;
         // The server-issued session is authoritative; effect sync may
         // legitimately arrive after the screen-open payload.
-        if (!BookScreenSessionRules.shouldRemainOpen(
+        // A writer without Heaven's Door (not one who put it away) has none.
+        if (!HeavensDoorAddon.isHeavensDoorUser(minecraft.player)
+                || !BookScreenSessionRules.shouldRemainOpen(
                 minecraft.level.getGameTime(),
                 snapshot.sessionExpiresAt(),
                 target != null,

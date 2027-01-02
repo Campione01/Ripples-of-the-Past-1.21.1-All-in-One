@@ -70,9 +70,9 @@ public final class GameplayUtilHandler {
 
         PlayerPower power = PlayerPower.get(living);
         if (power != null && isVampirismOrZombie(power)) {
-            PlayerPowerType<?> type = power.getPowerType();
-            float threshold =
-                    2.5F * type.getLeapStrength(power);
+            float threshold = 2.5F * Math.max(
+                    leapStrength(power, ModPlayerPowers.VAMPIRISM.get()),
+                    leapStrength(power, ModPlayerPowers.ZOMBIE.get()));
             if (event.getDistance() == 0.0F
                     || event.getDistance() > threshold) {
                 float distance = event.getDistance() == 0.0F
@@ -128,10 +128,14 @@ public final class GameplayUtilHandler {
 
     private static boolean isVampirismOrZombie(
             PlayerPower power) {
-        return power.getPowerType()
-                        == ModPlayerPowers.VAMPIRISM.get()
-                || power.getPowerType()
-                        == ModPlayerPowers.ZOMBIE.get();
+        return power.holds(ModPlayerPowers.VAMPIRISM)
+                || power.holds(ModPlayerPowers.ZOMBIE);
+    }
+
+    private static float leapStrength(
+            PlayerPower power, PlayerPowerType<?> type) {
+        PlayerPower held = power.heldPower(type);
+        return held != null ? type.getLeapStrength(held) : 0.0F;
     }
 
     private static void consumeUndeadEnergy(
@@ -139,11 +143,11 @@ public final class GameplayUtilHandler {
             LivingEntity living,
             float amount) {
         power.getCurTypeData(ModPlayerPowers.VAMPIRISM)
-                .ifPresent(vampirism ->
-                        vampirism.consumeBlood(living, amount));
-        power.getCurTypeData(ModPlayerPowers.ZOMBIE)
-                .ifPresent(zombie ->
-                        zombie.consumeEnergy(living, amount));
+                .ifPresentOrElse(vampirism ->
+                        vampirism.consumeBlood(living, amount),
+                () -> power.getCurTypeData(ModPlayerPowers.ZOMBIE)
+                        .ifPresent(zombie ->
+                                zombie.consumeEnergy(living, amount)));
     }
 
     private static boolean isRecordPlayer(String name) {

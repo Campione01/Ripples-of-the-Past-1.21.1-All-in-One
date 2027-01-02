@@ -162,12 +162,13 @@ public final class D4CLoveTrainMangaGameTests {
         return husk;
     }
 
-    private static ItemStack corpse() {
-        return new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-    }
-
+    /** Every part or none lies in this bag; some of them is a loss. */
     private static boolean carries(ServerPlayer player) {
-        return player.getInventory().contains(stack -> stack.is(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+        int parts = D4CCorpseTestPlayers.carriedParts(player);
+        if (parts != 0 && parts != D4CSaintCorpse.parts().size()) {
+            throw new AssertionError(player.getName().getString() + " has " + parts + " parts in the bag");
+        }
+        return parts != 0;
     }
 
     private static boolean start(GameTestHelper helper, ServerPlayer user) {
@@ -243,7 +244,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void loveTrainNeedsATicketToRideVesselWithinTheRadius(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-range-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             helper.assertTrue(D4CLoveTrainManga.active() && D4CLoveTrainVessel.mangaMode(), "Setup: manga mode is off");
             helper.assertTrue(!D4CPhase2BService.canExecute(Mode.LOVE_TRAIN, user),
                     "Love Train may start with no vessel at all");
@@ -268,7 +269,7 @@ public final class D4CLoveTrainMangaGameTests {
                             && !D4CPhase2BService.canExecute(Mode.LOVE_TRAIN, user),
                     "Love Train may start with the corpse held by neither");
             far.discard();
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             D4CLoveTrainManga.testTicketToRideLoaded = false;
             helper.assertTrue(!D4CLoveTrainManga.active() && D4CPhase2BService.canExecute(Mode.LOVE_TRAIN, user),
                     "without Ticket to Ride Love Train does not start with the user's own corpse alone");
@@ -291,7 +292,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void theVesselApiGivesItsReasons(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-reason-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             helper.assertTrue(D4CLoveTrainVessel.canServe(user, user).reason() == Reason.SELF, "the user serves himself");
             Husk maid = husk(helper, user, 3.0D, false, STAND_IN);
             maid.addTag(TEST_MAID);
@@ -323,7 +324,7 @@ public final class D4CLoveTrainMangaGameTests {
                     "a tamed mob does not serve its owner: " + D4CLoveTrainVessel.canServe(wolf, user).reason());
             helper.assertTrue(start(helper, user) && D4CLoveTrainVessel.isCarrying(wolf),
                     "Setup: Love Train did not start on the wolf");
-            other.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(other, 0);
             wolf.tame(other);
             helper.assertTrue(D4CLoveTrainVessel.canServe(wolf, other).reason() == Reason.ALREADY_SERVING,
                     "a vessel serves two Love Trains: " + D4CLoveTrainVessel.canServe(wolf, other).reason());
@@ -401,7 +402,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void theRefusalNamesWhyTheNearestTicketToRideUserCannotServe(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-why-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             assertRefusal(helper, user, D4CLoveTrainManga.MSG_NEEDS_VESSEL, "with no one near");
             Husk plain = husk(helper, user, 2.0D, false, null);
             assertRefusal(helper, user, D4CLoveTrainManga.MSG_NEEDS_VESSEL, "beside a mob without Ticket to Ride");
@@ -418,7 +419,7 @@ public final class D4CLoveTrainMangaGameTests {
             assertRefusal(helper, user, D4CLoveTrainManga.MSG_VESSEL_NOT_ALLOWED, "beside a maid never allowed");
             maid.discard();
             ServerPlayer rival = d4cUser(helper, "lt-why-rival");
-            rival.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(rival, 0);
             Husk serving = husk(helper, user, 3.0D, false, STAND_IN);
             helper.assertTrue(start(helper, rival) && D4CLoveTrainVessel.isCarrying(serving),
                     "Setup: the other D4C user's Love Train did not start");
@@ -458,7 +459,7 @@ public final class D4CLoveTrainMangaGameTests {
         private BesideTheMaid(GameTestHelper helper) {
             this.helper = helper;
             user = d4cUser(helper, "lt-refusal-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             power = PowerClass.STAND.get(user);
             power.skipProgression();
             helper.assertTrue(D4CAddon.D4C.get().summon(user, power), "Setup: D4C could not be summoned");
@@ -610,7 +611,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void theUsersCorpseGoesIntoTheVesselAndBackToHim(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-ucorpse-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             ServerPlayer vessel = playerVessel(helper, "lt-ucorpse-vessel", user, 3.0D);
             helper.assertTrue(start(helper, user), "Love Train did not start with a vessel beside the user");
             helper.assertTrue(!carries(user) && !carries(vessel) && D4CPhase2BService.ownsLoveTrainCorpse(user),
@@ -665,15 +666,18 @@ public final class D4CLoveTrainMangaGameTests {
                             + ", user carries " + carries(user));
             vessel.discard();
             Husk husk = husk(helper, user, 3.0D, false, STAND_IN);
-            husk.setItemSlot(EquipmentSlot.MAINHAND, corpse());
-            helper.assertTrue(start(helper, user), "Love Train did not start with the corpse in a mob's hand");
-            helper.assertTrue(husk.getMainHandItem().isEmpty() && D4CLoveTrainVessel.isCarrying(husk),
-                    "Love Train did not take the corpse from the mob's hand");
+            var heart = D4CAddon.SAINT_CORPSE_HEART.get();
+            D4CCorpseTestPlayers.giveWhole(helper, husk, heart);
+            var body = D4CSaintCorpse.absorbed(husk);
+            helper.assertTrue(start(helper, user), "Love Train did not start with the last part in a mob's hand");
+            helper.assertTrue(husk.getMainHandItem().isEmpty() && D4CLoveTrainVessel.isCarrying(husk)
+                            && D4CSaintCorpse.absorbed(husk).equals(body),
+                    "Love Train did not take the heart from the mob's hand, or took something out of its body");
             helper.assertTrue(stop(helper, user), "Love Train did not stop");
-            helper.assertTrue(husk.getMainHandItem().is(D4CAddon.COMPLETE_SAINT_CORPSE.get()) && !carries(user),
-                    "the corpse did not go back into the mob's hand: " + husk.getMainHandItem());
+            helper.assertTrue(husk.getMainHandItem().is(heart) && !carries(user) && D4CSaintCorpse.absorbed(husk).equals(body),
+                    "the heart did not go back into the mob's hand: " + husk.getMainHandItem());
 
-            helper.assertTrue(start(helper, user), "Love Train did not start again with the corpse in the mob's hand");
+            helper.assertTrue(start(helper, user), "Love Train did not start again with the heart in the mob's hand");
             assertCorpseIsOnlyThatOf(helper, husk, user);
             husk.hurt(husk.damageSources().generic(), 1000.0F);
             assertDeathCostOnePart(helper, husk, user);
@@ -683,7 +687,7 @@ public final class D4CLoveTrainMangaGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "d4c_lt_manga_occupied")
-    public static void aVesselWithItsOldHandFullKeepsNineParts(GameTestHelper helper) {
+    public static void aVesselWithItsOldHandFullKeepsTheOthers(GameTestHelper helper) {
         run(helper, () -> {
             mangaOn();
             try {
@@ -691,12 +695,14 @@ public final class D4CLoveTrainMangaGameTests {
                     ServerPlayer user = d4cUser(helper, "lt-full-hand");
                     Husk husk = husk(helper, user, 3.0D, false, STAND_IN);
                     try {
-                        husk.setItemSlot(EquipmentSlot.MAINHAND, D4CWholeCorpseGameTests.issued(helper, registry, user));
-                        helper.assertTrue(start(helper, user), "setup: the hand did not lend the corpse");
+                        D4CCorpseTestPlayers.giveWhole(helper, husk, D4CAddon.SAINT_CORPSE_HEART.get());
+                        helper.assertTrue(start(helper, user) && husk.getMainHandItem().isEmpty(),
+                                "setup: the hand did not lend the heart");
                         husk.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STICK));
                         husk.hurt(husk.damageSources().generic(), 1000.0F);
-                        helper.assertTrue(husk.getMainHandItem().is(Items.STICK) && D4CNpcCustody.countParts(husk) == 9,
-                                "the loan displaced the stick or lost the nine parts");
+                        helper.assertTrue(husk.getMainHandItem().is(Items.STICK)
+                                        && D4CNpcCustody.countParts(husk) == D4CSaintCorpse.parts().size() - 1,
+                                "the loan displaced the stick or lost more than one part");
                         assertDeathCostOnePart(helper, husk, user);
                     } finally {
                         husk.discard();
@@ -711,7 +717,7 @@ public final class D4CLoveTrainMangaGameTests {
         });
     }
 
-    // Love Train is over, and whoever its corpse was from lives with nine parts.
+    // Love Train is over, and whoever its corpse was from lives with one part less.
     private static void assertDeathCostOnePart(GameTestHelper helper, LivingEntity holder, ServerPlayer user) {
         List<ItemEntity> fallen = helper.getLevel().getEntitiesOfClass(ItemEntity.class,
                 holder.getBoundingBox().inflate(4.0D), drop -> D4CSaintCorpse.isCorpse(drop.getItem()));
@@ -724,7 +730,7 @@ public final class D4CLoveTrainMangaGameTests {
         }
         long kept = D4CSaintCorpse.absorbed(holder).size()
                 + carried.stream().filter(stack -> D4CSaintCorpse.isPart(stack.getItem())).count();
-        helper.assertTrue(holder.isAlive() && !user.hasEffect(D4CAddon.LOVE_TRAIN) && !carries(user)
+        helper.assertTrue(holder.isAlive() && !user.hasEffect(D4CAddon.LOVE_TRAIN) && (holder == user || !carries(user))
                         && fallen.size() == 1 && kept == D4CSaintCorpse.parts().size() - 1,
                 "the death did not cost " + holder.getName().getString() + " one part of the corpse: alive "
                         + holder.isAlive() + ", kept " + kept + ", fallen " + fallen + ", Love Train "
@@ -757,7 +763,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void theVesselDragsItsUserAndEndsLoveTrainAfterTheGrace(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-tether-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             Husk vessel = husk(helper, user, 3.0D, false, STAND_IN);
             helper.assertTrue(start(helper, user), "Setup: Love Train did not start");
             double radius = D4CConfig.loveTrainVesselRadius();
@@ -811,7 +817,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void loveTrainEndsAtOnceBeyondTheBreakRadius(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-break-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             Husk vessel = husk(helper, user, 3.0D, false, STAND_IN);
             helper.assertTrue(start(helper, user), "Setup: Love Train did not start");
             vessel.teleportTo(user.getX() + D4CConfig.loveTrainTetherBreakRadius() + 2.0D, user.getY(), user.getZ());
@@ -852,7 +858,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void theVesselsDeathOrLossOfTicketToRideEndsLoveTrain(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-lost-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             Husk dying = husk(helper, user, 3.0D, false, STAND_IN);
             helper.assertTrue(start(helper, user), "Setup: Love Train did not start");
             dying.kill();
@@ -895,7 +901,7 @@ public final class D4CLoveTrainMangaGameTests {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-leave-user");
             ServerPlayer vessel = playerVessel(helper, "lt-leave-vessel", user, 3.0D);
-            vessel.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(vessel, 0);
             helper.assertTrue(start(helper, user) && !carries(vessel), "Setup: Love Train did not start");
             NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(user));
             helper.assertTrue(!user.hasEffect(D4CAddon.LOVE_TRAIN) && carries(vessel) && !carries(user),
@@ -1163,7 +1169,7 @@ public final class D4CLoveTrainMangaGameTests {
 
     private static ServerPlayer userWithCorpse(GameTestHelper helper) {
         ServerPlayer user = d4cUser(helper, "lt-transition-user");
-        user.getInventory().setItem(0, corpse());
+        D4CCorpseTestPlayers.giveWhole(user, 0);
         return user;
     }
 
@@ -1247,7 +1253,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void mummificationStagesNeverKillAndRecedeAtHalfSpeed(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-mummy-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             ServerPlayer vessel = playerVessel(helper, "lt-mummy-vessel", user, 3.0D);
             helper.assertTrue(start(helper, user), "Setup: Love Train did not start");
             int[] stages = D4CConfig.mummificationStageTicks();
@@ -1332,7 +1338,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void releasedVesselRecoversFromDarknessBeforeMummification(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-blackout-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             ServerPlayer vessel = playerVessel(helper, "lt-blackout-vessel", user, 3.0D);
             vessel.setNoGravity(true);
             helper.assertTrue(start(helper, user), "Setup: Love Train did not start");
@@ -1371,7 +1377,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void anUnconsciousVesselCannotCallItsStand(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-stun-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             ServerPlayer vessel = playerVessel(helper, "lt-stun-vessel", user, 3.0D);
             StandPower power = PowerClass.STAND.get(vessel);
             int[] stages = D4CConfig.mummificationStageTicks();
@@ -1434,7 +1440,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void anUnconsciousMobVesselNeverComesTo(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-still-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             Husk mob = husk(helper, user, 4.0D, true, STAND_IN);
             helper.assertTrue(start(helper, user) && D4CLoveTrainVessel.isCarrying(mob),
                     "Setup: the mob did not become the vessel");
@@ -1507,7 +1513,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void anUnconsciousMobVesselKeepsALongerStunFromElsewhere(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-long-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             Husk mob = husk(helper, user, 4.0D, true, STAND_IN);
             helper.assertTrue(start(helper, user) && D4CLoveTrainVessel.isCarrying(mob),
                     "Setup: the mob did not become the vessel");
@@ -1571,7 +1577,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void anUnconsciousMobVesselWakesWhenItsStageFalls(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-wake-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             Husk mob = husk(helper, user, 4.0D, true, STAND_IN);
             helper.assertTrue(start(helper, user) && D4CLoveTrainVessel.isCarrying(mob),
                     "Setup: the mob did not become the vessel");
@@ -1640,7 +1646,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void theServerTickBuildsMummificationOnAVessel(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-server-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             Husk vessel = husk(helper, user, 3.0D, false, STAND_IN);
             helper.assertTrue(start(helper, user), "Setup: Love Train did not start");
             vessel.getPersistentData().putInt(D4CLoveTrainManga.EXPOSURE, D4CConfig.mummificationStageTicks()[0] - 1);
@@ -1672,7 +1678,7 @@ public final class D4CLoveTrainMangaGameTests {
     public static void theChargeDropsWhenTheVesselLeavesTheRadius(GameTestHelper helper) {
         run(helper, () -> {
             ServerPlayer user = d4cUser(helper, "lt-charge-user");
-            user.getInventory().setItem(0, corpse());
+            D4CCorpseTestPlayers.giveWhole(user, 0);
             Husk vessel = husk(helper, user, 3.0D, false, STAND_IN);
             var power = PowerClass.STAND.get(user);
             power.skipProgression();

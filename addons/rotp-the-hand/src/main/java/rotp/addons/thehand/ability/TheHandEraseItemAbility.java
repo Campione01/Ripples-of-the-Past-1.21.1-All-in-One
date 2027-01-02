@@ -1,5 +1,6 @@
 package rotp.addons.thehand.ability;
 
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -9,7 +10,6 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
@@ -27,6 +27,8 @@ public final class TheHandEraseItemAbility extends StandEntityAbility {
     public static final float STAMINA_PER_TICK = 1.0F;
     public static final int BASE_ERASE_COUNT = 2;
     public static final int UNLOCKED_ERASE_COUNT = 4;
+    // 1.16 erased from the press on: a slot chosen by mistake cost a shield or a totem at once
+    public static final int HOLD_BEFORE_ERASE_TICKS = 10;
 
     public TheHandEraseItemAbility(
             AbilityType<?> abilityType, AbilityId abilityId) {
@@ -90,6 +92,8 @@ public final class TheHandEraseItemAbility extends StandEntityAbility {
 
     public static final class EraseItemAction
             extends EntityActionInstance {
+        private boolean soundPlayed;
+
         public EraseItemAction(EntityActionType ability) {
             super(ability);
         }
@@ -97,7 +101,7 @@ public final class TheHandEraseItemAbility extends StandEntityAbility {
         @Override
         public void onActionSet(EntityActionInstance previousAction) {
             super.onActionSet(previousAction);
-            if (getPerformer() instanceof StandEntity stand) {
+            if (getPerformer() instanceof StandEntity) {
                 // 1.16 standOffsetFromUser(0.667, 0.2, 0.0) is (left, forward,
                 // y); TheHandEraseItem is a plain StandEntityAction, so the
                 // view yaw turns it
@@ -105,21 +109,24 @@ public final class TheHandEraseItemAbility extends StandEntityAbility {
                         new Vec3(0.667D, 0.0D, 0.2D),
                         StandOffsetFromUser.Rotations.HEAD,
                         false);
-                if (!level().isClientSide()) {
-                    StandUtil.playStandEntitySound(
-                            stand,
-                            TheHandAddon
-                                    .THE_HAND_ERASURE_BARRAGE_SOUND,
-                            1.0F,
-                            1.0F);
-                }
             }
         }
 
         @Override
         public void actionTick() {
-            if (level().isClientSide()
-                    || getPhase() != ActionPhase.PERFORM) {
+            if (getPhase() != ActionPhase.PERFORM
+                    || getPhaseTick() < HOLD_BEFORE_ERASE_TICKS) {
+                return;
+            }
+            if (level().isClientSide()) {
+                // starts with the erasing, not with the press, and ends with the hold
+                if (!soundPlayed
+                        && getPerformer() instanceof StandEntity stand) {
+                    soundPlayed = true;
+                    ClientsideSoundsHelper.playStandActionClip(
+                            TheHandAddon.THE_HAND_ERASURE_BARRAGE_SOUND.get(),
+                            stand, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+                }
                 return;
             }
             LivingEntity user = getPowerUser();

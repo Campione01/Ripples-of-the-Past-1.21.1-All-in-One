@@ -19,6 +19,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility.CrosshairRule;
@@ -130,7 +131,7 @@ public final class ShadowStunComboAbility
     // follows the yaw at the start of the Stand's next tick (core
     // tickHeadTurn), as in 1.16.
     private static void faceUserYaw(StandEntity stand, LivingEntity user) {
-        stand.setYRot(user.getYRot());
+        stand.setYRot(ActionTargetRange.standLooker(stand, user).getYRot());
     }
 
     private static final class StunComboAction
@@ -198,7 +199,7 @@ public final class ShadowStunComboAbility
             if (user != null) {
                 double reach = StandUserSize.of(stand).reachScale();
                 Vec3 moved = stand.position().add(
-                        user.getLookAngle().scale(1.8D * reach));
+                        ActionTargetRange.standLooker(stand, user).getLookAngle().scale(1.8D * reach));
                 if (moved.distanceTo(user.position()) <= 3.0D * reach) {
                     stand.setPos(moved);
                 }

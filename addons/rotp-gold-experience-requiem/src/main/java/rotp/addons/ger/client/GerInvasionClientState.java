@@ -57,6 +57,7 @@ public final class GerInvasionClientState {
                         0,
                         GerRtzRewindService.VFX_MODE_TIME_ERASE,
                         player.position(),
+                        0,
                         List.of()));
             }
         }

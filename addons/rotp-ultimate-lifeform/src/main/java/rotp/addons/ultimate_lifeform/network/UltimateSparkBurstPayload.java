@@ -7,7 +7,6 @@ import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.codec.NeoForgeStreamCodecs;
@@ -15,10 +14,9 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
- * 1.16 CustomParticles.createUltimateHamonSparkParticles(entity, ...) drew the Ultimate Hamon Overdrive's and the Hamon
- * Barrage's sparks on the client as particles that moved with the struck entity from the point they were made at: the
- * point is the target's getX(1.0), getY(random) and getZ(1.0), every particle of the burst at that one point.
- * The Overdrive's strike also let sparks fly from the struck entity's body for a while: an emitter of emitterTicks
+ * 1.16 CustomParticles.createUltimateHamonSparkParticles(entity, ...) drew the Ultimate Hamon Overdrive's sparks on the
+ * client as particles that moved with the struck entity from the point they were made at: the point is the target's
+ * getX(1.0), getY(random) and getZ(1.0), every particle of the burst at that one point. The Overdrive's strike also let sparks fly from the struck entity's body for a while: an emitter of emitterTicks
  * ticks, 0 for none, its sparks fxScale times as large as natural ones.
  */
 public record UltimateSparkBurstPayload(
@@ -59,11 +57,6 @@ public record UltimateSparkBurstPayload(
                 count,
                 emitterTicks,
                 fxScale);
-    }
-
-    public static void sendToUser(
-            ServerPlayer user, Entity target, int count) {
-        PacketDistributor.sendToPlayer(user, at(target, count, 0, 1.0F));
     }
 
     // the user's client and every client tracking the user ran the 1.16 strike instance

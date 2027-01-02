@@ -18,7 +18,7 @@ import rotp.core.api.creature.OwnerCombatMemory;
 public final class D4CCorpseLight {
     private static final double RANGE = 8.0D;
     private static final int PART_COOLDOWN = 60 * 20;
-    private static final int COMPLETE_COOLDOWN = 30 * 20;
+    private static final int WHOLE_COOLDOWN = 30 * 20;
     static final String READY_AT = "rotp_d4c.corpse_light_ready_at";
 
     private D4CCorpseLight() {}
@@ -50,8 +50,7 @@ public final class D4CCorpseLight {
             }
         }
         if (cleared) {
-            int cooldown = D4CSaintCorpse.hasPart(holder, D4CAddon.COMPLETE_SAINT_CORPSE.getId())
-                    ? COMPLETE_COOLDOWN : PART_COOLDOWN;
+            int cooldown = D4CSaintCorpse.hasWhole(holder) ? WHOLE_COOLDOWN : PART_COOLDOWN;
             persisted.putLong(READY_AT, now + cooldown);
             holder.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
         }

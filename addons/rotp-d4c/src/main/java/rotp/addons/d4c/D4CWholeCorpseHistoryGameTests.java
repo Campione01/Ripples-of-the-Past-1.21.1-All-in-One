@@ -1,5 +1,6 @@
 package rotp.addons.d4c;
 
+import static rotp.addons.d4c.D4CWholeCorpseGameTests.absorbWhole;
 import static rotp.addons.d4c.D4CWholeCorpseGameTests.issued;
 import static rotp.addons.d4c.D4CWholeCorpseGameTests.oneFell;
 import static rotp.addons.d4c.D4CWholeCorpseGameTests.spendTheSpine;
@@ -65,7 +66,7 @@ public final class D4CWholeCorpseHistoryGameTests {
     public static void loveTrainFollowsTheLoanAcrossBothMarks(GameTestHelper helper) {
         var scene = new Scene(helper);
         var user = scene.online("d4c-loan");
-        D4CCorpseEvents.absorb(user, issued(helper, scene.registry, user));
+        absorbWhole(helper, scene.registry, user);
         helper.assertTrue(D4CSaintCorpse.absorbedAll(user), "setup: the parts were not absorbed");
         scene.markWorld();
         helper.runAfterDelay(1, () -> helper.assertTrue(D4CPhase2BService.execute(Mode.LOVE_TRAIN, scene.level, user),
@@ -103,22 +104,26 @@ public final class D4CWholeCorpseHistoryGameTests {
         ServerPlayer player = scene.online("d4c-whole-rewound");
         var bag = player.getInventory().items;
         bag.replaceAll(empty -> new ItemStack(Items.COBBLESTONE, 64));
-        bag.set(CORPSE_SLOT, issued(helper, scene.registry, player));
+        int left = D4CCorpseTestPlayers.issueWhole(helper, scene.registry, player, CORPSE_SLOT).size() - 1;
         D4CCorpseEvents.scan(player);
         spendTheSpine(helper, player);
         scene.play(player, struck -> {
-            int waiting = D4CCorpseEvents.corpseReturns((ServerPlayer) struck).size();
-            helper.assertTrue(waiting == 8, "setup: not eight parts wait for room, but " + waiting);
+            ServerPlayer full = (ServerPlayer) struck;
+            var stacks = full.getInventory().items;
+            for (int slot = 0; slot < stacks.size(); slot++) {
+                if (!D4CSaintCorpse.isCorpse(stacks.get(slot))) continue;
+                D4CCorpseEvents.keepUntilInventorySpace(full, stacks.set(slot, new ItemStack(Items.COBBLESTONE, 64)));
+            }
+            int waiting = D4CCorpseEvents.corpseReturns(full).size();
+            helper.assertTrue(waiting == left, "setup: not " + left + " parts wait for room, but " + waiting);
         }, back -> {
             ServerPlayer rewound = (ServerPlayer) back;
             var stacks = rewound.getInventory().items;
-            helper.assertTrue(stacks.stream().filter(stack -> stack.is(Items.COBBLESTONE)).count() == stacks.size() - 1,
-                    "setup: the bag is not full after the rewind: " + stacks);
             stacks.replaceAll(stack -> stack.is(Items.COBBLESTONE) ? ItemStack.EMPTY : stack);
             D4CCorpseEvents.scan(rewound);
-            helper.assertTrue(stacks.stream().filter(D4CSaintCorpse::isCorpse).count() == 9
+            helper.assertTrue(stacks.stream().filter(D4CSaintCorpse::isCorpse).count() == left
                             && D4CCorpseEvents.corpseReturns(rewound).isEmpty(),
-                    "not nine parts came into the bag, but " + stacks + "; waiting "
+                    "not " + left + " parts came into the bag, but " + stacks + "; waiting "
                             + D4CCorpseEvents.corpseReturns(rewound));
         });
     }
@@ -131,11 +136,9 @@ public final class D4CWholeCorpseHistoryGameTests {
         husk.setPersistenceRequired();
         husk.setNoGravity(true);
         PowerClass.STAND.attachGet(husk).setStand(D4CAddon.D4C.get());
-        ServerPlayer giver = D4CCorpseTestPlayers.silent(helper, "d4c-whole-giver", new Vec3(4.5D, 2.0D, 1.5D));
-        husk.setItemInHand(InteractionHand.MAIN_HAND, issued(helper, scene.registry, giver));
-        giver.discard();
+        D4CCorpseTestPlayers.giveWhole(helper, husk, D4CAddon.SAINT_CORPSE_HEART.get());
         scene.play(husk, struck -> helper.assertTrue(!D4CSaintCorpse.absorbed(struck).isEmpty(),
-                "setup: the husk took nothing into its body"), back -> {});
+                "setup: the husk has nothing in its body"), back -> {});
     }
 
     @GameTest(template = "empty", batch = "d4c_whole_corpse_history_arrival", timeoutTicks = 45)
@@ -167,7 +170,7 @@ public final class D4CWholeCorpseHistoryGameTests {
                 "A death without a blow must leave the Standless husk at half health");
         oneFell(helper, scene.registry, husk);
         strike(husk, husk.damageSources().generic());
-        helper.assertTrue(husk.isDeadOrDying(), "Nine parts saved the husk a second time");
+        helper.assertTrue(husk.isDeadOrDying(), "One part less saved the husk a second time");
         husk.remove(Entity.RemovalReason.KILLED);
         scene.allFell(false);
         helper.assertTrue(WorldHistory.runAtSafePoint(server, () -> {
@@ -206,10 +209,11 @@ public final class D4CWholeCorpseHistoryGameTests {
                 wolf.tame(owner);
                 scene.holder = wolf.getUUID();
                 helper.assertTrue(level.addFreshEntity(wolf), "setup: the wolf did not join");
-                ItemStack corpse = issued(helper, scene.registry, owner);
-                owner.setItemInHand(InteractionHand.MAIN_HAND, corpse);
-                helper.assertTrue(D4CCompanions.absorb(owner, wolf, corpse) && D4CSaintCorpse.absorbedAll(wolf),
-                        "setup: the wolf did not absorb all ten parts");
+                for (Item part : D4CSaintCorpse.parts()) {
+                    ItemStack stack = issued(helper, scene.registry, owner, part);
+                    owner.setItemInHand(InteractionHand.MAIN_HAND, stack);
+                    helper.assertTrue(D4CCompanions.absorb(owner, wolf, stack), "setup: the wolf did not absorb " + part);
+                }
                 scene.rememberTokens();
                 owner.discard();
                 tickets.release();
@@ -273,13 +277,7 @@ public final class D4CWholeCorpseHistoryGameTests {
             var husk = helper.spawnWithNoFreeWill(EntityType.HUSK, HOLDER);
             holder = husk.getUUID();
             husk.setNoGravity(true);
-            var giver = D4CCorpseTestPlayers.silent(helper, "d4c-rewind-giver", new Vec3(4.5D, 2.0D, 1.5D));
-            ItemStack corpse = issued(helper, registry, giver);
-            registry.moveOriginal(registry.completeEntry(), husk, corpse);
-            husk.setItemInHand(InteractionHand.MAIN_HAND, corpse);
-            giver.discard();
-            helper.assertTrue(D4CNpcCustody.absorb(husk, husk.getMainHandItem()) && D4CSaintCorpse.absorbedAll(husk),
-                    "setup: the husk did not absorb all ten parts");
+            D4CCorpseTestPlayers.giveWhole(helper, husk, null);
             rememberTokens();
             return husk;
         }
@@ -291,7 +289,7 @@ public final class D4CWholeCorpseHistoryGameTests {
         void allFell(boolean straight) {
             var drops = level.getEntitiesOfClass(ItemEntity.class, dropArea,
                     drop -> D4CSaintCorpse.isCorpse(drop.getItem()));
-            helper.assertTrue(drops.size() == D4CSaintCorpse.parts().size(), "expected ten parts, found " + drops);
+            helper.assertTrue(drops.size() == D4CSaintCorpse.parts().size(), "expected every part, found " + drops);
             for (var part : D4CSaintCorpse.parts()) {
                 var entries = registry.instances(part);
                 var found = drops.stream().filter(drop -> drop.getItem().is(part)).toList();

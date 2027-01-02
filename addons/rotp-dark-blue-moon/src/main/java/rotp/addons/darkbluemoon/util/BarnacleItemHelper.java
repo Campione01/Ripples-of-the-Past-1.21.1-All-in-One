@@ -3,8 +3,10 @@ package rotp.addons.darkbluemoon.util;
 import rotp.addons.darkbluemoon.DarkBlueMoonAddon;
 import rotp.addons.darkbluemoon.DarkBlueMoonConfig;
 import rotp.addons.darkbluemoon.entity.DarkBlueMoonEntity;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
-import net.minecraft.util.RandomSource;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -12,8 +14,6 @@ import net.minecraft.world.item.ItemStack;
 
 /** 1.16 BarnacleItemHelper. */
 public final class BarnacleItemHelper {
-    private static final RandomSource RANDOM = RandomSource.createThreadSafe();
-
     private BarnacleItemHelper() {}
 
     /**
@@ -63,7 +63,10 @@ public final class BarnacleItemHelper {
     public static int getRandomCost(LivingEntity entity) {
         int min = DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.BARNACLE_MIN_COST);
         int max = DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.BARNACLE_MAX_COST);
-        int base = min + RANDOM.nextInt(Math.max(1, max - min + 1));
+        return landPrice(entity, min + entity.getRandom().nextInt(Math.max(1, max - min + 1)));
+    }
+
+    private static int landPrice(LivingEntity entity, int base) {
         if (hasBarnacleNecklace(entity)) {
             int divisor = DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.BARNACLE_NECKLACE_COST_DIVISOR);
             base = Math.max(1, base / divisor);
@@ -95,20 +98,26 @@ public final class BarnacleItemHelper {
         return true;
     }
 
-    /** In water always; on land only a Dark Blue Moon user holding a barnacle with at least the minimum cost. */
-    public static boolean canUseBarnacleSkill(LivingEntity user) {
+    /**
+     * In water always; on land only a Dark Blue Moon user holding a barnacle with at least the minimum cost. 1.16
+     * refused without a word, which looked like a broken move on land.
+     */
+    public static ConditionCheck checkBarnacleSkill(LivingEntity user) {
         if (DbmWater.isInWater(user)) {
-            return true;
+            return ConditionCheck.POSITIVE;
         }
-        return hasDarkBlueMoon(user) && isHoldingBarnacle(user)
-                && countBarnacle(user) >= DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.BARNACLE_MIN_COST);
+        if (!hasDarkBlueMoon(user)) {
+            return ConditionCheck.NEGATIVE;
+        }
+        if (!isHoldingBarnacle(user)) {
+            return refusal("message.darkbluemoon.no_barnacle_in_hand");
+        }
+        return countBarnacle(user) >= landPrice(user, DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.BARNACLE_MIN_COST))
+                ? ConditionCheck.POSITIVE : refusal("message.darkbluemoon.not_enough_barnacles");
     }
 
-    /** The land cost of a barnacle skill; true when it was paid or none was due (in water). */
-    public static boolean payLandCost(LivingEntity user) {
-        if (DbmWater.isInWater(user)) {
-            return true;
-        }
-        return consumeBarnacle(user, getRandomCost(user));
+    /** A refusal in the grey of this module's other ones. */
+    public static ConditionCheck refusal(String translationKey) {
+        return ConditionCheck.createNegative(Component.translatable(translationKey).withStyle(ChatFormatting.GRAY));
     }
 }

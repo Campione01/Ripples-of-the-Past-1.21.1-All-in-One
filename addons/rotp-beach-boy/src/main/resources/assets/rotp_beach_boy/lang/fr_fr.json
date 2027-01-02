@@ -37,6 +37,7 @@
   "jojo.message.action_condition.beach_boy_reel_or_hook": "Ramenez d'abord l'hameçon ou accrochez un ennemi",
   "jojo.message.action_condition.beach_boy_need_hooked": "Vous devez d'abord hameçonner une cible",
   "jojo.message.action_condition.beach_boy_need_trap_target": "Utilisez ceci sur une cible vivante ou un bloc",
+  "jojo.message.action_condition.beach_boy_no_room": "Votre inventaire est plein",
   "rotp_beach_boy.ability.beach_boy_whip": "Fouetter",
   "rotp_beach_boy.ability.beach_boy_slash": "Coup d'abattage",
   "rotp_beach_boy.ability.beach_boy_rip": "Arracher",

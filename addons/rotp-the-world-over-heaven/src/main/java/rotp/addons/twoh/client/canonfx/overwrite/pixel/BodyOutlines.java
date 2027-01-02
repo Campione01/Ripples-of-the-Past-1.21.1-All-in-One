@@ -34,6 +34,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 import rotp.addons.twoh.client.overwrite.looks.LookRenderer;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 
@@ -242,7 +243,8 @@ public final class BodyOutlines {
             } else if (model instanceof HumanoidModel<?> people) {
                 armor(people, drawn, pose, outline, light);
             }
-            outline.taken(body.getPosition(partial).subtract(mc.gameRenderer.getMainCamera().getPosition()), body.onGround());
+            // not by the model's own partial tick, which a hit can hold while the body moves on
+            outline.taken(body.getPosition(FxShapes.drawnTick(body, partial)).subtract(mc.gameRenderer.getMainCamera().getPosition()), body.onGround());
         }
 
         private static void take(EntityModel<?> model, PoseStack pose, Outline outline, int light) {

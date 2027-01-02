@@ -17,6 +17,7 @@ import rotp.core.api.creature.OrderBehaviour;
 import rotp.core.api.creature.OrderContext;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderParam;
+import rotp.core.api.timestop.StoppedTime;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -162,7 +163,7 @@ public final class ZeroGuardOrder implements OrderBehaviour {
         }
         try {
             for (UUID id : guards) {
-                if (level.getEntity(id) instanceof Mob guard && guard.isAlive() && guard != attacker
+                if (level.getEntity(id) instanceof Mob guard && guard.isAlive() && guard != attacker && !StoppedTime.holds(guard)
                         && !visited.contains(guard) && guard.distanceToSqr(ward) <= REACH * REACH) {
                     event.setCanceled(true);
                     guard.hurt(event.getSource(), event.getAmount());

@@ -1,5 +1,6 @@
 package rotp.addons.yellowtemperance.ability;
 
+import java.util.List;
 import java.util.UUID;
 
 import com.google.gson.JsonObject;
@@ -13,8 +14,10 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -22,6 +25,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.yellowtemperance.YellowTemperanceAddon;
 import rotp.addons.yellowtemperance.YellowTemperanceConfig;
 import rotp.addons.yellowtemperance.effect.ErosionService;
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -76,6 +80,76 @@ public final class YellowTemperanceErosionShareGameTests {
             tuning.restoreDefaults();
             cow.discard();
             level.removePlayerImmediately(user, Entity.RemovalReason.DISCARDED);
+        }
+        helper.succeed();
+    }
+
+    // A new user's punch on his own dog starts no erosion; on a cow it does, and he can take it back from the first level.
+    @GameTest(template = "empty", templateNamespace = YellowTemperanceAddon.MOD_ID, batch = "yt_erosion_own",
+            timeoutTicks = 40)
+    public static void erosionSparesHisOwnPetAndCanBeTakenBackFromTheBeginning(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        FakePlayer user = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "YTErosionOwn"));
+        user.setPos(YellowTemperanceDisguiseGameTests.sceneFeet(helper));
+        user.setNoGravity(true);
+        level.addNewPlayer(user);
+        Wolf dog = EntityType.WOLF.create(level);
+        Cow cow = EntityType.COW.create(level);
+        try {
+            StandPower power = PowerClass.STAND.attachGet(user);
+            power.setStand(YellowTemperanceAddon.YELLOW_TEMPERANCE.get());
+            for (Mob mob : List.of(dog, cow)) {
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+                mob.setPos(user.position());
+                helper.assertTrue(level.addFreshEntity(mob), "Fixture: a creature was not added");
+            }
+            dog.setTame(true, false);
+            dog.setOwnerUUID(user.getUUID());
+            CreatureBonds.invalidate(dog);
+            for (Mob mob : List.of(dog, cow)) {
+                ErosionService.applyPunch(mob, user);
+                ErosionService.applyAbsorption(mob, user);
+            }
+            helper.assertTrue(!dog.hasEffect(YellowTemperanceAddon.EROSION), "Yellow Temperance eats its user's own dog");
+            helper.assertTrue(cow.hasEffect(YellowTemperanceAddon.EROSION), "Yellow Temperance does not eat a cow");
+            helper.assertTrue(power.getResolveLevel() == 0 && !power.isAbilityUnlocked(YellowTemperanceAddon.ABSORPTION_NAME)
+                            && power.isAbilityUnlocked(YellowTemperanceAddon.CLEAR_NAME),
+                    "A new user cannot take Yellow Temperance back");
+        }
+        finally {
+            dog.discard();
+            cow.discard();
+            level.removePlayerImmediately(user, Entity.RemovalReason.DISCARDED);
+        }
+        helper.succeed();
+    }
+
+    // Who leaves the End for the first time is a new player to the game; the erosion on them still belongs to the user who
+    // caused it, and ends with that user.
+    @GameTest(template = "empty", templateNamespace = YellowTemperanceAddon.MOD_ID, batch = "yt_erosion_new_player",
+            timeoutTicks = 40)
+    public static void erosionStaysItsUsersOnTheNewPlayer(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        FakePlayer user = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "YTErosionEndUser"));
+        FakePlayer old = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "YTErosionEnd"));
+        FakePlayer now = new FakePlayer(level, old.getGameProfile());
+        for (FakePlayer player : List.of(user, old, now)) {
+            player.setPos(YellowTemperanceDisguiseGameTests.sceneFeet(helper));
+            player.setNoGravity(true);
+        }
+        ErosionService.applyPunch(old, user);
+        helper.assertTrue(old.hasEffect(YellowTemperanceAddon.EROSION), "Fixture: the punch started no erosion");
+        now.restoreFrom(old, true);
+        level.addNewPlayer(now);
+        try {
+            helper.assertTrue(now.hasEffect(YellowTemperanceAddon.EROSION)
+                    && user.getUUID().equals(ErosionService.casterId(now)), "The erosion on the new player is nobody's");
+            ErosionService.clearOwned(user);
+            helper.assertTrue(!now.hasEffect(YellowTemperanceAddon.EROSION), "Its user could not end the erosion");
+        }
+        finally {
+            level.removePlayerImmediately(now, Entity.RemovalReason.DISCARDED);
         }
         helper.succeed();
     }

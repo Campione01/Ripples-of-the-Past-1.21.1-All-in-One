@@ -28,7 +28,7 @@
   "jojo_ripples.skill.rotp_sp_skill3.controls": "Gewählte Fähigkeit halten",
   "rotp_sp.chat.message.learnt_sp": "Du kannst jetzt Kraft S nutzen",
   "rotp_sp.chat.message.new_sp_learner": "%s möchte S-Kraft lernen (interagiere, um Kraft S zu lehren)",
-  "rotp_sp.chat.message.cant_learn_sp": "Du besitzt bereits eine Kraft, die mit S-Kraft unvereinbar ist",
+  "rotp_sp.chat.message.cant_learn_sp": "Du besitzt die S-Kraft bereits",
   "rotp_sp.hud_layout.element.speedwagon_energy": "Speedwagon-Energie",
   "jojo.message.action_condition.no_energy_speedwagon": "Ich bin müde, Boss",
   "jojo.message.action_condition.hat": "Wo ist dein Klingenhut?",

@@ -5,6 +5,7 @@ import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -20,7 +21,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.Arrow;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
@@ -112,15 +112,14 @@ public final class TwohLoveTrainGameTests {
         var loveTrain = BuiltInRegistries.MOB_EFFECT.getHolder(ResourceLocation.fromNamespaceAndPath("rotp_d4c", "love_train"));
         helper.assertTrue(loveTrain.isPresent(), "This test needs D4C");
         var d4c = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "d4c");
-        var corpse = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "complete_saint_corpse");
         var scene = new TwohAuthorScene(helper);
         var joined = scene.victim(TwohAuthorScene.OTHER);
         var user = joined.player();
         var power = PowerClass.STAND.attachGet(user);
         helper.assertTrue(StandPowerTransitions.insert(power, StandInstance.fromExistingStandId(d4c)).applied(), "Fixture D4C");
         try (var fixture = new TwohCorpseInterventionGameTests.IssuedCorpse(user)) {
-            fixture.carry(helper, List.of(corpse));
-            helper.assertTrue(d4cSkill(user, "LOVE_TRAIN") && user.hasEffect(loveTrain.get()) && corpses(user, corpse).isEmpty(),
+            fixture.carry(helper, CorpsePower.PART_IDS);
+            helper.assertTrue(d4cSkill(user, "LOVE_TRAIN") && user.hasEffect(loveTrain.get()) && carriedParts(user).isEmpty(),
                     "Fixture Love Train: the Corpse is in it");
 
             long souls = TwohSoulEnergy.get(scene.author());
@@ -132,12 +131,14 @@ public final class TwohLoveTrainGameTests {
             helper.assertTrue(power.hasPower() && d4c.equals(power.getPowerType().getId()) && power.isSummoned()
                     && StandOverwrites.records(user).isEmpty(), "His Stand was written on");
             helper.assertValueEqual(TwohSoulEnergy.get(scene.author()), souls, "The writer's souls after the refusal");
-            helper.assertTrue(user.hasEffect(loveTrain.get()) && corpses(user, corpse).isEmpty(), "The refused erasing ended Love Train");
+            helper.assertTrue(user.hasEffect(loveTrain.get()) && carriedParts(user).isEmpty(), "The refused erasing ended Love Train");
 
             helper.assertTrue(d4cSkill(user, "LOVE_TRAIN_DEACTIVATE") && !user.hasEffect(loveTrain.get()), "Love Train did not end");
             joined.tick();
-            helper.assertTrue(corpses(user, corpse).size() == 1 && user.level().getEntitiesOfClass(ItemEntity.class,
-                    user.getBoundingBox().inflate(4)).isEmpty(), "He must have the Corpse again, once: " + corpses(user, corpse));
+            var back = carriedParts(user);
+            helper.assertTrue(back.size() == CorpsePower.PART_COUNT && Set.copyOf(back).equals(CorpsePower.allPartIds())
+                    && user.level().getEntitiesOfClass(ItemEntity.class, user.getBoundingBox().inflate(4)).isEmpty(),
+                    "He must have the Corpse again, each part once: " + back);
         }
         helper.succeed();
     }
@@ -150,8 +151,9 @@ public final class TwohLoveTrainGameTests {
         return (boolean) TwohCorpseInterventionGameTests.IssuedCorpse.invoke(execute, skill, user.serverLevel(), user);
     }
 
-    private static List<ItemStack> corpses(ServerPlayer user, ResourceLocation corpse) {
-        return user.getInventory().items.stream().filter(stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(corpse)).toList();
+    private static List<ResourceLocation> carriedParts(ServerPlayer user) {
+        return user.getInventory().items.stream().map(stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()))
+                .filter(CorpsePower.PART_IDS::contains).toList();
     }
 
     private static TwohMockPlayer joined(GameTestHelper helper, boolean author) {

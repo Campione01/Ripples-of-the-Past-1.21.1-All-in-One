@@ -45,6 +45,8 @@ import rotp.addons.hermitpurple.HermitPurpleSpec;
 import rotp.addons.hermitpurple.entity.HermitGrappleVineEntity;
 import rotp.addons.hermitpurple.entity.HermitPurpleStandEntity;
 import rotp.addons.hermitpurple.entity.HermitVineProjectileEntity;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
+import rotp.core.impl.powers.hamon.sunburst.SunburstBody;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
@@ -171,6 +173,15 @@ public final class HermitHeldRecheckGameTests {
                             && hamon.getEnergy() == 0, "A Hamon user without a Stand must conduct once for 500 energy");
                     float withoutVines = hits.getLast().getNewDamage();
                     helper.assertTrue(withVines > withoutVines, "Vines dealt " + withVines + " against " + withoutVines);
+
+                    PowerClass.PLAYER_POWER.attachGet(player).setPowerType(ModPlayerPowers.VAMPIRISM.get());
+                    player.setHealth(player.getMaxHealth());
+                    hamon.setEnergy(500);
+                    var struckByVampire = helper.spawnWithNoFreeWill(EntityType.HUSK, 2, 3, 3);
+                    float share = SunburstBody.VAMPIRE.moveLoss(Weight.LIGHT) * 0.5F;
+                    helper.assertTrue(Slash.cuts(player, struckByVampire) && hits.size() == 3
+                            && Math.abs(player.getHealth() - player.getMaxHealth() * (1.0F - share)) < 0.01F,
+                            "A blow that carries Hamon costs a vampire half a light move: " + player.getHealth() + "/" + player.getMaxHealth());
                     LogUtils.getLogger().info("R775_HP_BLOW_PASS {}", "anubis");
                 } finally {
                     Dwellings.goBack(level.getServer());

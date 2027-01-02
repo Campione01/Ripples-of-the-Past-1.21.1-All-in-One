@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-chocolate-disco`, mod id `rotp_chocolatedisco`, version `0.1.1`.
+- Module: `rotp-chocolate-disco`, mod id `rotp_chocolatedisco`, version `0.1.2`.
 - Original add-on: the ROTP Steel Ball Run add-on (sbraddon, mod id `ripples_balls`) 0.1.2, Modrinth version `F13wrEII`, by Weever, TiltoZavrium, Makuta Zeml and DikiyTechies, with StandoByte credited; its code is GPL v3.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-12-12 to 2026-12-29); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-12-12 to 2026-12-30); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

@@ -10,21 +10,12 @@ import javax.annotation.Nullable;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformAcceptance.ClientReceipt;
 import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.GeometryEvidence;
 import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.Operation;
-import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.ParticleBatchEvidence;
-import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.ParticlePointEvidence;
-import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.PointClaim;
 import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.SubmissionContext;
 import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.SubmissionEvidence;
 import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.Ticket;
-import rotp.addons.ultimate_lifeform.entity.UltimateAreaEffectEntity;
-import rotp.addons.ultimate_lifeform.entity.UltimateParticleEmissionEvidence;
-import rotp.addons.ultimate_lifeform.entity.UltimateParticleEmissionEvidence.DownstreamPointTicket;
-import rotp.addons.ultimate_lifeform.entity.UltimateParticleEmissionEvidence.EmissionBatch;
-import rotp.addons.ultimate_lifeform.entity.UltimateParticleEmissionEvidence.EmissionPoint;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateScaleProjectileEntity;
 
-import net.minecraft.Util;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
 
@@ -128,100 +119,6 @@ public final class UltimateLifeformDownstreamSubmissions {
         return ticket != null
                 ? new RegisteredSubmission(ticket, context, evidence)
                 : null;
-    }
-
-    @Nullable
-    static synchronized DownstreamPointTicket registerParticlePoint(
-            UltimateAreaEffectEntity entity,
-            ClientLevel level,
-            long sequence,
-            String resource,
-            long gameTime,
-            double x,
-            double y,
-            double z,
-            double velocityX,
-            double velocityY,
-            double velocityZ) {
-        if (entity == null || entity.level() != level
-                || gameTime != level.getGameTime()) {
-            return null;
-        }
-        ParticlePointEvidence evidence = new ParticlePointEvidence(
-                sequence,
-                resource,
-                gameTime,
-                x,
-                y,
-                z,
-                velocityX,
-                velocityY,
-                velocityZ);
-        SubmissionContext context = context(
-                entity,
-                "PARTICLE_POINT",
-                resource,
-                evidence,
-                gameTime,
-                Util.getNanos());
-        if (context == null) {
-            return null;
-        }
-        Ticket ticket = AUTHORITY.register(
-                Operation.REGISTER_PARTICLE_POINT, context, evidence);
-        return ticket != null
-                ? pointTicket(ticket, context)
-                : null;
-    }
-
-    @Nullable
-    static synchronized RegisteredSubmission combineParticleBatch(
-            UltimateAreaEffectEntity entity,
-            ClientReceipt receipt,
-            EmissionBatch batch) {
-        if (entity == null || batch == null
-                || batch.count() <= 0
-                || batch.points().size() != batch.count()) {
-            discardPointTickets(batch);
-            return null;
-        }
-        List<ParticlePointEvidence> pointEvidence = batch.points().stream()
-                .map(UltimateLifeformDownstreamSubmissions::pointEvidence)
-                .toList();
-        ParticleBatchEvidence evidence = new ParticleBatchEvidence(
-                batch.resource(), pointEvidence);
-        SubmissionContext context = context(
-                entity,
-                receipt.name(),
-                batch.resource(),
-                evidence,
-                entity.level().getGameTime(),
-                Util.getNanos());
-        if (context == null) {
-            discardPointTickets(batch);
-            return null;
-        }
-        List<PointClaim> claims = batch.points().stream()
-                .map(point -> new PointClaim(
-                        ticket(point.downstreamTicket()),
-                        pointContext(point),
-                        pointEvidence(point)))
-                .toList();
-        Ticket batchTicket = AUTHORITY.combineParticleBatch(
-                context, evidence, claims);
-        return batchTicket != null
-                ? new RegisteredSubmission(batchTicket, context, evidence)
-                : null;
-    }
-
-    static synchronized void discardParticleBatch(
-            @Nullable EmissionBatch batch) {
-        discardPointTickets(batch);
-    }
-
-    static synchronized void discardParticlePoint(
-            @Nullable DownstreamPointTicket pointTicket) {
-        AUTHORITY.discard(ticket(pointTicket));
     }
 
     static synchronized void discardRegistration(
@@ -363,105 +260,8 @@ public final class UltimateLifeformDownstreamSubmissions {
         }
         Entity owner = entity instanceof UltimateProjectileEntity projectile
                 ? projectile.getOwner()
-                : entity instanceof UltimateAreaEffectEntity area
-                        ? area.getOwner()
-                        : null;
-        return owner != null ? owner.getUUID() : null;
-    }
-
-    private static DownstreamPointTicket pointTicket(
-            Ticket ticket, SubmissionContext context) {
-        return new DownstreamPointTicket(
-                ticket.identity(),
-                ticket.id(),
-                context.ownerUuid(),
-                context.entityUuid(),
-                context.entityRuntimeId(),
-                context.entityIdentity(),
-                context.levelIdentity(),
-                context.dimension(),
-                context.sessionEpoch(),
-                context.sceneEpoch(),
-                context.sceneId(),
-                context.frameNanos(),
-                context.evidenceDigest());
-    }
-
-    private static Ticket ticket(DownstreamPointTicket ticket) {
-        return ticket != null
-                ? new Ticket(ticket.identity(), ticket.id())
                 : null;
-    }
-
-    private static SubmissionContext pointContext(EmissionPoint point) {
-        DownstreamPointTicket ticket = point.downstreamTicket();
-        return ticket == null ? null : new SubmissionContext(
-                ticket.ownerUuid(),
-                ticket.entityUuid(),
-                ticket.entityRuntimeId(),
-                ticket.entityIdentity(),
-                ticket.levelIdentity(),
-                ticket.dimension(),
-                ticket.sessionEpoch(),
-                ticket.sceneEpoch(),
-                ticket.sceneId(),
-                point.clientGameTime(),
-                ticket.frameNanos(),
-                "PARTICLE_POINT",
-                point.resource(),
-                ticket.evidenceDigest());
-    }
-
-    private static ParticlePointEvidence pointEvidence(
-            EmissionPoint point) {
-        return new ParticlePointEvidence(
-                point.sequence(),
-                point.resource(),
-                point.clientGameTime(),
-                point.x(),
-                point.y(),
-                point.z(),
-                point.velocityX(),
-                point.velocityY(),
-                point.velocityZ());
-    }
-
-    private static void discardPointTickets(
-            @Nullable EmissionBatch batch) {
-        if (batch == null) {
-            return;
-        }
-        ParticleBatchEvidence empty = new ParticleBatchEvidence(
-                batch.resource(), List.of());
-        AUTHORITY.combineParticleBatch(
-                invalidContext(empty),
-                empty,
-                batch.points().stream()
-                        .map(point -> new PointClaim(
-                                ticket(point.downstreamTicket()),
-                                pointContext(point),
-                                pointEvidence(point)))
-                        .toList());
-    }
-
-    private static SubmissionContext invalidContext(
-            SubmissionEvidence evidence) {
-        Object invalid = new Object();
-        return new SubmissionContext(
-                new UUID(0L, 0L),
-                new UUID(0L, 0L),
-                -1,
-                invalid,
-                invalid,
-                "none",
-                -1L,
-                -1L,
-                "none",
-                -1L,
-                -1L,
-                "none",
-                "none",
-                evidence.digest());
+        return owner != null ? owner.getUUID() : null;
     }
 
     private static void transitionLevel(
@@ -478,7 +278,6 @@ public final class UltimateLifeformDownstreamSubmissions {
 
     private static void clearTickets() {
         AUTHORITY.clear();
-        UltimateParticleEmissionEvidence.clearPendingDownstream();
     }
 
     private static String dimension(ClientLevel level) {
@@ -505,17 +304,6 @@ public final class UltimateLifeformDownstreamSubmissions {
                         "recordGlobalGeometrySubmission"));
     }
 
-    private static boolean particleBindCaller(List<StackFrame> frames) {
-        return consecutive(
-                frames,
-                frame(UltimateLifeformDownstreamSubmissions.class,
-                        "bindReceipt"),
-                frame(UltimateLifeformClientAcceptance.class, "record"),
-                frame(UltimateLifeformClientAcceptance.class,
-                        "recordGlobalParticleEmission"),
-                frame(UltimateAreaEffectRenderer.class, "render"));
-    }
-
     private static boolean reflectiveFrame(StackFrame frame) {
         String name = frame.getClassName();
         return name.startsWith("java.lang.reflect.")
@@ -539,25 +327,6 @@ public final class UltimateLifeformDownstreamSubmissions {
             }
         }
         return true;
-    }
-
-    private static boolean consecutive(
-            List<StackFrame> frames, FrameMatch... expected) {
-        for (int start = 0;
-                start + expected.length <= frames.size();
-                start++) {
-            boolean matched = true;
-            for (int offset = 0; offset < expected.length; offset++) {
-                if (!expected[offset].matches(frames.get(start + offset))) {
-                    matched = false;
-                    break;
-                }
-            }
-            if (matched) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static FrameMatch frame(

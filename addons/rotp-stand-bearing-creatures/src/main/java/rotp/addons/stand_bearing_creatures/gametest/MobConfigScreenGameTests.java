@@ -95,7 +95,7 @@ public final class MobConfigScreenGameTests {
             collect(spec, spec.getValues(), spec.getSpec(),
                     List.of(), keys);
         }
-        int expected = 25;
+        int expected = 26;
         helper.assertTrue(keys.size() == expected,
                 "the Stand-Bearing Creatures config screen shows " + expected + " named texts, found "
                         + keys);

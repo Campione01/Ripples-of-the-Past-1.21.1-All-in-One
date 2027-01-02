@@ -21,7 +21,6 @@
     { "id": "rotp_ctr:catch_the_rainbow_mask_item", "required": false },
     { "id": "rotp_ctr:umbrella", "required": false },
     { "id": "#rotp_d4c:saint_corpse_parts", "required": false },
-    { "id": "rotp_d4c:saint_corpse_eyes", "required": false },
     { "id": "rotp_d4c:saint_corpse_replica", "required": false }
   ]
 }

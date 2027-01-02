@@ -5,7 +5,10 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
-import rotp.core.api.stand.StandUserSize;
+import javax.annotation.Nullable;
+
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -13,22 +16,26 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.scr.SilverChariotRequiemAddon;
+import rotp.addons.scr.ability.ChariotDarkAuraAbility;
 import rotp.addons.scr.entity.SilverChariotRequiemEntity;
 import rotp.addons.scr.state.RequiemSoulState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class RequiemSoulService {
-    public static final double FIELD_RADIUS = 80.0D;
     public static final int PULSE_INTERVAL_TICKS = 20;
     public static final int SLUMBER_TICKS = 100;
     public static final int MAX_SLUMBER_TICKS = 200;
@@ -39,6 +46,7 @@ public final class RequiemSoulService {
 
     private RequiemSoulService() {}
 
+    /** The sleep and the exchange come with the held Dream Aura alone, over its reach; the Stand merely out does neither. */
     public static void tickStand(
             SilverChariotRequiemEntity stand) {
         if (!(stand.level() instanceof ServerLevel level)
@@ -55,11 +63,14 @@ public final class RequiemSoulService {
             clearBySource(stand, level);
             return;
         }
+        if (!ChariotDarkAuraAbility.isHeldBy(stand)) {
+            return;
+        }
 
         List<LivingEntity> candidates =
                 new ArrayList<>(level.getEntitiesOfClass(
                         LivingEntity.class,
-                        stand.getBoundingBox().inflate(fieldRadius(stand)),
+                        owner.getBoundingBox().inflate(ChariotDarkAuraAbility.range(owner)),
                         target -> canEnterField(
                                 stand, owner, target)));
         candidates.sort(
@@ -103,6 +114,12 @@ public final class RequiemSoulService {
             return;
         }
 
+        if (isProof(target, target.level() instanceof ServerLevel level && state.sourceOwnerId() != null
+                && level.getEntity(state.sourceOwnerId()) instanceof LivingEntity owner ? owner : null)) {
+            clearStateAndPartner(target, state);
+            return;
+        }
+
         SilverChariotRequiemEntity source =
                 resolveSource(target, state);
         if (source == null && !ownerStillHoldsTheStand(target, state)) {
@@ -124,7 +141,10 @@ public final class RequiemSoulService {
         }
 
         if (state.isSlumbering()) {
-            if (state.phaseTicks() > MAX_SLUMBER_TICKS) {
+            // once the aura is let go nobody is exchanged any more, and a sleeper wakes as his sleep is over
+            int sleepTicks = source != null && ChariotDarkAuraAbility.isHeldBy(source)
+                    ? MAX_SLUMBER_TICKS : SLUMBER_TICKS;
+            if (state.phaseTicks() > sleepTicks) {
                 clearStateAndPartner(target, state);
                 return;
             }
@@ -170,18 +190,16 @@ public final class RequiemSoulService {
         clearStateAndPartner(target, state, level);
     }
 
-    private static double fieldRadius(SilverChariotRequiemEntity stand) {
-        return FIELD_RADIUS * StandUserSize.of(stand).rangeScale();
-    }
-
     public static void clearBySource(
             SilverChariotRequiemEntity stand,
             ServerLevel level) {
         UUID sourceId = stand.getUUID();
+        LivingEntity center = stand.getUser() != null ? stand.getUser() : stand;
+        double reach = Math.max(ChariotDarkAuraAbility.RANGE, ChariotDarkAuraAbility.range(center));
         List<LivingEntity> targets =
                 level.getEntitiesOfClass(
                         LivingEntity.class,
-                        stand.getBoundingBox().inflate(Math.max(FIELD_RADIUS, fieldRadius(stand))),
+                        center.getBoundingBox().inflate(reach),
                         target -> !(target instanceof StandEntity)
                                 && target.hasData(SilverChariotRequiemAddon.SOUL_STATE)
                                 && sourceId.equals(
@@ -198,9 +216,8 @@ public final class RequiemSoulService {
 
     /**
      * The end of one creature's state when a Stand nullification reaches it (R773 SC1). The exchange of a pair moved
-     * their places and their health, so a pair that is still exchanged swaps them back, as the exchange swapped them,
-     * before both states are cleared by the same path the soul link's own end takes. The creature that nullifies is not
-     * moved.
+     * their places and their health, so the pair swaps them back if both bodies fit. Both states end even if neither
+     * body can move. The creature that nullifies is not moved.
      */
     public static void clearByNullification(
             LivingEntity target,
@@ -214,12 +231,17 @@ public final class RequiemSoulService {
                 && level.getEntity(state.partnerId())
                         instanceof LivingEntity partner
                 && partner != nullifier) {
-            BodySnapshot targetBody = BodySnapshot.capture(target);
-            BodySnapshot partnerBody = BodySnapshot.capture(partner);
-            partnerBody.applyTo(target);
-            targetBody.applyTo(partner);
+            swapBodies(target, partner);
         }
         clearStateAndPartner(target, state, level);
+    }
+
+    /** Whether another power keeps the field from this soul. Only asks: the field meets the same being every tick. */
+    private static boolean isProof(LivingEntity target, @Nullable LivingEntity owner) {
+        return PowerEffectImmunity.isProtected(target)
+                && PowerEffectImmunity.test(new PowerEffectImmunity.Query(target, owner, PowerClass.STAND,
+                SilverChariotRequiemAddon.SILVER_CHARIOT_REQUIEM.getId(), PowerEffectImmunity.Kind.CONTROL,
+                PowerEffectImmunity.Intent.HARMFUL, false, null)) != PowerEffectImmunity.Verdict.PASS;
     }
 
     private static boolean canEnterField(
@@ -232,8 +254,10 @@ public final class RequiemSoulService {
                 || !target.isAlive()
                 || target.isRemoved()
                 || target.isSpectator()
-                || stand.distanceToSqr(target)
-                        > Mth.square(fieldRadius(stand))) {
+                || isProof(target, owner)
+                || ChariotDarkAuraAbility.isOwnSide(owner, target)
+                || owner.distanceToSqr(target)
+                        > Mth.square(ChariotDarkAuraAbility.range(owner))) {
             return false;
         }
         return !(target instanceof Player player)
@@ -368,16 +392,50 @@ public final class RequiemSoulService {
             return;
         }
 
-        BodySnapshot firstBody = BodySnapshot.capture(first);
-        BodySnapshot secondBody = BodySnapshot.capture(second);
-        secondBody.applyTo(first);
-        firstBody.applyTo(second);
+        if (!swapBodies(first, second)) {
+            return;
+        }
         firstState.markExchanged(
                 second.getUUID(), SOUL_LINK_TICKS);
         secondState.markExchanged(
                 first.getUUID(), SOUL_LINK_TICKS);
         notifyExchange(first, second);
         notifyExchange(second, first);
+    }
+
+    private static boolean swapBodies(LivingEntity first, LivingEntity second) {
+        EntityDimensions firstSize = first.getDimensions(Pose.STANDING);
+        EntityDimensions secondSize = second.getDimensions(Pose.STANDING);
+        // An opening beside one body may be the other's only landing. Try the next pair before giving up.
+        Vec3[] secondFeet = new Vec3[1];
+        Vec3 firstFeet = StandingPlaces.find(first.level(), first, firstSize, second.position(), first.getY(),
+                1, 1, 1, feet -> {
+                    AABB firstBox = firstSize.makeBoundingBox(feet);
+                    secondFeet[0] = StandingPlaces.find(second.level(), second, secondSize, first.position(),
+                            second.getY(), 1, 1, 1, other -> !firstBox.intersects(secondSize.makeBoundingBox(other)));
+                    return secondFeet[0] != null;
+                });
+        if (firstFeet == null) {
+            // An exchange between swimmers may have no floor on either side.
+            firstFeet = second.position();
+            secondFeet[0] = first.position();
+            if (!canSwimAt(first, firstSize, firstFeet)
+                    || !canSwimAt(second, secondSize, secondFeet[0])) {
+                return false;
+            }
+        }
+        BodySnapshot firstBody = BodySnapshot.capture(first);
+        BodySnapshot secondBody = BodySnapshot.capture(second);
+        secondBody.applyTo(first, firstFeet);
+        firstBody.applyTo(second, secondFeet[0]);
+        return true;
+    }
+
+    /** Who can drown keeps their eyes above the water, unless they are diving already. */
+    private static boolean canSwimAt(LivingEntity body, EntityDimensions size, Vec3 feet) {
+        return StandingPlaces.isClear(body.level(), body, size, feet, body.getY())
+                || body.isEyeInFluid(FluidTags.WATER)
+                        && StandingPlaces.freeWithoutLava(body.level(), body, size, feet, body.getY());
     }
 
     private static void notifyExchange(
@@ -448,9 +506,6 @@ public final class RequiemSoulService {
     }
 
     private record BodySnapshot(
-            double x,
-            double y,
-            double z,
             float yaw,
             float pitch,
             Vec3 motion,
@@ -461,9 +516,6 @@ public final class RequiemSoulService {
         private static BodySnapshot capture(
                 LivingEntity entity) {
             return new BodySnapshot(
-                    entity.getX(),
-                    entity.getY(),
-                    entity.getZ(),
                     entity.getYRot(),
                     entity.getXRot(),
                     entity.getDeltaMovement(),
@@ -476,8 +528,8 @@ public final class RequiemSoulService {
                     entity.getRemainingFireTicks());
         }
 
-        private void applyTo(LivingEntity entity) {
-            entity.teleportTo(x, y, z);
+        private void applyTo(LivingEntity entity, Vec3 feet) {
+            entity.teleportTo(feet.x, feet.y, feet.z);
             entity.setYRot(yaw);
             entity.setXRot(pitch);
             entity.setYHeadRot(yaw);

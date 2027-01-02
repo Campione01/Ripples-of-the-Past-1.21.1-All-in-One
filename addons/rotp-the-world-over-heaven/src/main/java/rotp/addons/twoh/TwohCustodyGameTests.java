@@ -91,7 +91,7 @@ public final class TwohCustodyGameTests {
         run(helper, scene -> {
             scene.refuse(scene.mark(PARTS, scene.holder("unrelatedCarrier")));
             scene.refuse(scene.mark(PARTS, scene.holder("bossCarrier")));
-            var pet = scene.holder("tenParts");
+            var pet = scene.holder("everyPart");
             scene.refuse(new Binding(scene.writer(), PARTS, TargetKind.MARK, pet.getUUID()));
             var binding = scene.mark(PARTS, pet);
             var original = scene.custody();

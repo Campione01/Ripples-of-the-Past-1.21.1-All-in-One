@@ -71,7 +71,6 @@
   "item.rotp_spin.spin_master_egg": "Spin-Meister-Spawn-Ei",
   "entity.rotp_spin.spin_master.horse": "Pferd des Spin-Meisters",
   "rotp_spin.message.master_spin_given": "\"Lektion eins. Wenn ein Wille da ist, tu es.\" Du hast den Spin gelernt.",
-  "rotp_spin.message.master_has_other": "\"Du folgst bereits einem anderen Pfad. Ich kann dir den Spin nicht beibringen.\"",
   "rotp_spin.message.master_status": "Lektion %1$s \"%2$s\", Stahlkugeltreffer %3$s, Muskelübernahmen %4$s, Goldene Treffer %5$s",
   "rotp_spin.message.master_learn_all": "Alle verfügbaren Techniken lernen",
   "action.rotp_spin.spin_golden_frame": "Goldenes Rechteck",

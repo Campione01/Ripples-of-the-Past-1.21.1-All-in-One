@@ -71,6 +71,35 @@ public final class MetallicaNullificationGameTests {
         helper.succeed();
     }
 
+    // Owner #856: who nullifies gets back the iron somebody else took; a nullification of one creature leaves whoever
+    // stands beside it alone
+    @GameTest(template = "empty", batch = "metallica_stand_nullification_self", timeoutTicks = 40)
+    public static void whoNullifiesIsFreedOfAnothersLackOfIron(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 centre = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        Zombie other = zombie(level, centre);
+        List<Entity> made = new ArrayList<>();
+        try {
+            Zombie caster = victim(level, centre, other, made);
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+            helper.assertTrue(!caster.hasEffect(MetallicaAddon.LACK_OF_IRON)
+                            && MetallicaAddon.ironState(caster).sourceCount() == 0,
+                    "Another user's lack of iron stayed on who nullifies");
+
+            Zombie target = victim(level, centre, other, made);
+            Zombie beside = victim(level, centre, other, made);
+            StandNullificationEvent.postStandTarget(caster, target, DISABLER);
+            helper.assertTrue(!target.hasEffect(MetallicaAddon.LACK_OF_IRON)
+                            && beside.hasEffect(MetallicaAddon.LACK_OF_IRON)
+                            && MetallicaAddon.ironState(beside).sourceCount() == 1,
+                    "The nullification of one creature reached the one beside it, or not its target");
+        }
+        finally {
+            made.forEach(Entity::discard);
+        }
+        helper.succeed();
+    }
+
     // MT2: another user's invisibility in range ends by the user's own clear; one out of range and the caster's stay
     @GameTest(template = "empty", batch = "metallica_stand_nullification_invisibility", timeoutTicks = 40)
     public static void aDisablerEndsAnotherUsersInvisibilityInRange(GameTestHelper helper) {

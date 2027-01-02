@@ -12,12 +12,10 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.subsystems.target.ActionTarget;
-import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
-import rotp.core.impl.powers.hamon.HamonUtil;
-import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.util.functions.UtilFunctions;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
+import rotp.addons.ultimate_lifeform.power.UltimateHamonForm;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformPowerType;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
@@ -28,7 +26,6 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.player.Player;
@@ -45,12 +42,6 @@ public final class UltimateLifeformAbility
             ResourceLocation.fromNamespaceAndPath(
                     UltimateLifeformPlayerClips.CORE_NAMESPACE,
                     UltimateLifeformPlayerClips.HAMON);
-    // indexed by (left hand item ? 1 : 0) + (right hand item ? 2 : 0)
-    private static final ActionAnimIdentifier[] SENDO_WAVE_KICK_ANIMS = {
-            kickAnim(false, false),
-            kickAnim(true, false),
-            kickAnim(false, true),
-            kickAnim(true, true)};
     private final UltimateLifeformSpec spec;
     private final ActionAnimIdentifier playerClipAnim;
 
@@ -89,10 +80,6 @@ public final class UltimateLifeformAbility
         else if (spec.held) {
             setButtonHoldPhase(ActionPhase.PERFORM);
             setDefaultPhaseLength(ActionPhase.RECOVERY, 0);
-        }
-        else if (spec == UltimateLifeformSpec.ULTIMATE_HAMON_KICK) {
-            setDefaultPhaseLength(ActionPhase.PERFORM, Integer.MAX_VALUE);
-            setDefaultPhaseLength(ActionPhase.RECOVERY, 2);
         }
         else if (spec.scriptedPerformTicks() > 0) {
             setDefaultPhaseLength(
@@ -158,25 +145,7 @@ public final class UltimateLifeformAbility
         if (clip == null) {
             return super.getEntityAnim(action);
         }
-        LivingEntity user = action != null ? action.getPowerUser() : null;
-        if (spec == UltimateLifeformSpec.ULTIMATE_HAMON_KICK && user != null) {
-            boolean left = holdsItem(user, HumanoidArm.LEFT);
-            boolean right = holdsItem(user, HumanoidArm.RIGHT);
-            return SENDO_WAVE_KICK_ANIMS[(left ? 1 : 0) + (right ? 2 : 0)];
-        }
         return playerClipAnim;
-    }
-
-    private static ActionAnimIdentifier kickAnim(boolean left, boolean right) {
-        return ActionAnimIdentifier.getOrCreate(
-                UltimateLifeformPlayerClips.sendoWaveKick(left, right), false);
-    }
-
-    private static boolean holdsItem(LivingEntity user, HumanoidArm side) {
-        InteractionHand hand = user.getMainArm() == side
-                ? InteractionHand.MAIN_HAND
-                : InteractionHand.OFF_HAND;
-        return !user.getItemInHand(hand).isEmpty();
     }
 
     @Override
@@ -219,8 +188,7 @@ public final class UltimateLifeformAbility
             Power<?> context, AvailableAbilities abilities) {
         UltimateLifeformData data = data(context);
         UltimateLifeformSpec variation = data != null
-                ? spec.contextVariation(
-                        data.getHamonCharge(), data.getPreviousMode())
+                ? spec.contextVariation(data.getPreviousMode())
                 : null;
         Ability replacement = variation != null
                 ? context.getMoveset().getAbility(variation.id)
@@ -246,15 +214,7 @@ public final class UltimateLifeformAbility
             return ConditionCheck.NEGATIVE;
         }
         LivingEntity user = context.getUser();
-        boolean sendo = spec
-                == UltimateLifeformSpec.ULTIMATE_HAMON_SENDO_OVERDRIVE;
-        boolean infusion = spec == UltimateLifeformSpec.HAMON_PLANT_INFUSION
-                || spec == UltimateLifeformSpec.HAMON_ORGANISM_INFUSION;
-        ActionTarget target = sendo
-                ? UltimateLifeformCombat.sendoTarget(user)
-                : infusion
-                        ? UltimateLifeformCombat.infusionTarget(user, spec)
-                        : UltimateLifeformCombat.crosshairTarget(user);
+        ActionTarget target = UltimateLifeformCombat.crosshairTarget(user);
         // 1.16 PowerBaseImpl.checkTarget came first: Absorption (an ENTITY
         // target) could not be pressed, so not pre-charged, without one
         if (spec == UltimateLifeformSpec.ABSORPTION
@@ -269,72 +229,6 @@ public final class UltimateLifeformAbility
                     ? ConditionCheck.createNegative("target_too_far")
                     : ConditionCheck.NEGATIVE;
         }
-        // 1.16 UltimateLifeformSendoOverdrive.getTargetRequirement is BLOCK:
-        // PowerBaseImpl.checkTarget refused any other target (the port's
-        // refusal message is kept, owner 2026-10-19) and a block beyond 10
-        // blocks with "target_too_far"; perform spawns at the same target
-        if (sendo) {
-            ConditionCheck sendoTarget =
-                    UltimateLifeformCombat.checkSendoTarget(user, target);
-            if (!sendoTarget.isPositive()) {
-                return sendoTarget;
-            }
-        }
-        // 1.16 UltimateLifeformPlantInfusion: getTargetRequirement BLOCK
-        // (:79-81) refused any other target (the port says "living_plant"),
-        // then checkTarget (:65-76) said "turtle_egg" for an egg and
-        // "living_plant" for a block that is not living
-        if (spec == UltimateLifeformSpec.HAMON_PLANT_INFUSION) {
-            if (target.getType() != TargetType.BLOCK) {
-                return ConditionCheck.createNegative("living_plant");
-            }
-            if (UltimateLifeformCombat.isEggBlock(
-                    user.level().getBlockState(target.getBlockPos()))) {
-                return ConditionCheck.createNegative("turtle_egg");
-            }
-            if (!UltimateLifeformCombat.canChargeBlock(
-                    user.level(), target.getBlockPos())) {
-                return ConditionCheck.createNegative("living_plant");
-            }
-        }
-        // 1.16 UltimateLifeformOrganismInfusion: TargetRequirement ANY
-        // refused an empty target (the port says "living_target");
-        // checkTarget (:98-121) said "living_mob" for an entity that is not
-        // living and gave canChargeBlock's "living_plant" for a block
-        if (spec == UltimateLifeformSpec.HAMON_ORGANISM_INFUSION) {
-            if (target.getType() == TargetType.ENTITY) {
-                if (!(target.getMainEntity() instanceof LivingEntity living
-                        && HamonUtil.isLiving(living))) {
-                    return ConditionCheck.createNegative("living_mob");
-                }
-            }
-            else if (target.getType() == TargetType.BLOCK) {
-                if (!UltimateLifeformCombat.canChargeBlock(
-                        user.level(), target.getBlockPos())) {
-                    return ConditionCheck.createNegative("living_plant");
-                }
-            }
-            else {
-                return ConditionCheck.createNegative("living_target");
-            }
-        }
-        if (spec == UltimateLifeformSpec.HYPNOTIZE) {
-            ConditionCheck hypnosis =
-                    UltimateLifeformCombat.checkHypnosisTarget(user, target);
-            if (!hypnosis.isPositive()) {
-                return hypnosis;
-            }
-        }
-        // 1.16 UltimateLifeformHamonOverdrive.getTargetRequirement ENTITY:
-        // the crosshair entity within reach, asked before the Hamon
-        if (spec == UltimateLifeformSpec.HAMON_OVERDRIVE) {
-            ConditionCheck overdrive =
-                    UltimateLifeformCombat.checkOverdriveTarget(user,
-                            UltimateLifeformCombat.crosshairTarget(user));
-            if (!overdrive.isPositive()) {
-                return overdrive;
-            }
-        }
         // 1.16 UltimateLifeformFlightDash and both armors overrode
         // checkConditions and refused before UltimateLifeformAction's Hamon
         // (without a message; the port's messages are kept)
@@ -342,17 +236,17 @@ public final class UltimateLifeformAbility
                 && !user.isFallFlying()) {
             return ConditionCheck.createNegative("ultimate_flight_dash");
         }
-        // the armors asked for the other armor's effect, not the armor type
+        // the armors asked whether the other one is on, not for the armor type
         if (spec == UltimateLifeformSpec.ARMOR_PROTECTION
-                && user.hasEffect(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR)
+                && data.isArmorOn(UltimateLifeformData.ArmorType.FIRE)
                 || spec == UltimateLifeformSpec.ARMOR_FIRE_PROTECTION
-                        && user.hasEffect(UltimateLifeformAddon.ULTIMATE_ARMOR)) {
+                        && data.isArmorOn(UltimateLifeformData.ArmorType.NORMAL)) {
             return ConditionCheck.createNegative("other_armor_active");
         }
         // 1.16 UltimateLifeformAction.checkConditions, right after the target,
-        // with no creative exemption (the port's message is kept)
-        if (data.getHamonCharge() < spec.hamonThreshold()) {
-            return ConditionCheck.createNegative("no_hamon_charge");
+        // with no creative exemption; the core's Hamon bar says it in its words
+        if (!UltimateHamonForm.hasEnergy(user, spec.hamonThreshold())) {
+            return ConditionCheck.createNegative("no_energy_hamon");
         }
         // 1.16 NonStandAction.checkConditions asked for the energy next, before
         // the hands, the action's own conditions and isUnlocked (the mode).
@@ -384,44 +278,10 @@ public final class UltimateLifeformAbility
                         user, target)) {
             return ConditionCheck.createNegative("wall");
         }
-        // 1.16 UltimateLifeformHamonShock.checkSpecificConditions (:102-105):
-        // the shock costs no energy but needs some
-        if (spec == UltimateLifeformSpec.HAMON_SHOCK
-                && data.getEnergy() <= 0.0F) {
-            return ConditionCheck.createNegative("some_energy");
-        }
-        if (spec == UltimateLifeformSpec
-                        .ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE
-                && !user.isInWaterOrBubble()) {
-            return ConditionCheck.createNegative("underwater");
-        }
         // 1.16 UltimateLifeformEnderTeleport.checkSpecificConditions (:52-54)
         if (spec == UltimateLifeformSpec.ENDERMAN_TELEPORT
                 && user.isInWaterOrBubble()) {
             return ConditionCheck.createNegative("not_underwater");
-        }
-        // 1.16 UltimateLifeformHamonKick.checkSpecificConditions:
-        // ActionConditionResult.noMessage(onGround), after the hands (the
-        // port's message is kept)
-        if (spec == UltimateLifeformSpec.ULTIMATE_HAMON_KICK
-                && !user.onGround()) {
-            return ConditionCheck.createNegative("ground");
-        }
-        // 1.16 UltimateLifeformSendoOverdrive.checkSpecificConditions: silent
-        // while a Hamon Sendo Overdrive already targets that block face
-        if (spec == UltimateLifeformSpec
-                        .ULTIMATE_HAMON_SENDO_OVERDRIVE
-                && UltimateLifeformCombat.isHamonSendoOverdriveOn(
-                        user.level(),
-                        target.getBlockPos(),
-                        target.getFace())) {
-            return ConditionCheck.NEGATIVE;
-        }
-        // 1.16 UltimateLifeformLifeMagnetism.checkSpecificConditions
-        if (spec == UltimateLifeformSpec.HAMON_LIFE_MAGNETISM
-                && !UltimateLifeformCombat.hasLeavesTargetOrItem(
-                        user, target)) {
-            return ConditionCheck.createNegative("leaves");
         }
         ConditionCheck own = checkOwnConditions(user, data);
         if (!own.isPositive()) {
@@ -454,7 +314,7 @@ public final class UltimateLifeformAbility
                         == null) {
             return ConditionCheck.NEGATIVE_CONTINUE_HOLD;
         }
-        if (data.getHamonCharge() < spec.hamonThreshold()) {
+        if (!UltimateHamonForm.hasEnergy(user, spec.hamonThreshold())) {
             return ConditionCheck.NEGATIVE;
         }
         if (!isCreative(context)
@@ -498,14 +358,6 @@ public final class UltimateLifeformAbility
 
     static ConditionCheck checkHeldItems(
             LivingEntity user, UltimateLifeformSpec spec) {
-        // 1.16 UltimateLifeformLifeMagnetism.checkHeldItems: leaves in either
-        // hand pass; otherwise the main hand must be free
-        if (spec == UltimateLifeformSpec.HAMON_LIFE_MAGNETISM
-                && (UltimateLifeformCombat.isLeavesItem(user.getMainHandItem())
-                        || UltimateLifeformCombat.isLeavesItem(
-                                user.getOffhandItem()))) {
-            return ConditionCheck.POSITIVE;
-        }
         // 1.16 MCUtil.isHandFree: open-finger gloves leave a hand free, and a
         // hand something else keeps busy is not free
         if (spec.requiresMainHandFree()
@@ -573,16 +425,14 @@ public final class UltimateLifeformAbility
             return false;
         }
         boolean creative = isCreative(context);
+        // the core's Hamon takes nothing from a creative user by itself
         if (!creative && !data.hasEnergy(spec.energyCost)
-                || data.getHamonCharge() < spec.hamonSpentOnStart()) {
+                || !UltimateHamonForm.spend(user, spec.hamonCost)) {
             return false;
         }
         if (!creative) {
             data.consumeEnergy(user, spec.energyCost);
         }
-        // 1.16 UltimateLifeformData.consumeHamonCharge subtracted before its
-        // creative check, so a creative user paid Hamon too
-        data.consumeHamonCharge(spec.hamonSpentOnStart());
         // 1.16 PowerBaseImpl.stopHeldAction gave a hold-only action its
         // cooldown when the hold ended (UltimateLifeformData.releaseHeld)
         if (!spec.holdOnly()) {
@@ -612,7 +462,6 @@ public final class UltimateLifeformAbility
     public static final class UltimateActionInstance
             extends EntityActionInstance {
         private boolean startedHeld;
-        private ActionTarget inputTarget = ActionTarget.EMPTY;
 
         public UltimateActionInstance(EntityActionType ability) {
             super(ability);
@@ -659,42 +508,20 @@ public final class UltimateLifeformAbility
 
         @Override
         public void actionPerformStart() {
-            if (level().isClientSide()
-                    || !(ability
-                            instanceof UltimateLifeformAbility
-                                    ultimateAbility)) {
+            if (!(ability
+                    instanceof UltimateLifeformAbility
+                            ultimateAbility)) {
                 return;
             }
             LivingEntity user = getPowerUser();
-            // 1.16 performed at the target its checks passed; nothing is paid
-            // when the Sendo Overdrive's or Hypnotize's target is gone by now
-            if (user != null
-                    && ultimateAbility.spec == UltimateLifeformSpec
-                            .ULTIMATE_HAMON_SENDO_OVERDRIVE
-                    && !UltimateLifeformCombat.checkSendoTarget(user,
-                            UltimateLifeformCombat.sendoTarget(user))
-                            .isPositive()) {
-                forceStop();
-                syncPhaseChanges();
-                return;
+            if (user != null && ultimateAbility.spec.usesUltimateHamon()) {
+                UltimateHamonForm.showAura(user);
             }
-            if (user != null
-                    && ultimateAbility.spec == UltimateLifeformSpec.HYPNOTIZE
-                    && !UltimateLifeformCombat.checkHypnosisTarget(user,
-                            UltimateLifeformCombat.crosshairTarget(user))
-                            .isPositive()) {
-                forceStop();
-                syncPhaseChanges();
-                return;
-            }
-            if (user != null
-                    && ultimateAbility.spec
-                            == UltimateLifeformSpec.HAMON_OVERDRIVE
-                    && !UltimateLifeformCombat.checkOverdriveTarget(user,
-                            UltimateLifeformCombat.crosshairTarget(user))
-                            .isPositive()) {
-                forceStop();
-                syncPhaseChanges();
+            if (level().isClientSide()) {
+                if (user != null && ultimateAbility.spec
+                        == UltimateLifeformSpec.BLADE_DASH_ATTACK) {
+                    UltimateLifeformCombat.leapBladeDash(user);
+                }
                 return;
             }
             if (user == null
@@ -715,8 +542,7 @@ public final class UltimateLifeformAbility
             UltimateLifeformAcceptance.recordAccepted(
                     user, data, spec);
             if (spec.startsServerAction()) {
-                startedHeld = data.beginHeld(
-                        user, spec, inputTarget);
+                startedHeld = data.beginHeld(user, spec);
                 if (!startedHeld) {
                     forceStop();
                     syncPhaseChanges();
@@ -880,7 +706,7 @@ public final class UltimateLifeformAbility
         // 1.16 held the client's mouse target as sent, nothing behind an
         // empty one
         private void captureInputTarget(LivingEntity user) {
-            inputTarget = captureActionTargetFromAim(user);
+            captureActionTargetFromAim(user);
         }
 
         private static boolean showsBlades(

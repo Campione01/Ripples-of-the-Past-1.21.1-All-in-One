@@ -49,7 +49,6 @@ import rotp.addons.tusk.ability.TuskHoleRecallAbility;
 import rotp.addons.tusk.ability.TuskNailAirSlashAbility;
 import rotp.addons.tusk.ability.TuskNailScratchAbility;
 import rotp.addons.tusk.ability.TuskNailShotAbility;
-import rotp.addons.tusk.ability.TuskOpenSpaceAbility;
 import rotp.addons.tusk.ability.TuskHeavyPunchAbility;
 import rotp.addons.tusk.ability.TuskPunchAbility;
 import rotp.addons.tusk.ability.TuskSelectActAbility;
@@ -146,7 +145,6 @@ public final class TuskAddon {
     private static final String NAIL_BARRAGE_NAME = "tusk_nail_barrage";
     private static final String MOUNTED_BARRAGE_NAME = "tusk_mounted_barrage";
     private static final String MOUNTED_HEAVY_NAME = "tusk_mounted_heavy";
-    public static final String OPEN_SPACE_NAME = "tusk_open_space";
 
     private static final DeferredRegister<AbilityType<?>> ABILITY_TYPES =
             DeferredRegister.create(JojoRegistries.ABILITY_TYPES_REG, MOD_ID);
@@ -286,8 +284,6 @@ public final class TuskAddon {
             ABILITY_TYPES.register(MOUNTED_BARRAGE_NAME, key -> new AbilityType<>(key, TuskMountedBarrageAbility::new));
     private static final DeferredHolder<AbilityType<?>, AbilityType<TuskMountedHeavyAbility>> MOUNTED_HEAVY =
             ABILITY_TYPES.register(MOUNTED_HEAVY_NAME, key -> new AbilityType<>(key, TuskMountedHeavyAbility::new));
-    private static final DeferredHolder<AbilityType<?>, AbilityType<TuskOpenSpaceAbility>> OPEN_SPACE =
-            ABILITY_TYPES.register(OPEN_SPACE_NAME, key -> new AbilityType<>(key, TuskOpenSpaceAbility::new));
 
     public static final DeferredHolder<MobEffect, InfiniteSpinEffect> INFINITE_SPIN =
             EFFECTS.register("infinite_spin", InfiniteSpinEffect::new);
@@ -507,8 +503,7 @@ public final class TuskAddon {
                 .addAbility(MOUNTED_BARRAGE_NAME, MOUNTED_BARRAGE)
                 .addAbility(MOUNTED_HEAVY_NAME, MOUNTED_HEAVY)
                 .addAbility(EXECUTION_NAME, EXECUTION)
-                .addAbility(EXECUTION_ATTACK_NAME, EXECUTION_ATTACK)
-                .addAbility(OPEN_SPACE_NAME, OPEN_SPACE);
+                .addAbility(EXECUTION_ATTACK_NAME, EXECUTION_ATTACK);
 
         moveset.makeControlScheme("hotbar")
                 .bind(TUSK_PUNCH_NAME, InputMethod.CLICK, InputKey.LMB)
@@ -526,7 +521,6 @@ public final class TuskAddon {
                 .addToHotbar(ADVANCE_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(MOUNTED_ASSAULT_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(EXECUTION_NAME, 0, InputMethod.CLICK)
-                .addToHotbar(OPEN_SPACE_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(HOLE_CONTROL_NAME, 0, InputMethod.CLICK)
                 .addHotbarSlotVariation(HOLE_ENTER_NAME, HOLE_CONTROL_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
                 .addToHotbar(HOLE_RECALL_NAME, 0, InputMethod.CLICK)
@@ -565,7 +559,6 @@ public final class TuskAddon {
                 .addSkill(StandUnlockableSkill.startingAbility(ADVANCE_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(MOUNTED_ASSAULT_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(EXECUTION_NAME))
-                .addSkill(StandUnlockableSkill.startingAbility(OPEN_SPACE_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility("grab"))
                 .addSkill(StandUnlockableSkill.unlockableAbility("grab_throw", 100)
                         .withAbility("grab_punch", "grab_barrage", "grab_heavy_punch")

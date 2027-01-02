@@ -6,6 +6,7 @@ import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.util.functions.MathUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -166,9 +167,9 @@ public final class StoneFreeStringRenderer
                 && !entity.isBarrierAttached() ? entity.getCurrentBarrierUser() : null;
         Vec3 endpoint = barrierUser != null
                 ? StoneFreeBarrierGeometry.looseEndpoint(
-                        renderPosition(barrierUser, partialTick), barrierUser.getEyeHeight())
+                        renderPosition(barrierUser, ClientUtil.partialTick(barrierUser)), barrierUser.getEyeHeight())
                 : entity.getPosition(partialTick);
-        Vec3 origin = entity.getOriginPoint(partialTick);
+        Vec3 origin = entity.getOriginPoint(ClientUtil.partialTickOfOther(entity.aimSource(), partialTick));
         Vec3 extent = endpoint.subtract(origin);
         if (extent.lengthSqr() <= MIN_LENGTH_SQR) {
             return;

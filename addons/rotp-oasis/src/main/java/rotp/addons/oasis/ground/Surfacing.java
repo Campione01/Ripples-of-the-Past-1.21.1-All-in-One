@@ -9,6 +9,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.oasis.OasisAddon;
+import rotp.core.api.world.StandingPlaces;
 
 /** The one way out of the ground, for whatever reason it hardens. Server only. */
 public final class Surfacing {
@@ -55,13 +56,14 @@ public final class Surfacing {
 
     private static Vec3 above(LivingEntity body, int blocks) {
         BlockPos.MutableBlockPos pos = body.blockPosition().mutable();
-        for (int i = 0; i <= blocks; i++, pos.move(0, 1, 0)) {
+        int ceiling = StandingPlaces.ceiling(body.level(), body.getY());
+        for (int i = 0; i <= blocks && pos.getY() < ceiling; i++, pos.move(0, 1, 0)) {
             double floor = body.level().getBlockFloorHeight(pos);
             if (Double.isInfinite(floor)) {
                 floor = 0;
             }
             Vec3 feet = new Vec3(body.getX(), pos.getY() + Math.max(0, floor), body.getZ());
-            if (feet.y >= body.getY() && fits(body, feet)) {
+            if (feet.y >= body.getY() && feet.y + body.getBbHeight() <= ceiling && fits(body, feet)) {
                 return feet;
             }
         }

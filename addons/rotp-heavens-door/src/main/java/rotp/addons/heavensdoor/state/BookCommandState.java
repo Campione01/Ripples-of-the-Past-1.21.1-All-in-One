@@ -5,14 +5,16 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.control.MobBehaviorMode;
+import rotp.core.api.history.BodyTraces;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
 public final class BookCommandState
-        implements INBTSerializable<CompoundTag> {
+        implements INBTSerializable<CompoundTag>, BodyTraces {
     public static final int SERIALIZATION_VERSION = 3;
 
     private static final String VERSION_TAG = "Version";
@@ -174,6 +176,11 @@ public final class BookCommandState
         behaviorIssuerDeathEpoch = issuerDeathEpoch;
         behaviorDimension = dimension;
         behaviorMode = mode;
+    }
+
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        BookCommandLeaseService.releaseSubjectRuntime(body.getUUID());
     }
 
     public void clearCombat() {

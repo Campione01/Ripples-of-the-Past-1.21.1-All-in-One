@@ -1,5 +1,6 @@
 {
   "item.rotp_bb.blood_bottle": "Blood bottle",
+  "item.rotp_bb.blood_bottle.hint": "Drinking it turns you into a vampire",
   "rotp_bb.ability.vampirism_blood_refill": "Blood Refill",
   "jojo_ripples.ability.vampirism_blood_refill": "Blood Refill",
   "action.jojo.vampirism_blood_refill": "Blood Refill",

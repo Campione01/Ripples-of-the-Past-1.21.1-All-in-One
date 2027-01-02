@@ -83,6 +83,7 @@ public final class TwentiethCenturyBoyAddon {
         bus.addListener(DefenseState::register);
         bus.addListener(TwentiethCenturyBoyAddon::setup);
         PowerEffectImmunity.register(AnchorLock.ID, 0, new AnchorLock());
+        StasisWard.register();
         LivingHandUseBlockers.register(id("brace"), (user, hand) -> locked(user));
         AbilityRefusals.register(id("brace"), (ability, power, user) ->
                 !(ability instanceof BraceAbility) && locked(user) ? BraceAbility.refuse("immobile") : null, true);

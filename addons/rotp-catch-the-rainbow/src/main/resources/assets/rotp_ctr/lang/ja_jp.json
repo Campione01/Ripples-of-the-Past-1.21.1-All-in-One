@@ -45,6 +45,7 @@
   "action.rotp_ctr.catch_the_rainbow_rain_shield": "雨の盾",
   "action.rotp_ctr.catch_the_rainbow_rain_prison": "雨の牢獄",
   "action.rotp_ctr.catch_the_rainbow_release_prison": "雨の牢獄を解除",
+  "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_redemption.desc": "雨水で致命傷を塞ぐが、雨から離れると即死する。",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_shield.desc": "雨天時、周囲の雨粒を宙に固定して飛び道具を弾き返す。",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_shield.controls": "特殊能力を長押し／再度長押しで解除",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_prison.desc": "前方の目標の周囲にある雨を宙に固定し、動くたびに切り裂く。",

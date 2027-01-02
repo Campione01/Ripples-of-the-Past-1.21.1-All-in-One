@@ -1,5 +1,6 @@
 package rotp.addons.d4c;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,15 +25,17 @@ import net.minecraft.world.phys.Vec3;
  * faint heartbeat, and reads on the action bar the direction and distance band of the nearest other known part when one
  * of the two has changed.
  * A non-Spin Right Eye holder also feels a directional pulse and gets a distance and height within 48 blocks,
- * extended like the distance bands by the heart and ears.
+ * extended like the distance bands by the heart and ears. That holder is told only when one of these has changed, hears
+ * the same part once a minute, and hears nothing of what is with the own companions or in the own chests.
  */
 final class D4CCorpseGuidance {
     private static final Map<UUID, Shown> SHOWN = new ConcurrentHashMap<>();
     private static final double RIGHT_EYE_RANGE = 48.0D;
     private static final int RIGHT_EYE_INTERVAL = 40;
-    private static final int RIGHT_EYE_MAX_GAP = 100;
+    private static final int SAME_PART_SILENCE_TICKS = 1200;
+    private static final Map<UUID, Map<UUID, Long>> HEARD = new ConcurrentHashMap<>();
 
-    record Pull(String direction, int band, double distance, BlockPos target, boolean detailed) {
+    record Pull(String direction, int band, double distance, BlockPos target, @Nullable UUID part, boolean detailed) {
         int distanceInBlocks() {
             return (int) Math.round(distance);
         }
@@ -63,7 +66,7 @@ final class D4CCorpseGuidance {
         if (!D4CCorpseRegistry.enforced(player.server) || !D4CCorpseFinderService.hasAnyPart(player)) {
             return null;
         }
-        Pull pull = nearestPull(player, rightEye);
+        Pull pull = nearestPull(player, rightEye, rightEye);
         if (pull == null) {
             return null;
         }
@@ -77,16 +80,34 @@ final class D4CCorpseGuidance {
         long since = last == null ? Long.MAX_VALUE : now - last.at();
         int minGap = detailed ? Math.min(RIGHT_EYE_INTERVAL, D4CConfig.guidanceMinGapTicks())
                 : D4CConfig.guidanceMinGapTicks();
-        int maxGap = detailed ? Math.min(RIGHT_EYE_MAX_GAP, D4CConfig.guidanceMaxGapTicks())
-                : D4CConfig.guidanceMaxGapTicks();
-        if (!(changed && since >= minGap) && since < maxGap) {
+        // The right eye says nothing twice to whoever stands still.
+        if (!(changed && since >= minGap) && (rightEye || since < D4CConfig.guidanceMaxGapTicks())) {
             return null;
         }
         SHOWN.put(player.getUUID(), new Shown(pull.direction(), distance, height, detailed, now));
-        if (changed || detailed) player.displayClientMessage(message(player, pull), true);
-        player.playNotifySound(SoundEvents.WARDEN_HEARTBEAT, SoundSource.PLAYERS, detailed ? 0.6F : 0.3F, 1.0F);
+        if (changed) player.displayClientMessage(message(player, pull), true);
+        if (!rightEye || notHeardLately(player, pull.part(), now)) {
+            player.playNotifySound(SoundEvents.WARDEN_HEARTBEAT, SoundSource.PLAYERS, detailed ? 0.6F : 0.3F, 1.0F);
+        }
         if (detailed) showDirection(player, pull.target());
         return pull;
+    }
+
+    private static boolean notHeardLately(ServerPlayer player, @Nullable UUID part, long now) {
+        Map<UUID, Long> heard = HEARD.computeIfAbsent(player.getUUID(), id -> new HashMap<>());
+        heard.values().removeIf(at -> now - at >= SAME_PART_SILENCE_TICKS || at > now);
+        return heard.putIfAbsent(part, now) == null;
+    }
+
+    /** With this player's own companion, or in a container the player put it into. */
+    private static boolean isOwn(ServerPlayer player, Entry where) {
+        return switch (where.holderKind()) {
+            case CONTAINER -> player.getUUID().equals(where.lastPlayer());
+            case NPC -> where.holder() != null
+                    && player.serverLevel().getEntity(where.holder()) instanceof LivingEntity pet
+                    && D4CCompanions.owns(player, pet);
+            default -> false;
+        };
     }
 
     static Component message(ServerPlayer player, Pull pull) {
@@ -114,16 +135,20 @@ final class D4CCorpseGuidance {
     /** The nearest other known part in the player's dimension, his own parts aside. */
     @Nullable
     static Pull nearestPull(ServerPlayer player) {
-        return nearestPull(player, D4CCorpseEyes.hasRightEyeGuidance(player));
+        return nearestPull(player, D4CCorpseEyes.hasRightEyeGuidance(player), false);
     }
 
     @Nullable
-    private static Pull nearestPull(ServerPlayer player, boolean rightEye) {
+    private static Pull nearestPull(ServerPlayer player, boolean rightEye, boolean passOverOwn) {
         D4CCorpseRegistry registry = D4CCorpseRegistry.get(player.server);
         BlockPos from = player.blockPosition();
         double best = Double.MAX_VALUE;
         BlockPos nearest = null;
+        UUID part = null;
         for (Entry where : registry.knownInstances()) {
+            if (passOverOwn && isOwn(player, where)) {
+                continue;
+            }
             BlockPos at = where.pos();
             if (where.holderKind() == HolderKind.PLAYER && where.holder() != null) {
                 if (where.holder().equals(player.getUUID())) {
@@ -156,6 +181,7 @@ final class D4CCorpseGuidance {
             if (distance < best) {
                 best = distance;
                 nearest = at;
+                part = where.token();
             }
         }
         if (nearest == null) {
@@ -168,14 +194,16 @@ final class D4CCorpseGuidance {
         int band = perceived < 64.0D ? 0 : perceived < 256.0D ? 1 : perceived < 2048.0D ? 2 : 3;
         String direction = D4CCorpseFinderService.horizontalDirection(
                 nearest.getX() - from.getX(), nearest.getZ() - from.getZ());
-        return new Pull(direction, band, best, nearest, rightEye && perceived <= RIGHT_EYE_RANGE);
+        return new Pull(direction, band, best, nearest, part, rightEye && perceived <= RIGHT_EYE_RANGE);
     }
 
     static void forget(UUID player) {
         SHOWN.remove(player);
+        HEARD.remove(player);
     }
 
     static void clear() {
         SHOWN.clear();
+        HEARD.clear();
     }
 }

@@ -15,6 +15,7 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.resources.ResourceLocation;
@@ -42,6 +43,11 @@ import rotp.addons.twoh.overwrite.past.PastClaims.Found;
 import rotp.addons.twoh.realm.RealmRecovery.ReturnPoint;
 import rotp.addons.twoh.realm.RealmService;
 import rotp.addons.twoh.realm.RealmService.ArrivalSite;
+import rotp.core.api.history.ItemWatch.Kind;
+import rotp.core.powersystem.playerpower.PassiveEffects;
+import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.items.ItemWatcher;
+import rotp.core.subsystems.history.items.MoveList.Side;
 
 /** One piece of what a rewrite changed, with what it takes to change it back. A rewrite's record is a list of these. */
 sealed interface PastBack {
@@ -239,6 +245,7 @@ sealed interface PastBack {
             long elapsed = scene.now() - gameTime;
             was.filter(had -> had.isInfiniteDuration() || had.getDuration() > elapsed).ifPresent(had -> found.addEffect(
                     lasting(had, had.isInfiniteDuration() ? had.getDuration() : (int) (had.getDuration() - elapsed))));
+            PassiveEffects.settle(found, effect);
             return Answer.DONE;
         }
 
@@ -316,9 +323,24 @@ sealed interface PastBack {
             var goes = new ArrayList<Found>();
             if (Given.onTheGround(being, stack, item).find(scene, goes::add) > 0) return scene.notThere();
             if (!PastPockets.put(found, slot, stack)) return Answer.KEPT;
-            goes.forEach(part -> part.take().run());
+            goes.forEach(part -> {
+                part.take().run();
+                if (scene.byHand() && part.holder() != null && part.holder() != found) putBack(scene, item, part.holder(), part.stack());
+            });
+            if (scene.byHand() && !(found instanceof Player)) putBack(scene, item, found, stack);
             return Answer.DONE;
         }
+    }
+
+    /** A creature gets its stack back from the ground. A player undoing a fetch gives it back to the ground. */
+    private static void putBack(PastScene scene, PastLying item, LivingEntity being, ItemStack stack) {
+        if (!HistoryRuntime.anySquare) return;
+        var loose = new Side(Kind.ITEM, item.item(), GlobalPos.of(item.spot().dimension(), BlockPos.containing(item.spot().place())));
+        boolean player = being instanceof Player;
+        var owner = new Side(player ? Kind.PLAYER : Kind.BEING, being.getUUID(),
+                GlobalPos.of(being.level().dimension(), being.blockPosition()));
+        HistoryRuntime.of(scene.server()).items.moves.putBack(player ? owner : loose, player ? loose : owner,
+                stack, being.registryAccess(), scene.now());
     }
 
     /** It was on a lead that fell to the ground by the rewrite. That holds it again while whoever or whatever held it is near. */
@@ -627,10 +649,22 @@ sealed interface PastBack {
             int kept = 0;
             for (Found part : found) {
                 // What may not lie there again stays where it is.
-                if (from.isPresent() && from.get().lay(scene.server(), part.stack(), scene.find(being)) == null) kept++;
-                else part.take().run();
+                ItemEntity laid = from.isPresent() ? from.get().lay(scene.server(), part.stack(), scene.find(being)) : null;
+                if (from.isPresent() && laid == null) {
+                    kept++;
+                    continue;
+                }
+                part.take().run();
+                if (scene.byHand() && laid != null && part.holder() != null) returned(scene, laid, part);
             }
             return kept == found.size() ? Answer.KEPT : kept > 0 || missing > 0 ? Answer.PARTLY : Answer.DONE;
+        }
+
+        private static void returned(PastScene scene, ItemEntity laid, Found part) {
+            // A merged heap includes items that did not come from this pocket.
+            boolean merged = laid.getItem().getCount() != part.stack().getCount();
+            ItemWatcher.returned(laid, merged ? null : part.holder());
+            if (merged) putBack(scene, PastLying.of(laid), part.holder(), part.stack());
         }
 
         private int find(PastScene scene, Consumer<Found> use) {

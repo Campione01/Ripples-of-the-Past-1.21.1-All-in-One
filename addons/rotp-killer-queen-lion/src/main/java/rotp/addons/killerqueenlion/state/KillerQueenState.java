@@ -19,10 +19,15 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.common.util.INBTSerializable;
+import net.neoforged.neoforge.network.PacketDistributor;
+import rotp.addons.killerqueenlion.network.KillerQueenStateSyncPayload;
+import rotp.core.api.history.BodyTraces;
 
 public final class KillerQueenState
-        implements INBTSerializable<CompoundTag> {
+        implements INBTSerializable<CompoundTag>, BodyTraces {
     private static final Logger LOGGER = LogUtils.getLogger();
     public static final int SERIALIZATION_VERSION = 5;
 
@@ -289,6 +294,15 @@ public final class KillerQueenState
                 && newSheerHeartDimension != null) {
             setSheerHeart(
                     newSheerHeartUuid, newSheerHeartDimension);
+        }
+    }
+
+    // a rewind removes this without a packet, and the clients' copy would stay; only a player's is ever sent
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        if (body instanceof Player player) {
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(
+                    player, KillerQueenStateSyncPayload.from(player, new KillerQueenState()));
         }
     }
 

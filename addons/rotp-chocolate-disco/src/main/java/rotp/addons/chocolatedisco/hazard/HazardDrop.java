@@ -38,6 +38,7 @@ import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import rotp.addons.chocolatedisco.DiscoGrid;
+import rotp.core.api.world.FinishedChunks;
 
 /** Converts one held item into its physical payload at the grid's validated exit. */
 public final class HazardDrop {
@@ -89,7 +90,7 @@ public final class HazardDrop {
     private static boolean release(ServerLevel level, LivingEntity user, InteractionHand hand, Vec3 aboveCell) {
         BlockPos pos = BlockPos.containing(aboveCell);
         if (!level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos)
-                || !level.hasChunksAt(pos.offset(-1, 0, -1), pos.offset(1, 0, 1))) return false;
+                || !FinishedChunks.areReady(level, pos.offset(-1, 0, -1), pos.offset(1, 0, 1))) return false;
 
         ItemStack stack = user.getItemInHand(hand);
         if (stack.getItem() instanceof BucketItem bucket) {

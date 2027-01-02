@@ -57,6 +57,7 @@ public final class MobPowerConfig {
     public static final ModConfigSpec.DoubleValue RARE_STAND_WEIGHT;
     public static final ModConfigSpec.DoubleValue VERY_RARE_STAND_WEIGHT;
     public static final ModConfigSpec.DoubleValue KILLED_STAND_WEIGHT_MULTIPLIER;
+    public static final ModConfigSpec.BooleanValue NATURAL_STANDS_APPEAR_ONCE;
     public static final ModConfigSpec.ConfigValue<String> DEFAULT_STAND_TIER;
     public static final ModConfigSpec.ConfigValue<List<? extends String>>
             STAND_TIER_OVERRIDES;
@@ -133,6 +134,9 @@ public final class MobPowerConfig {
         KILLED_STAND_WEIGHT_MULTIPLIER = builder
                 .comment("Scale a mob Stand's roll weight once a player kills a mob holding it. Zero excludes it.")
                 .defineInRange("killedStandWeightMultiplier", 0.25D, 0.0D, 1.0D);
+        NATURAL_STANDS_APPEAR_ONCE = builder
+                .comment("A Stand a wild mob has been given by nature is given to no other wild mob of that world.")
+                .define("naturalStandsAppearOnce", true);
         DEFAULT_STAND_TIER = builder
                 .comment("Tier used when the mob Stand pool has no entry: common, uncommon, rare, very_rare or out.")
                 .define("defaultStandTier", "uncommon",

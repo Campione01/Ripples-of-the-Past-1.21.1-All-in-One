@@ -30,9 +30,10 @@ abstract class MerchantResultSlotMixin {
         }
         var offer = slots.getActiveOffer();
         boolean nobodys = offer != null && Spending.isNobodysMoney(buyer, merchant, offer.getResult());
+        ItemStack laidFirst = slots.getItem(0).copy();
         int[] before = Spending.countPayment(slots.getItem(0), slots.getItem(1));
         original.call(player, goods);
-        if (Spending.traded(buyer, merchant, goods, nobodys, before, Spending.countPayment(slots.getItem(0), slots.getItem(1)))) {
+        if (Spending.traded(buyer, merchant, goods, nobodys, laidFirst, before, Spending.countPayment(slots.getItem(0), slots.getItem(1)))) {
             // The next goods were laid out before this trade was written down.
             slots.updateSellItem();
         }

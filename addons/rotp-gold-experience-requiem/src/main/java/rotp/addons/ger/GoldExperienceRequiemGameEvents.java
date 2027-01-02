@@ -10,7 +10,9 @@ import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.time.event.BitesTheDustDetonateEvent;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.api.time.event.RewindStartEvent;
 import rotp.core.api.time.event.TimeEraseRunningEvent;
+import rotp.core.api.time.event.TimeEraseStartEvent;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.event.RipplesAbilityKeyPressEvent;
 import rotp.core.init.ModItems;
@@ -44,16 +46,17 @@ import rotp.addons.ger.state.GerHitAnswerService;
 import rotp.addons.ger.state.GerInvasion;
 import rotp.addons.ger.state.GerLivingState;
 import rotp.addons.ger.state.GerPlayerState;
+import rotp.addons.ger.state.GerRtzDeathZero;
 import rotp.addons.ger.state.GerRtzRewindService;
 import rotp.addons.ger.state.GerStandProof;
-import rotp.addons.ger.state.GerZeroingRules;
-import net.minecraft.core.BlockPos;
+import rotp.addons.ger.state.GerUndieLanding;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
+import net.minecraft.util.Unit;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -67,7 +70,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.ICancellableEvent;
@@ -94,7 +96,6 @@ public final class GoldExperienceRequiemGameEvents {
     public static final int EVOLUTION_RESOLVE_TICKS = 2900;
     public static final int MAX_UNDIE_LOOPS = 10;
     public static final int REKILL_DELAY_TICKS = 24;
-    public static final int UNDIE_TELEPORT_RADIUS = 256;
     /** 1.16 UndieManager pulled the body back once its deathTime reached 15. */
     public static final int UNDIE_PULL_DEATH_TIME = 15;
     /** 1.16 DisablerMixin's message; neither the donor nor the 1.16 core translated it. */
@@ -160,7 +161,7 @@ public final class GoldExperienceRequiemGameEvents {
             return;
         }
 
-        if (!GerEvolutionService.start(serverPlayer, power, state, event.getItemStack())) {
+        if (!GerEvolutionService.start(serverPlayer, power, state, event.getHand())) {
             event.setCancellationResult(InteractionResult.FAIL);
         }
     }
@@ -189,14 +190,16 @@ public final class GoldExperienceRequiemGameEvents {
             if (!player.getAbilities().mayfly) {
                 player.getAbilities().mayfly = true;
                 state.setFlightGranted(true);
+                player.setData(GoldExperienceRequiemAddon.RESOLVE_FLIGHT, Unit.INSTANCE);
                 player.onUpdateAbilities();
             }
             return;
         }
-        if (!state.flightGranted()) {
+        if (!state.flightGranted() && !player.hasData(GoldExperienceRequiemAddon.RESOLVE_FLIGHT)) {
             return;
         }
         state.setFlightGranted(false);
+        player.removeData(GoldExperienceRequiemAddon.RESOLVE_FLIGHT);
         if (player.isCreative() || player.isSpectator()) {
             return;
         }
@@ -229,9 +232,7 @@ public final class GoldExperienceRequiemGameEvents {
 
     private static void tickLockdowns(
             LivingEntity living, GerLivingState state) {
-        if (state.returnToZeroDisabled() && GerZeroingRules.blocked(living.level())) {
-            state.clearReturnToZeroDisablesExcept(owner -> false);
-        }
+        state.settleReturnToZeroDisable(living);
         if (state.returnToZeroDisabled()) {
             state.enforceReturnToZeroDisable(living);
             interruptAction(living);
@@ -241,7 +242,7 @@ public final class GoldExperienceRequiemGameEvents {
                             instanceof StandEntity stand) {
                 interruptAction(stand);
             }
-            state.tickReturnToZeroDisable();
+            state.tickReturnToZeroDisable(living);
             return;
         }
         if (state.disablerActive() && SaintCorpseHolders.isStandUserWithAll(living)) {
@@ -425,7 +426,8 @@ public final class GoldExperienceRequiemGameEvents {
                     sendUndiePayload(living,
                             new GerUndiePayloads.StatePayload(
                                     living.getId(),
-                                    GerUndiePayloads.PULLING));
+                                    GerUndiePayloads.PULLING,
+                                    living.deathTime));
                     pullBack(living, state);
                 }
             }
@@ -470,7 +472,7 @@ public final class GoldExperienceRequiemGameEvents {
         // its death screen.
         sendUndiePayload(living,
                 new GerUndiePayloads.StatePayload(
-                        living.getId(), GerUndiePayloads.DYING));
+                        living.getId(), GerUndiePayloads.DYING, 0));
         living.setHealth(0.0F);
         living.deathTime = 0;
         if (!(living instanceof Player)) {
@@ -491,7 +493,7 @@ public final class GoldExperienceRequiemGameEvents {
     private static void reviveFromUndieDeath(
             LivingEntity living, GerLivingState state) {
         standUpFromUndieDeath(living);
-        teleportWithinLoadedArea(living);
+        GerUndieLanding.move(living);
         endUndieDeath(living, state);
     }
 
@@ -605,10 +607,27 @@ public final class GoldExperienceRequiemGameEvents {
 
     private static void sendUndiePayload(
             LivingEntity living, CustomPacketPayload payload) {
-        if (living.level() instanceof ServerLevel level) {
-            for (ServerPlayer player : level.players()) {
-                PacketDistributor.sendToPlayer(player, payload);
-            }
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(living, payload);
+    }
+
+    /** Whoever comes to see a loop death in the middle is told once where it is. */
+    @SubscribeEvent
+    public static void onStartTracking(PlayerEvent.StartTracking event) {
+        if (!(event.getTarget() instanceof LivingEntity living)
+                || !(event.getEntity() instanceof ServerPlayer viewer)) {
+            return;
+        }
+        GerLivingState.UndiePhase phase =
+                GoldExperienceRequiemAddon.livingState(living).undiePhase();
+        if (phase == GerLivingState.UndiePhase.DYING
+                || phase == GerLivingState.UndiePhase.PULLING) {
+            PacketDistributor.sendToPlayer(viewer,
+                    new GerUndiePayloads.StatePayload(
+                            living.getId(),
+                            phase == GerLivingState.UndiePhase.DYING
+                                    ? GerUndiePayloads.DYING
+                                    : GerUndiePayloads.PULLING,
+                            living.deathTime));
         }
     }
 
@@ -826,35 +845,6 @@ public final class GoldExperienceRequiemGameEvents {
         }
     }
 
-    private static void teleportWithinLoadedArea(
-            LivingEntity living) {
-        if (!(living.level() instanceof ServerLevel level)) {
-            return;
-        }
-        for (int attempt = 0; attempt < 24; attempt++) {
-            int x = living.getBlockX()
-                    + living.getRandom().nextInt(
-                            UNDIE_TELEPORT_RADIUS * 2 + 1)
-                    - UNDIE_TELEPORT_RADIUS;
-            int z = living.getBlockZ()
-                    + living.getRandom().nextInt(
-                            UNDIE_TELEPORT_RADIUS * 2 + 1)
-                    - UNDIE_TELEPORT_RADIUS;
-            BlockPos probe = new BlockPos(
-                    x, living.getBlockY(), z);
-            if (!level.hasChunkAt(probe)) {
-                continue;
-            }
-            int y = level.getHeight(
-                    Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                    x,
-                    z);
-            living.teleportTo(
-                    x + 0.5D, y, z + 0.5D);
-            return;
-        }
-    }
-
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPlayerClone(PlayerEvent.Clone event) {
         GoldExperienceRequiemAddon
@@ -880,6 +870,8 @@ public final class GoldExperienceRequiemGameEvents {
             TimeStopLifecycleEvent.Added event) {
         GerRtzRewindService.timeStopAdded(
                 event.getLevel(), event.getInstance());
+        GerRtzRewindService.setMarksForTheStop(
+                event.getLevel(), event.getInstance());
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -887,6 +879,17 @@ public final class GoldExperienceRequiemGameEvents {
             TimeStopLifecycleEvent.Removed event) {
         GerRtzRewindService.timeStopRemoved(
                 event.getLevel(), event.getInstance());
+    }
+
+    // Last of all: whoever refuses the erase has done so, and nothing of it has happened yet.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onTimeEraseStart(TimeEraseStartEvent event) {
+        GerRtzRewindService.setMarksForTheErase(event);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onRewindStart(RewindStartEvent event) {
+        GerRtzRewindService.setMarksForTheRewind(event);
     }
 
     // The owner, R773: Requiem no longer answers an erase on its own. Where an eraser runs is only taken note of; the
@@ -917,6 +920,7 @@ public final class GoldExperienceRequiemGameEvents {
     @SubscribeEvent
     public static void onServerStopped(
             ServerStoppedEvent event) {
+        GerRtzDeathZero.clear();
         GerRtzRewindService.clear(event.getServer());
         GerInvasion.clear(event.getServer());
         GerAttackOrigins.clear();

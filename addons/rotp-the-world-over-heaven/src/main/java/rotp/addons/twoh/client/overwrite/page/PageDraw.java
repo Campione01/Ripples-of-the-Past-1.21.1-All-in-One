@@ -565,6 +565,18 @@ public final class PageDraw {
         }
     }
 
+    /** A closed fold that says in soft ink at its end what it holds: whole, or not at all where that has no room. */
+    static void closedFold(GuiGraphics g, int x, int y, int w, Component label, Component holds) {
+        int after = 11 + width(label) + 4;
+        // the last letter's own pixel of air may stand outside the column
+        int held = width(holds) - 1;
+        boolean fits = after + held <= w;
+        fold(g, x, y, fits ? w - held - 3 : w, label, -1, false);
+        if (fits) {
+            text(g, holds, x + w - held, y + 1, INK_SOFT);
+        }
+    }
+
     /** A chosen row: a gold frame, its corners out, the pointer left of it; the row under the mouse: a dotted line. */
     public static void rowBack(GuiGraphics g, int x, int y, int w, int h, boolean chosen, boolean hovered) {
         if (chosen) {

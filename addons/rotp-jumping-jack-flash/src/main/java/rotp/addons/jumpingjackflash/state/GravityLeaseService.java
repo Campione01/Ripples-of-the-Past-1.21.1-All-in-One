@@ -1,6 +1,7 @@
 package rotp.addons.jumpingjackflash.state;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -8,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.google.common.collect.MapMaker;
 import com.mojang.datafixers.util.Pair;
 
 import net.minecraft.core.Holder;
@@ -24,6 +26,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 
 public final class GravityLeaseService {
     public enum Source {
@@ -47,9 +50,17 @@ public final class GravityLeaseService {
             "LevitationSnapshotCaptured";
     private static final String PRIOR_LEVITATION =
             "PriorLevitation";
+    private static final String SNOWBALL_CLOCK = "Snowball";
+    public static final int SNOWBALL_TICKS = 200;
+    // As the core lets a creature down that a Disabler freed in the air.
+    private static final double SAFE_FALL_BLOCKS = 3.0D;
+    private static final int LANDING_TICKS = 200;
     private static final int MAX_RECONSTRUCTED_SOURCES = 64;
     private static final Set<UUID> ACTIVE_OWNERS =
             ConcurrentHashMap.newKeySet();
+    // By identity: to the game a respawned player equals the one before.
+    private static final Set<LivingEntity> SNOWBALL_HELD =
+            Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
 
     private GravityLeaseService() {}
 
@@ -58,9 +69,13 @@ public final class GravityLeaseService {
         if (!apply(target, owner, Source.SNOWBALL)) {
             return;
         }
+        writeEffectClock(target.getPersistentData().getCompound(ROOT_TAG), target, SNOWBALL_CLOCK);
+        if (!EntitySimulations.isSimulated(target)) {
+            SNOWBALL_HELD.add(target);
+        }
         addLeaseEffect(target, new MobEffectInstance(
                 MobEffects.MOVEMENT_SLOWDOWN,
-                200,
+                SNOWBALL_TICKS,
                 0,
                 false,
                 true,
@@ -72,6 +87,62 @@ public final class GravityLeaseService {
                 false,
                 true,
                 true), PRIOR_LEVITATION);
+    }
+
+    /** Server. Whoever came into a level, or was put back to an older state, with a snowball's hold on them is ticked again. */
+    public static void lookForSnowball(Entity entity) {
+        if (entity instanceof LivingEntity living && heldBySnowball(living)) {
+            SNOWBALL_HELD.add(living);
+        }
+    }
+
+    /**
+     * Server, once a tick. A snowball holds its target as long as its slowness lasts, then the target floats down; 1.16
+     * held it until the one who threw it let go. A hold saved before it had an end gets the same time from now on.
+     */
+    public static void tickSnowballs() {
+        if (SNOWBALL_HELD.isEmpty()) {
+            return;
+        }
+        for (LivingEntity living : SNOWBALL_HELD) {
+            if (!living.isRemoved() && heldBySnowball(living)) {
+                tickSnowball(living);
+            } else {
+                SNOWBALL_HELD.remove(living);
+            }
+        }
+    }
+
+    private static boolean heldBySnowball(LivingEntity living) {
+        CompoundTag persistent = living.getPersistentData();
+        return persistent.contains(ROOT_TAG, Tag.TAG_COMPOUND)
+                && hasSource(sourceKeys(persistent.getCompound(ROOT_TAG)), Source.SNOWBALL);
+    }
+
+    private static void tickSnowball(LivingEntity living) {
+        CompoundTag state = living.getPersistentData().getCompound(ROOT_TAG);
+        if (!state.contains(SNOWBALL_CLOCK + "GameTime", Tag.TAG_LONG)) {
+            writeEffectClock(state, living, SNOWBALL_CLOCK);
+            return;
+        }
+        // Whoever stands where nothing ticks is let go once they tick again: the land below may still be in the making.
+        if (effectElapsed(state, living, SNOWBALL_CLOCK) < SNOWBALL_TICKS
+                || !(living.level() instanceof ServerLevel level)
+                || !level.isPositionEntityTicking(living.blockPosition())) {
+            return;
+        }
+        clearEffectClock(state, SNOWBALL_CLOCK);
+        for (Lease lease : leasesOf(living)) {
+            if (lease.source() == Source.SNOWBALL) {
+                release(living, lease.owner(), Source.SNOWBALL);
+            }
+        }
+        if (!isAffected(living) && !living.isNoGravity() && !living.onGround()
+                && living.level().noCollision(living,
+                        living.getBoundingBox().expandTowards(0.0D, -SAFE_FALL_BLOCKS, 0.0D))) {
+            living.addEffect(new MobEffectInstance(
+                    MobEffects.SLOW_FALLING, LANDING_TICKS, 0, false, false, true));
+        }
     }
 
     public static void applyDomain(Entity target, UUID owner) {
@@ -411,6 +482,7 @@ public final class GravityLeaseService {
             prior.map(value -> remainingEffect(
                             value, effectElapsed(state, living, snapshotKey)))
                     .ifPresent(living::addEffect);
+            PassiveEffects.settle(living, effect);
         }
         state.remove(snapshotKey);
         state.remove(capturedKey);

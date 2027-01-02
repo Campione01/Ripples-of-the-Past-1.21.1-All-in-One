@@ -9,6 +9,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.common.NeoForgeMod;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.scarymonsters.ChoosePartPayload;
@@ -19,7 +20,9 @@ import rotp.addons.scarymonsters.ScaryMonstersService;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.addons.scarymonsters.kind.DinosaurKind.Body;
 import rotp.addons.scarymonsters.kind.DinosaurKinds;
+import rotp.core.api.entity.EntityStateRestore;
 import rotp.core.api.entity.PlayerVessels;
+import rotp.core.api.history.ProofItems;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -64,6 +67,39 @@ public final class ScaryPartFormGameTests {
             } finally {
                 state.endAbsoluteStopForDepartingOwner(stopper);
                 stopper.discard();
+                ScaryMonstersService.cleanupAll(player);
+                player.close();
+            }
+            h.succeed();
+        });
+    }
+
+    // King Crimson puts the living body back without a word to the form: out of it, and back into it
+    @GameTest(template = "empty", batch = "scary_part_form_put_back", timeoutTicks = GameTestChunkTickets.WAIT_TICKS + 100)
+    public static void aBodyPutBackHasTheWingsOfThatMomentAlone(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            var player = ScaryOwnerDeathGameTests.onlinePlayer(h, "ScaryPutBack",
+                    ScaryOwnerDeathGameTests.frame(h).origin, GameType.SURVIVAL);
+            try {
+                h.assertTrue(StandPowerTransitions.insert(PowerClass.STAND.attachGet(player),
+                        new StandInstance(ScaryMonstersAddon.SCARY_MONSTERS.get())).applied(), "Could not grant Scary Monsters");
+                h.assertTrue(new ChoosePartPayload(Part.TORSO, Body.FLYING).apply(player) && !player.mayFly(),
+                        "Fixture: the preset changed the player outside Dinosaur Form");
+                var asHuman = EntityStateRestore.capture(player);
+                ScaryMonstersService.enableDinosaurForm(player);
+                h.assertTrue(player.mayFly(), "Fixture: the form has no wings");
+                var asDinosaur = EntityStateRestore.capture(player);
+
+                EntityStateRestore.restore(player, asHuman, ProofItems.STAY);
+                EventHooks.firePlayerTickPre(player);
+                h.assertTrue(!ScaryMonstersAddon.state(player).dinosaurForm() && !player.mayFly()
+                                && DinosaurParts.effective(player).equals(DinosaurParts.RAPTOR),
+                        "Put back to before his form the user still has its wings");
+                EntityStateRestore.restore(player, asDinosaur, ProofItems.STAY);
+                EventHooks.firePlayerTickPre(player);
+                h.assertTrue(ScaryMonstersAddon.state(player).dinosaurForm() && player.mayFly(),
+                        "Put back into his form the user has no wings");
+            } finally {
                 ScaryMonstersService.cleanupAll(player);
                 player.close();
             }

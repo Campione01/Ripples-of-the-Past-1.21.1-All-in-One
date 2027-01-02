@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.NativeGifts;
 import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -22,11 +23,11 @@ import rotp.core.impl.powers.pillarman.PillarmanHornEntity;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.impl.powers.pillarman.PillarmanVeinEntity;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
-import rotp.addons.ultimate_lifeform.entity.UltimateAreaEffectEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimatePhantomEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateRabbitEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateScaleProjectileEntity;
+import rotp.addons.ultimate_lifeform.power.UltimateHamonForm;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
 
@@ -49,7 +50,7 @@ public final class UltimateLifeformAcceptance {
     private static final String CANONICAL_DONOR_JAR_SHA256 =
             "671f002096136da9a342cec1dc3031d2e8a6f47ccdecaa028075f7625d5b3c17";
     private static final String EXPECTED_ABILITY_ORDER_SHA256 =
-            "20a988232416715d412ededf60509533e72c36e9a08680ba5ccddb1768032f15";
+            "c6f41c053087462a2c7ae86ca785db6a00704daeec4fa9c3e2fa62f137580c36";
     private static final List<String> REQUIRED_RENDER_PROFILES =
             List.of("V0", "I0", "I1", "SR", "ISR");
     private static final List<AbilityDescriptor> ABILITIES =
@@ -133,7 +134,7 @@ public final class UltimateLifeformAcceptance {
                 user.getUUID(),
                 user.level().getGameTime(),
                 List.copyOf(actions),
-                state(data),
+                state(user, data),
                 cleanup(user, data));
     }
 
@@ -153,7 +154,7 @@ public final class UltimateLifeformAcceptance {
         receipt.acceptedCount++;
         receipt.lastAcceptedGameTime = user.level().getGameTime();
         receipt.lastEnergyAfterAccept = data.getEnergy();
-        receipt.lastHamonAfterAccept = data.getHamonCharge();
+        receipt.lastHamonAfterAccept = UltimateHamonForm.energyShare(user);
         receipt.lastCooldownAfterAccept =
                 data.getAbilityCooldownTicks(spec.id);
     }
@@ -211,7 +212,7 @@ public final class UltimateLifeformAcceptance {
             case ENHANCED_SENSES ->
                     ticks < 160 || ticks % 20 == 0 ? "scan" : null;
             case EVASION, ULTIMATE_AGILITY -> "guard_window";
-            case HEAVY_PUNCH, HAMON_OVERDRIVE_BEAT ->
+            case HEAVY_PUNCH ->
                     ticks == 5 ? "impact" : null;
             case BLADE_DASH_ATTACK -> "swept_dash_impact";
             case BLADE_SLASH -> ticks == 8 ? "blade_impact" : null;
@@ -223,16 +224,12 @@ public final class UltimateLifeformAcceptance {
             case GUARDIAN_LASER -> "laser_ray";
             case ULTIMATE_HAMON_OVERDRIVE ->
                     ticks == 5 ? "impact" : null;
-            case HAMON_SHOCK -> ticks == 9 ? "shock" : null;
             case ULTIMATE_BARRAGE -> "impact";
-            case ULTIMATE_HAMON_BARRAGE -> "hamon_drain";
-            case ULTIMATE_HAMON_KICK -> "swept_kick_impact";
             case SCALE_SHOT ->
                     ticks % 5 == 0 ? "projectile" : null;
             case ABSORPTION -> "absorption_pulse";
             case ABSOLUTE_IMMORTALITY ->
                     ticks % 5 == 0 ? "pulse" : null;
-            case HAMON_BREATH -> "hamon_charge";
             case UNLIMITED_POWER -> "energy_charge";
             default -> null;
         };
@@ -263,7 +260,7 @@ public final class UltimateLifeformAcceptance {
                     -1,
                     0,
                     Float.NaN,
-                    -1,
+                    Float.NaN,
                     -1);
         }
         return new ActionObservation(
@@ -285,15 +282,14 @@ public final class UltimateLifeformAcceptance {
     }
 
     private static StateSnapshot state(
-            @Nullable UltimateLifeformData data) {
+            LivingEntity user, @Nullable UltimateLifeformData data) {
         if (data == null) {
             return new StateSnapshot(
                     false,
                     0.0F,
-                    0,
+                    0.0F,
                     PillarmanMode.NONE,
                     UltimateLifeformData.ArmorType.NONE,
-                    false,
                     false,
                     false,
                     false,
@@ -314,14 +310,13 @@ public final class UltimateLifeformAcceptance {
         return new StateSnapshot(
                 true,
                 data.getEnergy(),
-                data.getHamonCharge(),
+                UltimateHamonForm.energyShare(user),
                 data.getPreviousMode(),
                 data.getArmorType(),
                 data.isStoneForm(),
                 data.isFlying(),
-                data.isNightVision(),
+                NativeGifts.isNightVisionOn(user),
                 data.isBladesVisible(),
-                data.isWaterWalking(),
                 data.isWallClimbing(),
                 data.getWallFace().name(),
                 data.isWallMoving(),
@@ -342,7 +337,6 @@ public final class UltimateLifeformAcceptance {
             LivingEntity user,
             @Nullable UltimateLifeformData data) {
         int projectiles = 0;
-        int areas = 0;
         int rabbits = 0;
         int phantoms = 0;
         int sandstorms = 0;
@@ -367,12 +361,6 @@ public final class UltimateLifeformAcceptance {
                     projectiles++;
                     temporaryEntities.put(
                             entity.getUUID(), temporarySnapshot(scale));
-                }
-                else if (entity instanceof UltimateAreaEffectEntity area
-                        && area.getOwner() == user) {
-                    areas++;
-                    temporaryEntities.put(
-                            entity.getUUID(), temporarySnapshot(area));
                 }
                 else if (entity instanceof UltimateRabbitEntity rabbit
                         && rabbit.getOwner() == user) {
@@ -433,12 +421,11 @@ public final class UltimateLifeformAcceptance {
                 data != null && data.isBladesVisible(),
                 data != null && data.isFlying(),
                 data != null && data.isStoneForm(),
-                data != null && data.isNightVision(),
+                data != null && NativeGifts.isNightVisionOn(user),
                 data != null
                         ? data.getArmorType()
                         : UltimateLifeformData.ArmorType.NONE,
                 projectiles,
-                areas,
                 rabbits,
                 phantoms,
                 sandstorms,
@@ -474,24 +461,6 @@ public final class UltimateLifeformAcceptance {
                 projectile.getLifeTicks(),
                 0,
                 List.of());
-    }
-
-    private static TemporaryEntitySnapshot temporarySnapshot(
-            UltimateAreaEffectEntity area) {
-        String kind = area.isSendo()
-                ? "sendo_area"
-                : area.isTurquoise()
-                        ? "turquoise_area"
-                        : "hamon_block_charge";
-        return new TemporaryEntitySnapshot(
-                area.getUUID(),
-                kind,
-                area.getElapsedLifeTicks(),
-                area.getEffectLifeTicks(),
-                area.isBlockCharge() ? area.getBlockChargeAge() : 0,
-                area.isSendo()
-                        ? List.copyOf(area.getActiveWaveAges())
-                        : List.of());
     }
 
     private static TemporaryEntitySnapshot temporarySnapshot(
@@ -576,7 +545,7 @@ public final class UltimateLifeformAcceptance {
     private static AbilityTreeIdentity buildAbilityTreeIdentity() {
         String observedOrderSha256 = abilityOrderSha256(
                 REGISTERED_HOTBAR_ORDER);
-        if (ABILITIES.size() != 47
+        if (ABILITIES.size() != 35
                 || !EXPECTED_ABILITY_ORDER_SHA256.equals(
                         observedOrderSha256)) {
             throw new IllegalStateException(
@@ -611,46 +580,10 @@ public final class UltimateLifeformAcceptance {
                 receipts.add(ClientReceipt.ACTIVE_ACTION_RENDER);
                 receipts.add(ClientReceipt.ENHANCED_SENSES_GLOW);
             }
-            case HAMON_OVERDRIVE, HAMON_OVERDRIVE_BEAT,
-                    ULTIMATE_HAMON_OVERDRIVE -> {
+            case ULTIMATE_HAMON_OVERDRIVE -> {
                 receipts.add(ClientReceipt.ACTIVE_ACTION_RENDER);
                 receipts.add(ClientReceipt.HAMON_AURA_PARTICLE);
                 receipts.add(ClientReceipt.RAINBOW_SPARK_PARTICLE);
-            }
-            // the barrage's 8 sparks follow the hit entity (1.16
-            // createUltimateHamonSparkParticles): core entity-offset particles,
-            // which record no rainbow spark receipt
-            case ULTIMATE_HAMON_BARRAGE -> {
-                receipts.add(ClientReceipt.ACTIVE_ACTION_RENDER);
-                receipts.add(ClientReceipt.HAMON_AURA_PARTICLE);
-            }
-            // 1.16 drew no rainbow spark for these: core sparks at the shocked
-            // target, none at the hypnotized or infused one (wave 28)
-            case HAMON_SHOCK, HAMON_ORGANISM_INFUSION,
-                    HYPNOTIZE -> {
-                receipts.add(ClientReceipt.ACTIVE_ACTION_RENDER);
-                receipts.add(ClientReceipt.HAMON_AURA_PARTICLE);
-            }
-            case HAMON_PLANT_INFUSION -> {
-                receipts.add(ClientReceipt.ACTIVE_ACTION_RENDER);
-                receipts.add(ClientReceipt.HAMON_AURA_PARTICLE);
-                receipts.add(ClientReceipt.RAINBOW_SPARK_PARTICLE);
-                receipts.add(ClientReceipt.HAMON_BLOCK_AREA_ENTITY);
-                receipts.add(
-                        ClientReceipt.HAMON_BLOCK_CHARGE_PARTICLE_EMISSION);
-            }
-            case ULTIMATE_HAMON_KICK -> {
-                receipts.add(ClientReceipt.ACTIVE_ACTION_RENDER);
-                receipts.add(ClientReceipt.HAMON_AURA_PARTICLE);
-                receipts.add(ClientReceipt.RAINBOW_SENDO_PARTICLE);
-                receipts.add(ClientReceipt.SENDO_AREA_ENTITY);
-                receipts.add(
-                        ClientReceipt.SENDO_WAVE_PARTICLE_EMISSION);
-            }
-            case HAMON_BREATH -> {
-                receipts.add(ClientReceipt.ACTIVE_ACTION_RENDER);
-                receipts.add(ClientReceipt.HAMON_AURA_PARTICLE);
-                receipts.add(ClientReceipt.HAMON_BREATH_PARTICLE);
             }
             case STONE_FORM -> receipts.add(
                     ClientReceipt.STONE_LAYER);
@@ -660,20 +593,6 @@ public final class UltimateLifeformAcceptance {
             }
             case BLADE_DASH_ATTACK, BLADE_BARRAGE -> receipts.add(
                     ClientReceipt.BLADES_MODEL);
-            case ULTIMATE_HAMON_SENDO_OVERDRIVE -> {
-                receipts.add(ClientReceipt.SENDO_AREA_ENTITY);
-                receipts.add(
-                        ClientReceipt.SENDO_WAVE_PARTICLE_EMISSION);
-                receipts.add(ClientReceipt.HAMON_AURA_PARTICLE);
-                receipts.add(ClientReceipt.RAINBOW_SENDO_PARTICLE);
-            }
-            // the sphere draws the core light spark (wave 28), which leaves no
-            // particle batch; the hit's rainbow emitter still shows
-            case ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE -> {
-                receipts.add(ClientReceipt.TURQUOISE_AREA_ENTITY);
-                receipts.add(ClientReceipt.HAMON_AURA_PARTICLE);
-                receipts.add(ClientReceipt.RAINBOW_SPARK_PARTICLE);
-            }
             case SMALL_SANDSTORM, DIVINE_SANDSTORM,
                     ATMOSPHERIC_RIFT -> receipts.add(
                     ClientReceipt.SANDSTORM_ENTITY);
@@ -696,10 +615,6 @@ public final class UltimateLifeformAcceptance {
                     ClientReceipt.NORMAL_ARMOR_LAYER);
             case ARMOR_FIRE_PROTECTION -> receipts.add(
                     ClientReceipt.FIRE_ARMOR_LAYER);
-            case HAMON_LIFE_MAGNETISM -> {
-                receipts.add(ClientReceipt.LEAVES_GLIDER_ENTITY);
-                receipts.add(ClientReceipt.HAMON_AURA_PARTICLE);
-            }
             case WALL_CLIMBING -> receipts.add(
                     ClientReceipt.WALL_CLIMB_ANIMATION);
         }
@@ -736,11 +651,6 @@ public final class UltimateLifeformAcceptance {
                     "held release stops emission; waves expire after 10 ticks";
             case ATMOSPHERIC_RIFT ->
                     "held release stops emission; waves expire after 60 ticks";
-            case ULTIMATE_HAMON_SENDO_OVERDRIVE,
-                    ULTIMATE_HAMON_KICK ->
-                    "Sendo area entity expires after its wave sequence";
-            case ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE ->
-                    "underwater area projectile expires after 190 ticks";
             case SCALE_SHOT, SCALE_SPLIT_SHOT,
                     GUARDIAN_LASER ->
                     "projectiles expire naturally or on impact; guardian endpoint expires when keepalive stops";
@@ -753,14 +663,11 @@ public final class UltimateLifeformAcceptance {
             case ERRATIC_BLAZE_KING,
                     GIANT_CARTHWHEEL_PRISON ->
                     "owner-linked vein entities expire after 25 ticks";
-            case HAMON_LIFE_MAGNETISM ->
-                    "dismount or core glider removal clears the leaves glider";
             case WALL_CLIMBING ->
                     "jump, grip loss, occupied hands, spectator state, death, descent to the ground, or power clear stops climbing";
-            case LIGHT_FLASH, HAMON_OVERDRIVE_BEAT, HAMON_SHOCK,
+            case LIGHT_FLASH,
                     ULTIMATE_HAMON_OVERDRIVE,
-                    OVERWHELMING_DESPAIR, HYPNOTIZE,
-                    HAMON_ORGANISM_INFUSION ->
+                    OVERWHELMING_DESPAIR ->
                     "applied target effects expire by their production durations";
             case LIGHT_FLASH_DECOY ->
                     "self full-invisibility effect expires after 100 ticks";
@@ -773,10 +680,6 @@ public final class UltimateLifeformAcceptance {
         return switch (spec) {
             case HEAVY_PUNCH ->
                     "tick 5 target route; entity takes 12 physical and knockback 2, block route evaluates a 3 by 3 by 3 hardness/tool volume";
-            case HAMON_OVERDRIVE ->
-                    "aimed 4.5; 16 hamon plus ultimate hamon burn";
-            case HAMON_OVERDRIVE_BEAT ->
-                    "tick 5 aimed impact; 3 hamon, knockback 1.25 and burn, then the base melee attack";
             case STONE_FORM ->
                     "40-tick enable or 80-tick disable; clear blades and toggle stone passives";
             case ENHANCED_SENSES ->
@@ -812,23 +715,9 @@ public final class UltimateLifeformAcceptance {
             case ATMOSPHERIC_RIFT ->
                     "periodic atmospheric rift entities and self damage";
             case ULTIMATE_HAMON_OVERDRIVE ->
-                    "tick 5 hamon spread and charge-scaled impact";
-            case ULTIMATE_HAMON_SENDO_OVERDRIVE ->
-                    "eight expanding four-tick-spaced axis waves; per-wave damage 1.125 radius 9";
+                    "tick 5 hamon spread and impact scaled by the core Hamon bar";
             case ULTIMATE_BARRAGE ->
                     "3 physical aimed hit every tick through invulnerability";
-            case ULTIMATE_HAMON_BARRAGE ->
-                    "3 hamon aimed hit and 20 hamon drain every tick; periodic burn";
-            case ULTIMATE_HAMON_KICK ->
-                    "ground-only velocity-scaled leap; swept multi-target physical 1 and burn amp 1 until landing, then four radius-4 Sendo waves";
-            case ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE ->
-                    "water-only moving sphere radius 6 speed 1.5; damage 10 wears to zero over 190 ticks with 3d knockback";
-            case HAMON_SHOCK ->
-                    "tick 9 hamon shock and consume all hamon";
-            case HAMON_PLANT_INFUSION ->
-                    "living-block target plus six neighbors receive damage-50 block charges for 802183 ticks; turtle eggs rejected";
-            case HAMON_ORGANISM_INFUSION ->
-                    "living entity or living-block cross receives charge strength 50 for 802183 ticks";
             case ULTIMATE_FLIGHT_DASH ->
                     "fall-flight-only dash; (existing velocity plus look) times 0.9";
             case SCALE_SHOT ->
@@ -839,8 +728,6 @@ public final class UltimateLifeformAcceptance {
                     "five owner-linked rabbits for 600 ticks";
             case ABSORPTION ->
                     "absorb 2 every tick, pull distant target, add 70 energy; stone form uses radius 1.5";
-            case HAMON_BREATH ->
-                    "add 100 hamon per tick up to 6000";
             case PHANTOM_SUMMON ->
                     "three owner-linked phantoms for 600 ticks";
             case GUARDIAN_LASER ->
@@ -858,10 +745,6 @@ public final class UltimateLifeformAcceptance {
                     "add 120 energy per held tick";
             case ABSOLUTE_IMMORTALITY ->
                     "periodic heal then absorption growth";
-            case HYPNOTIZE ->
-                    "immediate aimed 8 tameable hypnosis for 64000 ticks";
-            case HAMON_LIFE_MAGNETISM ->
-                    "consume leaves and mount leaves glider";
             case WALL_CLIMBING ->
                     "click-started persistent directional wall travel with grip checks, jump/pull-up, no energy cost and no time limit; a press aimed at another wall in reach moves the climb there";
         };
@@ -871,8 +754,6 @@ public final class UltimateLifeformAcceptance {
             UltimateLifeformSpec spec) {
         return switch (spec) {
             case HEAVY_PUNCH -> "three_by_three_by_three_block_destruction";
-            case HAMON_OVERDRIVE -> "target_hamon_damage_and_burn";
-            case HAMON_OVERDRIVE_BEAT -> "timed_hamon_and_base_melee_damage";
             case STONE_FORM -> "stone_toggle_and_passive_effects";
             case ENHANCED_SENSES -> "held_scan_without_server_vanilla_glow_and_custom_client_glow";
             case TENTACLES -> "eight_articulated_tentacles_with_attachment_and_stun";
@@ -891,20 +772,12 @@ public final class UltimateLifeformAcceptance {
             case DIVINE_SANDSTORM -> "owned_divine_sandstorm_and_target_damage";
             case ATMOSPHERIC_RIFT -> "owned_atmospheric_rift_target_and_self_damage";
             case ULTIMATE_HAMON_OVERDRIVE -> "target_scaled_impact_and_hamon_depletion";
-            case ULTIMATE_HAMON_SENDO_OVERDRIVE -> "eight_axis_waves_and_per_wave_target_damage";
             case ULTIMATE_BARRAGE -> "held_target_damage";
-            case ULTIMATE_HAMON_BARRAGE -> "held_target_hamon_damage_and_drain";
-            case ULTIMATE_HAMON_KICK -> "two_swept_targets_burned_and_four_wave_sendo_release";
-            case ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE -> "water_sphere_geometry_wearoff_and_target_damage";
-            case HAMON_SHOCK -> "target_hamon_shock_and_hamon_depletion";
-            case HAMON_PLANT_INFUSION -> "seven_exact_living_block_charges";
-            case HAMON_ORGANISM_INFUSION -> "target_hamon_charge";
             case ULTIMATE_FLIGHT_DASH -> "fall_flight_velocity_changed";
             case SCALE_SHOT -> "owned_scale_projectile";
             case SCALE_SPLIT_SHOT -> "five_owned_scale_projectiles";
             case BUNNY_SUMMON -> "five_owned_rabbits";
             case ABSORPTION -> "target_absorption_damage_and_debuffs";
-            case HAMON_BREATH -> "hamon_charge_increased";
             case PHANTOM_SUMMON -> "three_owned_phantoms";
             case GUARDIAN_LASER -> "persistent_endpoint_ray_damage_and_beam_visual";
             case ARMOR_PROTECTION -> "normal_armor_toggle_and_effect";
@@ -914,8 +787,6 @@ public final class UltimateLifeformAcceptance {
             case ENDERMAN_TELEPORT -> "floor_searched_destination_reached";
             case UNLIMITED_POWER -> "energy_increased";
             case ABSOLUTE_IMMORTALITY -> "health_or_absorption_increased";
-            case HYPNOTIZE -> "tameable_hypnosis_effect";
-            case HAMON_LIFE_MAGNETISM -> "ridden_leaves_glider";
             case WALL_CLIMBING -> "persistent_directional_wall_state_and_vertical_motion";
         };
     }
@@ -936,23 +807,15 @@ public final class UltimateLifeformAcceptance {
         SCALE_PROJECTILE,
         LASER_PROJECTILE,
         TENTACLE_PROJECTILE,
-        SENDO_AREA_ENTITY,
-        TURQUOISE_AREA_ENTITY,
-        HAMON_BLOCK_AREA_ENTITY,
         RABBIT_ENTITY,
         PHANTOM_ENTITY,
         SANDSTORM_ENTITY,
         LEAVES_GLIDER_ENTITY,
         HAMON_AURA_PARTICLE,
-        HAMON_BREATH_PARTICLE,
-        RAINBOW_SENDO_PARTICLE,
         RAINBOW_SPARK_PARTICLE,
         ENHANCED_SENSES_GLOW,
         TENTACLE_CHAIN,
-        GUARDIAN_ENDPOINT_BEAM,
-        SENDO_WAVE_PARTICLE_EMISSION,
-        TURQUOISE_SPHERE_PARTICLE_EMISSION,
-        HAMON_BLOCK_CHARGE_PARTICLE_EMISSION
+        GUARDIAN_ENDPOINT_BEAM
     }
 
     public record AbilityTreeIdentity(
@@ -997,20 +860,19 @@ public final class UltimateLifeformAcceptance {
             int lastResultHeldTick,
             int lastReleaseHeldTicks,
             float lastEnergyAfterAccept,
-            int lastHamonAfterAccept,
+            float lastHamonAfterAccept,
             int lastCooldownAfterAccept) {}
 
     public record StateSnapshot(
             boolean powerPresent,
             float energy,
-            int hamonCharge,
+            float hamonShare,
             PillarmanMode previousMode,
             UltimateLifeformData.ArmorType armorType,
             boolean stoneForm,
             boolean flying,
             boolean nightVision,
             boolean bladesVisible,
-            boolean waterWalking,
             boolean wallClimbing,
             String wallFace,
             boolean wallMoving,
@@ -1033,7 +895,6 @@ public final class UltimateLifeformAcceptance {
             boolean nightVision,
             UltimateLifeformData.ArmorType armorType,
             int ownedProjectiles,
-            int ownedAreaEffects,
             int ownedRabbits,
             int ownedPhantoms,
             int ownedSandstorms,
@@ -1083,7 +944,7 @@ public final class UltimateLifeformAcceptance {
         private int lastResultHeldTick = -1;
         private int lastReleaseHeldTicks;
         private float lastEnergyAfterAccept = Float.NaN;
-        private int lastHamonAfterAccept = -1;
+        private float lastHamonAfterAccept = Float.NaN;
         private int lastCooldownAfterAccept = -1;
     }
 }

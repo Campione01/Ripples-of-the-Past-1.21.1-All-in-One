@@ -21,6 +21,12 @@ public final class ClientState {
         return now != null && id.equals(now.carrier());
     }
 
+    /** Whether it is on somebody's back, wherever they are. */
+    public static boolean isCarried() {
+        CarrierPacket now = carried;
+        return now != null && now.carrier() != null;
+    }
+
     /** The look the carrier picked, a skin id; empty for the default. */
     public static Optional<ResourceLocation> look() {
         CarrierPacket now = carried;

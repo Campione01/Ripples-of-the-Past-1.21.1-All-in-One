@@ -22,6 +22,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.purplehaze.PurpleHazeAddon;
 import rotp.addons.purplehaze.PurpleHazeAuraEvents;
 import rotp.addons.purplehaze.entity.PurpleHazeEntity;
+import net.minecraft.world.effect.MobEffectInstance;
+import rotp.core.api.timestop.StoppedTime;
+import rotp.core.gametest.GameTestTimeStops;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -87,6 +91,25 @@ public final class PurpleHazeAuraRecallGameTests {
                 helper.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
                         + " a pig 2.2 blocks away caught the aura: " + near + ", 3.6 blocks away: " + far);
             }
+            scene.finish(helper);
+        });
+    }
+
+    // Owner, 2026-12-31: the virus does not spread through air that stands still, also from a user who moves in the stop.
+    @GameTest(template = "empty", batch = "ph_aura_still", timeoutTicks = 60 + GameTestChunkTickets.WAIT_TICKS)
+    public static void theAuraDoesNotSpreadInStoppedTime(GameTestHelper helper) {
+        scene(helper, scene -> {
+            againOn(helper, scene);
+            scene.user.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 200));
+            var stop = GameTestTimeStops.hold(helper, scene.user.chunkPosition(), 3, 200);
+            try {
+                helper.assertTrue(StoppedTime.movesIn(scene.user), "Fixture: the user does not move in the stop");
+                helper.assertTrue(!catchesTheAura(scene, 1.0D), "The virus spread in stopped time");
+            }
+            finally {
+                stop.release();
+            }
+            helper.assertTrue(catchesTheAura(scene, 1.0D), "The virus did not spread again as time resumed");
             scene.finish(helper);
         });
     }

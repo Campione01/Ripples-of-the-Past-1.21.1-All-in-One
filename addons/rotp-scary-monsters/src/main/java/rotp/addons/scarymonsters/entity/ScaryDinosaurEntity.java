@@ -17,6 +17,7 @@ import rotp.addons.scarymonsters.kind.DinosaurVariants;
 import rotp.addons.scarymonsters.kind.SourceClass;
 import rotp.addons.scarymonsters.object.SourcePose;
 import rotp.addons.scarymonsters.state.SkillDinosaurData;
+import rotp.core.api.creature.AnswersUsersHand;
 import rotp.core.api.creature.CreatureBackpacks;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.entity.MobAiPause;
@@ -57,7 +58,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
-public class ScaryDinosaurEntity extends PathfinderMob {
+public class ScaryDinosaurEntity extends PathfinderMob implements AnswersUsersHand {
     /**
      * The 1.16 {@code SOURCE_WIDTH}/{@code SOURCE_HEIGHT} synched data: the bounding box of the creature
      * (or the 1.7x player) the dinosaur was made from; the renderer scales the model by it. 0 = native size.
@@ -109,6 +110,9 @@ public class ScaryDinosaurEntity extends PathfinderMob {
      */
     private static final EntityDataAccessor<Long> MELEE_TICK =
             SynchedEntityData.defineId(ScaryDinosaurEntity.class, EntityDataSerializers.LONG);
+    /** Whether its source had a seat, of all its source classes the one thing a client decides a click by. */
+    private static final EntityDataAccessor<Boolean> SEATED_SOURCE =
+            SynchedEntityData.defineId(ScaryDinosaurEntity.class, EntityDataSerializers.BOOLEAN);
     private static final ResourceLocation PACK_ALPHA_HEALTH = ScaryMonstersAddon.id("pack_alpha_health");
     private static final String CURE_TICKS = "ScaryCureTicks";
     /** Overworld game time a player became this dinosaur, for the server's cap (possessedPlayerMaxTicks). */
@@ -247,6 +251,7 @@ public class ScaryDinosaurEntity extends PathfinderMob {
         builder.define(MAX_FLIGHT_STAMINA, 0);
         builder.define(CRUMBLE_TICK, -1L);
         builder.define(MELEE_TICK, -1L);
+        builder.define(SEATED_SOURCE, false);
         builder.define(SIZE_FACTOR, 1.0F);
         builder.define(SOURCE_SCALE, 1.0F);
     }
@@ -296,12 +301,19 @@ public class ScaryDinosaurEntity extends PathfinderMob {
         this.virusMade = virusMade;
     }
 
+    /** Server only: always empty on a client, which knows {@link #hasSeatedSource} alone. */
     public Set<SourceClass> sourceClasses() {
         return sourceClasses;
     }
 
     public void setSourceClasses(Set<SourceClass> classes) {
         sourceClasses = classes.isEmpty() ? Set.of() : Set.copyOf(EnumSet.copyOf(classes));
+        entityData.set(SEATED_SOURCE, DinosaurRiding.hasSeat(sourceClasses));
+    }
+
+    /** Whether it was made from a mount, a vehicle or a seat. Both sides. */
+    public boolean hasSeatedSource() {
+        return entityData.get(SEATED_SOURCE);
     }
 
     public String getVariant() {
@@ -587,6 +599,11 @@ public class ScaryDinosaurEntity extends PathfinderMob {
 
     public boolean isCuring() {
         return entityData.get(CURING);
+    }
+
+    @Override
+    public boolean answersHandOf(LivingEntity user) {
+        return DinosaurRiding.answersItsOwner(this, user);
     }
 
     @Override

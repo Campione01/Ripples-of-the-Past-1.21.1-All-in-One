@@ -2,6 +2,7 @@ package rotp.addons.twoh.overwrite.race;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -22,6 +23,7 @@ import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.ability.TrainableAbility;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -38,9 +40,8 @@ final class RaceNativeValues {
     static @Nullable Access open(LivingEntity target, RaceOrder order) {
         if (order.operation().stand()) return stand(target, order);
         PlayerPower power = PlayerPower.get(target);
-        if (power == null || power.getPowerType() == null || power.getRetainedTemporaryType() != null
-                || !power.getPowerType().getId().equals(order.powerId())) return null;
-        PowerData data = power.getCurTypeData();
+        if (power == null || power.getRetainedTemporaryType() != null) return null;
+        PowerData data = power.getDataForPowerType(order.powerId());
         return switch (order.operation()) {
             case HAMON -> data instanceof HamonData hamon ? hamon(target, order, hamon) : null;
             case VAMPIRE -> target instanceof ServerPlayer && data instanceof VampirismData vampire
@@ -55,14 +56,44 @@ final class RaceNativeValues {
         };
     }
 
-    static Map<Field, Double> currentTraining(LivingEntity target) {
+    /** Of every power he holds that has a training. */
+    static Map<ResourceLocation, Map<Field, Double>> trainings(LivingEntity target) {
+        var found = new HashMap<ResourceLocation, Map<Field, Double>>();
         var power = PlayerPower.get(target);
-        if (power == null || power.getPowerType() == null) return Map.of();
-        var data = power.getCurTypeData();
+        if (power == null) return found;
+        for (var type : power.heldTypes()) {
+            var training = training(target, type.getId(), power.getDataForPowerType(type.getId()));
+            if (!training.isEmpty()) found.put(type.getId(), training);
+        }
+        return found;
+    }
+
+    /**
+     * What comes or goes along with a power, by that power: with one he holds what he would lose beside it, with another what
+     * he would get beside it. Only the Ultimate Lifeform does that: it brings Hamon, and takes back what it has only lent
+     * ("HamonBefore" in its data). One that he became by himself ("CoreHamon" without it) leaves his Hamon alone.
+     *
+     * @param kept the Ultimate Lifeform that would come back to him, null when it would be a new one
+     */
+    static Map<ResourceLocation, List<ResourceLocation>> along(LivingEntity target, @Nullable RaceArchives.Slot kept) {
+        var held = RaceHeld.of(target);
+        var hamon = ModPlayerPowers.HAMON.get().getId();
+        boolean moves;
+        if (held.has(RaceChange.ULTIMATE)) {
+            var data = PlayerPower.get(target).getDataForPowerType(RaceChange.ULTIMATE).serializeNBT(target.registryAccess());
+            moves = held.has(hamon) && data.contains("HamonBefore") && !data.getCompound("HamonBefore").getBoolean("Held");
+        } else {
+            moves = !held.has(hamon)
+                    && (kept == null || !kept.data().getBoolean("CoreHamon") || kept.data().contains("HamonBefore"));
+        }
+        return moves ? Map.of(RaceChange.ULTIMATE, List.of(hamon)) : Map.of();
+    }
+
+    private static Map<Field, Double> training(LivingEntity target, ResourceLocation power, @Nullable PowerData data) {
         if (data instanceof HamonData hamon) return hamonTraining(hamon);
         if (data instanceof VampirismData vampire) return Map.of(Field.FULL_POWER, vampireTier(vampire));
         if (data instanceof PillarmanData pillar) return pillarTraining(pillar);
-        if (data != null && SPIN.equals(power.getPowerType().getId())) {
+        if (data != null && SPIN.equals(power)) {
             var lesson = spinLesson(target, data);
             if (lesson.isPresent()) return Map.of(Field.LESSON, (double) lesson.getAsInt());
         }

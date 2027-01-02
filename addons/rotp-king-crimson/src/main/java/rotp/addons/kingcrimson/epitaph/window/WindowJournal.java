@@ -2,12 +2,14 @@ package rotp.addons.kingcrimson.epitaph.window;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -19,6 +21,7 @@ import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.RandomSequences;
@@ -48,7 +51,10 @@ import rotp.core.api.history.HistoryPreservation;
 import rotp.core.api.history.WorldCopies;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.history.area.NotedBeings;
 import rotp.core.subsystems.history.image.StandProofHistory;
+import rotp.core.subsystems.uniqueness.AppearedStandsData;
+import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
 
 /**
  * What the participants of one window do to the world while it is open (EPITAPH-ARCH 3.5), written down so that the
@@ -155,6 +161,11 @@ public final class WindowJournal {
     final Map<Entity, Made> made = new IdentityHashMap<>();
     final WindowBlocks blocks;
     final Map<Entity, Touched> touched = new IdentityHashMap<>();
+    /** By the id of a body that was turned into another, the id of that one. */
+    final Map<UUID, UUID> turns = new HashMap<>();
+    /** The rows of the world's list of Stands that have appeared as it was last seen, and those a participant brought about. */
+    private List<String> appearedRows;
+    final Map<String, Participant> appeared = new HashMap<>();
     /** What holes made and others used. */
     final List<Made> staying = new ArrayList<>();
     /** What no rewind touches: it is nobody's doing, whatever becomes of it. */
@@ -168,6 +179,7 @@ public final class WindowJournal {
         this.pressedAt = level.getGameTime();
         this.listener = listener;
         this.blocks = new WindowBlocks(level);
+        this.appearedRows = AppearedStandsData.get(level.getServer()).records();
     }
 
     /** Opens the journal of a window of this user, in the level they are in. */
@@ -601,6 +613,27 @@ public final class WindowJournal {
         }
     }
 
+    /**
+     * A creature has become another one, by whatever hand: who stands behind the old body stands behind the new one, which goes
+     * when the old one comes back.
+     */
+    static void turned(Entity from, Entity into) {
+        Participant by = actorOf(from);
+        if (by == null || from.getUUID().equals(into.getUUID())) {
+            return;
+        }
+        WindowJournal journal = by.journal;
+        // one that is turned back has its first id again, and the way from body to body must not run in a circle
+        journal.turns.remove(into.getUUID());
+        journal.turns.put(from.getUUID(), into.getUUID());
+        Made thing = journal.made.get(into);
+        if (thing == null) {
+            mark(by, into);
+        } else if (thing.owner != by) {
+            thing.users.add(by);
+        }
+    }
+
     private boolean leavesAlone(Entity entity) {
         if (!leftAlone.contains(entity)) {
             if (!WorldCopies.isExempt(entity) && !unheard(() -> StandProofHistory.isItself(entity))) {
@@ -688,12 +721,23 @@ public final class WindowJournal {
     }
 
     /**
-     * Saved data of the world was marked changed while a participant acted: a hole, but for what the game itself keeps so and
-     * for what no rewind touches, as the register of things proof against Stands, which follows whoever carries one.
+     * Saved data of the world was marked changed while a participant acted: a hole, but for what the game itself keeps so, for
+     * what no rewind touches, as the register of things proof against Stands, which follows whoever carries one, and for the
+     * core's records of creatures: as each is put back, made again or taken out, they say again what it has and where it is.
      */
     public static void savedDataChanged(SavedData data) {
         EpitaphSandbox.countPass();
         Participant by = actor;
+        if (data instanceof AppearedStandsData list) {
+            // whoever acts: what somebody outside has written there is not taken for a participant's afterwards
+            for (WindowJournal journal : List.copyOf(OPEN)) {
+                journal.appeared(list, by != null && by.journal == journal ? by : null);
+            }
+            return;
+        }
+        if (data instanceof CreatureStandRegistry || data instanceof NotedBeings) {
+            return;
+        }
         if (by == null || data instanceof MapItemSavedData || data instanceof MapIndex || data instanceof ScoreboardSaveData
                 || data instanceof Raids || data instanceof RandomSequences || data instanceof ForcedChunksSavedData
                 || data instanceof StructureFeatureIndexSavedData
@@ -701,5 +745,22 @@ public final class WindowJournal {
             return;
         }
         by.journal.hole(by, "saved data changed under him: " + data.getClass().getName());
+    }
+
+    // No creature that is put back takes its Stand off the list again, and one that is unmet again may never be met: then the
+    // Stand would come to nobody any more. So the pull-back takes the row off.
+    private void appeared(AppearedStandsData list, @Nullable Participant by) {
+        List<String> before = appearedRows;
+        appearedRows = list.records();
+        if (by == null) {
+            return;
+        }
+        List<String> added = appearedRows.stream().filter(row -> !before.contains(row)).toList();
+        if (!appearedRows.containsAll(before) || added.stream().anyMatch(row -> list.isNeverAgain(
+                ResourceLocation.parse(row.substring(0, row.lastIndexOf('#')))))) {
+            hole(by, "a Stand was taken off the list of those that have appeared, or is never to come again");
+            return;
+        }
+        added.forEach(row -> appeared.put(row, by));
     }
 }

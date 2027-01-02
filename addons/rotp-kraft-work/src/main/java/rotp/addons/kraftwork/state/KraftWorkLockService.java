@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.customobjects.entity_projectile.BladeHatEntity;
@@ -22,6 +23,7 @@ import rotp.core.item.GlovesItem;
 import rotp.core.item.SatiporojaScarfItem;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.kraftwork.KraftWorkAddon;
 import rotp.addons.kraftwork.KraftWorkSpec;
@@ -362,6 +364,11 @@ public final class KraftWorkLockService {
         if (!(entity.level() instanceof ServerLevel level)) {
             return;
         }
+        // a player who got off a held vehicle, or whose vehicle is gone
+        if (entity instanceof Player player
+                && !isHeld(player.getVehicle())) {
+            freeRider(player);
+        }
         if (entity instanceof LivingEntity living) {
             restoreAfterEffects(living);
         }
@@ -401,6 +408,21 @@ public final class KraftWorkLockService {
                                     .TRANSPORTATION_LOCKED);
                 }
             }
+        }
+    }
+
+    private static boolean isHeld(@Nullable Entity entity) {
+        return entity != null
+                && entity.hasData(KraftWorkAddon.LOCK_STATE)
+                && state(entity).locked();
+    }
+
+    // A rider has no hold of its own and nothing cures the effect, so it ends
+    // with the hold of what carries the rider (1.16 tickUser :167-179).
+    private static void freeRider(LivingEntity rider) {
+        if (rider.hasEffect(KraftWorkAddon.TRANSPORTATION_LOCKED)
+                && !isHeld(rider)) {
+            rider.removeEffect(KraftWorkAddon.TRANSPORTATION_LOCKED);
         }
     }
 
@@ -752,7 +774,7 @@ public final class KraftWorkLockService {
             Vec3 direction = motion.lengthSqr() > 1.0E-8D
                     ? motion.normalize()
                     : owner != null
-                            ? owner.getLookAngle().normalize()
+                            ? ActionTargetRange.standLooker(owner).getLookAngle().normalize()
                             : new Vec3(0.0D, 0.0D, 1.0D);
             double speed = projectile
                     instanceof FireworkRocketEntity
@@ -797,7 +819,21 @@ public final class KraftWorkLockService {
                 mob.setNoAi(state.hadNoAi());
             }
         }
-        entity.setDeltaMovement(motion);
+        for (Entity passenger : entity.getPassengers()) {
+            if (passenger instanceof LivingEntity rider) {
+                freeRider(rider);
+            }
+        }
+        if (entity instanceof Projectile) {
+            entity.setDeltaMovement(motion);
+        }
+        else {
+            // only a projectile gathers energy: everything else gets back the
+            // speed it had, also when it has become proof against us since
+            PowerEffectImmunity.runAfterPass(entity,
+                    PowerEffectImmunity.Kind.DISPLACEMENT,
+                    () -> entity.setDeltaMovement(state.storedMotion()));
+        }
         entity.hasImpulse = true;
         state.beginRelease(flightTicks);
         if (entity.hasData(KraftWorkAddon.HELD_STILL)) {

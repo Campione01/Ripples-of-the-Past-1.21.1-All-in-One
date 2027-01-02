@@ -18,7 +18,7 @@ import rotp.addons.twoh.client.canonfx.FxDraw;
 import rotp.addons.twoh.client.canonfx.overwrite.real.RealOverwrite;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.canonfx.refvideo.RefAuraFx;
-import rotp.addons.twoh.client.canonfx.refvideo.RefTwirlPass;
+import rotp.addons.twoh.client.canonfx.bend.BendKeep;
 import rotp.addons.twoh.client.overwrite.fx.OwFx;
 import rotp.addons.twoh.client.selfoverwrite.SelfOverwriteClassicLight;
 
@@ -87,7 +87,7 @@ public final class PixelFx {
             PixelBorders.render(frame, still);
             BLOCKS.render(frame, OwFx.written(partial));
             List<PixelItems.Flash> stars = new ArrayList<>();
-            SelfOverwriteClassicLight.stars(level, camera, projection, partial,
+            SelfOverwriteClassicLight.stars(level, camera, projection,
                     (key, at, age, scale) -> stars.add(new PixelItems.Flash(key, at, age, scale)));
             ITEMS.render(frame, stars);
             own.endBatch();
@@ -100,7 +100,7 @@ public final class PixelFx {
 
     /** The fronts over written blocks in this frame, for the bend that comes over the finished one; null where there are none. */
     @Nullable
-    public static RefTwirlPass.Keep fronts() {
+    public static BendKeep fronts() {
         return RealFx.enabled() || failed() ? null : BLOCKS.fronts(SHEET.texture());
     }
 

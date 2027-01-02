@@ -12,7 +12,6 @@ import rotp.addons.beachboy.util.BeachBoyPathSwim;
 import rotp.addons.beachboy.util.BeachBoyResolveUtil;
 import rotp.addons.beachboy.util.BeachBoySettings;
 import rotp.addons.beachboy.util.BeachBoyStandUtil;
-import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -159,6 +158,9 @@ public final class BeachBoyEvents {
     public static void onStartTracking(PlayerEvent.StartTracking event) {
         if (event.getEntity() instanceof ServerPlayer observer && event.getTarget() instanceof LivingEntity target) {
             BeachBoyPathSwim.syncTo(target, observer);
+            if (observer == target) {
+                BeachBoySettings.sync(observer);
+            }
         }
     }
 
@@ -399,7 +401,7 @@ public final class BeachBoyEvents {
                 double rangeSq = sq(sound.value().getRange(volume));
                 for (ServerPlayer player : level.players()) {
                     double distSq = player.distanceToSqr(pos);
-                    if (distSq >= rangeSq && distSq < SOUND_SENSE_RANGE_SQ && hasSoundSense(player)) {
+                    if (distSq >= rangeSq && distSq < SOUND_SENSE_RANGE_SQ && BeachBoyStandUtil.isSensingSound(player)) {
                         var heard = new ClientboundSoundPacket(sound, source, pos.x, pos.y, pos.z, volume, pitch, seed);
                         player.connection.send(new ClientboundCustomPayloadPacket(new HeardSound(heard)));
                     }
@@ -420,10 +422,6 @@ public final class BeachBoyEvents {
 
     private static double sq(double value) {
         return value * value;
-    }
-
-    private static boolean hasSoundSense(ServerPlayer player) {
-        return BeachBoyStandUtil.isSoundSenseEnabled(StandPower.get(player));
     }
 
     /** 1.16 tryHitLine: a swing that crosses a line strikes the creature on its hook. */

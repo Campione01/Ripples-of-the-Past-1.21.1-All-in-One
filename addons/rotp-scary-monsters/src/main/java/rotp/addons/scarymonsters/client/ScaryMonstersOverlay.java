@@ -54,7 +54,7 @@ public final class ScaryMonstersOverlay implements LayeredDraw.Layer {
                 }
             }
         }
-        if (minecraft.player.hasEffect(ScaryMonstersAddon.DRAGON_FORM) && minecraft.level != null) {
+        if (ScaryMonstersAddon.state(minecraft.player).dragonForm() && minecraft.level != null) {
             long now = minecraft.level.getGameTime();
             if (dragonSince < 0L) dragonSince = now;
             // the vignette has no opaque pixel at all; without blending every tinted pixel drew as solid cyan

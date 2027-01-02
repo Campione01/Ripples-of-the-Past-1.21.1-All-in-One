@@ -87,6 +87,13 @@ public final class PlayerPowerTransitionService {
                         target,
                         null);
             }
+            if (requestedType != previousType
+                    && power.holds(requestedType)) {
+                return Result.rejected(
+                        Status.TRANSITION_REJECTED,
+                        target,
+                        previousType);
+            }
 
             PowerData previousData = previousType != null
                     ? power.getPowerTypeData(previousType)
@@ -104,7 +111,7 @@ public final class PlayerPowerTransitionService {
                     : null;
 
             if (previousType != null) {
-                power.setPowerType(null);
+                power.takePower(previousType);
                 resetStoredData(
                         power, previousData, previousFreshState);
             }
@@ -123,8 +130,12 @@ public final class PlayerPowerTransitionService {
             if (requestedType != null) {
                 power.setPowerType(requestedType);
             }
-            if (power.getPowerType() != requestedType) {
-                if (power.getPowerType() != previousType) {
+            boolean done = requestedType != null
+                    ? power.holds(requestedType)
+                    : !power.holds(previousType);
+            if (!done) {
+                if (previousType != null
+                        && !power.holds(previousType)) {
                     power.setPowerType(previousType);
                 }
                 return Result.rejected(

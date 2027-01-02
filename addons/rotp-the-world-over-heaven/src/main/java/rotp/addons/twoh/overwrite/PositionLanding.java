@@ -9,12 +9,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.twoh.TwohRaycast;
+import rotp.core.api.world.FinishedChunks;
+import rotp.core.api.world.StandingPlaces;
 
 final class PositionLanding {
     private static final int SEARCH_RADIUS = 3;
@@ -28,6 +29,7 @@ final class PositionLanding {
     static Vec3 find(ServerLevel level, Vec3 origin, AABB bounds, @Nullable Entity moving, @Nullable Entity otherMoving,
             List<AABB> occupied) {
         BlockPos center = BlockPos.containing(origin);
+        int ceiling = StandingPlaces.ceiling(level, origin.y);
         Vec3 closest = null;
         double closestDistance = SEARCH_RADIUS * SEARCH_RADIUS;
         for (BlockPos candidate : BlockPos.betweenClosed(center.offset(-SEARCH_RADIUS, -SEARCH_RADIUS, -SEARCH_RADIUS),
@@ -36,7 +38,7 @@ final class PositionLanding {
             double x = bottom.x - origin.x;
             double z = bottom.z - origin.z;
             if (x * x + z * z > closestDistance || !level.isInWorldBounds(candidate)
-                    || !chunkReady(level, candidate.getX() >> 4, candidate.getZ() >> 4)) {
+                    || !FinishedChunks.isReady(level, candidate)) {
                 continue;
             }
             double floor = level.getBlockFloorHeight(candidate);
@@ -45,7 +47,7 @@ final class PositionLanding {
             }
             Vec3 feet = bottom.add(0, floor, 0);
             double distance = feet.distanceToSqr(origin);
-            if (distance <= closestDistance
+            if (distance <= closestDistance && feet.y + bounds.maxY <= ceiling
                     && safety(level, feet, bounds, moving, otherMoving, occupied) == Safety.SUPPORTED) {
                 closest = feet;
                 closestDistance = distance;
@@ -65,14 +67,16 @@ final class PositionLanding {
         double halfWidth = Math.max(bounds.getXsize(), bounds.getZsize()) / 2;
         if (halfWidth <= 1) return null;
         int radius = (int) Math.ceil(halfWidth) + SEARCH_RADIUS;
+        int ceiling = StandingPlaces.ceiling(level, origin.y);
         for (BlockPos candidate : BlockPos.withinManhattan(BlockPos.containing(origin), radius, SEARCH_RADIUS, radius)) {
             Vec3 bottom = Vec3.atBottomCenterOf(candidate);
             if (Math.max(Math.abs(bottom.x - origin.x), Math.abs(bottom.z - origin.z)) < halfWidth || !level.isInWorldBounds(candidate)
-                    || !chunkReady(level, candidate.getX() >> 4, candidate.getZ() >> 4)) continue;
+                    || !FinishedChunks.isReady(level, candidate)) continue;
             double floor = level.getBlockFloorHeight(candidate);
             if (!Double.isFinite(floor) || floor > 1) continue;
             Vec3 feet = bottom.add(0, floor, 0);
-            if (safety(level, feet, bounds, moving, null, List.of()) == Safety.SUPPORTED) return feet;
+            if (feet.y + bounds.maxY <= ceiling
+                    && safety(level, feet, bounds, moving, null, List.of()) == Safety.SUPPORTED) return feet;
         }
         return null;
     }
@@ -137,22 +141,7 @@ final class PositionLanding {
     static boolean chunksReady(ServerLevel level, AABB box) {
         BlockPos min = BlockPos.containing(box.minX + EPSILON, box.minY, box.minZ + EPSILON);
         BlockPos max = BlockPos.containing(box.maxX - EPSILON, box.maxY, box.maxZ - EPSILON);
-        for (int chunkX = min.getX() >> 4; chunkX <= max.getX() >> 4; chunkX++) {
-            for (int chunkZ = min.getZ() >> 4; chunkZ <= max.getZ() >> 4; chunkZ++) {
-                if (!chunkReady(level, chunkX, chunkZ)) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    static void loadChunks(ServerLevel level, AABB box) {
-        BlockPos.betweenClosedStream(box).map(ChunkPos::new).distinct().forEach(chunk -> level.getChunk(chunk.x, chunk.z));
-    }
-
-    private static boolean chunkReady(ServerLevel level, int chunkX, int chunkZ) {
-        return level.getChunkSource().getChunkNow(chunkX, chunkZ) != null;
+        return FinishedChunks.areReadyForCollision(level, min, max);
     }
 
     static Vec3 crosshair(ServerLevel level, Entity viewpoint) {
@@ -162,12 +151,13 @@ final class PositionLanding {
         for (int distance = 1; distance <= TwohRaycast.POSITION_RANGE; distance++) {
             Vec3 next = start.add(step.scale(distance));
             BlockPos block = BlockPos.containing(next);
-            if (!level.isInWorldBounds(block) || !level.hasChunkAt(block)) {
+            if (!level.isInWorldBounds(block) || !FinishedChunks.isReady(level, block)) {
                 break;
             }
             end = next;
         }
-        var hit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, viewpoint));
+        var hit = TwohRaycast.loadedBlocks(level).clip(
+                new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, viewpoint));
         if (hit.getType() == HitResult.Type.MISS) {
             return end;
         }

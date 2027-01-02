@@ -24,6 +24,11 @@ public final class TicketToRideStandType extends EntityStandType {
     }
 
     @Override
+    public boolean handsOverItsTool() {
+        return true;
+    }
+
+    @Override
     public boolean summon(
             LivingEntity user, StandPower standPower) {
         if (!super.summon(user, standPower)) {

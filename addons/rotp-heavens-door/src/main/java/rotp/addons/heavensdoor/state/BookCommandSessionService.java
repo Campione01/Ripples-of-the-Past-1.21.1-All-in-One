@@ -10,7 +10,6 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
 
 import rotp.addons.heavensdoor.HeavensDoorAddon;
-import rotp.addons.heavensdoor.entity.HeavensDoorStandEntity;
 import rotp.addons.heavensdoor.mixin.EntityPersistentDataAccessor;
 import rotp.addons.heavensdoor.network.BookCommand;
 import rotp.addons.heavensdoor.network.BookPlayerOption;
@@ -29,7 +28,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.heavensdoor.network.OpenBookSnapshotPayload;
 
 public final class BookCommandSessionService {
-    public static final int SESSION_LIFETIME_TICKS = 200;
     public static final int NO_PLAYER_OPTION = -1;
     private static final int MAX_PLAYER_OPTIONS = 256;
 
@@ -42,7 +40,6 @@ public final class BookCommandSessionService {
     private static final String NONCE_TAG = "Nonce";
     private static final String CASTER_TAG = "Caster";
     private static final String TARGET_TAG = "Target";
-    private static final String STAND_TAG = "Stand";
     private static final String STAND_TYPE_TAG = "StandType";
     private static final String DIMENSION_TAG = "Dimension";
     private static final String CREATED_AT_TAG = "CreatedAt";
@@ -62,10 +59,7 @@ public final class BookCommandSessionService {
         revoke(player);
         LivingEntity target = BookStateService.authorizedTarget(
                 player, rawTarget);
-        HeavensDoorStandEntity stand =
-                HeavensDoorAddon.controller(player);
         if (target == null
-                || stand == null
                 || target instanceof Player targetPlayer
                         && targetPlayer.isSpectator()) {
             return null;
@@ -73,9 +67,7 @@ public final class BookCommandSessionService {
 
         BookState state = HeavensDoorAddon.bookState(target);
         long now = player.serverLevel().getGameTime();
-        long expiresAt = Math.min(
-                state.expiresAt(),
-                now + SESSION_LIFETIME_TICKS);
+        long expiresAt = state.expiresAt();
         if (expiresAt <= now) {
             return null;
         }
@@ -93,7 +85,6 @@ public final class BookCommandSessionService {
         session.putUUID(NONCE_TAG, nonce);
         session.putUUID(CASTER_TAG, player.getUUID());
         session.putUUID(TARGET_TAG, target.getUUID());
-        session.putUUID(STAND_TAG, stand.getUUID());
         session.putString(
                 STAND_TYPE_TAG,
                 HeavensDoorAddon.HEAVENS_DOOR.get()
@@ -240,6 +231,21 @@ public final class BookCommandSessionService {
         }
     }
 
+    /** Whether this player has a page open on the target's book that would still take a command. Server side. */
+    static boolean hasOpenPageOf(ServerPlayer player, LivingEntity target) {
+        Session session = read(player);
+        return session != null && validateBinding(player, session, false) == target;
+    }
+
+    /** Binds the writer's open page to their own book on the target after it was marked anew, and tells the client. */
+    static void followRenewedBook(ServerPlayer player, LivingEntity target, BookState state) {
+        CompoundTag tag = player.getPersistentData().getCompound(SESSION_TAG);
+        tag.putLong(BOOK_GENERATION_TAG, state.generation());
+        tag.putLong(BOOK_EXPIRES_AT_TAG, state.expiresAt());
+        tag.putLong(EXPIRES_AT_TAG, state.expiresAt());
+        sendRefresh(player, target);
+    }
+
     private static void sendRefresh(ServerPlayer player, LivingEntity target) {
         Session session = read(player);
         if (session == null) {
@@ -309,12 +315,9 @@ public final class BookCommandSessionService {
             return null;
         }
 
-        HeavensDoorStandEntity stand =
-                HeavensDoorAddon.controller(player);
+        // 1.16's page asked for no summoned Stand once it was open
         StandPower power = StandPower.get(player);
-        if (stand == null
-                || !stand.getUUID().equals(session.standUuid())
-                || power == null
+        if (power == null
                 || !power.hasPower()
                 || power.getPowerType()
                         != HeavensDoorAddon.HEAVENS_DOOR.get()
@@ -347,7 +350,7 @@ public final class BookCommandSessionService {
             return null;
         }
         if (requireActionRange
-                && BookStateService.authorizedTarget(
+                && BookStateService.ownedBookTarget(
                         player, target) != target) {
             return null;
         }
@@ -561,8 +564,7 @@ public final class BookCommandSessionService {
         CompoundTag tag = persistent.getCompound(SESSION_TAG);
         if (!tag.hasUUID(NONCE_TAG)
                 || !tag.hasUUID(CASTER_TAG)
-                || !tag.hasUUID(TARGET_TAG)
-                || !tag.hasUUID(STAND_TAG)) {
+                || !tag.hasUUID(TARGET_TAG)) {
             return null;
         }
         ResourceLocation dimension = ResourceLocation.tryParse(
@@ -574,7 +576,6 @@ public final class BookCommandSessionService {
                 tag.getUUID(NONCE_TAG),
                 tag.getUUID(CASTER_TAG),
                 tag.getUUID(TARGET_TAG),
-                tag.getUUID(STAND_TAG),
                 tag.getString(STAND_TYPE_TAG),
                 dimension,
                 tag.getLong(CREATED_AT_TAG),
@@ -597,7 +598,6 @@ public final class BookCommandSessionService {
             UUID nonce,
             UUID casterUuid,
             UUID targetUuid,
-            UUID standUuid,
             String standType,
             ResourceLocation dimension,
             long createdAt,

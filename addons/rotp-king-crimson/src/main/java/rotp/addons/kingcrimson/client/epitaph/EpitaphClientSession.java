@@ -205,7 +205,12 @@ public final class EpitaphClientSession {
             end();
             return;
         }
-        session.frames.tick();
+        if (!minecraft.isPaused()) {
+            session.frames.tick();
+        }
+        if (drawsWorldPhantoms() && look().hasHalo()) {
+            EpitaphPhantomHalo.tick(session.world);
+        }
     }
 
     /** Every phantom goes, whatever state the prediction was in. */
@@ -219,6 +224,7 @@ public final class EpitaphClientSession {
         if (session != null) {
             session.emitters.clear();
             session.world.clear();
+            EpitaphPhantomHalo.clear();
         }
     }
 

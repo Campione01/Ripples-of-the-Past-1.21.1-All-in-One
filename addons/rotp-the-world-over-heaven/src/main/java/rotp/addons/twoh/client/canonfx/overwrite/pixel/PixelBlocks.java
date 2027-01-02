@@ -17,7 +17,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.twoh.client.canonfx.overwrite.real.BlockFront;
 import rotp.addons.twoh.client.canonfx.overwrite.real.RealBlockChange.Change;
 import rotp.addons.twoh.client.canonfx.overwrite.real.RealOverwrite;
-import rotp.addons.twoh.client.canonfx.refvideo.RefTwirlPass;
+import rotp.addons.twoh.client.canonfx.bend.BendKeep;
 import rotp.addons.twoh.client.overwrite.fx.Written;
 
 /**
@@ -112,9 +112,9 @@ final class PixelBlocks {
 
     private final PixelRoster places = new PixelRoster(PixelPlaces.BLOCKS, PixelPlaces::block);
     private final Map<Long, Way> ways = new HashMap<>();
-    /** Where this frame's fronts are, as {@link RefTwirlPass.Keep} has them. */
-    private final float[] keptFrom = new float[4 * RefTwirlPass.Keep.MOST];
-    private final float[] keptSize = new float[4 * RefTwirlPass.Keep.MOST];
+    /** Where this frame's fronts are, as {@link BendKeep} has them. */
+    private final float[] keptFrom = new float[4 * BendKeep.MOST];
+    private final float[] keptSize = new float[4 * BendKeep.MOST];
     private int kept;
 
     void clear() {
@@ -125,12 +125,12 @@ final class PixelBlocks {
 
     /** What the bend of a write is to leave whole in this frame, or null. */
     @Nullable
-    RefTwirlPass.Keep fronts(int sheet) {
-        return kept == 0 ? null : new RefTwirlPass.Keep(sheet, kept, keptFrom, keptSize, (float) CELLS_OF_BLOCK, PixelPlaces.FACE, LIFT);
+    BendKeep fronts(int sheet) {
+        return kept == 0 ? null : new BendKeep(sheet, kept, keptFrom, keptSize, (float) CELLS_OF_BLOCK, PixelPlaces.FACE, LIFT);
     }
 
     private void keep(PixelFrame frame, Change change, PixelSheet.Place place) {
-        if (kept < RefTwirlPass.Keep.MOST) {
+        if (kept < BendKeep.MOST) {
             int o = 4 * kept++;
             keptFrom[o] = frame.ctx().rx(change.x());
             keptFrom[o + 1] = frame.ctx().ry(change.y());

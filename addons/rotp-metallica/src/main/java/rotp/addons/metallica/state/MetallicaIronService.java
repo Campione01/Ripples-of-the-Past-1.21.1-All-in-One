@@ -4,11 +4,16 @@ import java.util.List;
 
 import rotp.addons.metallica.MetallicaAddon;
 import rotp.addons.metallica.MetallicaPhase1Spec;
+import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.powersystem.PowerClass;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.item.ItemStack;
@@ -74,13 +79,22 @@ public final class MetallicaIronService {
                         area,
                         minecart -> minecart.isAlive()
                                 && !minecart.getPassengers()
-                                        .contains(user));
+                                        .contains(user)
+                                && minecart.getPassengers().stream()
+                                        .noneMatch(rider -> cannotBeMoved(rider, user)));
         for (AbstractMinecart minecart : minecarts) {
             pullEntity(
                     minecart,
                     user.position(),
                     minecart.distanceTo(user));
         }
+    }
+
+    // Only asks: the pull meets the same rider every tick.
+    private static boolean cannotBeMoved(Entity rider, ServerPlayer user) {
+        return PowerEffectImmunity.test(new PowerEffectImmunity.Query(rider, user, PowerClass.STAND,
+                MetallicaAddon.METALLICA.getId(), PowerEffectImmunity.Kind.DISPLACEMENT,
+                PowerEffectImmunity.Intent.HARMFUL, false, null)) != PowerEffectImmunity.Verdict.PASS;
     }
 
     private static void stripEquipment(
@@ -93,6 +107,8 @@ public final class MetallicaIronService {
                         area,
                         // 1.16 gated each entity on its own tick count
                         target -> target != user
+                                && !(target instanceof ArmorStand)
+                                && !isOwnSide(user, target)
                                 && target.isAlive()
                                 && target.tickCount
                                         % MetallicaPhase1Spec
@@ -109,7 +125,9 @@ public final class MetallicaIronService {
                     target.getItemBySlot(slot);
             if (equipped.isEmpty()
                     || !equipped.is(
-                            MetallicaAddon.IRON_ITEMS)) {
+                            MetallicaAddon.IRON_ITEMS)
+                    || PowerEffectImmunity.isProof(target, user, PowerClass.STAND,
+                            MetallicaAddon.METALLICA.getId(), PowerEffectImmunity.Kind.INVENTORY)) {
                 continue;
             }
             ItemStack removed = equipped.copy();
@@ -123,6 +141,14 @@ public final class MetallicaIronService {
             dropped.setPickUpDelay(20);
             level.addFreshEntity(dropped);
         }
+    }
+
+    /** Team mates and the creatures bonded to the user or to a team mate, as the core counts them. Server side. */
+    public static boolean isOwnSide(
+            LivingEntity user, LivingEntity target) {
+        return user.isAlliedTo(target)
+                || target.isAlliedTo(user)
+                || CreatureBonds.isFriendlyFire(user, target);
     }
 
     private static EquipmentSlot selectCanonicalSlot(

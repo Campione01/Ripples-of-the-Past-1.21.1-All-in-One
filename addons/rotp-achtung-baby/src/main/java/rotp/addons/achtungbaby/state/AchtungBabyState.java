@@ -1,7 +1,12 @@
 package rotp.addons.achtungbaby.state;
 
+import javax.annotation.Nullable;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
 public final class AchtungBabyState
@@ -19,9 +24,28 @@ public final class AchtungBabyState
     private int originalGameMode = -1;
     private long ghostStartTick;
     private long ghostPenaltyUntil;
+    private long bloodiedUntil;
+    @Nullable
+    private ResourceKey<Level> ghostRoomLevel;
+    @Nullable
+    private Vec3 ghostRoom;
 
     public boolean perfectInvisible() {
         return perfectInvisible;
+    }
+
+    /** Whether Perfect Invisibility hides the user now: not while Blood Splash's blood is on them. */
+    public boolean perfectlyHidden() {
+        return perfectInvisible && bloodiedUntil == 0L;
+    }
+
+    /** Server. Game time at which another user's blood is off this player again, 0 without any; not saved. */
+    public long bloodiedUntil() {
+        return bloodiedUntil;
+    }
+
+    public void setBloodiedUntil(long gameTime) {
+        bloodiedUntil = gameTime;
     }
 
     public boolean standInvisible() {
@@ -63,6 +87,17 @@ public final class AchtungBabyState
         ghostPenaltyUntil = gameTime;
     }
 
+    /** Server. Where the ghost last had room for its body in this level, or null; not saved. */
+    @Nullable
+    public Vec3 ghostRoom(ResourceKey<Level> level) {
+        return level == ghostRoomLevel ? ghostRoom : null;
+    }
+
+    public void setGhostRoom(ResourceKey<Level> level, Vec3 position) {
+        ghostRoomLevel = level;
+        ghostRoom = position;
+    }
+
     public void setPerfectInvisible(boolean value) {
         perfectInvisible = value;
     }
@@ -79,6 +114,8 @@ public final class AchtungBabyState
         ghostMode = false;
         ghostStartTick = 0L;
         originalGameMode = -1;
+        ghostRoomLevel = null;
+        ghostRoom = null;
     }
 
     public boolean clear() {
@@ -89,6 +126,9 @@ public final class AchtungBabyState
         ghostMode = false;
         ghostStartTick = 0L;
         originalGameMode = -1;
+        bloodiedUntil = 0L;
+        ghostRoomLevel = null;
+        ghostRoom = null;
         return changed;
     }
 

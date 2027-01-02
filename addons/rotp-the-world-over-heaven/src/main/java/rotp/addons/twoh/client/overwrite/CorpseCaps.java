@@ -15,7 +15,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * What the Saint's Corpse does to an operation: the parts that raise its limit, and the threshold it needs to be used at all, as
- * a whole or in one of its variants (a form change: three parts with the spine for most changes, all ten for one from nothing;
+ * a whole or in one of its variants (a form change: three parts with the spine for most changes, every part for one from nothing;
  * creating an owned item from empty space needs none). Entries are kept by operation id ({@link CorpseLimitText} builds them
  * from rotp_twoh:corpse_limits), so a reload of the definitions does not move them.
  */
@@ -37,7 +37,7 @@ public final class CorpseCaps {
             return Math.max(minParts, Integer.bitCount(requiredMask & CorpsePart.ALL));
         }
 
-        /** Short: "Legs", "Left Eye", "All ten", "3 incl. Spine", "4 parts". */
+        /** Short: "Left Eye", "Left Leg and Right Leg", "all eleven", "3 incl. Spine", "4 parts". */
         public Component who() {
             List<CorpsePart> required = CorpsePart.shown(requiredMask);
             if (count() >= CorpsePart.values().length) {
@@ -52,14 +52,14 @@ public final class CorpseCaps {
             return Component.translatable("gui.rotp_twoh.cap.who.count_with", count(), CorpsePart.list(required));
         }
 
-        /** The corpse-limits lane's requirement: a part (null for none), at least so many parts, or all ten. */
-        public static Need of(@Nullable CorpsePart part, int minimumParts, boolean allTen) {
-            return of(part != null ? part.bit() : 0, minimumParts, allTen);
+        /** The corpse-limits lane's requirement: a part (null for none), at least so many parts, or every one. */
+        public static Need of(@Nullable CorpsePart part, int minimumParts, boolean every) {
+            return of(part != null ? part.bit() : 0, minimumParts, every);
         }
 
-        /** As above with the parts as a mask: an old data pack's eyes condition names both eyes. */
-        public static Need of(int partMask, int minimumParts, boolean allTen) {
-            return allTen ? ALL : new Need(minimumParts, partMask & CorpsePart.ALL);
+        /** As above with the parts as a mask: a condition can name both legs or both eyes. */
+        public static Need of(int partMask, int minimumParts, boolean every) {
+            return every ? ALL : new Need(minimumParts, partMask & CorpsePart.ALL);
         }
 
         /**
@@ -115,7 +115,7 @@ public final class CorpseCaps {
 
     /**
      * A refusal's reason: what it takes when the server names the parts ("Needs at least 3 parts..., the Spine among
-     * them"; past a limit, "Past your limit: needs the Legs"), else the code's own words.
+     * them"; past a limit, "Past your limit: needs the Heart"), else the code's own words.
      */
     public static Component reason(@Nullable StateCode code, @Nullable Need need) {
         if (need != null) {

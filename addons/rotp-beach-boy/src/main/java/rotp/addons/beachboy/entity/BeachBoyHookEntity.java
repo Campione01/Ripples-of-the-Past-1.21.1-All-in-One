@@ -23,6 +23,7 @@ import rotp.addons.beachboy.util.BeachBoyVanillaMotion;
 import rotp.addons.beachboy.util.LineRedstone;
 import rotp.core.api.entity.TargetContact;
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import net.minecraft.core.BlockPos;
@@ -2165,6 +2166,7 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
         }
         Entity owner = getOwner();
         if (triggerer == owner
+                || owner instanceof LivingEntity user && StoppedTime.holds(user)
                 || triggerer instanceof StandEntity stand && owner instanceof LivingEntity && owner.equals(stand.getUser())) {
             return false;
         }

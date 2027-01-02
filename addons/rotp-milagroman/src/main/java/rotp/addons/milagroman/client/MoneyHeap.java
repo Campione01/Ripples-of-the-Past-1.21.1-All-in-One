@@ -20,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import rotp.addons.milagroman.Content;
 import rotp.addons.milagroman.MilagromanAddon;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * The money heaped round a buried player: to the ankles, after three seconds to the knees, after six to the waist. Drawn into
@@ -75,7 +76,7 @@ final class MoneyHeap {
             height = 1.0F - fallen;
         }
         ModelPart model = BoxModels.heap(stage);
-        Vec3 at = player.getPosition(partialTick);
+        Vec3 at = player.getPosition(ClientUtil.partialTick(player));
         if (model == null || player.isSpectator() || at.distanceToSqr(camera) > SEEN_BLOCKS * SEEN_BLOCKS) return false;
         var pose = new PoseStack();
         pose.translate(at.x - camera.x, at.y - camera.y, at.z - camera.z);

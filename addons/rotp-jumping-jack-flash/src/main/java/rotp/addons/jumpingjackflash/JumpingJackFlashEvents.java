@@ -3,6 +3,7 @@ package rotp.addons.jumpingjackflash;
 import rotp.addons.jumpingjackflash.entity.JumpingJackFlashStandEntity;
 import rotp.addons.jumpingjackflash.state.GravityLeaseService;
 import rotp.addons.jumpingjackflash.state.JumpingJackFlashService;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -15,6 +16,7 @@ import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 @EventBusSubscriber(modid = JumpingJackFlashAddon.MOD_ID)
 public final class JumpingJackFlashEvents {
@@ -32,6 +34,15 @@ public final class JumpingJackFlashEvents {
         if (!event.getLevel().isClientSide()) {
             GravityLeaseService.reconstructOwnerMarkers(
                     event.getEntity());
+            GravityLeaseService.lookForSnowball(event.getEntity());
+        }
+    }
+
+    // A rewind writes an older state into beings that stay in the level, and with it a hold that had ended.
+    @SubscribeEvent
+    public static void onRewind(RewindAppliedEvent event) {
+        for (Entity entity : event.getLevel().getAllEntities()) {
+            GravityLeaseService.lookForSnowball(entity);
         }
     }
 
@@ -45,6 +56,11 @@ public final class JumpingJackFlashEvents {
         if (!JumpingJackFlashAddon.isUser(player)) {
             JumpingJackFlashService.cleanupOwner(player);
         }
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(ServerTickEvent.Post event) {
+        GravityLeaseService.tickSnowballs();
     }
 
     @SubscribeEvent

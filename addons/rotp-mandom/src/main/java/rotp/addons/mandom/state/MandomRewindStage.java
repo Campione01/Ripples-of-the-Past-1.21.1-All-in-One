@@ -2,6 +2,7 @@ package rotp.addons.mandom.state;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,9 +82,11 @@ final class MandomRewindStage {
     private final List<Mutation> mutations = new ArrayList<>();
     private final Set<UUID> staged = new HashSet<>();
     private final Set<UUID> excluded = new HashSet<>();
+    /** By the id they have now or had last, the one under which those who turned since come back. */
+    private final Map<UUID, UUID> turnedBack = new HashMap<>();
 
     private MandomRewindStage(ServerLevel level, MandomLevelHistory history, WorldSnapshot world, LivingEntity user,
-            MandomEntitySnapshot userTarget, @Nullable LivingEntity performer, AABB region) {
+            MandomEntitySnapshot userTarget, @Nullable LivingEntity performer, Vec3 origin, AABB region) {
         this.level = level;
         this.history = history;
         this.world = world;
@@ -91,7 +94,7 @@ final class MandomRewindStage {
         rewinder = new TimeImmunities.Rewinder(MandomRewindService.REWIND_SOURCE, user.getUUID());
         this.userTarget = userTarget;
         this.performer = performer != null ? performer.getUUID() : null;
-        origin = user.position();
+        this.origin = origin;
         for (ServerPlayer player : List.copyOf(level.players())) {
             if (inRange(player.position())) {
                 WorldCopies.closeMenuOfAnotherMod(player);
@@ -104,9 +107,9 @@ final class MandomRewindStage {
     }
 
     static Staged stage(ServerLevel level, MandomLevelHistory history, WorldSnapshot world, LivingEntity user,
-            MandomEntitySnapshot userTarget, @Nullable LivingEntity performer, AABB region) {
+            MandomEntitySnapshot userTarget, @Nullable LivingEntity performer, Vec3 origin, AABB region) {
         try {
-            return new Staged(new MandomRewindStage(level, history, world, user, userTarget, performer, region).settle(),
+            return new Staged(new MandomRewindStage(level, history, world, user, userTarget, performer, origin, region).settle(),
                     MandomRewindService.Result.SUCCESS);
         }
         catch (Refusal refusal) {
@@ -141,11 +144,24 @@ final class MandomRewindStage {
         for (MandomEntitySnapshot then : history.endedSince(world.tick())) {
             if (then.kind() != MandomEntitySnapshot.Kind.PLAYER && inRange(then.position())
                     && level.getEntity(then.uuid()) == null && !staged.contains(then.uuid())) {
-                stageEnded(then);
+                if (history.turns.goesOnAsAnother(then.uuid())) {
+                    excluded.add(then.uuid());
+                }
+                else if (stageEnded(then) && !history.turns.last(then.uuid()).equals(then.uuid())) {
+                    turnedBack.put(history.turns.last(then.uuid()), then.uuid());
+                }
             }
         }
 
         Set<Object> retained = retained(returning, kept);
+        turnedBack.entrySet().removeIf(turn -> {
+            // neither goes back, see MandomRewindService.turned
+            boolean stays = retained.contains(turn.getKey());
+            if (stays) {
+                excluded.addAll(List.of(turn.getKey(), turn.getValue()));
+            }
+            return stays;
+        });
         returning.keySet().removeAll(retained);
         returning.keySet().removeAll(kept);
         BlockRestore blocks = WorldCopies.prepareBlocks(level, returning.values(), ProofItems.STAY);
@@ -155,7 +171,7 @@ final class MandomRewindStage {
         Set<BlockPos> rim = new HashSet<>(changed.keySet());
         rim.removeAll(returning.keySet());
         return new MandomRewindPlan(world.tick(), world.dayTime(), blocks, List.copyOf(returning.keySet()), Set.copyOf(rim),
-                withoutRetained(retained), Set.copyOf(excluded), Set.copyOf(retained));
+                withoutRetained(retained), Set.copyOf(excluded), Set.copyOf(retained), Map.copyOf(turnedBack));
     }
 
     /**
@@ -227,6 +243,16 @@ final class MandomRewindStage {
         }
         if (target == null) {
             if (!(entity instanceof Player) && !uuid.equals(performer)) {
+                UUID before = history.turns.at(uuid, world.tick());
+                MandomEntitySnapshot then = before.equals(uuid) ? null : history.entityAt(before, world.tick());
+                if (then != null) {
+                    if (!stageEnded(then)) {
+                        // it cannot be again what it was, so it stays what it is
+                        excluded.add(uuid);
+                        return;
+                    }
+                    turnedBack.put(uuid, before);
+                }
                 mutations.add(Mutation.remove(entity, now));
                 staged.add(uuid);
             }
@@ -253,20 +279,22 @@ final class MandomRewindStage {
         excluded.add(uuid);
     }
 
-    private void stageEnded(MandomEntitySnapshot then) {
+    /** @return whether it comes back */
+    private boolean stageEnded(MandomEntitySnapshot then) {
         if (then.kind() == MandomEntitySnapshot.Kind.STAND) {
             // without its user's call it would go at once, and drop a second time what it held
-            return;
+            return false;
         }
         UUID uuid = then.uuid();
         if (then.wasItself(level.registryAccess())
                 || TimeImmunities.exemptFromRewind(level, uuid, world.tick(), rewinder)
                 || !isReachable(then) || !canComeBack(then)) {
             excluded.add(uuid);
-            return;
+            return false;
         }
         mutations.add(Mutation.recreate(then));
         staged.add(uuid);
+        return true;
     }
 
     private boolean isReachable(MandomEntitySnapshot target) {

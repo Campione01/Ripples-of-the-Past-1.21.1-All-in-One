@@ -6,6 +6,9 @@ import java.util.UUID;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.util.mod.LogOnce;
+
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.kingcrimson.client.epitaph.EpitaphClientSession;
 import rotp.addons.kingcrimson.epitaph.EpitaphMode;
@@ -14,6 +17,7 @@ import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
 import rotp.addons.kingcrimson.epitaph.api.EpitaphPredictions;
 import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates;
 import rotp.addons.kingcrimson.epitaph.human.ForcedWalk;
+import rotp.addons.kingcrimson.epitaph.sandbox.EpitaphSandbox;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -43,6 +47,34 @@ public final class GerRtzKingCrimson {
                             + "Time Erase state before GER rewind",
                     exception);
             return Set.of();
+        }
+    }
+
+    /** Whether what happens at this moment is only Epitaph's foresight: it plays the future in the level itself. */
+    static boolean isForetelling() {
+        if (!ModList.get().isLoaded(KING_CRIMSON_MOD_ID)) {
+            return false;
+        }
+        try {
+            return KingCrimsonBridge.isForetelling();
+        }
+        catch (LinkageError exception) {
+            LogOnce.warn(LOGGER, "foresight",
+                    "Could not ask King Crimson whether Epitaph is foreseeing the future", exception);
+            return false;
+        }
+    }
+
+    /** King Crimson's own answer to a rewind, for this one alone and not for everybody who listens to it. */
+    static void endErasesBegunAfter(RewindAppliedEvent rewind) {
+        if (!ModList.get().isLoaded(KING_CRIMSON_MOD_ID)) {
+            return;
+        }
+        try {
+            KingCrimsonBridge.endErasesBegunAfter(rewind);
+        }
+        catch (RuntimeException | LinkageError exception) {
+            LOGGER.warn("Could not end the Time Erase for which the mark of a Return to Zero had come", exception);
         }
     }
 
@@ -143,6 +175,14 @@ public final class GerRtzKingCrimson {
         private static boolean breakPrediction(ServerPlayer owner) {
             return EpitaphPredictions.breakPrediction(
                     owner, GerRtzRewindService.RETURN_TO_ZERO_SOURCE);
+        }
+
+        private static boolean isForetelling() {
+            return EpitaphSandbox.depth != 0;
+        }
+
+        private static void endErasesBegunAfter(RewindAppliedEvent rewind) {
+            KingCrimsonTemporalStateService.endErasesBegunAfter(rewind);
         }
 
         private static Set<UUID> capture(ServerLevel level) {

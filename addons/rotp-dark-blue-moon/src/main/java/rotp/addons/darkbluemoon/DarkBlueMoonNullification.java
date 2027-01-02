@@ -8,6 +8,7 @@ import java.util.Set;
 import javax.annotation.Nullable;
 
 import rotp.addons.darkbluemoon.effect.BarnacleBindEffect;
+import rotp.addons.darkbluemoon.effect.DbmBoostEffect;
 import rotp.addons.darkbluemoon.entity.DarkBlueMoonEntity;
 import rotp.addons.darkbluemoon.entity.MiniTornadoEntity;
 import rotp.addons.darkbluemoon.entity.WhirlpoolEntity;
@@ -15,7 +16,6 @@ import rotp.addons.darkbluemoon.util.BarnacleBinds;
 import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.powersystem.standpower.StandPower;
-import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.LivingEntity;
@@ -23,6 +23,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.registries.DeferredHolder;
 
 /**
  * Dark Blue Moon's rows of the Disabler table (R773), on the core's Stand nullification.
@@ -46,7 +47,7 @@ public final class DarkBlueMoonNullification {
     @SubscribeEvent
     public static void onOthers(StandNullificationEvent.Others event) {
         ServerLevel level = event.getLevel();
-        List<Holder<MobEffect>> boosts = List.of(DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_USER,
+        List<DeferredHolder<MobEffect, DbmBoostEffect>> boosts = List.of(DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_USER,
                 DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_STAND, DarkBlueMoonAddon.DARK_BLUE_MOON_RAIN_USER);
         // the traps end first, or the level tick binds a creature again within ticks of its release
         List<AABB> keptTraps = keptTraps(event, level);
@@ -58,9 +59,7 @@ public final class DarkBlueMoonNullification {
             }
             creature.removeEffect(DarkBlueMoonAddon.VULNERABILITY);
             if (!event.isCastersOwn(creature)) {
-                for (Holder<MobEffect> boost : boosts) {
-                    creature.removeEffect(boost);
-                }
+                boosts.forEach(boost -> DarkBlueMoonGameEvents.boost(creature, boost, false));
             }
         }
         for (WhirlpoolEntity whirlpool : level.getEntitiesOfClass(WhirlpoolEntity.class, event.getRegion(),

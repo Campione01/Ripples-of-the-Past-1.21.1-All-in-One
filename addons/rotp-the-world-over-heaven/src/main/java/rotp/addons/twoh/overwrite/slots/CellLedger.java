@@ -38,6 +38,7 @@ import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -52,6 +53,7 @@ import rotp.addons.twoh.overwrite.rewind.WrittenAgain.Fate;
 import rotp.addons.twoh.overwrite.undo.WriteRun;
 import rotp.addons.twoh.realm.RealmService;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.api.stand.ZeroingStartEvent;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.api.time.event.RewindAppliedEvent;
 
@@ -213,12 +215,34 @@ public final class CellLedger extends LedgerData<CellLedger.Row> {
     final Set<UUID> sought = new HashSet<>();
     /** From right before the last rewind of the whole world. */
     CellRedo.Carried carried = CellRedo.Carried.UNKNOWN;
+    @Nullable
+    private BeforeZero beforeZero;
+
+    private record BeforeZero(int tick, UUID user, long point) {}
+
+    /** A square has no whole-world events. Remember which region the core will settle itself. */
+    private static void beforeZero(ZeroingStartEvent event) {
+        var server = event.getLevel().getServer();
+        get(server).beforeZero = new BeforeZero(server.getTickCount(), event.getUser().getUUID(), event.getRewindPoint());
+    }
+
+    CellRedo.Carried before(WrittenAgain.Rewound rewind) {
+        if (rewind.isOfWholeWorld()) return carried;
+        var zero = beforeZero;
+        if (zero == null || zero.tick() != rewind.level().getServer().getTickCount()
+                || zero.point() != rewind.momentGameTime() || !zero.user().equals(rewind.rewinder().user())) {
+            return CellRedo.Carried.UNKNOWN;
+        }
+        beforeZero = null;
+        return CellRedo.Carried.SETTLED;
+    }
 
     public static void register(IEventBus bus) {
         bus.addListener(EntityLeaveLevelEvent.class, event -> {
             if (event.getLevel() instanceof ServerLevel level) get(level.getServer()).left(level, event.getEntity());
         });
         bus.addListener(ServerStoppingEvent.class, event -> get(event.getServer()).locate(event.getServer()));
+        bus.addListener(EventPriority.LOWEST, CellLedger::beforeZero);
         bus.addListener(RewindAppliedEvent.class, CellLedger::rewound);
     }
 
@@ -450,7 +474,7 @@ public final class CellLedger extends LedgerData<CellLedger.Row> {
      */
     public static Consumer<Left> beforeRewind(MinecraftServer server) {
         var before = get(server);
-        var carried = CellRedo.Carried.now(server, before.rows.values());
+        var carried = CellRedo.Carried.now(server, before.rows.values(), before.ends);
         return left -> {
             var now = get(server);
             now.carried = carried;

@@ -23,6 +23,7 @@ import rotp.addons.whitesnake.standdisc.StandDiscService;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
@@ -77,6 +78,15 @@ public final class MihOperations {
 
     public static boolean isBusy(Mob maid) {
         return BUSY.contains(maid.getUUID());
+    }
+
+    static void setBusy(Mob maid, boolean busy) {
+        if (busy) {
+            BUSY.add(maid.getUUID());
+        }
+        else {
+            BUSY.remove(maid.getUUID());
+        }
     }
 
     // ---- extract (抽碟) ----
@@ -285,7 +295,7 @@ public final class MihOperations {
     }
 
     // a full Creative inventory takes an item and destroys it, so the free slot is looked for first
-    private static void handOver(ServerPlayer owner, ItemStack disc) {
+    static void handOver(ServerPlayer owner, ItemStack disc) {
         if (owner.getInventory().getFreeSlot() < 0 || !owner.getInventory().add(disc) || !disc.isEmpty()) {
             owner.drop(disc, false);
         }
@@ -384,6 +394,9 @@ public final class MihOperations {
         }
         Consumer<Refusal> report = actionBar(owner);
         StandDiscService.releaseOldReserve(owner.getServer(), disc);
+        if (!StandUniquenessApi.canGain(maid, stand.getStandId())) {
+            return refuse(report, Refusal.HELD);
+        }
         StandPower power = PowerClass.STAND.attachGet(maid);
         StandPowerTransitions.Result result = StandPowerTransitions.insert(power, stand, context("owner_gift", owner));
         if (!result.applied()) {
@@ -462,16 +475,23 @@ public final class MihOperations {
 
     /** Puts away her Stand MiH summoned for a show; while another show of hers plays it waits for that one. */
     static void putAway(Mob maid) {
-        StandPower power = StandPower.get(maid);
+        putAway(maid, 0);
+    }
+
+    static void putAway(Mob maid, int slot) {
+        StandPower power = StandSlots.power(maid, slot);
         if (!maid.isAlive() || power == null || !power.isSummoned()
                 || !(power.getPowerType() instanceof EntityStandType type)) {
             return;
         }
         if (WhitesnakeDiscShows.isPlaying(power.getSummonedStandEntity())) {
-            MihScheduler.later(PUT_AWAY_TICKS, () -> putAway(maid));
+            MihScheduler.later(PUT_AWAY_TICKS, () -> putAway(maid, slot));
             return;
         }
-        type.unsummon(maid, power);
+        StandSlots.inSlot(maid, slot, () -> {
+            type.unsummon(maid, power);
+            return null;
+        });
     }
 
     // ---- checks and messages ----

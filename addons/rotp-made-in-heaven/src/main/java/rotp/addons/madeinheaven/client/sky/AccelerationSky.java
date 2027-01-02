@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.client.render.ClientSkyPresentation;
 import rotp.core.api.client.render.ClientSkyPresentationProviders;
+import rotp.core.client.NightVisionView;
 import rotp.core.client.cosmos.CosmosPackRoute;
 import rotp.core.client.cosmos.CosmosPackRouter;
 
@@ -116,7 +117,8 @@ public final class AccelerationSky {
         if (level == null || !SkyClock.running(level) || !AccelerationSkyRenderer.vanillaSky(level)
                 || camera.getFluidInCamera() != FogType.NONE
                 || camera.getEntity() instanceof LivingEntity living && (living.hasEffect(MobEffects.BLINDNESS)
-                        || living.hasEffect(MobEffects.DARKNESS) || living.hasEffect(MobEffects.NIGHT_VISION))) {
+                        || living.hasEffect(MobEffects.DARKNESS) || living.hasEffect(MobEffects.NIGHT_VISION)
+                        || NightVisionView.seesInTheDark(living))) {
             return;
         }
         float partial = (float) event.getPartialTick();

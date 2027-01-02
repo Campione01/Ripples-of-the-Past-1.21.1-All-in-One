@@ -19,6 +19,6 @@ public final class FoolPunchAbility extends StandEntityPunchAbility {
         if (!check.isPositive() || context.getUser() == null) {
             return check;
         }
-        return ConditionCheck.noMessage(SandUtil.requireSand(context.getUser(), TheFoolConfig.COMMON.costPunch.get()).isPositive());
+        return ConditionCheck.noMessage(SandUtil.requireSand(context, TheFoolConfig.COMMON.costPunch.get()).isPositive());
     }
 }

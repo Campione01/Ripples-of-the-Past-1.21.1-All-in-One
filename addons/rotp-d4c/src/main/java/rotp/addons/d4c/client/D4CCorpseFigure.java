@@ -11,9 +11,9 @@ import javax.annotation.Nullable;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The ten parts drawn as a body on the Saint's Corpse tab, facing the player (the body's left on the right): ears over the
- * head, the eyes beside it, the arms beside the heart, then the thorax, the spine and the legs down the middle. Indexes
- * are those of {@code D4CSaintCorpse.parts()}.
+ * The parts drawn as a body on the Saint's Corpse tab, facing the player (the body's left on the right): ears over the
+ * head, the eyes beside it, the arms beside the heart, then the thorax and the spine down the middle and the legs side by
+ * side below. Indexes are those of {@code D4CSaintCorpse.parts()}.
  */
 public final class D4CCorpseFigure {
     public static final int PIP = 18;
@@ -24,8 +24,8 @@ public final class D4CCorpseFigure {
     public static final int HEIGHT = (ROWS - 1) * STEP + PIP;
     public static final int PACK_COLUMNS = 6;
     public static final int PACK_STEP = 20;
-    /** Column and row of ears, left eye, right eye, head, heart, left arm, right arm, legs, thorax, spine. */
-    private static final int[][] AT = {{1, 0}, {2, 1}, {0, 1}, {1, 1}, {1, 2}, {2, 2}, {0, 2}, {1, 5}, {1, 3}, {1, 4}};
+    /** Half columns and row of ears, left eye, right eye, head, heart, left arm, right arm, left leg, right leg, thorax, spine. */
+    private static final int[][] AT = {{2, 0}, {4, 1}, {0, 1}, {2, 1}, {2, 2}, {4, 2}, {0, 2}, {3, 5}, {1, 5}, {2, 3}, {2, 4}};
 
     private static final int ALL = (1 << AT.length) - 1;
     final int entityId;
@@ -64,10 +64,6 @@ public final class D4CCorpseFigure {
 
     public int absorbedCount() {
         return Integer.bitCount(mask);
-    }
-
-    public boolean loveTrainReady(boolean carryingComplete) {
-        return carryingComplete || mask == ALL;
     }
 
     public boolean select(int dx, int dy) {
@@ -121,7 +117,7 @@ public final class D4CCorpseFigure {
     }
 
     public static int x(int part) {
-        return AT[part][0] * STEP;
+        return AT[part][0] * STEP / 2;
     }
 
     public static int y(int part) {

@@ -3,6 +3,7 @@ package rotp.addons.kraftwork;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.customobjects.entity_projectile.BladeHatEntity;
 import rotp.core.customobjects.entity_projectile.ClackersEntity;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
@@ -29,6 +30,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.kraftwork.ability.KraftWorkActionAbility;
 import rotp.addons.kraftwork.entity.KraftWorkBlockMarkerEntity;
@@ -205,6 +207,7 @@ public final class KraftWorkGameEvents {
         }
         LivingEntity user = stand.getUser();
         if (guardLocks(user)
+                && !StoppedTime.holds(user)
                 && isGuardProjectile(projectile)
                 && !isStandDamage(projectile)
                 && projectile.getOwner() != user
@@ -259,6 +262,9 @@ public final class KraftWorkGameEvents {
         power.consumeStamina(
                 KraftWorkSpec.BLOCKING_ITEMS_STAMINA);
 
+        if (StoppedTime.holds(target)) {
+            return;
+        }
         if (direct instanceof Projectile projectile) {
             if (blockingLocksProjectile(projectile)) {
                 KraftWorkLockService.lockWhole(target, projectile);
@@ -517,7 +523,7 @@ public final class KraftWorkGameEvents {
                 }
             }
             else if (KraftWorkLockService.isGuardVehicle(entity)) {
-                if (user.distanceToSqr(entity)
+                if (ActionTargetRange.standLooker(stand, user).distanceToSqr(entity)
                                 < entity.getDeltaMovement().lengthSqr()
                                         * KraftWorkSpec
                                                 .GUARD_VEHICLE_SPEED_FACTOR
@@ -569,10 +575,11 @@ public final class KraftWorkGameEvents {
         }
         StandPower power = StandPower.get(user);
         if (power.getResolveLevel() >= 3) {
+            LivingEntity looker = ActionTargetRange.standLooker(stand, user);
             projectile.shootFromRotation(
-                    user,
-                    user.getXRot(),
-                    user.getYRot(),
+                    looker,
+                    looker.getXRot(),
+                    looker.getYRot(),
                     0.0F,
                     0.001F,
                     1.0F);

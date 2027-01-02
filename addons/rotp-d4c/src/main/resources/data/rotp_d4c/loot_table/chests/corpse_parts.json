@@ -62,7 +62,7 @@
         },
         {
           "type": "minecraft:item",
-          "name": "rotp_d4c:saint_corpse_legs",
+          "name": "rotp_d4c:saint_corpse_right_leg",
           "conditions": [
             { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/jungle_temple" }
           ],
@@ -70,7 +70,7 @@
         },
         {
           "type": "minecraft:item",
-          "name": "rotp_d4c:saint_corpse_legs",
+          "name": "rotp_d4c:saint_corpse_left_leg",
           "conditions": [
             { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/abandoned_mineshaft" }
           ],

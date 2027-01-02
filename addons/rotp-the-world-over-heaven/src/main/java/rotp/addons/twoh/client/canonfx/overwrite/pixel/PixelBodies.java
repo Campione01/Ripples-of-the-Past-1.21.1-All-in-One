@@ -42,6 +42,7 @@ import rotp.addons.twoh.client.canonfx.refvideo.RefAura;
 import rotp.addons.twoh.client.canonfx.refvideo.RefAuraFx;
 import rotp.addons.twoh.client.fx.AscensionFx;
 import rotp.addons.twoh.client.overwrite.fx.AuraArmorFx;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 import rotp.addons.twoh.client.overwrite.fx.OwFx;
 import rotp.addons.twoh.client.overwrite.fx.Written;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -267,7 +268,7 @@ final class PixelBodies {
     }
 
     private static Worn worn(Map<Long, Worn> all, Entity body, float partial) {
-        return worn(all, body.getId(), body.getPosition(partial), body.getBbHeight(), body.getBbWidth());
+        return worn(all, body.getId(), body.getPosition(FxShapes.drawnTick(body, partial)), body.getBbHeight(), body.getBbWidth());
     }
 
     private static Worn worn(Map<Long, Worn> all, long key, Vec3 feet, double height, double width) {
@@ -375,7 +376,7 @@ final class PixelBodies {
         if (!model && outline.missed() < FRAMES_WAITED) {
             return null;
         }
-        float partial = frame.partial();
+        float partial = FxShapes.drawnTick(body, frame.partial());
         float width = (float) worn.width;
         float height = (float) worn.height;
         boolean upright = body instanceof Player || body instanceof StandEntity || height > UPRIGHT_HEIGHT && height > UPRIGHT * width;
@@ -483,7 +484,8 @@ final class PixelBodies {
         if (worn.write == null || !(frame.level().getEntity(worn.write.entityId()) instanceof LivingEntity body)) {
             return true;
         }
-        Vec3 front = Vec3.directionFromRotation(0.0F, Mth.rotLerp(frame.partial(), body.yBodyRotO, body.yBodyRot));
+        Vec3 front = Vec3.directionFromRotation(0.0F,
+                Mth.rotLerp(FxShapes.drawnTick(body, frame.partial()), body.yBodyRotO, body.yBodyRot));
         return frame.ctx().camera().subtract(worn.feet).dot(front) >= 0.0;
     }
 

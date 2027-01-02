@@ -52,6 +52,7 @@
   "action.rotp_ctr.catch_the_rainbow_rain_shield": "Дождевой щит",
   "action.rotp_ctr.catch_the_rainbow_rain_prison": "Дождевая темница",
   "action.rotp_ctr.catch_the_rainbow_release_prison": "Снять темницу",
+  "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_redemption.desc": "Затягивает смертельные раны дождевой водой, но выход из-под дождя ведёт к гибели.",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_shield.desc": "Находясь под дождём, заставляет капли дождя зависнуть вокруг тебя, чтобы отклонять летящие снаряды.",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_shield.controls": "Удерживайте особую способность; удерживайте снова, чтобы опустить",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_prison.desc": "Останавливает дождь вокруг целей впереди, разрезая их при каждом движении.",

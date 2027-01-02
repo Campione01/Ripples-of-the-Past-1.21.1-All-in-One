@@ -5,6 +5,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
@@ -52,7 +53,7 @@ public final class CMoonNullification {
                 CMoonStandEntity.endShiftOf(entity);
                 event.protectLanding(entity);
             }
-            entity.removeEffect(CMoonAddon.CM_SHIFT);
+            NativeGifts.takeBack(entity, CMoonAddon.CM_SHIFT.getId());
         }
         for (CMoonStandEntity stand : level.getEntitiesOfClass(CMoonStandEntity.class, event.getRegion(),
                 stand -> stand.isCounterActive() && !event.isCastersOwn(stand))) {

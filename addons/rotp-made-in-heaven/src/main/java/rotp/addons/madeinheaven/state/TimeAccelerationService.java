@@ -252,13 +252,14 @@ public final class TimeAccelerationService {
     }
 
     // The owner's side of a running tick, the climb's and the catch-up's:
-    // the stamina his movement costs, his afterimages and the run on liquids.
+    // the stamina his movement costs and his afterimages.
     static void ownerTick(ServerPlayer owner, int phase) {
         StandPower power = StandPower.get(owner);
         Vec3 transit = PlayerFlightTransit.displacement(owner);
         if (power != null
                 && !(transit == null ? owner.getDeltaMovement() : transit).equals(Vec3.ZERO)) {
-            power.consumeStamina(owner.getSpeed() * 5.0F);
+            // taken on the bar's own tick, or a full bar flickers
+            power.consumeStamina(owner.getSpeed() * 5.0F, true);
         }
         showOwnerSpeed(owner, power, phase);
         if (phase >= BUFF_PHASE) {
@@ -642,9 +643,8 @@ public final class TimeAccelerationService {
     // this tick's advance: the owner keeps his normal pace (the others fall
     // behind him instead), so the +40% per phase and the higher step are
     // gone. The afterimages stay as the sign of his speed, and so does the
-    // 1.16 run across water and lava (the manga's last fight is at sea,
-    // where Pucci keeps up with the others in the water). Unlike 1.16 it
-    // keeps working while the Stand is retracted,
+    // 1.16 run across water and lava (LiquidRun). Unlike 1.16 they
+    // keep working while the Stand is retracted,
     // because the acceleration itself now outlives a retraction.
     static void showOwnerSpeed(
             LivingEntity owner,
@@ -662,33 +662,6 @@ public final class TimeAccelerationService {
                 : null;
         if (stand != null) {
             AfterimageEntity.addAfterimages(stand, 3, 75);
-        }
-        liquidSurfaceTick(owner);
-    }
-
-    private static void liquidSurfaceTick(
-            LivingEntity owner) {
-        if ((!owner.isInWater() && !owner.isInLava())
-                || !owner.isSprinting()
-                || owner.isShiftKeyDown()) {
-            return;
-        }
-        StandPower power = StandPower.get(owner);
-        if (power == null
-                || power.getStamina() <= 0.0F
-                || !power.consumeStamina(2.0F, true)) {
-            return;
-        }
-        Vec3 motion = owner.getDeltaMovement();
-        owner.setDeltaMovement(
-                motion.x,
-                Math.max(motion.y, 0.0D),
-                motion.z);
-        owner.resetFallDistance();
-        owner.setOnGround(true);
-        owner.hasImpulse = true;
-        if (owner.isInLava() && !owner.fireImmune()) {
-            owner.hurt(owner.damageSources().lava(), 1.0F);
         }
     }
 

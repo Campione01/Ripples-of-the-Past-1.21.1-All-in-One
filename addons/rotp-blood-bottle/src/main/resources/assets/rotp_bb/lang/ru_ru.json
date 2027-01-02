@@ -1,5 +1,6 @@
 {
   "item.rotp_bb.blood_bottle": "Бутылочка с кровью",
+  "item.rotp_bb.blood_bottle.hint": "Выпив, вы станете вампиром",
   "rotp_bb.ability.vampirism_blood_refill": "Кровавое восполнение",
   "jojo_ripples.ability.vampirism_blood_refill": "Кровавое восполнение",
   "action.jojo.vampirism_blood_refill": "Кровавое восполнение",

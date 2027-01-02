@@ -136,7 +136,7 @@
   "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale": "Vitesse fantôme multijoueur",
   "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale.tooltip": "Durée d'avance du fantôme lorsque plusieurs joueurs sont présents.",
   "rotp_kingcrimson.configuration.epitaphPhantomSounds": "Sons de fantôme",
-  "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom": "Le manieur suit son fantôme",
+  "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom": "Prédire aussi les actions du manieur",
   "rotp_kingcrimson.configuration.epitaphStepFreesUser": "Le Pas libère le manieur",
   "rotp_kingcrimson.configuration.epitaphStepFreesUser.tooltip": "Un Pas d'effacement du temps le libère de sa trajectoire.",
   "rotp_kingcrimson.configuration.epitaphReleaseOnVoidBlow": "Libérer sur un coup qui ne touche plus",

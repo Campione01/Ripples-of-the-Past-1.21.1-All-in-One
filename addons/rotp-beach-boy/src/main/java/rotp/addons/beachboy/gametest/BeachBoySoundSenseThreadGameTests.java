@@ -30,8 +30,10 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.RandomSupport;
@@ -44,7 +46,9 @@ import rotp.addons.beachboy.BeachBoyAddon;
 import rotp.addons.beachboy.event.BeachBoyEvents;
 import rotp.addons.beachboy.network.BeachBoyPayloads.HeardSound;
 import rotp.addons.beachboy.util.BeachBoySettings;
+import rotp.addons.beachboy.util.BeachBoyStandUtil;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandPower;
 
 /**
  * Pack log of 2026-11-06: sound sense took a seed from the world's random on a world generation thread, and C2ME threw.
@@ -143,6 +147,10 @@ public final class BeachBoySoundSenseThreadGameTests {
         Hearer senseOff = new Hearer(helper, "bb-gate-off", at.add(0.0D, 0.0D, 40.0D));
         Hearer beyond = new Hearer(helper, "bb-gate-beyond", at.add(200.0D, 0.0D, 0.0D));
         BeachBoySettings.toggle(senseOff.player, BeachBoySettings.Toggle.SOUND_SENSE);
+        Hearer rodAway = new Hearer(helper, "bb-gate-rod", at.add(0.0D, 0.0D, 42.0D));
+        rodAway.player.getInventory().selected = 1;
+        Hearer recalled = new Hearer(helper, "bb-gate-recall", at.add(0.0D, 0.0D, 44.0D));
+        BeachBoyAddon.BEACH_BOY.get().forceUnsummon(recalled.player, StandPower.get(recalled.player));
         helper.setBlock(gate, Blocks.OAK_FENCE_GATE);
         helper.setBlock(gate.east(), Blocks.REDSTONE_BLOCK);
         helper.assertTrue(far.gateSounds() == 1 && far.connection.relayedGates == 1,
@@ -150,7 +158,12 @@ public final class BeachBoySoundSenseThreadGameTests {
         helper.assertTrue(near.gateSounds() == 1 && near.connection.relayedGates == 0,
                 "a user inside the gate's own range was sent its sound " + near.gateSounds() + " times");
         helper.assertTrue(senseOff.gateSounds() == 0, "a user with sound sense off was sent the gate's far sound");
+        helper.assertTrue(rodAway.gateSounds() == 0 && recalled.gateSounds() == 0,
+                "sound sense worked without the rod in hand (" + rodAway.gateSounds() + ") or without the Stand ("
+                        + recalled.gateSounds() + ")");
         helper.assertTrue(beyond.gateSounds() == 0, "sound sense heard the gate past its 128 blocks");
+        rodAway.close();
+        recalled.close();
         near.close();
         far.close();
         senseOff.close();
@@ -204,7 +217,13 @@ public final class BeachBoySoundSenseThreadGameTests {
             player.setGameMode(GameType.SURVIVAL);
             player.setNoGravity(true);
             player.setPos(pos);
-            PowerClass.STAND.attachGet(player).setStand(BeachBoyAddon.BEACH_BOY.get());
+            StandPower power = PowerClass.STAND.attachGet(player);
+            power.setStand(BeachBoyAddon.BEACH_BOY.get());
+            helper.assertTrue(!BeachBoySettings.isSoundSense(power), "sound sense is on for a new Beach Boy user");
+            BeachBoySettings.toggle(player, BeachBoySettings.Toggle.SOUND_SENSE);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(BeachBoyAddon.BEACH_BOY_ROD.get()));
+            helper.assertTrue(BeachBoyAddon.BEACH_BOY.get().summon(player, power)
+                    && BeachBoyStandUtil.isSensingSound(player), "Fixture: the user does not sense by sound");
         }
 
         private long positionSounds() {

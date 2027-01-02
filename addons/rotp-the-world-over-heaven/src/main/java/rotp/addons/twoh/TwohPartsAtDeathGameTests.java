@@ -43,13 +43,13 @@ public final class TwohPartsAtDeathGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void theEyeBundleStays(GameTestHelper helper) {
-        scene(helper, "stay", "EYE_BUNDLE");
+    public static void bothEyesStay(GameTestHelper helper) {
+        scene(helper, "stay", "EYES");
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void theFinishedCorpseStaysAndSavesNobody(GameTestHelper helper) {
-        scene(helper, "stay", "FINISHED_CORPSE");
+    public static void theWholeCorpseStaysAndSavesNobody(GameTestHelper helper) {
+        scene(helper, "stay", "WHOLE_CORPSE");
     }
 
     @GameTest(template = "empty", batch = BATCH)

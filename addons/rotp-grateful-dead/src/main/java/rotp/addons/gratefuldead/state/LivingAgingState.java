@@ -1,9 +1,15 @@
 package rotp.addons.gratefuldead.state;
 
+import java.util.Collections;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
+import com.google.common.collect.MapMaker;
+
+import rotp.core.api.history.BodyTraces;
 import rotp.core.api.stand.SaintCorpseHolders;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.init.ModEntityAttributes;
 
 import rotp.addons.gratefuldead.GratefulDeadAddon;
@@ -31,7 +37,7 @@ import net.minecraft.sounds.SoundSource;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
 public final class LivingAgingState
-        implements INBTSerializable<CompoundTag> {
+        implements INBTSerializable<CompoundTag>, BodyTraces {
     public static final int DEFAULT_FADE_TICKS = 40;
     public static final int COLD_FADE_TICKS = 200;
     // 0.1.13 AgingEntityUtil on its 0..2 scale, here on 0..1
@@ -66,6 +72,10 @@ public final class LivingAgingState
             GratefulDeadAddon.id("aging_stand_durability");
     private static final ResourceLocation STAND_PRECISION_MODIFIER =
             GratefulDeadAddon.id("aging_stand_precision");
+    // Outside the state: whoever puts a body back loads the state of then, and the forced pose of now stays.
+    private static final Set<Player> LAID_DOWN =
+            Collections.newSetFromMap(
+                    new MapMaker().weakKeys().makeMap());
 
     public static final StreamCodec<
             RegistryFriendlyByteBuf, LivingAgingState>
@@ -132,7 +142,6 @@ public final class LivingAgingState
     private float fadePerTick;
     private boolean woolDropped;
     private boolean standLockLifted;
-    private boolean forcedSwim;
     private boolean forcedNoAi;
     private int lastOverkillTick = -1;
     private float lastSyncedProgress = -1.0F;
@@ -214,10 +223,22 @@ public final class LivingAgingState
         }
     }
 
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        clearImmediately(body);
+    }
+
     public void tickServer(
             ServerLevel level, LivingEntity target) {
         if (progress <= 0.0F) {
+            releaseForcedStates(target);
             removeModifiers(target);
+            // A state put back to youth is news to the clients, once.
+            sync(target, false);
+            return;
+        }
+        // Owner, 2026-12-31: whoever moves in stopped time stays as old as they are, and it takes no health.
+        if (StoppedTime.isStillAround(target)) {
             return;
         }
         if (owner != null
@@ -404,7 +425,7 @@ public final class LivingAgingState
         boolean collapsed = speedCollapsed();
         if (target instanceof Player player) {
             if (collapsed) {
-                forcedSwim = true;
+                LAID_DOWN.add(player);
                 player.setForcedPose(Pose.SWIMMING);
                 player.setSwimming(true);
                 player.setPose(Pose.SWIMMING);
@@ -413,7 +434,7 @@ public final class LivingAgingState
                         Math.min(0.0D, player.getDeltaMovement().y),
                         0.0D);
             }
-            else if (forcedSwim) {
+            else {
                 releaseForcedSwim(player);
             }
         }
@@ -431,8 +452,10 @@ public final class LivingAgingState
         }
     }
 
-    private void releaseForcedSwim(Player player) {
-        forcedSwim = false;
+    private static void releaseForcedSwim(Player player) {
+        if (!LAID_DOWN.remove(player)) {
+            return;
+        }
         if (player.getForcedPose() == Pose.SWIMMING) {
             player.setForcedPose(null);
         }
@@ -444,13 +467,12 @@ public final class LivingAgingState
     }
 
     private void releaseForcedStates(LivingEntity target) {
-        if (forcedSwim && target instanceof Player player) {
+        if (target instanceof Player player) {
             releaseForcedSwim(player);
         }
         if (forcedNoAi && target instanceof Mob mob) {
             mob.setNoAi(false);
         }
-        forcedSwim = false;
         forcedNoAi = false;
     }
 
@@ -683,7 +705,6 @@ public final class LivingAgingState
         tag.putInt("FadeTicks", fadeTicks);
         tag.putFloat("FadePerTick", fadePerTick);
         tag.putBoolean("WoolDropped", woolDropped);
-        tag.putBoolean("ForcedSwim", forcedSwim);
         tag.putBoolean("ForcedNoAi", forcedNoAi);
         return tag;
     }
@@ -714,7 +735,6 @@ public final class LivingAgingState
             fadePerTick = progress / fadeTicks;
         }
         woolDropped = tag.getBoolean("WoolDropped");
-        forcedSwim = tag.getBoolean("ForcedSwim");
         forcedNoAi = tag.getBoolean("ForcedNoAi");
     }
 }

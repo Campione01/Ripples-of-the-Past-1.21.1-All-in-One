@@ -15,6 +15,7 @@ import rotp.addons.softandwet.client.film.FilmBubbles;
 import rotp.addons.softandwet.client.film.FilmPass;
 import rotp.addons.softandwet.entity.EncasementBubbleEntity;
 import rotp.core.client.ClientGlobals;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * The encasement bubble (DESIGN.md 6.1): a 32x32 bubble that, once someone is inside, grows to hold them whole and
@@ -49,7 +50,7 @@ public final class EncasementBubbleRenderer extends EntityRenderer<EncasementBub
         Vec3 centre;
         float size;
         if (occupant != null && occupant.isAlive()) {
-            centre = occupant.getPosition(partialTick).add(0, occupant.getBbHeight() / 2, 0);
+            centre = occupant.getPosition(ClientUtil.partialTick(occupant)).add(0, occupant.getBbHeight() / 2, 0);
             size = (Math.max(occupant.getBbWidth() * 1.25F, occupant.getBbHeight()) + 0.25F) / 0.98F;
         } else {
             centre = own.add(0, bubble.getBbHeight() / 2, 0);

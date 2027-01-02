@@ -64,6 +64,9 @@ public final class RevolverBulletTrailTracker {
             clear();
             trackedLevel = level;
         }
+        if (minecraft.isPaused()) {
+            return;
+        }
         clientTick++;
         Set<Integer> seen = new HashSet<>();
         for (Entity entity : level.entitiesForRendering()) {

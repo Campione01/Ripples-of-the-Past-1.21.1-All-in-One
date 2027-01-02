@@ -29,6 +29,7 @@ import rotp.addons.tomboftheboom.Blademail;
 import rotp.addons.tomboftheboom.Blood;
 import rotp.addons.tomboftheboom.TombOfTheBoomAddon;
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
@@ -321,6 +322,25 @@ public final class BlademailGameTests {
                     sources.indirectMagic(arrow, attacker))) == 5.0F, "A Stand link hid the magical source");
             helper.assertTrue(Blademail.apply(user, user) && afterShell(user, sources.arrow(arrow, attacker)) == 5.0F,
                     "Recasting left a hidden shell");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = MOD, timeoutTicks = 40)
+    public static void bladeShellIsToldBeforeTheBlowLands(GameTestHelper helper) {
+        Cow user = shellUser(helper);
+        Cow attacker = SandGameTests.cow(helper, 12, 9);
+        helper.runAfterDelay(2, () -> {
+            helper.assertTrue(Blademail.apply(user, user), "Missing self blades");
+            DamageSource blow = user.damageSources().mobAttack(attacker);
+            float before = user.getHealth();
+            float told = LateDefences.past(user, blow, 5.0F);
+            helper.assertTrue(user.getHealth() == before && user.hasEffect(Blademail.EFFECT), "Asking what the shell takes changed the wearer");
+            helper.assertTrue(user.hurt(blow, 5.0F) && told == before - user.getHealth(),
+                    "Told " + told + " beforehand, the blow took " + (before - user.getHealth()));
+            attacker.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.WOODEN_SWORD));
+            helper.assertTrue(LateDefences.past(user, blow, 5.0F) == 5.0F && LateDefences.past(attacker, blow, 5.0F) == 5.0F,
+                    "A share was told where the shell takes none");
             helper.succeed();
         });
     }

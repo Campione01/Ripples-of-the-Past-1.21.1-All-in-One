@@ -81,10 +81,16 @@ public final class SpinGameEvents {
         var entity = event.getEntity();
         if (SpinData.of(entity).isEmpty()) return;
         var power = PlayerPower.get(entity);
-        if (power == null || !power.isLeapUnlocked()) return;
+        var spin = power.heldPower(SpinAddon.SPIN.get());
+        if (!spin.isLeapUnlocked()) return;
         var stand = StandPower.get(entity);
-        float standLeap = stand != null && stand.hasPower() && stand.isLeapUnlocked() ? stand.leapStrength() : 0.0F;
+        // the core softens a fall by the strongest leap there is; only what Spin's own adds is taken back
+        float otherLeap = stand != null && stand.hasPower() && stand.isLeapUnlocked() ? stand.leapStrength() : 0.0F;
+        for (var type : power.heldTypes()) {
+            var other = power.heldPower(type);
+            if (other != spin && other.isLeapUnlocked()) otherLeap = Math.max(otherLeap, other.leapStrength());
+        }
         event.setDistance(SpinFall.correct(Math.max(entity.fallDistance, event.getDistance()),
-                event.getDistance(), power.leapStrength(), standLeap, SpinConfig.LEAP_FALL_REDUCTION.get().floatValue()));
+                event.getDistance(), spin.leapStrength(), otherLeap, SpinConfig.LEAP_FALL_REDUCTION.get().floatValue()));
     }
 }

@@ -40,6 +40,7 @@
   "jojo_ripples.skill.in_a_silent_way.detonate.desc": "Release sound imprints that were placed nearby.",
   "jojo_ripples.skill.in_a_silent_way.detonate.controls": "Special ability",
   "rotp_inasilentway.message.capture_first": "Learn the needed sound first",
+  "rotp_inasilentway.message.no_target": "No target",
   "rotp_inasilentway.message.no_sound_left": "Learn or select a sound first",
   "rotp_inasilentway.message.construct_limit": "Too many constructs are already active",
   "rotp_inasilentway.message.aim_at_surface": "Aim at a nearby block or water surface",

@@ -54,7 +54,8 @@ final class MilagromanCommands {
 
     private static int curse(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerPlayer target = EntityArgument.getPlayer(context, "target");
-        if (Ledger.get(target.server).isHost(target.getUUID())) {
+        if (Ledger.get(target.server).isHost(target.getUUID())
+                || context.getSource().getEntity() != target && Curse.isProof(target, true)) {
             context.getSource().sendFailure(statusOf(target));
             return 0;
         }

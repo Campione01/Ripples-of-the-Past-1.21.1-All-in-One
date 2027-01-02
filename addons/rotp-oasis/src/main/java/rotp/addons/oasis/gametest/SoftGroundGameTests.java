@@ -18,6 +18,7 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -50,6 +51,9 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.api.timestop.StoppedTime;
+import rotp.core.gametest.GameTestTimeStops;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.controls.InputMethod;
 
 /** The soft ground as a rule for bodies: who goes down, that server and client agree on it, and that nobody stays in it. */
@@ -94,6 +98,31 @@ public final class SoftGroundGameTests {
             user.checkFollowed("coming up");
             s.check(Math.abs(s.depthOf(user.player)) < 0.01 && user.player.onGround(),
                     () -> "He does not stand on the ground again but at " + s.depthOf(user.player) + " below it");
+            helper.succeed();
+        });
+    }
+
+    // Owner, 2026-12-31: the soft ground takes nobody in while a stop of time holds its wearer
+    @GameTest(template = "empty", batch = "oasis_still", timeoutTicks = 200)
+    public static void whoeverMovesStandsOnAFrozenWearersGround(GameTestHelper helper) {
+        OasisScene s = new OasisScene(helper);
+        GameTestTimeStops.Held[] stop = new GameTestTimeStops.Held[1];
+        Cow[] mover = new Cow[1];
+        s.at(0, s.user::summon);
+        s.at(2, () -> s.user.press(SOFTEN_GROUND, InputMethod.CLICK));
+        s.at(6, () -> {
+            s.check(s.user.stand().isGroundSoft(), "The ground did not go soft");
+            stop[0] = GameTestTimeStops.hold(helper, new ChunkPos(s.feet), 3, 1200);
+            mover[0] = s.mob(EntityType.COW, 3, 0);
+            mover[0].addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 1200));
+            s.check(StoppedTime.holds(s.user.player) && StoppedTime.movesIn(mover[0]), "The stop holds the wrong ones");
+        });
+        s.at(26, () -> {
+            s.check(s.depthOf(mover[0]) < 0.02, () -> "A frozen wearer's ground took the cow " + s.depthOf(mover[0]) + " deep");
+            stop[0].release();
+        });
+        s.at(56, () -> {
+            s.check(s.depthOf(mover[0]) > 0.5, "The ground does not take the cow in as time resumed");
             helper.succeed();
         });
     }

@@ -34,6 +34,7 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -85,6 +86,44 @@ public final class SpringViolationGameTests {
             donkey.setChest(true);
             player.openHorseInventory(donkey, new SimpleContainer(16));
             stash(h, player, 2);
+        });
+        h.succeed();
+    }
+
+    // What comes back to its owner takes the violation back and can be spent; what others hold or a cactus took does not.
+    @GameTest(template = "empty", batch = "sugar_storage")
+    public static void whatComesBackTakesTheViolationBack(GameTestHelper h) {
+        trial(h, Items.EMERALD, player -> {
+            open(player, (id, inv, who) -> new DispenserMenu(id, inv));
+            stash(h, player, 0);
+            EventHooks.firePlayerTickPost(player);
+            h.assertTrue(SunsetLedger.violated(player), "A gift still in the dispenser was forgiven");
+            player.containerMenu.clicked(0, 0, ClickType.SWAP, player);
+            player.doCloseContainer();
+            EventHooks.firePlayerTickPost(player);
+            h.assertTrue(SunsetLedger.outstanding(player) == 1 && !SunsetLedger.violated(player),
+                    "Taking the gift out again did not take the violation back");
+
+            h.assertTrue(player.drop(true) && SunsetLedger.violated(player), "Throwing the gift away went unnoticed");
+            ItemEntity thrown = h.getLevel().getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(3)).getFirst();
+            thrown.setNoPickUpDelay();
+            ServerPlayer thief = SpringPlayers.create(h, "GiftTaker", new Vec3(2.5, 2, 2.5));
+            thrown.playerTouch(thief);
+            EventHooks.firePlayerTickPost(player);
+            h.assertTrue(SunsetLedger.stamped(thief.getMainHandItem()) && SunsetLedger.violated(player),
+                    "A gift in another player's hands was forgiven");
+            player.setItemInHand(InteractionHand.MAIN_HAND, thief.getMainHandItem().split(1));
+            thief.discard();
+            EventHooks.firePlayerTickPost(player);
+            h.assertFalse(SunsetLedger.violated(player), "The gift handed back did not take the violation back");
+            SunsetLedger.purchase(player, player.getMainHandItem(), 1, ItemStack.EMPTY);
+            h.assertTrue(SunsetLedger.nextDeadline(player) == 0, "The forgiven gift could not be spent");
+        });
+        trial(h, Items.DIAMOND, player -> {
+            drop(h, player).hurt(player.damageSources().cactus(), 6);
+            player.getInventory().add(new ItemStack(Items.DIAMOND));
+            EventHooks.firePlayerTickPost(player);
+            h.assertTrue(SunsetLedger.violated(player), "A destroyed gift was forgiven for another diamond");
         });
         h.succeed();
     }

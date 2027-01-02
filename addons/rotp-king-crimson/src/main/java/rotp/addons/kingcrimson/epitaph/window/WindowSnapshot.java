@@ -10,6 +10,7 @@ import java.util.stream.IntStream;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -17,6 +18,8 @@ import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemCooldowns;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.EventHooks;
 import rotp.addons.kingcrimson.mixin.epitaph.CooldownInstanceAccessor;
 import rotp.addons.kingcrimson.mixin.epitaph.ItemCooldownsAccessor;
 import rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor;
@@ -25,6 +28,7 @@ import rotp.core.api.history.EntityCopy;
 import rotp.core.api.history.ProofItems;
 import rotp.core.api.history.StandHands;
 import rotp.core.core.EventHandler;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.image.StandProofHistory;
 
@@ -114,6 +118,11 @@ public final class WindowSnapshot {
      * @return the items that have no place with him any more
      */
     List<ItemStack> restore(Entity entity, ProofItems proofItems) {
+        // A body burnt open by its own Hamon is whole again, as after any rewind: a burst would kill him all the same. Before
+        // his data comes back, for the stun of a burst goes with it, and he may have had another at the press.
+        if (entity instanceof LivingEntity living && SunburstState.isBurntOpen(living)) {
+            SunburstState.get(living).clear();
+        }
         List<ItemStack> over = new ArrayList<>(EntityStateRestore.restore(entity, state, proofItems));
         if (entity instanceof LivingEntity living) {
             ((LivingStateAccessor) living).kingCrimson$setAttackStrengthTicker(attackStrengthTicker);
@@ -123,9 +132,18 @@ public final class WindowSnapshot {
         if (entity instanceof ServerPlayer player) {
             restoreLoose(player, proofItems, over);
             restoreCooldowns(player.getCooldowns(), player);
-            // The powers came back with his data, and his client keeps copies of them, as after a respawn.
+            // His own client needs what a watcher learns before it gets the powers only he may see.
+            if (!(player instanceof FakePlayer) && player.connection != null) {
+                EventHooks.onStartEntityTracking(player, player);
+            }
             EventHandler.syncAttachedData(player);
             player.inventoryMenu.broadcastFullState();
+        }
+        if (entity instanceof LivingEntity) {
+            ServerLevel level = (ServerLevel) entity.level();
+            for (ServerPlayer watcher : level.getChunkSource().chunkMap.getPlayersWatching(entity)) {
+                EventHooks.onStartEntityTracking(entity, watcher);
+            }
         }
         return over;
     }

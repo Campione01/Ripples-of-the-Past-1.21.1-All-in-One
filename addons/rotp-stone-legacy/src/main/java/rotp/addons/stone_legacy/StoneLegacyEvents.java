@@ -24,8 +24,7 @@ public final class StoneLegacyEvents {
         PlayerPower power =
                 PlayerPower.getOptional(player).orElse(null);
         if (power != null
-                && power.getPowerType()
-                        != ModPlayerPowers.PILLAR_MAN.get()
+                && !power.holds(ModPlayerPowers.PILLAR_MAN)
                 && StoneLegacyAddon.state(player)
                         .hamonOrigin()) {
             StoneLegacyAddon.state(player)

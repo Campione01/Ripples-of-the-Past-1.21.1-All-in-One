@@ -33,10 +33,11 @@ final class TwohSelfStrike extends TouchAction {
     /**
      * Whatever the Stand is at gives way to the blow.
      *
-     * @return null when it cannot strike now, or stands elsewhere, or he is too low for its fist
+     * @return null when it cannot strike now, or stands elsewhere, or he is too low for its fist, or only its arms are out in
+     *         the arms' mode
      */
     static @Nullable TwohSelfStrike begin(ServerPlayer user, StandEntity stand, SelfOverwriteAct act) {
-        if (stand.isManuallyControlled() || !stand.followingUserIsEnabled() || stand.isBeingRetracted()
+        if (stand.isArmsOfMode() || stand.isManuallyControlled() || !stand.followingUserIsEnabled() || stand.isBeingRetracted()
                 || !SelfOverwritePlacement.reaches(user.getBbHeight())
                 || !(StandPower.get(user).getAbility(TwohOverwriteInputs.TOUCH.getId().getPath()) instanceof TouchAbility ability)) {
             return null;

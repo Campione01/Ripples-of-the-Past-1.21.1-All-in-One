@@ -7,6 +7,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.addons.d4c.D4CAddon;
+import rotp.addons.d4c.D4CAnnihilationDamage;
 import rotp.addons.d4c.D4CPhase2BSpec;
 import rotp.addons.d4c.D4CRuntimeRules;
 import net.minecraft.core.particles.ParticleTypes;
@@ -340,16 +341,19 @@ public final class D4CAnnihilationCloneEntity extends PathfinderMob {
         // 1.16 ag/ab.java:368-378: the final blow needs no contact
         if (annihilation >= 160) {
             finalBurst(level, target);
-            finalAnnihilation(target);
+            finalAnnihilation(level, target);
             discard();
         }
     }
 
     // 1.16 ag/ab.java:461-476
-    private static void finalAnnihilation(LivingEntity target) {
+    private void finalAnnihilation(ServerLevel level, LivingEntity target) {
+        if (D4CAnnihilationDamage.isRefused(target, resolveLiving(level, entityData.get(OWNER)))) {
+            return;
+        }
         if (target.getMaxHealth() <= 50.0F
                 || target.getHealth() <= 50.0F) {
-            target.kill();
+            D4CAnnihilationDamage.annihilate(target);
         } else {
             // 1.16 final blow is true damage
             target.hurt(
@@ -392,7 +396,7 @@ public final class D4CAnnihilationCloneEntity extends PathfinderMob {
                     target != null && target.isAlive())) {
                 // 1.16 ag/ab.java:445-455 burst before the blow
                 deathBurst(level, target);
-                finalAnnihilation(target);
+                finalAnnihilation(level, target);
             }
         }
         super.die(source);

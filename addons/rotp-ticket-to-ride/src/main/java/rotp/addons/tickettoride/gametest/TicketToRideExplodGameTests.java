@@ -97,6 +97,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.storage.ServerLevelData;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
@@ -134,10 +135,14 @@ import rotp.addons.tickettoride.item.TearsBladeData;
 import rotp.addons.tickettoride.item.TearsBladeItem;
 import rotp.addons.tickettoride.state.LoveTrainService;
 import rotp.addons.tickettoride.state.LoveTrainState;
+import rotp.addons.tickettoride.state.PartedSea;
 import rotp.addons.tickettoride.state.TearsHazardService;
 import rotp.addons.tickettoride.state.TearsWoundService;
 import rotp.addons.tickettoride.state.TraceEnchantService;
 import rotp.addons.tickettoride.state.TicketToRideBehaviorService;
+import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.stand.StandNullificationEvent;
@@ -145,6 +150,7 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.init.ModGamerules;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -574,6 +580,8 @@ public final class TicketToRideExplodGameTests {
                     "Setup: no torch without a collision shape at " + torch);
             ActionTarget pressedAt = new ActionTarget(torch, Direction.WEST);
 
+            // somebody marked behind the user, off the ray, or the press is refused
+            f.target(f.behind());
             f.aimStandAlongTheUsersEyeLine();
             LivingComponentAction.getComponent(f.user).entityAim.setTarget(pressedAt);
             helper.assertTrue(f.press(f.ability(TicketToRideAddon.CRASH)), "Crash pressed at a lone torch did not start");
@@ -769,54 +777,37 @@ public final class TicketToRideExplodGameTests {
     // 1.16 ExplodAction, MobCrash, SummonTaggedMobsAction, SingleLightingHit, lightinghit and
     // SummonDeadphotomemtorAction had no condition of their own: with no marked mob around they charged, fired at
     // nothing and still cost their stamina and cooldown, and explod could be charged before its target was marked.
+    // Since R778 all six are refused at the press, for nothing, and taken again once somebody is marked.
     @GameTest(template = "empty", batch = "ttr_no_mark", timeoutTicks = 100)
-    public static void targetlessMovesChargeAndPayWithNoMarkedMob(GameTestHelper helper) {
-        record Move(String name, int holdTicks, boolean firesOnRelease, float stamina, int cooldown) {}
+    public static void movesWithNoMarkedMobAreRefusedAndCostNothing(GameTestHelper helper) {
         try (Fixture f = new Fixture(helper, "TtrNoMark", false)) {
-            List<Move> moves = List.of(
-                    new Move(TicketToRideAddon.EXPLOD, 20, true, 75.0F, 120),
-                    new Move(TicketToRideAddon.LIGHTNING_SINGLE, 12, true, 75.0F, 120),
-                    new Move(TicketToRideAddon.LIGHTNING, 30, true, 75.0F, 1200),
-                    new Move(TicketToRideAddon.CRASH, 20, false, 150.0F, 0),
-                    new Move(TicketToRideAddon.RANDOM_MOB, 20, false, 75.0F, 0),
-                    new Move(TicketToRideAddon.METEOR, 20, false, 750.0F, 0));
-            List<String> fired = new ArrayList<>();
-            for (Move move : moves) {
-                EntityActionAbility ability = f.ability(move.name());
+            List<String> moves = List.of(TicketToRideAddon.EXPLOD, TicketToRideAddon.LIGHTNING_SINGLE,
+                    TicketToRideAddon.LIGHTNING, TicketToRideAddon.CRASH, TicketToRideAddon.RANDOM_MOB, TicketToRideAddon.METEOR);
+            List<String> refused = new ArrayList<>();
+            for (String move : moves) {
+                EntityActionAbility ability = f.ability(move);
                 f.reset();
-                f.power.setAbilityCooldown(move.name(), 0);
-                ConditionCheck check = ability.checkConditions(f.power);
-                helper.assertTrue(check.isPositive(),
-                        "1.16 let " + move.name() + " be pressed with no marked mob around; it was refused with "
-                                + check.getWarning());
+                f.power.setAbilityCooldown(move, 0);
                 float stamina = f.power.getStamina();
-                helper.assertTrue(f.press(ability), move.name() + " did not start with no marked mob around");
-                for (int tick = 0; tick < move.holdTicks() + 2; tick++) {
-                    f.standAction.tick();
-                }
-                if (move.firesOnRelease()) {
-                    f.release(BRANCH_TNT);
-                }
-                int cooldown = f.power.getAbilityCooldown(move.name());
-                String state = move.name() + " stamina=" + stamina + "->" + f.power.getStamina()
-                        + " cooldown=" + cooldown;
-                helper.assertTrue(Math.abs(stamina - f.power.getStamina() - Math.min(move.stamina(), stamina)) < 0.01F
-                                && cooldown == move.cooldown(),
-                        "1.16 charged and fired " + move.name() + " at nothing for its "
-                                + move.stamina() + " stamina and " + move.cooldown() + "-tick cooldown: " + state);
-                fired.add(state);
+                ConditionCheck check = ability.checkConditions(f.power);
+                helper.assertTrue(ConditionCheck.message("no_tears_effect").equals(check.getWarning()),
+                        move + " with no marked mob around said " + check.getWarning());
+                helper.assertTrue(!f.press(ability) && f.power.getStamina() == stamina
+                                && f.power.getAbilityCooldown(move) == 0,
+                        move + " started or was charged with no marked mob around: stamina=" + stamina + "->"
+                                + f.power.getStamina() + " cooldown=" + f.power.getAbilityCooldown(move));
+                refused.add(move);
             }
-
-            // pre-charged: the mob is marked only after the full charge, and the release still hits it
             f.reset();
-            Vec3 ahead = f.ahead();
-            helper.assertTrue(f.press(f.explod) && f.charge(CHARGE_TICKS),
-                    "1.16 charged explod with no marked mob around; it did not");
-            f.target(ahead);
-            f.release(BRANCH_TNT);
-            helper.assertTrue(f.effectsAt(ahead) == 1,
-                    "1.16 explod charged before its target was marked hit it on release: effects=" + f.effectsAt(ahead));
-            LOGGER.info("R764_TTR_EXPLOD_PASS no_mark fired={} precharged=hit", fired);
+            Zombie marked = f.target(f.ahead());
+            for (String move : moves) {
+                f.power.setAbilityCooldown(move, 0);
+                ConditionCheck check = f.ability(move).checkConditions(f.power);
+                helper.assertTrue(check.isPositive(),
+                        move + " was refused with a marked mob ahead: " + check.getWarning());
+            }
+            marked.discard();
+            LOGGER.info("R764_TTR_EXPLOD_PASS no_mark refused={}", refused);
         }
         helper.succeed();
     }
@@ -1030,7 +1021,8 @@ public final class TicketToRideExplodGameTests {
             f.reset();
             String state = "meteor: Stand above=" + aboveStand + " Stand below=" + belowStand + "; pull: east="
                     + east.getDeltaMovement() + " above=" + above.getDeltaMovement();
-            helper.assertTrue(aboveStand == 1 && belowStand == 0
+            // since R778 a meteor with nobody marked in that box is refused at the press
+            helper.assertTrue(aboveStand == 1 && belowStand == -1
                             && east.getDeltaMovement().lengthSqr() > 0.0D && above.getDeltaMovement().lengthSqr() == 0.0D,
                     "1.16 meteor searched the Stand's block box grown by 128 and lighting_single pulled from the user's"
                             + " block box grown by 5: " + state);
@@ -1068,14 +1060,17 @@ public final class TicketToRideExplodGameTests {
             // behind its user, who looks east
             f.stand.moveTo(f.user.getX() - 1.5D, f.user.getY(), f.user.getZ(), -90.0F, 0.0F);
             boolean standMarked = TearsWoundService.isMarked(f.stand);
-            f.listenToJoins();
-            f.use(TicketToRideAddon.LIGHTNING, 30, true);
-            long bolts = f.joinedOf(LightningBolt.class);
-            f.use(TicketToRideAddon.CRASH, 20, false);
-            long horses = f.joinedOf(Horse.class);
-            f.use(TicketToRideAddon.METEOR, 20, false);
-            long mementos = f.joinedOf(DeadPhotoMementoEntity.class);
-            String fired = "lighting=" + bolts + " crash=" + horses + " meteor=" + mementos;
+            // since R778 a move that finds nobody is refused at the press
+            List<String> started = new ArrayList<>();
+            for (String name : List.of(TicketToRideAddon.LIGHTNING, TicketToRideAddon.CRASH, TicketToRideAddon.METEOR)) {
+                f.reset();
+                f.power.setAbilityCooldown(name, 0);
+                if (f.press(f.ability(name))) {
+                    started.add(name);
+                }
+            }
+            f.reset();
+            String fired = "started=" + started;
 
             Vec3 away = f.stand.position().subtract(f.user.position());
             helper.assertTrue(away.lengthSqr() > 1.0E-4D, "Setup: the Stand stands where its user does");
@@ -1084,7 +1079,7 @@ public final class TicketToRideExplodGameTests {
                     "Setup: the bystander is not nearer to the Stand than to the user");
             TicketToRideBehaviorService.tickMob(bystander);
             String state = "standMarked=" + standMarked + " " + fired + " bystanderTarget=" + bystander.getTarget();
-            helper.assertTrue(!standMarked && bolts + horses + mementos == 0 && bystander.getTarget() != f.stand,
+            helper.assertTrue(!standMarked && started.isEmpty() && bystander.getTarget() != f.stand,
                     "1.16 read the Stand's own data: a marked user's Stand is not marked and nothing came for it: "
                             + state);
             LOGGER.info("R764_TTR_EXPLOD_PASS stand_mark {}", state);
@@ -1793,21 +1788,51 @@ public final class TicketToRideExplodGameTests {
                 cursed.removeAllEffects();
                 cursed.addEffect(new MobEffectInstance(effect, 200, 0));
                 cursed.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 200, 1));
+                // as a vampire heals by nature
+                NativeGifts.lend(cursed, TicketToRideAddon.id("fixture_vampire"), NativeGift.HEALING, 2, 200);
                 TicketToRideEvents.onEntityTick(new EntityTickEvent.Post(cursed));
                 cursed.setHealth(10.0F);
                 cursed.heal(2.0F);
-                regen.add(effect.getRegisteredName() + ":regen=" + cursed.hasEffect(MobEffects.REGENERATION) + "/heal="
-                        + cursed.getHealth());
+                regen.add(effect.getRegisteredName() + ":regen=" + cursed.hasEffect(MobEffects.REGENERATION) + "/nature="
+                        + NativeGifts.level(cursed, NativeGift.HEALING) + "/heal=" + cursed.getHealth());
+                NativeGifts.takeBack(cursed, TicketToRideAddon.id("fixture_vampire"));
             }
             cursed.removeAllEffects();
             seen.put("regeneration", String.valueOf(regen));
-            want.put("regeneration", "[rotp_ttr:tears:regen=false/heal=12.0, rotp_ttr:lovetrainss:regen=false/heal=12.0]");
+            want.put("regeneration", "[rotp_ttr:tears:regen=false/nature=0/heal=12.0,"
+                    + " rotp_ttr:lovetrainss:regen=false/nature=0/heal=12.0]");
             seen.put("categories", TicketToRideAddon.TEARS.get().getCategory() + "/" + TicketToRideAddon.TEARS.get().getColor()
                     + " " + TicketToRideAddon.SHARED_LOVE_TRAIN.get().getCategory() + "/"
                     + TicketToRideAddon.SHARED_LOVE_TRAIN.get().getColor() + " "
                     + TicketToRideAddon.LOVE_TRAIN.get().getCategory() + "/" + TicketToRideAddon.LOVE_TRAIN.get().getColor());
             want.put("categories", "NEUTRAL/4611416 NEUTRAL/4611416 BENEFICIAL/16766720");
+
+            // since R778 the user's own dog stays beside him, and what the sea parted for comes back at the end, a save
+            // of the chunk's record in between; a block built there since stays
+            Wolf dog = EntityType.WOLF.create(f.level);
+            dog.setNoAi(true);
+            dog.setTame(true, false);
+            dog.setOwnerUUID(f.user.getUUID());
+            dog.setPos(feet.add(1.5D, 0.0D, 0.0D));
+            f.spawned.add(dog);
+            f.level.addFreshEntity(dog);
+            CreatureBonds.invalidate(dog);
+            f.setBlock(cells.get("waterAhead"), water);
+            f.user.tickCount = 20;
+            LoveTrainService.tick(f.user);
+            seen.put("dog", String.valueOf(dog.position().subtract(feet)));
+            want.put("dog", String.valueOf(new Vec3(1.5D, 0.0D, 0.0D)));
+            LevelChunk land = f.level.getChunkAt(cells.get("lavaSide"));
+            PartedSea saved = new PartedSea();
+            saved.deserializeNBT(f.level.registryAccess(),
+                    land.getData(TicketToRideAddon.PARTED_SEA).serializeNBT(f.level.registryAccess()));
+            land.setData(TicketToRideAddon.PARTED_SEA, saved);
+            f.setBlock(cells.get("waterAhead"), Blocks.OAK_PLANKS.defaultBlockState());
             LoveTrainService.deactivate(f.user);
+            seen.put("seaBack", "lavaSide=" + blockName(f.level.getBlockState(cells.get("lavaSide"))) + " waterAhead="
+                    + blockName(f.level.getBlockState(cells.get("waterAhead"))) + " kept="
+                    + land.hasData(TicketToRideAddon.PARTED_SEA));
+            want.put("seaBack", "lavaSide=lava waterAhead=oak_planks kept=false");
             }
             finally {
                 clock.setGameTime(timeBefore);
@@ -3015,6 +3040,45 @@ public final class TicketToRideExplodGameTests {
         helper.succeed();
     }
 
+    // Owner #856: the Love Train turns away what would take hold of its user or a passenger; tried again and again it
+    // strikes one bystander once. Without the Love Train the same grab takes.
+    @GameTest(template = "empty", batch = "ttr_ward", timeoutTicks = 100)
+    public static void loveTrainTurnsAGrabAway(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper, "TtrWard", false)) {
+            Vec3 centre = f.user.position().add(8.0D, 1.0D, 0.0D);
+            Cow train = f.join(f.created(EntityType.COW, centre, false));
+            // The wall begins with 0.3 blocks and grows.
+            Cow passenger = f.join(f.created(EntityType.COW, centre.add(0.2D, 0.0D, 0.0D), false));
+            Cow grabber =f.join(f.created(EntityType.COW, centre.add(-1.0D, 0.0D, 0.0D), false));
+            // The bystander is drawn by lot, and the fixture's fake player and Stand cannot be hurt: the grabber alone is near.
+            for (LivingEntity other : f.level.getEntitiesOfClass(LivingEntity.class, train.getBoundingBox().inflate(40.0D),
+                    e -> e != train && e != passenger && e != grabber)) {
+                other.setPos(other.position().add(0.0D, 100.0D, 0.0D));
+            }
+            helper.assertTrue(LoveTrainService.activate(train) && LoveTrainService.share(train, passenger),
+                    "Setup: the Love Train did not start");
+            for (Cow rider : List.of(train, passenger)) {
+                NeoForge.EVENT_BUS.post(new EntityTickEvent.Pre(rider));
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    grabber.setHealth(grabber.getMaxHealth());
+                    grabber.invulnerableTime = 0;
+                    helper.assertTrue(!grabs(grabber, rider), "The grab took hold of a rider of Love Train");
+                    boolean struck = grabber.getHealth() < grabber.getMaxHealth();
+                    helper.assertTrue(struck == (attempt == 0), "Attempt " + attempt + " struck a bystander: " + struck);
+                }
+            }
+            LoveTrainService.deactivate(train);
+            helper.assertTrue(grabs(grabber, train), "Without Love Train the grab was refused");
+            LOGGER.info("R764_TTR_EXPLOD_PASS ward user, passenger, one bystander");
+        }
+        helper.succeed();
+    }
+
+    private static boolean grabs(LivingEntity grabber, LivingEntity target) {
+        grabber.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(target);
+        return LivingComponentGrab.getEntityGrabbing(target) == grabber;
+    }
+
     // R773 TR3: another user's Dead Photo Mementos, unlucky horses and misfortune mobs in the box are discarded; the
     // same outside the box, the caster's own and ordinary creatures stay.
     @GameTest(template = "empty", batch = "ttr_nullify_summons", timeoutTicks = 100)
@@ -3352,6 +3416,8 @@ public final class TicketToRideExplodGameTests {
             String lightingSlot = TicketToRideAddon.LIGHTNING;
             EntityActionAbility meteor = f.ability(meteorSlot);
             EntityActionAbility lighting = f.ability(lightingSlot);
+            f.listenToJoins();
+            f.target(f.ahead());
             f.reset();
             f.power.setAbilityCooldown(lightingSlot, 0);
             String idle = f.slot(meteorSlot);
@@ -3456,6 +3522,8 @@ public final class TicketToRideExplodGameTests {
             List<String> usable = List.of(TicketToRideAddon.CRASH, TicketToRideAddon.RANDOM_MOB,
                     TicketToRideAddon.LIGHTNING_SINGLE, TicketToRideAddon.LIGHTNING, TicketToRideAddon.METEOR,
                     TicketToRideAddon.LOVE_TRAIN_NAME, TicketToRideAddon.GIVE_TEARS_NAME);
+            f.listenToJoins();
+            f.target(f.ahead());
             f.reset();
             helper.assertTrue(f.press(f.explod) && f.charge(CHARGE_TICKS), "Setup: explod did not charge");
             f.release(BRANCH_TNT);
@@ -3515,6 +3583,8 @@ public final class TicketToRideExplodGameTests {
     public static void shareAndRemoveGoOffAtOnceBesideAStandTaskAsIn116(GameTestHelper helper) {
         short pressKey = 8;
         try (Fixture f = new Fixture(helper, "TtrShareBesideTask", false)) {
+            f.listenToJoins();
+            f.target(f.ahead());
             Zombie mob = f.unmarkedZombie(f.user.position().add(2.0D, 0.0D, 0.0D));
             LivingComponentAction userSlot = LivingComponentAction.getComponent(f.user, PowerClass.STAND);
             java.util.function.BiFunction<String, EntityActionInstance, String> pressBeside = (name, task) -> {
@@ -3880,13 +3950,15 @@ public final class TicketToRideExplodGameTests {
             return sounds.stream().filter(sound -> sound.id().equals(summon)).toList();
         }
 
-        /** Uses meteor with the Stand held at standAt; returns how many Dead Photo Mementos it summoned. */
+        /** Uses meteor with the Stand held at standAt; returns how many Dead Photo Mementos it summoned, -1 if refused. */
         private long meteorWithStandAt(Vec3 standAt) {
             EntityActionAbility meteor = ability(TicketToRideAddon.METEOR);
             reset();
             joined.clear();
             stand.moveTo(standAt.x, standAt.y, standAt.z, -90.0F, 0.0F);
-            helper.assertTrue(press(meteor), "meteor did not start");
+            if (!press(meteor)) {
+                return -1;
+            }
             for (int tick = 0; tick < 22; tick++) {
                 stand.moveTo(standAt.x, standAt.y, standAt.z, -90.0F, 0.0F);
                 standAction.tick();
@@ -3987,7 +4059,7 @@ public final class TicketToRideExplodGameTests {
 
         /** The server side of a held key press: the fresh condition check, then the key press itself. */
         private boolean press(EntityActionAbility ability) {
-            AbilityConditionCheck check = power.updateAvailableMoves().getCheckedContainerFor(power, ability);
+            AbilityConditionCheck check = freshMoves().getCheckedContainerFor(power, ability);
             if (!AbilityInput.withConditionCheck(check, user, InputMethod.HOLD)) {
                 return false;
             }

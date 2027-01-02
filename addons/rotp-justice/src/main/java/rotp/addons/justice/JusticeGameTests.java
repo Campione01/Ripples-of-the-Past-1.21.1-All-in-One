@@ -468,6 +468,40 @@ public final class JusticeGameTests {
         helper.succeed();
     }
 
+    // What the clients draw the fog of others by: its reach, sent as it goes on and off and as its user changes size.
+    @GameTest(template = "empty", templateNamespace = JusticeAddon.MOD_ID, timeoutTicks = 60, batch = "justiceFogReach")
+    public static void theFogsReachIsSentAndFollowsTheUsersSize(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 112);
+        scene.startTicking();
+        scene.press("fog");
+        scene.check(sentReach(scene) == (float) JusticeFogPuppet.RADIUS,
+                "The fog of a user of size 1 was sent with a reach of " + sentReach(scene));
+        helper.runAfterDelay(12, () -> {
+            scene.check(sentReach(scene) == -1.0F, "A fog whose reach did not change was sent again");
+            scene.player.getAttribute(Attributes.SCALE).setBaseValue(0.5);
+        });
+        helper.runAfterDelay(24, () -> {
+            float reach = sentReach(scene);
+            scene.check(reach > 0.0F && reach < JusticeFogPuppet.RADIUS && reach == (float) JusticeFogPuppet.radius(scene.player),
+                    "The fog of a shrunken user was sent with a reach of " + reach);
+            scene.press("fog");
+            scene.check(sentReach(scene) == 0.0F, "A fog that went off was not sent as gone");
+            helper.succeed();
+        });
+    }
+
+    /** The reach in the last state sent to the caster since this was last asked, -1 when none was sent. */
+    private static float sentReach(Scene scene) {
+        float reach = -1.0F;
+        for (Packet<?> packet : scene.listener.sent) {
+            if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof JusticeVisualPayload payload) {
+                reach = payload.fogReach();
+            }
+        }
+        scene.listener.sent.clear();
+        return reach;
+    }
+
     @GameTest(template = "empty", templateNamespace = JusticeAddon.MOD_ID, timeoutTicks = 10)
     public static void donorGreenSelectionFollowsTheFourDonorRules(GameTestHelper helper) {
         for (Mode mode : Mode.values()) {

@@ -30,6 +30,7 @@ import rotp.addons.highwaystar.room.HighwayStarRoomState.RoomRef;
 import rotp.addons.highwaystar.smell.HighwayStarSmellHelper;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 public final class HighwayStarRoomService {
     public static final double PLACEMENT_RANGE = 32.0;
@@ -42,8 +43,9 @@ public final class HighwayStarRoomService {
     @Nullable
     public static Placement findPlacement(Player user) {
         Level level = user.level();
-        Vec3 start = user.getEyePosition();
-        Vec3 end = start.add(user.getLookAngle().scale(PLACEMENT_RANGE * StandUserSize.stand(user).rangeScale()));
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 start = looker.getEyePosition();
+        Vec3 end = start.add(looker.getLookAngle().scale(PLACEMENT_RANGE * StandUserSize.stand(user).rangeScale()));
         ClipContext context = new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user);
         // Keep vanilla ray traversal, but stop at the first unavailable chunk rather than reading it.
         BlockHitResult miss = BlockHitResult.miss(end, Direction.UP, BlockPos.containing(end));

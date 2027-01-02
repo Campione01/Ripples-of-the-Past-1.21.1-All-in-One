@@ -58,6 +58,7 @@ import rotp.addons.ultimate_lifeform.entity.UltimateRabbitEntity;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
 import rotp.core.api.entity.EntityWeaknesses;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.init.ModSoundEvents;
@@ -469,6 +470,20 @@ public final class UltimatePillarRulesGameTests {
 
             player.setPos(start.x, 257.0D, start.z);
             assertPowerAfterDeath(helper, holder.power, false, "High-altitude death");
+
+            player.setPos(start);
+            holder.data.setCommandEnergy(player, UltimateLifeformData.MAX_ENERGY * 0.1F);
+            level.explode(null, start.x + 1.5D, start.y, start.z, 1.0F, Level.ExplosionInteraction.NONE);
+            helper.assertTrue(player.isAlive() && player.hasEffect(MobEffects.LEVITATION),
+                    "Fixture: the blast must throw the weakened user up");
+            UltimateLifeformGameEvents.applyHeightLimit(player);
+            player.setPos(start.x, 257.0D, start.z);
+            assertPowerAfterDeath(helper, holder.power, true, "Death of the height a blast threw him to");
+            player.removeEffect(MobEffects.LEVITATION);
+            player.setPos(start);
+            UltimateLifeformGameEvents.applyHeightLimit(player);
+            player.setPos(start.x, 257.0D, start.z);
+            assertPowerAfterDeath(helper, holder.power, false, "High-altitude death after he came down again");
             suppress(helper, player, UltimateLifeformWeaknesses.ENVIRONMENTAL_POWER_LOSS);
             assertPowerAfterDeath(helper, holder.power, true, "Suppressed high-altitude death");
             helper.assertFalse(UltimateLifeformWeaknesses.isSuppressed(player,
@@ -521,13 +536,20 @@ public final class UltimatePillarRulesGameTests {
             for (ServerPlayer target : List.of(holder.player, pillarMan)) {
                 target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0D);
                 float nativeDamage = strikeWithResistance(helper, attacker, target);
-                helper.assertFalse(target.hasEffect(MobEffects.DAMAGE_RESISTANCE),
-                        "The unsuppressed stone-form pickaxe hit must remove Resistance");
+                helper.assertTrue(!target.hasEffect(MobEffects.DAMAGE_RESISTANCE)
+                                && NativeGifts.resistanceLevel(target) == 0,
+                        "The unsuppressed stone-form pickaxe hit must take a potion's Resistance and the stone's own; left is level "
+                                + NativeGifts.resistanceLevel(target));
+                NativeGifts.tick(target);
+                helper.assertTrue(NativeGifts.resistanceLevel(target) == 4,
+                        "The stone has not closed again with the next tick: " + NativeGifts.resistanceLevel(target));
 
                 suppress(helper, target, UltimateLifeformWeaknesses.STONE_FORM_PICKAXE);
                 float suppressedDamage = strikeWithResistance(helper, attacker, target);
+                // of 10 the stone form's own 80 % off, which a potion of Resistance I adds nothing to
                 helper.assertTrue(target.hasEffect(MobEffects.DAMAGE_RESISTANCE)
-                                && Math.abs(suppressedDamage - 8.0F) < 1.0E-3F
+                                && NativeGifts.resistanceLevel(target) == 4
+                                && Math.abs(suppressedDamage - 2.0F) < 1.0E-3F
                                 && Math.abs(nativeDamage - 5.0F * suppressedDamage) < 1.0E-3F,
                         "Pickaxe suppression failed to preserve Resistance and normal damage for "
                                 + target.getName().getString() + ": " + nativeDamage + " -> " + suppressedDamage);
@@ -556,10 +578,10 @@ public final class UltimatePillarRulesGameTests {
         try {
             PlayerPower clonePower = PowerClass.PLAYER_POWER.attachGet(clone);
             original.onPlayerCloneData(clonePower, true);
-            helper.assertTrue(shouldKeep
-                            ? clonePower.getPowerType() == UltimateLifeformAddon.ULTIMATE_LIFEFORM.get()
-                            : clonePower.getPowerType() == null,
-                    label + " gave the respawned mock player the wrong power: " + clonePower.getPowerType());
+            helper.assertTrue(clonePower.holds(UltimateLifeformAddon.ULTIMATE_LIFEFORM.get()) == shouldKeep
+                            && clonePower.holds(ModPlayerPowers.HAMON.get())
+                            && clonePower.heldTypes().size() == (shouldKeep ? 2 : 1),
+                    label + " gave the respawned mock player the wrong powers: " + clonePower.heldTypes());
         }
         finally {
             clone.discard();

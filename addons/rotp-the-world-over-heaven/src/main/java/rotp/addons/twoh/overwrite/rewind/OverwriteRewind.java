@@ -16,6 +16,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.neoforged.bus.api.EventPriority;
@@ -39,6 +40,7 @@ import rotp.addons.twoh.overwrite.revive.ReviveRecords;
 import rotp.addons.twoh.overwrite.stand.StandOverwrites;
 import rotp.addons.twoh.overwrite.undo.TurnedBlocks;
 import rotp.addons.twoh.time.ZeroingContest;
+import rotp.core.api.creature.CreatureTurnedEvent;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
@@ -56,6 +58,7 @@ public final class OverwriteRewind {
     private static final Map<MinecraftServer, Pending> REWINDS = new WeakHashMap<>();
     /** What a Return to Zero calls itself. */
     private static final ResourceLocation RETURN_TO_ZERO = ResourceLocation.fromNamespaceAndPath("geraddon", "return_to_zero");
+    private static final ResourceLocation MANDOM = ResourceLocation.fromNamespaceAndPath("rotp_mandom", "time_rewind");
     /** Whether a write that takes back one place is planned or made just now. Server thread. */
     private static boolean isOnOnePlace;
     /** Of the Return to Zero in this tick; null if there is none, or nothing was written since its moment. Server thread. */
@@ -122,10 +125,11 @@ public final class OverwriteRewind {
 
     /**
      * Whether the rewind that asks is one of the whole world, which takes our records back too. Those are staged at the safe
-     * point only, but so are a write on one place and a Return to Zero, which leave them as they are.
+     * point only, but so are a write on one place, Mandom and a Return to Zero, which leave them as they are.
      */
     public static boolean takesRecordsBack(MinecraftServer server, Rewinder rewinder) {
-        return WorldHistory.atSafePoint(server) && !isOnOnePlace && !rewinder.source().equals(RETURN_TO_ZERO);
+        return WorldHistory.atSafePoint(server) && !isOnOnePlace && !rewinder.source().equals(RETURN_TO_ZERO)
+                && !rewinder.source().equals(MANDOM);
     }
 
     /**
@@ -187,12 +191,24 @@ public final class OverwriteRewind {
         TwohRewindJournal.nameWriter(level, target, event.user().getUUID(), lasts);
     }
 
-    /** A zombie that drowns, or a tadpole that is written into a frog: first of all, before anything that comes of it is noted. */
+    /**
+     * A zombie that drowns, or a tadpole that is written into a frog: first of all, before anything that comes of it is noted.
+     * Of a mod's creature nobody else may tell.
+     */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onTurned(CreatureTurnedEvent event) {
+        turned(event.getFrom(), event.getInto());
+    }
+
+    /** By now the old body may have left its level, and what was noted of it then belongs to the new one too. */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onTurned(LivingConversionEvent.Post event) {
-        var former = event.getEntity();
+        turned(event.getEntity(), event.getOutcome());
+    }
+
+    private static void turned(LivingEntity former, LivingEntity body) {
         if (former instanceof Player || !(former.level() instanceof ServerLevel level)) return;
-        TwohRewindJournal.turned(level, former.getUUID(), event.getOutcome().getUUID());
+        TwohRewindJournal.turned(level, former.getUUID(), body.getUUID());
     }
 
     /**

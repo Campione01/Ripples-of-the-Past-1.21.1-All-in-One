@@ -62,6 +62,7 @@ import rotp.core.client.ui.hud_layout.HudTier;
 import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.utils.CjkText;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * ACT3 hole control on the client: the camera at the piloted hole, the user's reach pose, the selection outline and
@@ -346,7 +347,7 @@ public final class Act3HoleClient {
         }
         updateFrame(hole, partial);
         double height = state.holes().stage() == 1 ? 0.6 : 0.6 + 0.35 * upperEmergence(mc.player, partial);
-        Vec3 pos = hole.getPosition(partial).add(HoleSurfaceFrame.rotate(renderFrame(partial), new Vec3(0.0, height, 0.0)));
+        Vec3 pos = hole.getPosition(ClientUtil.partialTick(hole)).add(HoleSurfaceFrame.rotate(renderFrame(partial), new Vec3(0.0, height, 0.0)));
         camera.setPos(pos);
         camera.xo = camera.xOld = pos.x;
         camera.yo = camera.yOld = pos.y;

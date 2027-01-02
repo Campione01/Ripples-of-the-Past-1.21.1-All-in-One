@@ -105,7 +105,7 @@ public final class KingCrimsonTimeEraseStepService {
         }
         int impliedTicks = BlinkLanding.impliedTicks(player, landing, maxTicks);
         float cost = cost(impliedTicks);
-        if (!StandAbilityStamina.canPay(power, cost)) {
+        if (!StandAbilityStamina.canPay(ability, power, cost, false)) {
             ConditionCheck.sendActionFailedMessage(ability, ConditionCheck.createNegative("not_enough_stamina"), player);
             return false;
         }

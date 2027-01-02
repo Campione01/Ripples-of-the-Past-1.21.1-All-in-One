@@ -7,6 +7,7 @@ import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.util.functions.MathUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -59,6 +60,8 @@ public final class HermitVineRenderer<
         if (user == null) {
             return entity.getOriginPoint(partialTick);
         }
+        // the vine may hang in stopped time while its user moves, or the other way round
+        partialTick = ClientUtil.partialTick(user);
         Minecraft minecraft = Minecraft.getInstance();
         Vec3 wrist = HermitVineGeometry.startsAtWrist(
                         user == minecraft.getCameraEntity(),

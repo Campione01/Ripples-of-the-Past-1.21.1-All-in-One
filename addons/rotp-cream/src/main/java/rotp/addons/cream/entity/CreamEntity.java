@@ -12,7 +12,6 @@ import javax.annotation.Nullable;
 
 import io.netty.buffer.ByteBuf;
 
-import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandUserSize;
@@ -33,6 +32,7 @@ import rotp.core.util.functions.JojoModUtil;
 import rotp.addons.cream.CreamAddon;
 import rotp.addons.cream.CreamConfig;
 import rotp.addons.cream.CreamSpec;
+import rotp.addons.cream.CreamVoidDamage;
 import rotp.addons.cream.ability.CreamVoidAbility;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -628,35 +628,29 @@ public final class CreamEntity extends StandEntity {
                     continue;
                 }
                 var rescued = SaintCorpseRescue.watchRescue(struck);
-                boolean hit;
-                if (CreamConfig.VOID_INSTAKILLS.get()) {
-                    hit = living.hurt(
-                            SaintCorpseHolders.asAttack(
-                                    living.damageSources().genericKill()),
-                            Float.MAX_VALUE);
-                    if (hit) {
+                boolean instaKills = CreamConfig.VOID_INSTAKILLS.get();
+                boolean hit = false;
+                if (!damageCooldowns.containsKey(living.getUUID())) {
+                    hit = instaKills
+                            ? CreamVoidDamage.take(living, user)
+                            : CreamVoidDamage.wound(living, user,
+                                    CreamConfig.VOID_DAMAGE.get()
+                                            .floatValue());
+                    if (instaKills && hit) {
                         erasedEntities.add(living.getUUID());
                     }
-                }
-                else if (!damageCooldowns.containsKey(
-                        living.getUUID())) {
-                    hit = living.hurt(
-                            SaintCorpseHolders.asAttack(
-                                    living.damageSources().fellOutOfWorld()),
-                            CreamConfig.VOID_DAMAGE.get()
-                                    .floatValue());
-                    damageCooldowns.put(
-                            living.getUUID(),
-                            CreamConfig.VOID_DAMAGE_COOLDOWN.get());
-                }
-                else {
-                    hit = false;
+                    else {
+                        // Whoever turned it away has paid for it once, not again in every tick.
+                        damageCooldowns.put(
+                                living.getUUID(),
+                                CreamConfig.VOID_DAMAGE_COOLDOWN.get());
+                    }
                 }
                 if (rescued.getAsBoolean() && struck.isAlive()) {
                     erasedEntities.remove(living.getUUID());
                     savedByCorpse.add(struck.getUUID());
                 }
-                erased |= CreamConfig.VOID_INSTAKILLS.get()
+                erased |= instaKills
                         ? hit
                         : hit && !living.isAlive();
             }

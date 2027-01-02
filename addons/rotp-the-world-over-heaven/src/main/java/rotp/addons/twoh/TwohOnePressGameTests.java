@@ -127,6 +127,7 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 /** One press of Write, on the page or with X: he speaks, and the world changes as his line ends. */
@@ -1038,6 +1039,8 @@ public final class TwohOnePressGameTests {
         SessionNonce nonce;
         /** Whether his screen shows the write he speaks. */
         private boolean shown;
+        /** Whether his client is in the arms' mode, and says so with every press of a key. */
+        boolean byArms;
         final List<OverwriteChargeV2Payload> charges = new ArrayList<>();
         final List<OverwriteFxPayload> pictures = new ArrayList<>();
         /** What he sees of a write that somebody near does on himself. */
@@ -1263,8 +1266,9 @@ public final class TwohOnePressGameTests {
             var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
             try {
                 TwohClientHooks.set(client);
+                var move = power.getAbility(ability);
                 var sent = new ServerboundCustomPayloadPacket(ClAbilityInputPacket.keyPress(key, press, player,
-                        power.getAbility(ability), type, 0));
+                        move, move, type, 0, ActionTarget.EMPTY, ActionTarget.EMPTY, byArms));
                 // the connection encodes a packet once to measure it, and then once more: that one goes out
                 ServerboundCustomPayloadPacket.STREAM_CODEC.encode(measured, sent);
                 ServerboundCustomPayloadPacket.STREAM_CODEC.encode(buffer, sent);

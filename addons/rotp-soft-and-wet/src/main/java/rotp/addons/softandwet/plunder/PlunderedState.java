@@ -15,8 +15,9 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.entity.LivingEntity;
 import rotp.addons.softandwet.SoftAndWetAddon;
 import rotp.addons.softandwet.SoftAndWetPayloads;
+import rotp.core.api.history.BodyTraces;
 
-public record PlunderedState(List<Entry> entries, long sightCooldownUntil) {
+public record PlunderedState(List<Entry> entries, long sightCooldownUntil) implements BodyTraces {
     public static final PlunderedState EMPTY = new PlunderedState(List.of(), 0);
     public static final Codec<PlunderedState> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Entry.CODEC.listOf().fieldOf("entries").forGetter(PlunderedState::entries),
@@ -41,6 +42,12 @@ public record PlunderedState(List<Entry> entries, long sightCooldownUntil) {
             target.setData(SoftAndWetAddon.PLUNDERED, state);
         }
         SoftAndWetPayloads.syncPlundered(target, state);
+    }
+
+    // a rewind removes this without a packet, and the clients' copy would stay
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        SoftAndWetPayloads.syncPlundered(body, EMPTY);
     }
 
     public boolean isEmpty() {

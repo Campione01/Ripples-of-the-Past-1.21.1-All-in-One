@@ -13,7 +13,6 @@ import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterFinalProbe;
 import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterVoidDepth;
 import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterVoidTexture;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
-import rotp.core.api.client.render.ClientRenderCompatibility;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
@@ -83,6 +82,13 @@ public final class KingCrimsonClientGameEvents {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onFinishedPicture(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            KingCrimsonShatterClient.afterFinishedPicture();
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRenderFrameStart(RenderFrameEvent.Pre event) {
         if (KingCrimsonShatterFinalProbe.ENABLED) KingCrimsonShatterFinalProbe.beginFrame();
@@ -114,10 +120,10 @@ public final class KingCrimsonClientGameEvents {
         KingCrimsonEraseWitnessView.onRenderLiving(event);
     }
 
+    // No outline of a block that is not drawn.
     @SubscribeEvent
     public static void onBlockHighlight(RenderHighlightEvent.Block event) {
-        if (KingCrimsonTemporalClientState.localTimeErase()
-                && ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
+        if (KingCrimsonTemporalClientState.localTimeErase()) {
             event.setCanceled(true);
         }
     }

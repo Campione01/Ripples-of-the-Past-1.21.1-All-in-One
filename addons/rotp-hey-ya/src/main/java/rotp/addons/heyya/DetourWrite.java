@@ -171,7 +171,11 @@ public final class DetourWrite extends HeyYaWrite {
     }
 
     private static void tickRider(Entity entity) {
-        if (!(entity instanceof LivingEntity rider) || !rider.hasData(HeyYaMod.WRITES)) return;
+        if (!(entity instanceof LivingEntity rider)) return;
+        HeyYaState.endWithoutStand(rider);
+        // a rewind has taken the write; the speed it gave is not saved
+        if (Detour.leftOver(rider)) changed(rider);
+        if (!rider.hasData(HeyYaMod.WRITES)) return;
         // Passengers do not receive their own EntityTickEvent.
         WindowEffects.checkpoint(rider);
         if (!peek(rider).contains(KEY)) return;

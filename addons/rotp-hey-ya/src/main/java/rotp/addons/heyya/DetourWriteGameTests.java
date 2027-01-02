@@ -8,12 +8,19 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 import rotp.core.api.overwrite.Receipt;
 import rotp.core.api.overwrite.Refusal;
 import rotp.core.api.overwrite.RestoreOutcome;
 import rotp.core.api.overwrite.WritePlan;
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
 
 @GameTestHolder(HeyYaMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -183,6 +190,43 @@ public final class DetourWriteGameTests {
             cleanup.run();
             throw failure;
         }
+    }
+
+    /** King Crimson puts the living body back, and no event tells of it. */
+    @GameTest(template = "empty", templateNamespace = HeyYaMod.MOD_ID, timeoutTicks = 40)
+    public static void aBodyPutBackHasNeitherTheRideNorTheLuckOfSince(GameTestHelper helper) {
+        var provider = WriteFixture.provider("detour");
+        var user = HeyYaGameTests.player(helper);
+        try {
+            user.setSprinting(true);
+            double sprint = speed(user);
+            double luck = user.getAttributeValue(Attributes.LUCK);
+            var before = EntityStateRestore.capture(user);
+            var request = WriteFixture.request(user, "detour", "grant", user);
+            var plan = (WritePlan.Ready) provider.plan(request);
+            provider.apply(WriteFixture.apply(request, plan), plan);
+            helper.assertTrue(near(speed(user), sprint * 1.35), "Setup: no Detour");
+            EntityStateRestore.restore(user, before, ProofItems.STAY);
+            user.setSprinting(true);
+            EventHooks.fireEntityTickPost(user);
+            helper.assertTrue(!Detour.assisted(user) && near(speed(user), sprint),
+                    "Put back to before the ride the user runs at " + speed(user) + " of " + sprint);
+
+            StandPower power = PowerClass.STAND.attachGet(user);
+            helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(HeyYaMod.HEY_YA.get())).applied()
+                    && HeyYaMod.HEY_YA.get().summon(user, power), "Setup: no Hey Ya!");
+            EventHooks.fireEntityTickPost(user);
+            helper.assertTrue(near(user.getAttributeValue(Attributes.LUCK), luck + 3) && HeyYaState.view(user).active(),
+                    "Setup: Hey Ya! brought no luck");
+            EntityStateRestore.restore(user, before, ProofItems.STAY);
+            EventHooks.fireEntityTickPost(user);
+            helper.assertTrue(!HeyYaState.view(user).active() && near(user.getAttributeValue(Attributes.LUCK), luck),
+                    "Put back to before Hey Ya! the user has the luck " + user.getAttributeValue(Attributes.LUCK)
+                            + " of " + luck + ", with Hey Ya! out: " + HeyYaState.view(user).active());
+        } finally {
+            HeyYaGameTests.remove(user);
+        }
+        helper.succeed();
     }
 
     private static double speed(LivingEntity entity) {

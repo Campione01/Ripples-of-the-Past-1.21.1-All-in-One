@@ -14,6 +14,7 @@ import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.canonfx.real.RealFxFrame;
 import rotp.addons.twoh.client.canonfx.real.RealFxShaders;
 import rotp.addons.twoh.client.overwrite.fx.AuraArmorFx;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 
 /**
  * The Aura Armor as it stops or weakens a blow: where it struck, the aura gathers in a small light and licks out of it towards
@@ -69,7 +70,7 @@ public final class RealArmor extends LastingItem {
             tongues.runBy(own);
             dark.runBy(own);
             lay(tongues, dark, blow, frame.camera(), frame.partial(), 1.0F, own);
-            nearest = Math.min(nearest, (float) body.getPosition(frame.partial()).add(0.0, 0.5 * body.getBbHeight(), 0.0)
+            nearest = Math.min(nearest, (float) body.getPosition(FxShapes.drawnTick(body, frame.partial())).add(0.0, 0.5 * body.getBbHeight(), 0.0)
                     .distanceTo(frame.camera()));
         }
         // the aura's plane stands behind the body: both lie over it, whatever side the blow came from
@@ -87,7 +88,7 @@ public final class RealArmor extends LastingItem {
     public static void lay(TongueSink tongues, TongueSink dark, Blow blow, Vec3 camera, float partial, float endOn, float now) {
         Entity body = blow.body();
         Vec3 towards = blow.towards().normalize();
-        Vec3 struck = body.getPosition(partial).add(0.0, 0.5 * body.getBbHeight(), 0.0)
+        Vec3 struck = body.getPosition(FxShapes.drawnTick(body, partial)).add(0.0, 0.5 * body.getBbHeight(), 0.0)
                 .add(struck(towards, 0.5 * body.getBbWidth() + BEFORE_THE_SKIN, 0.5 * body.getBbHeight())).subtract(camera);
         ArmorFan.lay(tongues, dark, struck.toVector3f(), towards.toVector3f(), body.getBbHeight() / PLAYER_HEIGHT, endOn, blow.stopped(),
                 blow.age(), body.getId(), now);

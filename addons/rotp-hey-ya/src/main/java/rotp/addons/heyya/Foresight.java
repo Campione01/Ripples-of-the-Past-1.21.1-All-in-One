@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -33,7 +34,9 @@ import rotp.core.api.stand.StandUserSize;
 @EventBusSubscriber(modid = HeyYaMod.MOD_ID)
 public final class Foresight {
     public static final int RADIUS = 24;
+    // How near the passive speaks up, and how far one place reaches around what it spoke of.
     private static final int PASSIVE_RADIUS = 6;
+    private static final int MAX_TOLD_PLACES = 64;
     // D4C exposes this tag for other modules. It excludes replicas and is empty without D4C.
     private static final TagKey<Item> CORPSE_PARTS = TagKey.create(Registries.ITEM,
             ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_parts"));
@@ -62,7 +65,7 @@ public final class Foresight {
                 && item.getItem().is(CORPSE_PARTS) && user.distanceToSqr(item) <= radius * radius)
                 .stream().min(nearest).orElse(null);
         if (part != null) return new Hint(null, part, "foresight.corpse");
-        BlockPos treasure = findTreasure(user, radius, false);
+        BlockPos treasure = findTreasure(user, radius, pos -> false);
         if (treasure != null) return new Hint(treasure, null, "foresight.treasure");
         Mob ambush = level.getEntitiesOfClass(Mob.class, area, mob -> mob instanceof Enemy && mob.isAlive()
                 && !user.isAlliedTo(mob) && user.distanceToSqr(mob) <= radius * radius)
@@ -75,12 +78,28 @@ public final class Foresight {
     }
 
     static boolean nearTreasure(ServerPlayer user) {
-        return findTreasure(user, Math.round(PASSIVE_RADIUS * StandUserSize.stand(user).rangeScale()), true) != null;
+        return findTreasure(user, passiveRadius(user), pos -> false) != null;
+    }
+
+    /** Whether treasure is close by at a place not told of yet; the place counts as told from then on. */
+    static boolean tellOfTreasure(ServerPlayer user) {
+        var told = user.getData(HeyYaMod.TOLD_TREASURE);
+        var dimension = user.level().dimension();
+        BlockPos found = findTreasure(user, passiveRadius(user), pos -> told.stream().anyMatch(place ->
+                place.dimension() == dimension && place.pos().distSqr(pos) <= PASSIVE_RADIUS * PASSIVE_RADIUS));
+        if (found == null) return false;
+        if (told.size() >= MAX_TOLD_PLACES) told.removeFirst();
+        told.add(GlobalPos.of(dimension, found));
+        return true;
+    }
+
+    private static int passiveRadius(ServerPlayer user) {
+        return Math.round(PASSIVE_RADIUS * StandUserSize.stand(user).rangeScale());
     }
 
     @Nullable
     public static BlockPos nearbyOpportunity(ServerPlayer recipient) {
-        return findTreasure(recipient, PASSIVE_RADIUS, false);
+        return findTreasure(recipient, PASSIVE_RADIUS, pos -> false);
     }
 
     static boolean rareOre(BlockState state) {
@@ -89,18 +108,17 @@ public final class Foresight {
     }
 
     @Nullable
-    private static BlockPos findTreasure(ServerPlayer user, int radius, boolean passive) {
+    private static BlockPos findTreasure(ServerPlayer user, int radius, Predicate<BlockPos> skipped) {
         ServerLevel level = user.serverLevel();
         BlockPos origin = user.blockPosition();
         int minX = origin.getX() - radius, maxX = origin.getX() + radius;
         int minZ = origin.getZ() - radius, maxZ = origin.getZ() + radius;
         int minY = Math.max(origin.getY() - radius, level.getMinBuildHeight());
         int maxY = Math.min(origin.getY() + radius, level.getMaxBuildHeight() - 1);
-        Predicate<BlockState> candidate = state -> state.getBlock() instanceof ChestBlock
-                || (passive ? state.is(Tags.Blocks.ORES) : rareOre(state));
+        Predicate<BlockState> candidate = state -> state.getBlock() instanceof ChestBlock || rareOre(state);
         BlockPos best = null;
         double bestDistance = radius * radius + 1;
-        // Skip cold chunks and sections whose palette has no candidate. The passive stops on its first hit.
+        // Skip cold chunks and sections whose palette has no candidate.
         for (int x = minX >> 4; x <= maxX >> 4; x++) {
             for (int z = minZ >> 4; z <= maxZ >> 4; z++) {
                 LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
@@ -114,8 +132,7 @@ public final class Foresight {
                         double distance = origin.distSqr(pos);
                         if (distance >= bestDistance) continue;
                         BlockState state = section.getBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
-                        if (!candidate.test(state)) continue;
-                        if (passive) return pos.immutable();
+                        if (!candidate.test(state) || skipped.test(pos)) continue;
                         // Looking inside a chest would roll its loot with the wrong player's luck.
                         if (state.getBlock() instanceof ChestBlock
                                 && (!(chunk.getBlockEntity(pos) instanceof ChestBlockEntity chest)

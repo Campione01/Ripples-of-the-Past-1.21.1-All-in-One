@@ -7,6 +7,7 @@ import java.util.function.BiConsumer;
 import rotp.addons.d4c.D4CCorpseRegistry.State;
 import rotp.addons.d4c.network.ReleasedStandPayload;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.gametest.GameTestStandUsers;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.mechanics.standdisc.StandWrittenOnDisc;
@@ -69,7 +70,7 @@ public final class D4CCorpseAwakeningGameTests {
             absorbed.hurt(absorbed.damageSources().generic(), 4.0F);
             helper.assertTrue(stand(absorbed) == null, "the heart awakened D4C above half health");
             carried.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get()));
-            replica.getInventory().add(D4CCorpseEvents.replicaOf(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get())));
+            for (var part : D4CSaintCorpse.parts()) replica.getInventory().add(D4CCorpseEvents.replicaOf(new ItemStack(part)));
             give(owned, STAR_PLATINUM);
             D4CSaintCorpse.setAbsorbed(owned, Set.of(D4CSaintCorpse.id(D4CAddon.SAINT_CORPSE_HEART.get())));
             helper.assertTrue(STAR_PLATINUM.equals(stand(owned)), "Setup: no Star Platinum for the Stand user");
@@ -97,6 +98,41 @@ public final class D4CCorpseAwakeningGameTests {
             carried.discard();
             owned.discard();
             replica.discard();
+        }
+        helper.succeed();
+    }
+
+    /** The heart asks again with every look and every hit, so a D4C that has a user is passed over without a word. */
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_awaken_taken")
+    public static void theHeartWaitsInSilenceWhileSomebodyElseHasD4C(GameTestHelper helper) {
+        double receipt = D4CConfig.partAwakenChance();
+        var stands = PlayerStandRegistry.get(helper.getLevel().getServer());
+        CompoundTag saved = stands.save(new CompoundTag(), helper.getLevel().registryAccess());
+        try (var counted = GameTestStandUsers.playersCounted();
+                var user = new D4CRecordingServerPlayer(helper, "d4c-heart-user", helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)));
+                var holder = new D4CRecordingServerPlayer(helper, "d4c-heart-waits", helper.absoluteVec(new Vec3(4.5D, 2.0D, 1.5D)))) {
+            stands.readFrom(new CompoundTag());
+            D4CConfig.CORPSE_PART_AWAKEN_CHANCE.set(0.0D);
+            give(user.player, D4CAddon.D4C.getId());
+            D4CCorpseTestPlayers.unprotect(holder.player);
+            D4CCorpseEvents.absorb(holder.player, new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get()));
+            holder.player.setHealth(8.0F);
+            holder.clear();
+            for (int look = 0; look < 3; look++) D4CCorpseEvents.scan(holder.player);
+            holder.player.hurt(holder.player.damageSources().generic(), 1.0F);
+            helper.assertTrue(holder.player.getHealth() < 8.0F, "Setup: the hit did not land");
+            helper.assertTrue(stand(holder.player) == null, "Two players have D4C");
+            helper.assertTrue(holder.actionBarMessages().isEmpty(),
+                    "The heart told its holder again and again: " + holder.actionBarMessages());
+
+            PowerClass.STAND.get(user.player).setStand(null);
+            D4CCorpseEvents.scan(holder.player);
+            helper.assertTrue(D4CAddon.D4C.getId().equals(stand(holder.player)),
+                    "With D4C free again the heart did not awaken it: " + stand(holder.player));
+        }
+        finally {
+            stands.readFrom(saved);
+            D4CConfig.CORPSE_PART_AWAKEN_CHANCE.set(receipt);
         }
         helper.succeed();
     }
@@ -181,7 +217,16 @@ public final class D4CCorpseAwakeningGameTests {
     public static void sneakingReleasesTheStandAndTheEyeJoinsTheWholeCorpse(GameTestHelper helper) {
         withSealedEye(helper, (holder, registry) -> {
             releaseEye(helper, holder, registry);
-            D4CCorpseEyeCraftGameTests.completeWithReleasedEye(helper, registry, holder.player);
+            ServerPlayer player = holder.player;
+            int slot = 9;
+            for (var part : D4CSaintCorpse.parts()) {
+                if (player.getMainHandItem().is(part)) continue;
+                helper.assertFalse(D4CSaintCorpse.hasWhole(player), "The corpse is whole without " + part);
+                ItemStack stack = new ItemStack(part);
+                helper.assertTrue(registry.allocateForIssue(stack, false, player), "Setup: no original of " + part);
+                player.getInventory().setItem(slot++, stack);
+            }
+            helper.assertTrue(D4CSaintCorpse.hasWhole(player), "The released left eye did not join the whole corpse");
         });
     }
 

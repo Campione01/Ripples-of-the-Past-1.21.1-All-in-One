@@ -44,7 +44,7 @@ public final class GerRtzMarkReachGameTests {
     private GerRtzMarkReachGameTests() {}
 
     private static void blockedFirstUse(GameTestHelper helper, Actor owner) {
-        var skill = owner.power().getAbility(GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME);
+        var skill = owner.power().getAbility(GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_MARK_NAME);
         helper.assertTrue(skill.checkConditions(owner.power()).isPositive(), "The skill must be usable before entry");
         try (var ignored = GerBlockedDimension.block(helper.getLevel())) {
             helper.assertTrue(!skill.checkConditions(owner.power()).isPositive(),
@@ -53,7 +53,7 @@ public final class GerRtzMarkReachGameTests {
             skill.onKeyPress(helper.getLevel(), owner.user(), null, InputMethod.CLICK, 0, input);
             helper.assertTrue(!input.isActionSuccess && owner.stand().getCurStandAction() == null,
                     "A cached press started an action after entry");
-            GerRtzRewindService.begin(helper.getLevel(), owner.user());
+            GerRtzRewindService.setMark(helper.getLevel(), owner.user());
             helper.assertTrue(!GerRtzRewindService.isRunning(owner.user()),
                     "A first use on its way was taken after entry");
         }
@@ -84,9 +84,8 @@ public final class GerRtzMarkReachGameTests {
                         .filter(RunningPayload.class::isInstance).map(RunningPayload.class::cast).toList();
                 helper.assertTrue(told.size() == 1
                                 && told.get(0).owner().equals(owner.user().getUUID())
-                                && told.get(0).endsAt() > scene.level.getGameTime()
-                                && told.get(0).endsAt() <= scene.level.getGameTime()
-                                        + GerReturnToZeroAbility.DURATION_TICKS
+                                && told.get(0).setAt() > 0L
+                                && told.get(0).setAt() < scene.level.getGameTime()
                                 && owner.user().chunkPosition().equals(told.get(0).center())
                                 && scene.level.dimension().equals(told.get(0).level()),
                         "The user's client learned of the first use: " + told);

@@ -33,6 +33,7 @@ import rotp.addons.twoh.RealityOverwriteEvent;
 import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohSoulEnergy;
 import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
@@ -380,13 +381,7 @@ public final class RaceStageOneGameTests {
             power.getPowerType().summon(this, power);
             TwohSoulEnergy.set(this, 20_000);
             if (allParts && ModList.get().isLoaded("rotp_d4c")) {
-                var parts = List.of("ears", "left_eye", "head", "heart", "left_arm", "right_arm", "legs", "thorax", "spine", "right_eye");
-                for (int index = 0; index < parts.size(); index++) {
-                    var part = TwohCorpseLimits.part(parts.get(index));
-                    getInventory().setItem(9 + index, new ItemStack(BuiltInRegistries.ITEM.get(part)));
-                }
-                tickCount = 20;
-                NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(this));
+                TwohMockPlayer.carry(this, 9, CorpsePower.PART_IDS);
             }
         }
 

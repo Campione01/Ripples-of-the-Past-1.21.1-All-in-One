@@ -6,6 +6,7 @@ import org.joml.Matrix3f;
 import org.joml.Vector3f;
 
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -13,6 +14,7 @@ import com.mojang.blaze3d.vertex.VertexFormatElement;
 
 import rotp.addons.kingcrimson.entity.KingCrimsonAfterimageEntity;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.particle.Particle;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -56,25 +58,55 @@ public final class KingCrimsonAfterimageRenderer
             return;
         }
 
+        // only one of the two may be held in stopped time
+        float originsTick = ClientUtil.partialTick(origin);
         if (afterimage.isMovingThing()
-                && afterimage.getPosition(partialTick).distanceToSqr(origin.getPosition(partialTick)) < 1.0E-4D) {
+                && afterimage.getPosition(partialTick).distanceToSqr(origin.getPosition(originsTick)) < 1.0E-4D) {
             return;
         }
 
+        // A shifted player's image is drawn where his entity is drawn this frame, not a tick behind it.
+        Vec3 lead = afterimage.followsOrigin()
+                ? origin.getPosition(originsTick).subtract(afterimage.getPosition(partialTick))
+                : Vec3.ZERO;
+        poseStack.pushPose();
+        poseStack.translate(lead.x, lead.y, lead.z);
+        drawRed(
+                entityRenderDispatcher.getRenderer(origin),
+                origin,
+                yRotation,
+                originsTick,
+                poseStack,
+                buffer,
+                packedLight);
+        super.render(
+                afterimage,
+                yRotation,
+                partialTick,
+                poseStack,
+                buffer,
+                packedLight);
+        poseStack.popPose();
+    }
+
+    /**
+     * Draws an entity at the origin of the pose as an afterimage: by its own renderer, in the donor's dark red. A phantom of
+     * Epitaph is drawn so too (the owner, 2026-12-31: one look).
+     */
+    public static void drawRed(
+            EntityRenderer<? super Entity> renderer,
+            Entity origin,
+            float yRotation,
+            float partialTick,
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            int packedLight) {
         Integer currentDepth = RENDER_DEPTH.get();
         RENDER_DEPTH.set(currentDepth == null ? 1 : currentDepth + 1);
         try {
-            EntityRenderer<? super Entity> renderer =
-                    entityRenderDispatcher.getRenderer(origin);
             // Every afterimage is drawn in the donor's dark red; the full-color, outlined "present" afterimage
             // went with the Time Erase rewind it marked (owner decision 2026-09-23).
             MultiBufferSource renderBuffer = type -> new RedVertexConsumer(buffer.getBuffer(type));
-            // A shifted player's image is drawn where his entity is drawn this frame, not a tick behind it.
-            Vec3 lead = afterimage.followsOrigin()
-                    ? origin.getPosition(partialTick).subtract(afterimage.getPosition(partialTick))
-                    : Vec3.ZERO;
-            poseStack.pushPose();
-            poseStack.translate(lead.x, lead.y, lead.z);
             if (origin instanceof StandEntity stand
                     && renderer
                             instanceof StandEntityRenderer<?, ?, ?>
@@ -96,14 +128,6 @@ public final class KingCrimsonAfterimageRenderer
                         renderBuffer,
                         packedLight);
             }
-            super.render(
-                    afterimage,
-                    yRotation,
-                    partialTick,
-                    poseStack,
-                    buffer,
-                    packedLight);
-            poseStack.popPose();
         }
         finally {
             int depth = RENDER_DEPTH.get() - 1;
@@ -113,6 +137,11 @@ public final class KingCrimsonAfterimageRenderer
                 RENDER_DEPTH.set(depth);
             }
         }
+    }
+
+    /** The same red for a particle. */
+    public static void redden(Particle particle) {
+        particle.setColor(0.5F, 0.0F, 0.0F);
     }
 
     static boolean isRenderingAfterimage() {

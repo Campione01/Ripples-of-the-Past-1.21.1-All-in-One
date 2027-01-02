@@ -60,7 +60,7 @@ public final class ExecutionDeathLock {
         }
         Hold hold = HOLDS.get(victim);
         float damage = event.getNewDamage();
-        if (hold != null && damage > 0.0F && damage >= victim.getHealth()) {
+        if (hold != null && damage > 0.0F && damage >= victim.getHealth() + victim.getAbsorptionAmount()) {
             hold.lethalSource = event.getSource();
             event.setNewDamage(Math.max(0.0F, victim.getHealth() - 1.0F));
         }

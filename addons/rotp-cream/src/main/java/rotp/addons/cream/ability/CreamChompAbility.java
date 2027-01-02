@@ -90,12 +90,12 @@ public final class CreamChompAbility extends StandEntityAbility {
 
     // 1.16 getTranslatedName: the first living entity other than the user on a 4-block ray from the user's eyes,
     // whatever the Stand's reach, canAttack, teams or the void state; blocks do not hide it. The user's own Stand
-    // is never pickable on its own client.
+    // is never pickable on its own client. While the Stand is steered the eyes are the Stand's.
     @Nullable
     private static Entity chompTarget(LivingEntity user) {
         StandEntity ownStand = summonedStand(user);
         List<ActionTarget> hits = HitResultUtil.clipMultipleEntities(
-                user,
+                ActionTargetRange.standLooker(ownStand, user),
                 chompRange(user),
                 entity -> TargetContacts.owner(entity) instanceof LivingEntity living
                         && living != user && living != ownStand,

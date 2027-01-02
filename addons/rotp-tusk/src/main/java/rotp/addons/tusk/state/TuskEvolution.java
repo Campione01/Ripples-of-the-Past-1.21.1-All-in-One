@@ -36,10 +36,9 @@ public final class TuskEvolution {
     private static final int ALL_GATES = LESSON_GATE | CORPSE_GATE | MOUNT_GATE;
     private static final int MOUNT_RANGE = 10;
     private static final ResourceLocation STEEL_BALL = ResourceLocation.fromNamespaceAndPath("rotp_spin", "steel_ball");
-    private static final ResourceLocation LEGS = corpseId("legs");
+    private static final ResourceLocation LEFT_LEG = corpseId("left_leg");
+    private static final ResourceLocation RIGHT_LEG = corpseId("right_leg");
     private static final ResourceLocation SPINE = corpseId("spine");
-    private static final ResourceLocation COMPLETE = ResourceLocation.fromNamespaceAndPath("rotp_d4c",
-            "complete_saint_corpse");
 
     private final Player owner;
     private int unlockedActs;
@@ -124,7 +123,7 @@ public final class TuskEvolution {
         refresh();
         int gates = serverGates();
         if ((gates & CORPSE_GATE) != 0 && !hasUnlock(ACT_3) && hasUnlock(ACT_2)
-                && carries(LEGS) && carries(SPINE)) {
+                && carries(LEFT_LEG) && carries(RIGHT_LEG) && carries(SPINE)) {
             return ACT_3;
         }
         if ((gates & MOUNT_GATE) != 0 && !hasUnlock(ACT_4) && hasUnlock(ACT_3)
@@ -180,17 +179,11 @@ public final class TuskEvolution {
         TuskEvolutionLedger.get(player.server).remember(player.getUUID(), unlockedActs);
     }
 
-    // D4C's own rule: carried, worn in its Curios slots or absorbed, the complete corpse counting as each part (a
-    // replica is another item); without that API, the inventory and the complete corpse
+    // D4C's own rule: carried or absorbed (a replica is another item); without that API, the inventory
     private boolean carries(ResourceLocation part) {
         Boolean held = SaintCorpse.has(owner, part);
-        if (held != null) {
-            return held;
-        }
-        return owner.getInventory().contains(stack -> {
-            ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-            return part.equals(id) || COMPLETE.equals(id);
-        });
+        return held != null ? held
+                : owner.getInventory().contains(stack -> part.equals(BuiltInRegistries.ITEM.getKey(stack.getItem())));
     }
 
     private static void announce(ServerPlayer player, int act) {

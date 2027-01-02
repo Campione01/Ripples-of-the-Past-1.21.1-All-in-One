@@ -62,7 +62,7 @@ public final class D4CCorpseCustodyFixGameTests {
             D4CConfig.CORPSE_PART_AWAKEN_CHANCE.set(0.0D);
             var owner = D4CCorpseTestPlayers.silent(helper, "d4c-fix-plain-owner", new Vec3(1.5, 2, 1.5));
             Item heart = D4CAddon.SAINT_CORPSE_HEART.get();
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
             Item arm = D4CAddon.SAINT_CORPSE_LEFT_ARM.get();
             Wolf kept = wolf(helper, owner, 2, holders);
             Wolf dying = wolf(helper, owner, 4, holders);
@@ -70,8 +70,9 @@ public final class D4CCorpseCustodyFixGameTests {
             holders.add(npc);
             helper.assertFalse(D4CCorpseRegistry.enforced(owner.server), "D4C_FIX_PLAIN_SCOPE");
             feed(helper, owner, kept, heart);
-            feed(helper, owner, kept, new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get()));
-            feed(helper, owner, dying, legs);
+            feed(helper, owner, kept, D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
+            feed(helper, owner, kept, D4CAddon.SAINT_CORPSE_RIGHT_EYE.get());
+            feed(helper, owner, dying, leg);
             npc.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(arm));
             helper.assertTrue(D4CNpcCustody.absorb(npc, npc.getMainHandItem()) && D4CSaintCorpse.hasAbsorbed(npc, arm)
                             && registry.instances(arm).isEmpty(), "D4C_FIX_PLAIN_NPC_FIXTURE");
@@ -84,14 +85,14 @@ public final class D4CCorpseCustodyFixGameTests {
                         "D4C_FIX_PLAIN_COMPANION_PART_DELETED");
                 for (Item eye : List.of(D4CAddon.SAINT_CORPSE_LEFT_EYE.get(), D4CAddon.SAINT_CORPSE_RIGHT_EYE.get())) {
                     helper.assertTrue(D4CSaintCorpse.hasAbsorbed(kept, eye) && registry.body(eye, kept.getUUID()) != null,
-                            "D4C_FIX_PLAIN_COMPANION_BUNDLE_EYE_DELETED " + eye);
+                            "D4C_FIX_PLAIN_COMPANION_EYE_DELETED " + eye);
                 }
                 D4CCompanions.scan(kept);
                 helper.assertTrue(registry.instances(heart).size() == 1 && D4CSaintCorpse.hasAbsorbed(kept, heart),
                         "D4C_FIX_PLAIN_COMPANION_ADOPTED_TWICE");
 
                 dying.kill();
-                helper.assertTrue(drops(helper, dying, legs).size() == 1, "D4C_FIX_PLAIN_COMPANION_DEATH_DROP");
+                helper.assertTrue(drops(helper, dying, leg).size() == 1, "D4C_FIX_PLAIN_COMPANION_DEATH_DROP");
                 npc.kill();
                 helper.assertTrue(drops(helper, npc, arm).size() == 1, "D4C_FIX_PLAIN_NPC_DEATH_DROP");
                 clearDrops(helper);
@@ -107,40 +108,33 @@ public final class D4CCorpseCustodyFixGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_fix_moved_receipt")
-    public static void aRecalledWrapperMovedToAnotherChestReleasesItsOriginalsThere(GameTestHelper helper) {
+    public static void aPartRecalledWhileItChangesChestsLeavesItsNeighboursThere(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             var player = D4CCorpseTestPlayers.silent(helper, "d4c-fix-receipt", new Vec3(2.5, 2, 1.5));
             Item ears = D4CAddon.SAINT_CORPSE_EARS.get();
-            Item complete = D4CAddon.COMPLETE_SAINT_CORPSE.get();
+            int neighbours = D4CSaintCorpse.parts().size() - 1;
             GlobalPos spring = GlobalPos.of(helper.getLevel().dimension(), helper.absolutePos(new BlockPos(6, 2, 6)));
             UUID token = registry.issueAtSpring(spring, ears, player, TRIAL);
             helper.assertTrue(token != null && player.getInventory().getItem(0).is(ears), "D4C_FIX_RECEIPT_ISSUE");
-            List<ItemStack> eyes = new ArrayList<>();
-            List<ItemStack> ingredients = new ArrayList<>();
-            ingredients.add(player.getInventory().removeItemNoUpdate(0));
+            List<ItemStack> whole = new ArrayList<>();
+            whole.add(player.getInventory().removeItemNoUpdate(0));
             for (Item part : D4CSaintCorpse.parts()) {
                 if (part == ears) continue;
                 ItemStack stack = new ItemStack(part);
                 helper.assertTrue(registry.allocateFromExternal(stack, player), "D4C_FIX_RECEIPT_INPUT " + part);
-                (D4CSaintCorpse.isEye(part) ? eyes : ingredients).add(stack);
+                whole.add(stack);
             }
-            ItemStack bundle = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-            helper.assertTrue(registry.assemble(eyes, bundle, player, player.serverLevel(), player.blockPosition()) != null,
-                    "D4C_FIX_RECEIPT_EYES");
-            ingredients.add(bundle);
-            ItemStack full = new ItemStack(complete);
-            helper.assertTrue(registry.assemble(ingredients, full, player, player.serverLevel(), player.blockPosition()) != null
-                    && registry.activeStack(full), "D4C_FIX_RECEIPT_ASSEMBLY");
             var first = placedChest(helper, player, 1);
             var second = placedChest(helper, player, 4);
             D4CCorpseEvents.scan(player);
-            first.setItem(0, full);
+            for (int slot = 0; slot < whole.size(); slot++) first.setItem(slot, whole.get(slot));
             storageTick(helper);
-            helper.assertTrue(registry.entry(complete).holderKind() == HolderKind.CONTAINER, "D4C_FIX_RECEIPT_STORED");
-            ItemStack stale = full.copy();
+            helper.assertTrue(D4CSaintCorpse.parts().stream().allMatch(part ->
+                    registry.entry(part).holderKind() == HolderKind.CONTAINER), "D4C_FIX_RECEIPT_STORED");
+            ItemStack stale = whole.getFirst().copy();
 
-            // The wrapper changes chests in the tick of the recall, before either chest is scanned.
-            second.setItem(0, first.removeItem(0, 1));
+            // The parts change chests in the tick of the recall, before either chest is scanned.
+            for (int slot = 0; slot < whole.size(); slot++) second.setItem(slot, first.removeItem(slot, 1));
             helper.assertTrue(registry.returnToSource(player.server, token, TRIAL), "D4C_FIX_RECEIPT_RECALL");
             storageTick(helper);
             int originals = 0;
@@ -148,7 +142,7 @@ public final class D4CCorpseCustodyFixGameTests {
                 ItemStack stack = second.getItem(slot);
                 if (!stack.isEmpty() && registry.activeStack(stack) && D4CSaintCorpse.isPart(stack.getItem())) originals++;
             }
-            helper.assertTrue(originals == 9 && registry.instances(complete).isEmpty()
+            helper.assertTrue(originals == neighbours && first.isEmpty() && second.countItem(ears) == 0
                             && registry.entry(ears).state() == State.SPRING,
                     "D4C_FIX_RECEIPT_ORIGINALS_LOST: " + originals + " in the second chest");
 
@@ -374,10 +368,9 @@ public final class D4CCorpseCustodyFixGameTests {
 
     private static void feed(GameTestHelper helper, ServerPlayer owner, Wolf wolf, ItemStack stack) {
         Item part = stack.getItem();
-        var kinds = D4CCorpseRegistry.isWrapper(part) ? D4CCorpseRegistry.wrappedKinds(part) : List.of(part);
         owner.setItemInHand(InteractionHand.MAIN_HAND, stack);
         helper.assertTrue(D4CCompanions.absorb(owner, wolf, stack) && owner.getMainHandItem().isEmpty()
-                && kinds.stream().allMatch(kind -> D4CSaintCorpse.hasAbsorbed(wolf, kind)), "D4C_FIX_COMPANION_ABSORB " + part);
+                && D4CSaintCorpse.hasAbsorbed(wolf, part), "D4C_FIX_COMPANION_ABSORB " + part);
     }
 
     private static List<ItemEntity> drops(GameTestHelper helper, net.minecraft.world.entity.Entity at, Item part) {
@@ -434,6 +427,17 @@ public final class D4CCorpseCustodyFixGameTests {
         helper.succeed();
     }
 
+    /** The record that versions up to R777 kept of an effect which a part, or Love Train, had given. */
+    static void writeOldPartEffect(net.minecraft.world.entity.LivingEntity holder,
+            net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect, int amplifier) {
+        var entry = new net.minecraft.nbt.CompoundTag();
+        entry.putInt("Amplifier", amplifier);
+        entry.putLong("HeldAt", holder.level().getGameTime() - 1);
+        var held = holder.getPersistentData().getCompound("rotp_d4c.corpse_part_effects");
+        held.put(effect.unwrapKey().orElseThrow().location().toString(), entry);
+        holder.getPersistentData().put("rotp_d4c.corpse_part_effects", held);
+    }
+
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void aReleasedPartLeavesABeaconsEffectAlone(GameTestHelper helper) {
         var holder = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 1));
@@ -442,19 +446,19 @@ public final class D4CCorpseCustodyFixGameTests {
         try {
             holder.addEffect(new net.minecraft.world.effect.MobEffectInstance(speed, 300, 1, true, true, true));
             double safe = holder.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
-            holder.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(legs));
+            Item leg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
+            holder.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(leg));
             helper.assertTrue(D4CNpcCustody.absorb(holder, holder.getMainHandItem()), "D4C_FIX_BEACON_ABSORB_LEGS");
             D4CCorpseService.tickCompanion(holder);
             helper.assertTrue(holder.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) == safe + 4
                             && !holder.hasEffect(net.minecraft.world.effect.MobEffects.JUMP), "D4C_FIX_BEACON_LEGS_ACTIVE");
-            D4CNpcCustody.removeBody(holder, legs);
+            D4CNpcCustody.removeBody(holder, leg);
             D4CCorpseService.tickCompanion(holder);
             helper.assertTrue(holder.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) == safe,
                     "D4C_FIX_BEACON_LEGS_RELEASE");
             // An old Speed II entry with the same amplifier must not claim the beacon's visible effect.
-            D4CCorpseService.refresh(holder, speed, 1);
-            D4CCorpseService.releaseUnheld(holder, true);
+            writeOldPartEffect(holder, speed, 1);
+            D4CCorpseService.releaseOldEffects(holder);
             var kept = holder.getEffect(speed);
             helper.assertTrue(kept != null && kept.getAmplifier() == 1 && kept.getDuration() == 300
                             && kept.isAmbient() && kept.isVisible() && kept.showIcon(),

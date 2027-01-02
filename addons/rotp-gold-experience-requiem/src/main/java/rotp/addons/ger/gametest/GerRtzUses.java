@@ -8,13 +8,13 @@ import rotp.core.api.stand.ZeroingEvent;
 import rotp.core.api.stand.ZeroingStartEvent;
 
 /**
- * The two uses of Return to Zero, pressed as its user presses them, for a sequence that asks at every tick. The chunks are
- * noted at the end of the tick of the first use, and the zero happens at the end of the tick of the second.
+ * The mark and the zero of Return to Zero, pressed as its user presses them, for a sequence that asks at every tick. The
+ * chunks are noted at the end of the tick the mark is set in, and the zero happens at the end of the tick of its press.
  */
 final class GerRtzUses {
-    /** So soon after the first use a press belongs to it still. */
+    /** What a test gives the world to change before the zero. */
     static final int GUARD_TICKS = 10;
-    /** The lockdown lasts as long as what was undone, less the fades of the show: after this long there is some to watch. */
+    /** The lockdown lasts as long as what was undone, 200 ticks at most: after this long there is some to watch. */
     static final int TICKS_TO_A_LASTING_LOCKDOWN = 40;
     /** The press waits for the Stand, and that for its summon. */
     private static final int PATIENCE_TICKS = 40;
@@ -51,11 +51,16 @@ final class GerRtzUses {
         });
     }
 
-    /** The first use. True from the tick after its chunks were noted: what happens from then on is since. */
+    /**
+     * Sets the mark, if a stop of time has not given one already. True from the tick after its chunks were noted: what
+     * happens from then on is since.
+     */
     boolean begun() {
         long now = scene.level.getGameTime();
         if (litAt == NOT_YET) {
-            pressOnce(now, "the first use");
+            if (pressedAt != NOT_YET || !GerRtzRewindService.isRunning(actor.user())) {
+                pressOnce(now, true);
+            }
             litAt = WorldHistory.sessions(scene.level.getServer()).stream()
                     .filter(session -> session.source().equals(GerRtzRewindService.RETURN_TO_ZERO_SOURCE)
                             && actor.user().getUUID().equals(session.owner()))
@@ -64,7 +69,7 @@ final class GerRtzUses {
         return litAt != NOT_YET && now > litAt;
     }
 
-    /** Whether the second use would be taken as one by now. */
+    /** Whether the zero may be pressed by now. */
     boolean mayZero() {
         return hasRunFor(GUARD_TICKS);
     }
@@ -73,7 +78,7 @@ final class GerRtzUses {
         return litAt != NOT_YET && scene.level.getGameTime() - litAt >= ticks;
     }
 
-    /** The second use, as soon as it may be. True from the tick after the zero, which must have happened. */
+    /** The zero, as soon as it may be. True from the tick after it, and it must have happened. */
     boolean zeroed() {
         if (!over()) {
             return false;
@@ -81,6 +86,12 @@ final class GerRtzUses {
         scene.helper.assertTrue(GerRtzRewindService.lastRefusalForTests().isEmpty(),
                 scene.id + ": Return to Zero did not run: " + GerRtzRewindService.lastRefusalForTests());
         return true;
+    }
+
+    /** After a zero that did not happen: the next one is pressed for the same mark. */
+    void tryAgain() {
+        zeroPressed = false;
+        over = false;
     }
 
     /** As {@link #zeroed()}, whatever came of the press. */
@@ -97,14 +108,18 @@ final class GerRtzUses {
             pressedAt = NOT_YET;
             zeroPressed = true;
         }
-        pressOnce(now, "the second use");
-        over = now > pressedAt && !GerRtzRewindService.isRunning(actor.user());
+        pressOnce(now, false);
+        // a zero that did not happen leaves its mark and says why
+        over = now > pressedAt && (!GerRtzRewindService.isRunning(actor.user())
+                || !GerRtzRewindService.lastRefusalForTests().isEmpty());
         return over;
     }
 
-    private void pressOnce(long now, String use) {
+    private void pressOnce(long now, boolean mark) {
+        String use = mark ? "the mark" : "the zero";
         if (pressedAt == NOT_YET) {
-            scene.helper.assertTrue(GerRtzTimeStatesGameTests.pressReturnToZero(scene, actor),
+            scene.helper.assertTrue(mark ? GerRtzTimeStatesGameTests.pressMark(scene, actor)
+                            : GerRtzTimeStatesGameTests.pressReturnToZero(scene, actor),
                     scene.id + ": Return to Zero does not take the press of " + use);
             pressedAt = now;
         }

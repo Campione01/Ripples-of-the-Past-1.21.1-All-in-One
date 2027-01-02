@@ -9,6 +9,7 @@ import rotp.addons.twoh.net.TouchPress;
 import rotp.addons.twoh.net.TwohClientHooks;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoRegistries;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -19,6 +20,7 @@ import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.powersystem.entityaction.EntityActionInputState;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
@@ -74,20 +76,24 @@ public final class TwohOverwriteInputs {
 
     /**
      * A press of the touch that comes without its key. It goes the way of the key: what holds that press back holds this one
-     * back too and says the same, and his Stand comes when it is away.
+     * back too and says the same, and his Stand comes when it is away, in the arms' mode its arms as with the key.
      */
     static void press(ServerPlayer player, TouchPress press) {
         if (EntityTimeRates.isPersonallyFrozen(player)) return;
         var touch = StandPower.get(player).getAbility(TOUCH.getId().getPath());
         if (!AbilityInput.withConditionCheck(touch, player)) return;
         var extra = new FriendlyByteBuf(Unpooled.buffer());
-        try {
+        try (var arms = inputOf(player).pressByArms(TwohOverwriteRuntime.state(player).byArms)) {
             press.write(extra);
             AbilityInput.keyPress(WITHOUT_KEY, touch, player, extra, InputMethod.CLICK, 0, BufferingState.clickCanBuffer(), null);
             AbilityInput.keyRelease(WITHOUT_KEY, player);
         } finally {
             extra.release();
         }
+    }
+
+    private static EntityActionInputState inputOf(ServerPlayer player) {
+        return player.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get());
     }
 
     /** Whether his Stand could begin a touch now, also while he speaks a write, when the key would stop that instead. Says nothing. */
@@ -142,7 +148,7 @@ public final class TwohOverwriteInputs {
          */
         default void awaitFacts(ServerPlayer player, int number) {}
 
-        /** The strip of quick writes opens on his client. Calls his Stand when it is away. */
+        /** The strip of quick writes opens on his client. Calls his Stand when it is away, but not its arms alone. */
         default void quickWheel(ServerPlayer player) {}
 
         boolean tickCharge(ServerPlayer player);
@@ -176,11 +182,16 @@ public final class TwohOverwriteInputs {
         return power.getStandInstance().map(stand -> stand.hasPart(StandPart.ARMS)).orElse(false);
     }
 
+    /** The arms of the arms' mode are not enough. */
     private static ConditionCheck requireSummonedStand(Power<?> power) {
-        return summonedWithArms(power.getUser()) != null ? ConditionCheck.POSITIVE : ConditionCheck.NEGATIVE;
+        StandEntity stand = summonedWithArms(power.getUser());
+        return stand != null && !stand.isArmsOfMode() ? ConditionCheck.POSITIVE : ConditionCheck.NEGATIVE;
     }
 
-    /** Whether his Stand can write for him: it is out with its arms, or it is away and comes with the press. */
+    /**
+     * Whether his Stand can write for him: it is out with its arms, or it is away and comes with the press, as does the
+     * other arm where a click of the arms' mode has brought one.
+     */
     private static boolean canWrite(@Nullable LivingEntity user) {
         if (summonedWithArms(user) != null) {
             return true;
@@ -189,7 +200,8 @@ public final class TwohOverwriteInputs {
             return false;
         }
         StandPower power = StandPower.get(user);
-        return !power.isSummoned() && hasArms(power);
+        StandEntity stand = power.getSummonedStandEntity();
+        return hasArms(power) && (!power.isSummoned() || stand != null && stand.isArmsOfMode());
     }
 
     private static ConditionCheck requireStandToWrite(Power<?> power) {
@@ -213,6 +225,7 @@ public final class TwohOverwriteInputs {
     static final class TouchAbility extends OverwriteStandAbility {
         TouchAbility(AbilityType<?> type, AbilityId id) {
             super(type, id, TouchAction::new);
+            standArmsForm(AutoSummonMode.ARMS);
             setDefaultPhaseLength(ActionPhase.PERFORM, 10);
         }
 
@@ -227,10 +240,11 @@ public final class TwohOverwriteInputs {
             return requireStandToWrite(power);
         }
 
-        /** While it is away the touch calls his Stand; one that is out stays as it is. */
+        /** While it is away the touch calls his Stand, and the rest of it to arms the arms' mode has left out; else it stays as it is. */
         @Override
         protected AutoSummonMode getAutoSummonMode(StandPower power, LivingEntity user) {
-            return power.isSummoned() ? AutoSummonMode.DISABLED : AutoSummonMode.FULL;
+            StandEntity stand = power.getSummonedStandEntity();
+            return power.isSummoned() && !(stand != null && stand.isArmsOfMode()) ? AutoSummonMode.DISABLED : AutoSummonMode.FULL;
         }
 
         /** What holds his Stand back from a touch, whatever he speaks. */
@@ -255,6 +269,7 @@ public final class TwohOverwriteInputs {
             if (level.isClientSide()) TwohClientHooks.get().overwriteKey(user);
             Handler current = handler;
             if (user instanceof ServerPlayer player && current != null) {
+                TwohOverwriteRuntime.state(player).byArms = inputOf(player).isPressByArms();
                 if (buffering.isBuffered()) {
                     // an older strike: it does not stop what he began to speak since, and what holds it back still does
                     if (!allows(StandPower.get(player)).isPositive()) {
@@ -496,9 +511,10 @@ public final class TwohOverwriteInputs {
         public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf input, InputMethod method,
                 float clickHoldResolveTime, BufferingState buffering) {
             Handler current = handler;
-            if (method == InputMethod.CLICK && user instanceof ServerPlayer player && current != null
-                    && current.openPage(player)) {
-                buffering.setActionSuccess();
+            if (method == InputMethod.CLICK && user instanceof ServerPlayer player && current != null) {
+                // the book is his whole Stand's, in the arms' mode too
+                TwohOverwriteRuntime.state(player).byArms = false;
+                if (current.openPage(player)) buffering.setActionSuccess();
             }
             return null;
         }
@@ -524,6 +540,7 @@ public final class TwohOverwriteInputs {
             }
             else if (user instanceof ServerPlayer player) {
                 Handler current = handler;
+                TwohOverwriteRuntime.state(player).byArms = inputOf(player).isPressByArms();
                 if (current != null) current.quickWheel(player);
                 buffering.setActionSuccess();
             }

@@ -1,6 +1,5 @@
 package rotp.addons.oasis.ability;
 
-import net.minecraft.world.level.Level;
 import rotp.addons.oasis.OasisAddon;
 import rotp.addons.oasis.OasisSpec;
 import rotp.addons.oasis.entity.OasisControllerEntity;
@@ -10,7 +9,6 @@ import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /** Both of the wearer's fists. */
 public final class OasisBarrageAbility extends StandEntityBarrageAbility {
@@ -19,6 +17,11 @@ public final class OasisBarrageAbility extends StandEntityBarrageAbility {
     public OasisBarrageAbility(AbilityType<?> type, AbilityId id) {
         super(type, id, Barrage::new);
         barrageHitSound(OasisAddon.PUNCH);
+        barrageCrySound(OasisAddon.BARRAGE);
+        // A barrage that puts the suit on counts as one of bare arms.
+        barrageCryInArmsOnly();
+        // as OasisPunchAbility
+        standArmsForm(AutoSummonMode.DISABLED);
     }
 
     private static final class Barrage extends StandEntityBarrage {
@@ -40,11 +43,6 @@ public final class OasisBarrageAbility extends StandEntityBarrageAbility {
             if (hitsThisTick > 0 && stand.tickCount % ELBOW_SOUND_EVERY_TICKS == 0) {
                 stand.soundElbow();
             }
-        }
-
-        @Override
-        protected boolean playsBarrageCry(Level level, StandEntity stand) {
-            return false;
         }
     }
 }

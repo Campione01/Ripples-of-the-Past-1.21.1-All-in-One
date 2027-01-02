@@ -53,8 +53,8 @@ public final class OpenBookAbility extends Ability {
             return;
         }
         // Owner rule (2026-10-19): the press summons Heaven's Door, as for
-        // the Stand entity actions; the book session is bound to it. 1.16
-        // OpenBook opened its screen with the Stand away.
+        // the Stand entity actions. 1.16 OpenBook opened its screen with the
+        // Stand away.
         summonForPress(user);
         target = BookStateService.authorizedTarget(user, target);
         if (target == null) {

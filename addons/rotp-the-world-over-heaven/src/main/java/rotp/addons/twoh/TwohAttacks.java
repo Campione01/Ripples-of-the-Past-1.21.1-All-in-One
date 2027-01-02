@@ -54,6 +54,7 @@ import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.util.functions.DamageUtil;
@@ -832,9 +833,10 @@ public final class TwohAttacks {
                     || !activeStand(user, stand)) {
                 return;
             }
-            ActionTarget target = lookTarget(user, stand, LIGHTNING_AIM_RANGE,
+            LivingEntity looker = ActionTargetRange.standLooker(stand, user);
+            ActionTarget target = lookTarget(looker, stand, LIGHTNING_AIM_RANGE,
                     PerceptionBlockers.Sight.INSTANT_TIME_STOP);
-            Vec3 impact = lightningCenter(server, user, target);
+            Vec3 impact = lightningCenter(server, looker, target);
             if (impact == null || !lightningImpactAvailable(server, impact)) {
                 startRecovery();
                 return;
@@ -950,17 +952,17 @@ public final class TwohAttacks {
     }
 
     @Nullable
-    private static Vec3 lightningCenter(ServerLevel server, LivingEntity user, ActionTarget target) {
+    private static Vec3 lightningCenter(ServerLevel server, LivingEntity looker, ActionTarget target) {
         if (target.getMainEntity() instanceof LivingEntity living) {
             return living.position();
         }
         if (target.getType() != ActionTarget.TargetType.BLOCK) {
             return null;
         }
-        Vec3 eyes = user.getEyePosition();
+        Vec3 eyes = looker.getEyePosition();
         BlockHitResult hit = HitResultUtil.clipBlocks(new ClipContext(eyes,
-                eyes.add(user.getLookAngle().normalize().scale(LIGHTNING_AIM_RANGE)),
-                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, user), server);
+                eyes.add(looker.getLookAngle().normalize().scale(LIGHTNING_AIM_RANGE)),
+                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, looker), server);
         return hit.getType() == HitResult.Type.BLOCK ? hit.getLocation() : null;
     }
 

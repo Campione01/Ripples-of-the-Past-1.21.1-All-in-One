@@ -3,6 +3,7 @@ package rotp.addons.ger.evolution;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -54,6 +55,8 @@ public final class GerEvolutionService {
     /** Vanilla's after every blow. */
     private static final int BLOW_COOLDOWN_TICKS = 20;
     private static final Set<ServerPlayer> PENDING_EJECTS = Collections.newSetFromMap(new WeakHashMap<>());
+    // The lock survives a player rewind on the Stand. A restored hand holds a different stack.
+    private static final Map<StandEntity, ItemStack> DISPLAY_ARROWS = new WeakHashMap<>();
 
     public enum Interruption { DEATH, STAND_CHANGED, SPECTATOR, NULLIFIED, LOGOUT, DIMENSION }
 
@@ -64,12 +67,13 @@ public final class GerEvolutionService {
     }
 
     /** Called after the readiness and uniqueness checks. */
-    public static boolean start(ServerPlayer player, StandPower power, GerPlayerState state, ItemStack stack) {
+    public static boolean start(ServerPlayer player, StandPower power, GerPlayerState state, InteractionHand hand) {
         if (state.hasEmbeddedArrow()) {
             ItemStack stale = state.takeEmbeddedArrow();
             ItemUtil.giveItemTo(player, stale, true);
         }
-        state.keepEvolutionArrow(stack.copyWithCount(1));
+        ItemStack stack = player.getItemInHand(hand);
+        state.keepEvolutionArrow(stack.copyWithCount(1), hand);
         stack.split(1);
         StandEntity ge = summonGoldExperience(player, power);
         if (ge != null) {
@@ -78,7 +82,7 @@ public final class GerEvolutionService {
             GoldExperienceRequiemGameEvents.interruptAction(ge);
         }
         if (ge == null || !lockArrow(player, ge, state)) {
-            ItemUtil.giveItemTo(player, state.takeEvolutionArrow(), true);
+            giveArrowBack(player, state, state.takeEvolutionArrow());
             message(player, "geraddon.evolution.failed");
             return false;
         }
@@ -97,7 +101,11 @@ public final class GerEvolutionService {
         }
         GerPlayerState state = GoldExperienceRequiemAddon.playerState(player);
         GerEvolutionRise.clearLeftovers(player, state);
-        if (!state.isEvolving() || TimeStopState.shouldFreezeOnServer(player)) {
+        if (!state.isEvolving()) {
+            releaseRewoundStand(player);
+            return;
+        }
+        if (TimeStopState.shouldFreezeOnServer(player)) {
             return;
         }
         StandPower power = StandPower.get(player);
@@ -218,16 +226,20 @@ public final class GerEvolutionService {
 
     private static boolean lockArrow(ServerPlayer player, StandEntity ge, GerPlayerState state) {
         InteractionHand hand = ge.getMainArm() == HumanoidArm.RIGHT ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+        ItemStack displaced = ge.getItemInHand(hand);
+        boolean replacingDisplay = LOCK.equals(StandHeldItemLocks.owner(ge, hand))
+                && ItemStack.matches(displaced, state.peekEvolutionArrow());
         if (!StandHeldItemLocks.lock(ge, hand, LOCK)) {
             return false;
         }
-        ItemStack displaced = ge.getItemInHand(hand);
-        if (!StandHeldItemLocks.set(ge, hand, LOCK, state.peekEvolutionArrow().copy())) {
+        ItemStack display = state.peekEvolutionArrow().copy();
+        if (!StandHeldItemLocks.set(ge, hand, LOCK, display)) {
             StandHeldItemLocks.unlock(ge, hand, LOCK);
             return false;
         }
+        DISPLAY_ARROWS.put(ge, display);
         state.setEvolutionHand(hand);
-        if (!displaced.isEmpty()) {
+        if (!replacingDisplay && !displaced.isEmpty()) {
             InteractionHand other = hand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
             if (ge.getItemInHand(other).isEmpty() && !StandHeldItemLocks.isLocked(ge, other)) {
                 ge.setItemInHand(other, displaced);
@@ -245,6 +257,7 @@ public final class GerEvolutionService {
             if (hand != null) {
                 StandHeldItemLocks.set(ge, hand, LOCK, ItemStack.EMPTY);
                 StandHeldItemLocks.unlock(ge, hand, LOCK);
+                DISPLAY_ARROWS.remove(ge);
             }
             ge.offsetFromUser.resetToIdle();
             ge.offsetFromUser.syncToTracking();
@@ -265,7 +278,7 @@ public final class GerEvolutionService {
         StandPower power = StandPower.get(player);
         StandInstance current = power != null ? power.getStandInstance().orElse(null) : null;
         if (current == null || current.getStandType() != ModStands.GOLD_EXPERIENCE.get()) {
-            end(player, state, power, Outcome.SPENT);
+            end(player, state, power, Outcome.RETURNED);
             message(player, "geraddon.evolution.failed");
             return;
         }
@@ -284,7 +297,7 @@ public final class GerEvolutionService {
             GerEvolutionRise.sinkSlowly(player);
         }
         if (!result.applied()) {
-            ItemUtil.giveItemTo(player, arrow, true);
+            giveArrowBack(player, state, arrow);
             state.endEvolution(Outcome.RETURNED);
             if (summonGer) {
                 ModStands.GOLD_EXPERIENCE.get().summon(player, power);
@@ -426,21 +439,14 @@ public final class GerEvolutionService {
         if (!state.isEvolving()) {
             return;
         }
-        StandPower power = StandPower.get(player);
-        if (!GerEvolutionTimeline.committed(state.evolutionElapsed())) {
-            end(player, state, power, Outcome.RETURNED);
-            if (reason != Interruption.LOGOUT) {
-                message(player, "geraddon.evolution.returned");
-            }
-        }
-        else if (reason == Interruption.LOGOUT || reason == Interruption.DIMENSION) {
+        if (GerEvolutionTimeline.committed(state.evolutionElapsed())
+                && (reason == Interruption.LOGOUT || reason == Interruption.DIMENSION)) {
             complete(player, false);
+            return;
         }
-        else {
-            end(player, state, power, Outcome.SPENT);
-            if (reason != Interruption.DEATH) {
-                message(player, "geraddon.evolution.spent");
-            }
+        end(player, state, StandPower.get(player), Outcome.RETURNED);
+        if (reason != Interruption.LOGOUT) {
+            message(player, "geraddon.evolution.returned");
         }
     }
 
@@ -468,6 +474,8 @@ public final class GerEvolutionService {
             }
             GerPlayerState state = GoldExperienceRequiemAddon.playerState(player);
             if (!state.isEvolving()) {
+                // A logout before the next tick would discard the restored item in a locked hand.
+                releaseRewoundStand(player);
                 continue;
             }
             if (state.evolutionStartGameTime() > event.getRewindPoint()) {
@@ -481,16 +489,46 @@ public final class GerEvolutionService {
         }
     }
 
+    private static void releaseRewoundStand(ServerPlayer player) {
+        StandPower power = StandPower.get(player);
+        StandEntity ge = power != null ? power.getSummonedStandEntity() : null;
+        if (ge != null && ModStands.GOLD_EXPERIENCE.get().getId().equals(ge.getStandType())) {
+            ItemStack display = DISPLAY_ARROWS.remove(ge);
+            boolean unlocked = false;
+            for (InteractionHand hand : InteractionHand.values()) {
+                if (ge.getItemInHand(hand) == display) {
+                    StandHeldItemLocks.set(ge, hand, LOCK, ItemStack.EMPTY);
+                }
+                unlocked |= StandHeldItemLocks.unlock(ge, hand, LOCK);
+            }
+            if (unlocked) {
+                ge.offsetFromUser.resetToIdle();
+                ge.offsetFromUser.syncToTracking();
+            }
+        }
+    }
+
     private static void end(ServerPlayer player, GerPlayerState state, @Nullable StandPower power,
             Outcome outcome) {
         releaseStand(power != null ? power.getSummonedStandEntity() : null, state);
         ItemStack arrow = state.takeEvolutionArrow();
         if (outcome == Outcome.RETURNED) {
-            ItemUtil.giveItemTo(player, arrow, true);
+            giveArrowBack(player, state, arrow);
         }
         GerEvolutionRise.letGo(player, state);
         state.endEvolution(outcome);
         sync(player);
+    }
+
+    /** Into the hand it came from, else into the pack, else to their feet. */
+    private static void giveArrowBack(ServerPlayer player, GerPlayerState state, ItemStack arrow) {
+        InteractionHand hand = state.evolutionArrowHand();
+        if (player.getItemInHand(hand).isEmpty()) {
+            player.setItemInHand(hand, arrow);
+        }
+        else {
+            ItemUtil.giveItemTo(player, arrow, true);
+        }
     }
 
     private static void sync(ServerPlayer player) {

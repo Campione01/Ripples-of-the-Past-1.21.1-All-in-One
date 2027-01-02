@@ -197,17 +197,24 @@ public final class GerEvolutionRise {
     }
 
     private static void mayHang(ServerPlayer player, boolean on) {
+        mayHang(player, MAY_HANG, on);
+    }
+
+    /**
+     * Server. Whether a player who is held in the air by us is spared the throwing out of a server without flight.
+     *
+     * @param by the holder's own modifier, so that the end of one hold does not end another
+     */
+    public static void mayHang(ServerPlayer player, AttributeModifier by, boolean on) {
         AttributeInstance flight = player.getAttribute(NeoForgeMod.CREATIVE_FLIGHT);
-        if (flight == null) {
+        if (flight == null || flight.hasModifier(by.id()) == on) {
             return;
         }
-        if (!on) {
-            if (flight.hasModifier(MAY_HANG.id())) {
-                flight.removeModifier(MAY_HANG.id());
-            }
+        if (on) {
+            flight.addTransientModifier(by);
         }
         else {
-            flight.addOrUpdateTransientModifier(MAY_HANG);
+            flight.removeModifier(by.id());
         }
     }
 }

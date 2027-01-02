@@ -24,19 +24,17 @@ import rotp.addons.ultimate_lifeform.block.UltimateStoneMaskBlockEntity;
 import rotp.addons.ultimate_lifeform.config.UltimateLifeformConfig;
 import rotp.addons.ultimate_lifeform.effect.UltimateAttributeEffect;
 import rotp.addons.ultimate_lifeform.effect.UltimateHamonSpreadEffect;
-import rotp.addons.ultimate_lifeform.entity.UltimateAreaEffectEntity;
+import rotp.addons.ultimate_lifeform.entity.OldHamonBlockChargeEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimatePhantomEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateScaleProjectileEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateRabbitEntity;
 import rotp.addons.ultimate_lifeform.item.LifeEssenceItem;
 import rotp.addons.ultimate_lifeform.item.UltimateStoneMaskItem;
-import rotp.addons.ultimate_lifeform.network.UltimateDoubleShiftPayload;
-import rotp.addons.ultimate_lifeform.network.UltimateHamonEntityChargePayload;
-import rotp.addons.ultimate_lifeform.network.UltimateHamonProjectileChargePayload;
 import rotp.addons.ultimate_lifeform.network.UltimateSparkBurstPayload;
 import rotp.addons.ultimate_lifeform.network.UltimateUserSoundPayload;
 import rotp.addons.ultimate_lifeform.network.UltimateWallClimbInputPayload;
+import rotp.addons.ultimate_lifeform.power.UltimateHamonForm;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformPowerType;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSkill;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
@@ -44,13 +42,13 @@ import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
 import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -278,17 +276,18 @@ public final class UltimateLifeformAddon {
                             .sized(0.9F, 0.5F)
                             .clientTrackingRange(10)
                             .build(key.toString()));
+    // reads the block charges of older worlds
     public static final DeferredHolder<
-            EntityType<?>, EntityType<UltimateAreaEffectEntity>>
-            ULTIMATE_TURQUOISE_BLUE_OVERDRIVE =
-            area("ultimate_turquoise_blue_overdrive");
-    public static final DeferredHolder<
-            EntityType<?>, EntityType<UltimateAreaEffectEntity>>
-            ULTIMATE_SENDO_HAMON_OVERDRIVE =
-            area("ultimate_sendo_hamon_overdrive");
-    public static final DeferredHolder<
-            EntityType<?>, EntityType<UltimateAreaEffectEntity>>
-            HAMON_BLOCK_CHARGE = area("hamon_block_charge");
+            EntityType<?>, EntityType<OldHamonBlockChargeEntity>>
+            OLD_HAMON_BLOCK_CHARGE = ENTITY_TYPES.register(
+                    "hamon_block_charge",
+                    key -> EntityType.Builder
+                            .<OldHamonBlockChargeEntity>of(
+                                    OldHamonBlockChargeEntity::new,
+                                    MobCategory.MISC)
+                            .sized(0.5F, 0.5F)
+                            .clientTrackingRange(0)
+                            .build(key.toString()));
 
     public static final DeferredHolder<
             ParticleType<?>, SimpleParticleType> HAMON_AURA_GREEN =
@@ -297,30 +296,24 @@ public final class UltimateLifeformAddon {
             ParticleType<?>, SimpleParticleType> HAMON_AURA_PURPLE =
             particle("hamon_aura_purple");
     public static final DeferredHolder<
-            ParticleType<?>, SimpleParticleType> RAINBOW_SENDO =
-            particle("rainbow_sendo");
-    public static final DeferredHolder<
             ParticleType<?>, SimpleParticleType> RAINBOW_SPARK =
             particle("rainbow_spark");
     public static final DeferredHolder<
             ParticleType<?>, SimpleParticleType> HAMON_AURA_RAINBOW =
             particle("hamon_aura_rainbow");
-    public static final DeferredHolder<
-            ParticleType<?>, SimpleParticleType>
-            HAMON_BREATH_AURA_RAINBOW =
-            particle("hamon_breath_aura_rainbow");
 
     public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES =
             DeferredRegister.create(
                     NeoForgeRegistries.ATTACHMENT_TYPES, MOD_ID);
-    // 1.16 capability rotp_ul:entity_ultimate_hamon
+    // 1.16 capability rotp_ul:entity_ultimate_hamon: reads the charges of
+    // bodies in older worlds (OldUltimateHamonCharges)
     public static final DeferredHolder<
-            AttachmentType<?>, AttachmentType<UltimateHamonEntityCharge>>
-            ENTITY_ULTIMATE_HAMON_CHARGE = ATTACHMENT_TYPES.register(
+            AttachmentType<?>, AttachmentType<CompoundTag>>
+            OLD_ENTITY_HAMON_CHARGE = ATTACHMENT_TYPES.register(
                     "entity_ultimate_hamon",
-                    () -> AttachmentType.serializable(
-                                    holder -> new UltimateHamonEntityCharge(
-                                            (Entity) holder))
+                    () -> AttachmentType.<CompoundTag>builder(
+                                    () -> new CompoundTag())
+                            .serialize(CompoundTag.CODEC)
                             .build());
 
     public static final String[] LEGACY_SOUND_IDS = {
@@ -333,9 +326,6 @@ public final class UltimateLifeformAddon {
             "kars_unlimited_power",
             "regeneration",
             "stamina_regeneration",
-            "ultimate_hamon_barrage",
-            "ultimate_hamon_breath",
-            "ultimate_hamon_punch",
             "ultimate_lifeform_absorb",
             "ultimate_lifeform_armor",
             "ultimate_lifeform_fire_armor",
@@ -426,18 +416,13 @@ public final class UltimateLifeformAddon {
         modEventBus.addListener(
                 UltimateWallClimbInputPayload::register);
         modEventBus.addListener(
-                UltimateDoubleShiftPayload::register);
-        modEventBus.addListener(
-                UltimateHamonProjectileChargePayload::register);
-        modEventBus.addListener(
-                UltimateHamonEntityChargePayload::register);
-        modEventBus.addListener(
                 UltimateSparkBurstPayload::register);
         modEventBus.addListener(
                 UltimateUserSoundPayload::register);
         modContainer.registerConfig(
                 ModConfig.Type.COMMON,
                 UltimateLifeformConfig.SPEC);
+        UltimateHamonForm.register();
     }
 
     public static ResourceLocation id(String path) {
@@ -472,21 +457,6 @@ public final class UltimateLifeformAddon {
                         .sized(0.35F, 0.35F)
                         .clientTrackingRange(12)
                         .updateInterval(1)
-                        .build(key.toString()));
-    }
-
-    private static DeferredHolder<
-            EntityType<?>, EntityType<UltimateAreaEffectEntity>>
-            area(String path) {
-        return ENTITY_TYPES.register(
-                path,
-                key -> EntityType.Builder
-                        .<UltimateAreaEffectEntity>of(
-                                UltimateAreaEffectEntity::new,
-                                MobCategory.MISC)
-                        .sized(0.5F, 0.5F)
-                        .clientTrackingRange(10)
-                        .updateInterval(2)
                         .build(key.toString()));
     }
 
@@ -532,26 +502,9 @@ public final class UltimateLifeformAddon {
                         InputMethod.CLICK,
                         InputKey.LMB)
                 .bind(
-                        UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT.id,
-                        InputMethod.CLICK,
-                        InputKey.LMB.withModifier(
-                                InputKey.Modifier.SHIFT))
-                .bind(
                         UltimateLifeformSpec.ULTIMATE_BARRAGE.id,
                         InputMethod.HOLD,
                         InputKey.RMB)
-                .bind(
-                        UltimateLifeformSpec.ULTIMATE_HAMON_KICK.id,
-                        InputMethod.CLICK,
-                        InputKey.RMB.withModifier(
-                                InputKey.Modifier.SHIFT))
-                // 1.16 NonStandPowerType quick access: the breath on the
-                // middle button, as the core's Hamon has it
-                .bind(
-                        UltimateLifeformSpec.HAMON_BREATH.id,
-                        InputMethod.HOLD,
-                        new InputUseVanillaMapping(
-                                "jojo_ripples.key.hamon_breath"))
                 .bind(
                         UltimateLifeformSpec.HORN_ATTACK.id,
                         InputMethod.CLICK,

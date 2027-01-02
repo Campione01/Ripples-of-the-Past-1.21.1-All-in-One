@@ -32,6 +32,8 @@ public final class WhiteAlbumPunchAbility
     public WhiteAlbumPunchAbility(
             AbilityType<?> abilityType, AbilityId abilityId) {
         super(abilityType, abilityId, WhiteAlbumPunch::new);
+        // a worn suit has no arms that come without it: no arms' mode
+        standArmsForm(AutoSummonMode.DISABLED);
     }
 
     public static final class WhiteAlbumPunch

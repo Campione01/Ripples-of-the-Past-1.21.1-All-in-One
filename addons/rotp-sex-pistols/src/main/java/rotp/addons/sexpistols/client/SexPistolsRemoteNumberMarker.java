@@ -52,7 +52,7 @@ public final class SexPistolsRemoteNumberMarker extends MarkerRenderer {
                 && member.getMemberState()
                         == SexPistolsMemberState.SCOUTING) {
             markers.add(new MarkerInstance(
-                    member.getPosition(partialTick).add(
+                    drawnPosition(member).add(
                             0.0D, member.getBbHeight() + 0.45D, 0.0D),
                     true));
         }

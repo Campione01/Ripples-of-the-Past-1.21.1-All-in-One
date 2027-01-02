@@ -638,8 +638,7 @@ public final class BlockAgingData extends SavedData {
                 treeWitherQueue.addLast(key);
             }
             else {
-                Block.dropResources(state, level, position);
-                level.destroyBlock(position, false);
+                level.destroyBlock(position, true);
                 remove(level, position);
             }
             return;

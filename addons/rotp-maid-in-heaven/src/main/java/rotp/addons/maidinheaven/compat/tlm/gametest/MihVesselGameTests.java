@@ -213,7 +213,7 @@ public final class MihVesselGameTests {
         try {
             give(owner, D4CAddon.D4C.getId());
             give(maid, TICKET);
-            owner.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+            D4CSaintCorpse.parts().forEach(part -> owner.getInventory().add(new ItemStack(part)));
             helper.assertTrue(maid.getTask() != MihTask.INSTANCE && D4CLoveTrainVessel.openCorpsePanel(owner, maid),
                     "Her owner cannot open the figure of a maid without the job");
             allow(other, maid, true);
@@ -577,7 +577,7 @@ public final class MihVesselGameTests {
             owner = recorder(helper, "vessel-owner", OWNER_AT);
             if (loveTrain) {
                 give(owner, D4CAddon.D4C.getId());
-                owner.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+                D4CSaintCorpse.parts().forEach(part -> owner.getInventory().add(new ItemStack(part)));
             }
             maid = maid(helper, owner, MAID_AT, true);
             give(maid, WHITESNAKE);
@@ -636,7 +636,7 @@ public final class MihVesselGameTests {
         }
 
         boolean ownerHoldsCorpse() {
-            return owner.getInventory().contains(stack -> stack.is(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+            return D4CSaintCorpse.hasWhole(owner);
         }
 
         MihBackpackMenu openPage() {
@@ -659,7 +659,7 @@ public final class MihVesselGameTests {
             disconnect(owner);
         }
 
-        // D4C awakens a random Stand the first time it finds a complete corpse on a Stand-less player, and it looks
+        // D4C awakens a random Stand the first time it finds the whole corpse on a Stand-less player, and it looks
         // again as he logs out: an owner who left with it would hold that Stand offline, out of every mob's roll
         private void takeTheCorpse() {
             Inventory inventory = owner.getInventory();

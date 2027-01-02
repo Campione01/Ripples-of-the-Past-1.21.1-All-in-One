@@ -1,5 +1,6 @@
 package rotp.addons.frosttraveler;
 
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.frosttraveler.ability.CreamStandActionAbility;
@@ -67,6 +68,7 @@ public final class FrostTravelerEvents {
                 && data != null
                 && data.ownerUuid().equals(player.getUUID())
                 && !data.isCaptured()
+                && !StoppedTime.holds(player)
                 && attacker != null
                 && !(attacker instanceof StandEntity)
                 && attacker != player) {

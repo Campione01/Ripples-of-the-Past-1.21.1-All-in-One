@@ -81,7 +81,7 @@ public final class D4CCorpseDeflectionGameTests {
             try {
                 ServerPlayer holder = D4CCorpseTestPlayers.silent(h, "HeadFriends", POSITION);
                 wolf.tame(holder);
-                holder.getInventory().setItem(0, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+                D4CCorpseTestPlayers.giveWhole(holder, 0);
                 // Little Maid can cancel a pet's hit on its owner before the snowball breaks.
                 Snowball friendly = new Snowball(h.getLevel(), wolf);
                 aim(friendly, holder.getBoundingBox().getCenter());

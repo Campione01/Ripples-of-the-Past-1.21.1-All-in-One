@@ -247,14 +247,14 @@ public final class D4CHeldRecheckGameTests {
 
     @GameTest(template = "empty", batch = "d4cHeldRecheckLoveTrain",
             timeoutTicks = 80 + GameTestChunkTickets.WAIT_TICKS)
-    public static void loveTrainHoldStopsOnceTheCorpseIsGone(GameTestHelper helper) {
+    public static void loveTrainHoldStopsOnceOnePartIsGone(GameTestHelper helper) {
         GameTestChunkTickets.aroundOrigin(helper)
                 .whenTicking(() -> {}, h -> loveTrainHoldStopsOnceTheCorpseIsGoneBody(h));
     }
 
     private static void loveTrainHoldStopsOnceTheCorpseIsGoneBody(GameTestHelper helper) {
         try (D4CGameTestScene scene = new D4CGameTestScene(helper, "d4c-held-love-train", true)) {
-            scene.owner.getInventory().setItem(0, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+            D4CCorpseTestPlayers.giveWhole(scene.owner, 0);
             EntityActionInstance held = scene.pressAndHold("love_train", (short) 241);
             helper.assertTrue(held != null, "fixture: " + scene.fixtureFailure);
             scene.owner.getInventory().setItem(0, ItemStack.EMPTY);
@@ -263,7 +263,7 @@ public final class D4CHeldRecheckGameTests {
                             && scene.keys().contains(D4CPhase2BService.MSG_LOVE_TRAIN_REQUIRES_CORPSE)
                             && !scene.owner.hasEffect(D4CAddon.LOVE_TRAIN),
                     "1.16 re-ran love_train's checkSpecificConditions (aa/ae.java:78-89) on every held tick: without "
-                            + "the Complete Saint Corpse the hold ended with 'love_train_requires_corpse'; held "
+                            + "the whole Corpse the hold ended with 'love_train_requires_corpse'; held "
                             + scene.held(held) + " (phase " + held.getPhase() + "), messages " + scene.keys());
             helper.succeed();
         }

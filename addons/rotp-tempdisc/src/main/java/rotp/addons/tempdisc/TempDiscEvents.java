@@ -168,7 +168,6 @@ public final class TempDiscEvents {
         int cooldown = data.getInt(COOLDOWN);
         if (cooldown > 1) {
             data.putInt(COOLDOWN, cooldown - 1);
-            showTimer(player, cooldown - 1);
         }
         else {
             data.remove(COOLDOWN);

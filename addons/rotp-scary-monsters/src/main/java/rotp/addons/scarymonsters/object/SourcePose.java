@@ -26,6 +26,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.scarymonsters.ScaryBosses;
 import rotp.addons.scarymonsters.ScaryMonstersConfig;
+import rotp.addons.scarymonsters.api.DinosaurTurnEvent;
 import rotp.addons.scarymonsters.command.DinosaurOrders;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.core.api.creature.CreatureBonds;
@@ -36,7 +37,6 @@ import rotp.core.api.creature.OrderContext;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.Relation;
-import rotp.core.api.history.AreaHistory;
 
 public final class SourcePose implements OrderBehaviour {
     public static final String ON_USE = "on_use";
@@ -102,6 +102,7 @@ public final class SourcePose implements OrderBehaviour {
             }
             CreatureDisguise.hold(dinosaur, pos);
             dinosaur.setObjectSource(ObjectSources.BLOCK, new CompoundTag());
+            DinosaurTurnEvent.tellPosesAsBlock(dinosaur, pos);
         } else if (ObjectSources.ENTITY.equals(source.getString("Kind"))) {
             Entity entity = ObjectSources.returnEntity(level, dinosaur.getSourceEntityNbt(), dinosaur.position(),
                     CreatureDisguise::canHideIn);
@@ -110,7 +111,7 @@ public final class SourcePose implements OrderBehaviour {
             entity.getPersistentData().putUUID(HOLDER, dinosaur.getUUID());
             CreatureDisguise.hold(dinosaur, entity);
             dinosaur.setSourceEntityNbt(null);
-            AreaHistory.turnedInto(dinosaur, entity);
+            DinosaurTurnEvent.tell(dinosaur, entity);
         } else {
             return;
         }
@@ -295,7 +296,7 @@ public final class SourcePose implements OrderBehaviour {
         }
         look.put("Entity", rendered);
         entity.getPersistentData().putBoolean(TAKEN, true);
-        AreaHistory.turnedInto(entity, dinosaur);
+        DinosaurTurnEvent.tell(entity, dinosaur);
         ObjectSources.removeEntity(entity);
     }
 
@@ -313,6 +314,7 @@ public final class SourcePose implements OrderBehaviour {
         var snapshot = ObjectSources.captureBlock(level, pos, state);
         if (snapshot == null) return;
         dinosaur.setObjectSource(ObjectSources.BLOCK, snapshot);
+        DinosaurTurnEvent.tellBlockTurned(pos, dinosaur);
         look.putInt("BlockState", Block.getId(state));
         look.putLong("BlockPos", pos.asLong());
         ObjectSources.removeBlock(level, pos, state);

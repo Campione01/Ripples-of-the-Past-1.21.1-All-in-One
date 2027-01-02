@@ -25,11 +25,13 @@ import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.api.stand.StandProgression;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.StandUniquenessApi;
+import rotp.core.init.SimpleTagKey;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -53,6 +55,12 @@ public final class MihDiscStands {
     /** A take-up cut short or met by another show of hers is tried again this much later, up to MAX_TRIES in all. */
     public static final int RETRY_TICKS = 40;
     public static final int MAX_TRIES = 5;
+    /**
+     * Stands that are a burden to whoever has them (data tag {@code ripples_tags/stands/maid_never_takes_up}): she keeps
+     * their discs and never takes one up by herself.
+     */
+    public static final SimpleTagKey<StandType> NEVER_TAKEN_UP =
+            SimpleTagKey.create(StandType.class, MaidInHeavenAddon.id("maid_never_takes_up"));
 
     private static final Map<UUID, Integer> OPEN_PAGES = new HashMap<>();
     // a take-up waits or runs for these maids
@@ -140,8 +148,9 @@ public final class MihDiscStands {
 
     /**
      * The Stands she should hold now, front first: from the first {@link #FRONT_SCAN} discs of her backpack, those whose
-     * Stand exists and is not banned, and not of her own Stand's identity or one taken before, up to the cap less her own
-     * Stand. None while the setting is off or she has no job Stand.
+     * Stand exists and is not banned nor one she {@link #NEVER_TAKEN_UP never takes up}, not of her own Stand's identity
+     * or one taken before, and with no other user (a disc is none), up to the cap less her own Stand. None while the
+     * setting is off or she has no job Stand.
      */
     public static List<StandInstance> frontStands(Mob maid) {
         return frontDiscs(maid, extraSlotsWanted(maid)).stream().map(SelectedDisc::stand).toList();
@@ -168,7 +177,8 @@ public final class MihDiscStands {
             ItemStack disc = entry.disc();
             StandInstance stand = DiscBackpack.isStandDisc(disc) ? DiscBackpack.standOf(disc) : null;
             if (stand == null || !stand.standExists() || StandUtil.isStandBanned(stand.getStandType(), false)
-                    || sameAsAny(stand, own, wanted)) {
+                    || NEVER_TAKEN_UP.contains(stand.getStandId()) || sameAsAny(stand, own, wanted)
+                    || !StandUniquenessApi.canGain(maid, stand.getStandId())) {
                 continue;
             }
             wanted.add(new SelectedDisc(entry.id(), stand));
@@ -404,8 +414,9 @@ public final class MihDiscStands {
         return slots == 0 || StandSlots.enable(maid, SLOTS_OWNER, slots);
     }
 
+    // the moveset: StandPower.getAbility warns in the log of every Stand that has no such move
     private static boolean hasDiscAction(@Nullable StandPower power) {
-        return power != null && power.hasPower() && power.getAbility(WhitesnakeDiscShows.ABILITY) != null;
+        return power != null && power.hasPower() && power.getMoveset().getAbility(WhitesnakeDiscShows.ABILITY) != null;
     }
 
     /** The maid under her UUID in her level now (she may have been unloaded and loaded again), or null. */

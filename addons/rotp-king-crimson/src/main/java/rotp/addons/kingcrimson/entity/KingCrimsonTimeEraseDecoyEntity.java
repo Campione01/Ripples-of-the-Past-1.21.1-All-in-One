@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.TrSetStandEntityPacket;
@@ -65,7 +66,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class KingCrimsonTimeEraseDecoyEntity
         extends PowerUserMobEntity
-        implements IEntityWithComplexSpawn {
+        implements IEntityWithComplexSpawn, StandUniquenessApi.ShowsAnothersStand {
     private static final EntityDataAccessor<Integer> DATA_OWNER_ID =
             SynchedEntityData.defineId(
                     KingCrimsonTimeEraseDecoyEntity.class,

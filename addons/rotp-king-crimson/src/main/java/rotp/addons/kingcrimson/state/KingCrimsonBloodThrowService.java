@@ -16,6 +16,7 @@ import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
@@ -79,7 +80,7 @@ public final class KingCrimsonBloodThrowService {
         long now = eraser.level().getGameTime();
         float bloodStamina = KingCrimsonConfig.bloodThrowStamina();
         if (state.isErasing(now)) {
-            if (!StandAbilityStamina.canPay(power, bloodStamina)) {
+            if (!StandAbilityStamina.canPay(ability, power, bloodStamina, false)) {
                 return false;
             }
             payHealth(eraser);
@@ -223,15 +224,16 @@ public final class KingCrimsonBloodThrowService {
     // one who erases time himself, whose decoy stands there for him.
     @Nullable
     private static LivingEntity aimedAt(ServerPlayer eraser) {
-        Vec3 from = eraser.getEyePosition();
-        Vec3 look = eraser.getLookAngle();
+        LivingEntity looker = ActionTargetRange.standLooker(eraser);
+        Vec3 from = looker.getEyePosition();
+        Vec3 look = looker.getLookAngle();
         Vec3 reach = look.scale(KingCrimsonPhase5Spec.BLOOD_THROW_RANGE
                 * StandUserSize.stand(eraser).rangeScale());
         Vec3 to = from.add(reach);
         ServerLevel level = eraser.serverLevel();
         LivingEntity nearest = null;
         double nearestSqr = Double.MAX_VALUE;
-        for (Entity entity : level.getEntities(eraser, eraser.getBoundingBox().expandTowards(reach).inflate(2.0D),
+        for (Entity entity : level.getEntities(eraser, looker.getBoundingBox().expandTowards(reach).inflate(2.0D),
                 entity -> entity instanceof LivingEntity && !(entity instanceof ArmorStand) && entity.isAlive()
                         && !entity.isSpectator())) {
             LivingEntity body = entity instanceof StandEntity stand ? stand.getUser() : (LivingEntity) entity;

@@ -145,8 +145,7 @@ public final class StoneFruitItem extends Item
         if (power != null) {
             StoneLegacyAddon.state(player).setHamonOrigin(
                     player,
-                    power.getPowerType()
-                            == ModPlayerPowers.HAMON.get());
+                    power.holds(ModPlayerPowers.HAMON));
             power.setPowerType(
                     ModPlayerPowers.PILLAR_MAN.get());
         }

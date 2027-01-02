@@ -37,12 +37,10 @@ public final class ForesightGameTests {
             helper.setBlock(7, 2, 7, Blocks.GOLD_ORE);
             helper.assertTrue(!Foresight.nearTreasure(user), "The passive searched beyond six blocks");
             helper.setBlock(2, 2, 3, Blocks.IRON_ORE);
-            helper.assertTrue(Foresight.nearTreasure(user), "The passive missed an ordinary ore vein");
-            helper.setBlock(2, 2, 3, Blocks.AIR);
             helper.setBlock(3, 2, 2, Blocks.CHEST);
-            helper.assertTrue(Foresight.nearTreasure(user), "The passive missed a nearby chest");
-            helper.setBlock(2, 2, 3, Blocks.IRON_ORE);
+            helper.assertTrue(!Foresight.nearTreasure(user), "The passive took ordinary ore or an opened chest for treasure");
             helper.setBlock(diamond, Blocks.DEEPSLATE_DIAMOND_ORE);
+            helper.assertTrue(Foresight.nearTreasure(user), "The passive missed a rare ore");
             HeyYaGameTests.press(user, HeyYaMod.FORESIGHT.get());
             ForesightPayload mark = ForesightPayload.current(user);
             helper.assertTrue(mark != null && mark.block().filter(helper.absolutePos(diamond)::equals).isPresent()
@@ -61,6 +59,42 @@ public final class ForesightGameTests {
                 helper.assertTrue(ForesightPayload.current(user) == null, "The private mark outlived tick 120");
             } finally {
                 cleanup.run();
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = HeyYaMod.MOD_ID,
+            batch = "hey_ya_told", timeoutTicks = 80)
+    public static void thePassiveTellsOfAPlaceOnce(GameTestHelper helper) {
+        BlockPos vein = new BlockPos(6, 2, 2);
+        BlockPos chestPos = new BlockPos(2, 2, 7);
+        // a whisper keeps two seconds from the last cue, which is the level's first tick here
+        helper.runAfterDelay(45, () -> {
+            ServerPlayer user = HeyYaGameTests.summon(helper);
+            try {
+                helper.setBlock(vein, Blocks.DIAMOND_ORE);
+                helper.setBlock(vein.above(), Blocks.DIAMOND_ORE);
+                HeyYaAbility.whisper(user);
+                var first = AdviceState.current(user, AdviceState.WHISPER);
+                helper.assertTrue(first.getString("Key").equals("treasure"), "The passive did not tell of the diamonds");
+                helper.setBlock(vein, Blocks.AIR);
+                HeyYaAbility.whisper(user);
+                helper.assertTrue(first.equals(AdviceState.current(user, AdviceState.WHISPER)),
+                        "The rest of the same vein was told of again");
+                helper.setBlock(chestPos, Blocks.CHEST);
+                ChestBlockEntity chest = helper.getBlockEntity(chestPos);
+                chest.setLootTable(BuiltInLootTables.SIMPLE_DUNGEON);
+                HeyYaAbility.whisper(user);
+                var second = AdviceState.current(user, AdviceState.WHISPER);
+                chest.setLootTable(null);
+                helper.assertTrue(second.getString("Key").equals("treasure") && !second.equals(first),
+                        "A told vein kept the passive from telling of an unopened chest 5 blocks away");
+            } finally {
+                HeyYaGameTests.remove(user);
+                helper.setBlock(vein, Blocks.AIR);
+                helper.setBlock(vein.above(), Blocks.AIR);
+                helper.setBlock(chestPos, Blocks.AIR);
             }
             helper.succeed();
         });

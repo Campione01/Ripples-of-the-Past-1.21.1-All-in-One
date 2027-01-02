@@ -21,6 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import rotp.addons.bnrwk.BnrwkAbility.Move;
 import rotp.addons.bnrwk.entity.ClockBombEntity;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.input.AbilityInputState;
 import rotp.core.client.input.InputHandler;
@@ -133,6 +134,8 @@ final class InventoryItemBombAbility extends Ability {
         ItemStack held = carrier.getItemInHand(hand);
         if (held.isEmpty()) return ArmResult.REFUSED;
         if (BombUtil.isProtected(held)) return ArmResult.FALLBACK;
+        // Asked before the stack is split: the rest would come as a gift, and only the armed one be turned away.
+        if (PowerEffectImmunity.isImmune(carrier, owner, PowerEffectImmunity.Kind.INVENTORY)) return ArmResult.REFUSED;
         return armOne(server, owner, carrier, held, hand, armed -> carrier.setItemInHand(hand, armed));
     }
 

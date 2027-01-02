@@ -16,6 +16,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 
 public final class ScaryMonstersOwnedEffects {
     private static final String IDENTITY_TAG = "scary_monsters:effect_identity";
@@ -107,6 +108,8 @@ public final class ScaryMonstersOwnedEffects {
             entity.removeEffect(effectType);
             if (restored != null) entity.addEffect(restored);
         }
+        // what lay beneath may have been a vampire's own, who has lost the vampirism or blood since
+        PassiveEffects.settle(entity, effectType);
     }
 
     private static boolean containsIdentity(CompoundTag tag, UUID identity) {

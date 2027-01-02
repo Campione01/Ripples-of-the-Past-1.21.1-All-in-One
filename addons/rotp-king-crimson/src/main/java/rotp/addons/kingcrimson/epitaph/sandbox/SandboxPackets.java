@@ -21,10 +21,16 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.ticks.ScheduledTick;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.epitaph.record.ActorKey;
 import rotp.addons.kingcrimson.epitaph.record.PacketBytes;
 import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
+import rotp.core.api.stand.StandHearersSoundEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.StandSkinSoundPacket;
 
@@ -33,12 +39,35 @@ import rotp.core.network.s2c.StandSkinSoundPacket;
  * a phantom, or for everybody near a place, is kept as bytes, encoded now, to go to the real trackers when the bodies
  * get there; one sent straight to a player is dropped and counted.
  */
+@EventBusSubscriber(modid = KingCrimsonAddon.MOD_ID)
 public final class SandboxPackets {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static int dropped;
     private static boolean encodeFailureLogged;
 
     private SandboxPackets() {}
+
+    /**
+     * A room's sound for Stand users that the core sends as a plain sound packet, not through ServerLevel.playSeededSound:
+     * kept, shown and held back as the barrier there does, with its audience.
+     */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    static void roomSoundForHearers(StandHearersSoundEvent event) {
+        if (EpitaphSandbox.depth == 0 || event.isStandSkinSound()) {
+            return;
+        }
+        if (EpitaphSandbox.sealed()) {
+            Vec3 at = event.getPosition();
+            long seed = event.getLevel().getRandom().nextLong();
+            EpitaphSandbox.record(new RecordedOp.Sound(EpitaphSandbox.actorKey(), ActorKey.NONE, ActorKey.NONE, at.x, at.y, at.z,
+                    event.getSound(), event.getSource(), event.getNewVolume(), event.getNewPitch(), seed, true));
+            viewSound(null, at.x, at.y, at.z, event.getSound(), event.getSource(), event.getNewVolume(), event.getNewPitch(),
+                    seed);
+            event.setCanceled(true);
+        } else if (EpitaphSandbox.mirroring()) {
+            event.setCanceled(true);
+        }
+    }
 
     public static void tracker(Entity about, Packet<?> packet, boolean andSelf) {
         SandboxRoom room = EpitaphSandbox.room();

@@ -29,6 +29,8 @@ public final class SoftGround {
     /** Contact, not overlap. */
     private static final double SKIN = 1.0E-3;
     private static final int SLICES = 10;
+    /** What stays of a floor with air below it. */
+    static final double UNDERSIDE_BLOCKS = 1.0 / 16;
 
     private SoftGround() {}
 
@@ -113,6 +115,70 @@ public final class SoftGround {
             }
         }
         return best;
+    }
+
+    /**
+     * How low a thing that lies here can sink through soft ground alone: a floor with air below it keeps its underside, and
+     * what stays hard stops it.
+     *
+     * @param depth how far it would go
+     * @return the height, or NaN where nothing carries it or something that stays hard does
+     */
+    public static double restBelow(Level level, AABB box, double depth, Predicate<BlockPos> hard) {
+        double lowest = box.minY - depth;
+        double rest = Double.NaN;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int x = Mth.floor(box.minX + SKIN); x <= Mth.floor(box.maxX - SKIN); x++) {
+            for (int z = Mth.floor(box.minZ + SKIN); z <= Mth.floor(box.maxZ - SKIN); z++) {
+                double at = box.minY;
+                boolean stopped = false;
+                // One underside further than it goes: it might be the floor's own.
+                for (int y = Mth.floor(box.minY - SKIN); !stopped && at > lowest - UNDERSIDE_BLOCKS; y--) {
+                    pos.set(x, y, z);
+                    if (!FinishedChunks.isReady(level, pos)) {
+                        return Double.NaN;
+                    }
+                    BlockState state = level.getBlockState(pos);
+                    double under = underside(state.getCollisionShape(level, pos), pos, box, at);
+                    if (under == at) {
+                        // Air below: what is left of this floor carries it.
+                        at = at < box.minY ? at + UNDERSIDE_BLOCKS : at;
+                        stopped = true;
+                    }
+                    else if (!isSoft(level, pos, state, hard)) {
+                        if (at == box.minY) {
+                            return Double.NaN;
+                        }
+                        stopped = true;
+                    }
+                    else {
+                        at = under;
+                    }
+                }
+                if (at < box.minY) {
+                    rest = Double.isNaN(rest) ? Math.max(at, lowest) : Math.max(rest, Math.max(at, lowest));
+                }
+            }
+        }
+        return rest;
+    }
+
+    // How far down a block goes without a gap below a height in it, under this box; the height itself if there is nothing of it.
+    private static double underside(VoxelShape shape, BlockPos pos, AABB box, double from) {
+        double at = from;
+        boolean lower = !shape.isEmpty();
+        while (lower) {
+            lower = false;
+            for (AABB part : shape.toAabbs()) {
+                AABB there = part.move(pos);
+                if (there.minX < box.maxX - SKIN && there.maxX > box.minX + SKIN && there.minZ < box.maxZ - SKIN
+                        && there.maxZ > box.minZ + SKIN && there.maxY > at - 2 * SKIN && there.minY < at - SKIN) {
+                    at = there.minY;
+                    lower = true;
+                }
+            }
+        }
+        return at;
     }
 
     /** The block that can be softened under somebody's feet or round them, or null where he has none. */

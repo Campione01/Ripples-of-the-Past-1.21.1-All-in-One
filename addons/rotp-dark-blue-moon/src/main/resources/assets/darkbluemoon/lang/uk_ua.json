@@ -38,6 +38,9 @@
 
   "message.darkbluemoon.no_scales": "Немає луски для пострілу",
   "message.darkbluemoon.not_enough_space": "Недостатньо місця навколо",
+  "message.darkbluemoon.no_barnacle_in_hand": "Візьміть у руку морський жолудь",
+  "message.darkbluemoon.not_enough_barnacles": "Недостатньо морських жолудів",
+  "message.darkbluemoon.no_water_nearby": "Поблизу немає води",
 
   "darkbluemoon.configuration.darkbluemoon.chopWaterDamage": "Рубаючий удар — урон під водою",
   "darkbluemoon.configuration.darkbluemoon.chopLandDamage": "Рубаючий удар — урон на суші",

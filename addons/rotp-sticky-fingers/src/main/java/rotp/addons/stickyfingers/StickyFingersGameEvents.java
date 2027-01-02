@@ -2,6 +2,7 @@ package rotp.addons.stickyfingers;
 
 import java.util.ArrayList;
 
+import rotp.core.api.entity.HostIdChangedEvent;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 
@@ -103,6 +104,12 @@ public final class StickyFingersGameEvents {
                 && StickyFingersHideInMobAbility.POSSESSION_TYPE.equals(
                         player.getData(ModDataAttachmentTypes
                                 .ENTITY_POSSESSION.get()).possessionType);
+    }
+
+    @SubscribeEvent
+    public static void onHostIdChanged(HostIdChangedEvent event) {
+        ZipperStorageData.get(event.getHost().server)
+                .playerGoesOnAs(event.getFormerId(), event.getHost().getUUID());
     }
 
     @SubscribeEvent

@@ -2,6 +2,7 @@ package rotp.addons.ger.ability;
 
 import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.stand.StandStaminaCostFactors;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -16,6 +17,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
+import rotp.addons.ger.GerSpecials;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.entity.GerFieldEntity;
 import rotp.addons.ger.entity.GerStandEntity;
@@ -37,9 +39,8 @@ public final class GerDisablerAbility extends StandEntityAbility {
     public GerDisablerAbility(
             AbilityType<?> abilityType, AbilityId abilityId) {
         super(abilityType, abilityId, DisablerAction::new);
-        setDefaultPhaseLength(ActionPhase.WINDUP, 8);
-        setDefaultPhaseLength(ActionPhase.PERFORM, 1);
-        setDefaultPhaseLength(ActionPhase.RECOVERY, 10);
+        // It takes effect on the first tick; the Stand's gesture is the client's and keeps nobody waiting.
+        setDefaultPhaseLength(ActionPhase.PERFORM, 2);
         partsRequired(StandPart.MAIN_BODY);
         cooldown(LEGACY_COOLDOWN_TICKS);
     }
@@ -65,9 +66,15 @@ public final class GerDisablerAbility extends StandEntityAbility {
                 || !(context instanceof StandPower power)) {
             return ConditionCheck.NEGATIVE;
         }
-        // 1.16 Disabler.checkSpecificConditions, which Resolve does not lift.
-        return power.usesStamina()
-                        && power.getStamina() < LEGACY_STAMINA_COST
+        return checkStamina(power);
+    }
+
+    // 1.16 Disabler.checkSpecificConditions, which Resolve does not lift, as StandAbilityStamina.check would. Weighed as it
+    // is paid: the settings and aging can make it dearer.
+    private ConditionCheck checkStamina(StandPower power) {
+        float cost = power.getStaminaCostShare(
+                StandStaminaCostFactors.apply(this, power, LEGACY_STAMINA_COST, false));
+        return power.usesStamina() && !power.isStaminaInfinite() && power.getStamina() < cost
                 ? ConditionCheck.createNegative("no_stamina")
                 : ConditionCheck.POSITIVE;
     }
@@ -86,28 +93,34 @@ public final class GerDisablerAbility extends StandEntityAbility {
                     || !(getPerformer()
                             instanceof GerStandEntity stand)
                     || GoldExperienceRequiemAddon.activeStand(owner)
-                            != stand) {
+                            != stand
+                    || !(ability instanceof GerDisablerAbility config)) {
                 return;
             }
             StandPower power = StandPower.get(owner);
-            // 1.16 Disabler.standPerform: a bar emptied since the press
-            // pays what it has and disables nothing, without a message.
-            if (!StandAbilityStamina.consume(
+            // The stamina can be gone since the press: then nothing is taken, and the press's cooldown goes too.
+            ConditionCheck stamina = config.checkStamina(power);
+            if (!stamina.isPositive()) {
+                ConditionCheck.sendActionFailedMessage(config, stamina, owner);
+                power.restoreAbilityCooldown(config.name(), 0);
+                return;
+            }
+            StandAbilityStamina.consume(
                     ability,
                     power,
                     LEGACY_STAMINA_COST,
-                    false)) {
-                return;
-            }
+                    false);
 
             // R773: every other Stand power in the box returns to zero first
             // (the core's nullification and the add-ons' answers), then the
             // 9 seconds hold the same box.
             Vec3 centre = owner.position();
+            double radius = GerSpecials.DISABLER_RADIUS.get(power);
+            int ticks = GerSpecials.DISABLER_SECONDS.ticks(power);
             StandNullificationEvent.post(
                     owner,
                     centre,
-                    LEGACY_RADIUS,
+                    radius,
                     GoldExperienceRequiemAddon.id("disabler"));
 
             // The owner, 2026-11-08: never the user's own power; the
@@ -116,7 +129,7 @@ public final class GerDisablerAbility extends StandEntityAbility {
             serverLevel.getEntitiesOfClass(
                             LivingEntity.class,
                             new AABB(centre, centre).inflate(
-                                    LEGACY_RADIUS),
+                                    radius),
                             target -> target != owner
                                     && target != stand
                                     && target.isAlive()
@@ -126,8 +139,8 @@ public final class GerDisablerAbility extends StandEntityAbility {
                                     .livingState(target)
                                     .applyDisabler(
                                             owner.getUUID(),
-                                            LEGACY_DURATION_TICKS));
-            GerHitAnswerService.startUntouchable(owner);
+                                            ticks));
+            GerHitAnswerService.startUntouchable(owner, ticks);
 
             StandUtil.playStandEntitySound(
                     stand,

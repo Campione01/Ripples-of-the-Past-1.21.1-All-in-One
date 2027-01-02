@@ -38,6 +38,7 @@ import rotp.addons.softandwet.ladder.BubbleScaffoldBlockEntity;
 import rotp.addons.softandwet.plunder.PlunderedState;
 import rotp.addons.softandwet.shooting.Shooting;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.history.WorldCopies;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
@@ -201,6 +202,9 @@ public final class SoftAndWetAddon {
         BLOCKS.register(modEventBus);
         BLOCK_ENTITY_TYPES.register(modEventBus);
         ATTACHMENTS.register(modEventBus);
+        WorldCopies.nameShownItem("Carried", bubble -> bubble.contains("Capture"));
+        // Capture strips HasBeenShot, but keeps the bow that fired the arrow.
+        WorldCopies.nameShownItem("weapon", arrow -> arrow.contains("pickup"));
         modEventBus.addListener(SoftAndWetPayloads::register);
         container.registerConfig(ModConfig.Type.SERVER, SoftAndWetConfig.SPEC);
     }

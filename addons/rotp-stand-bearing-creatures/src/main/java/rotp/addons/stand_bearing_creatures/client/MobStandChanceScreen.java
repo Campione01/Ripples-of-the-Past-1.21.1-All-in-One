@@ -488,6 +488,7 @@ public final class MobStandChanceScreen extends SettingEditors.EditorScreen {
             case ON_DISC -> "On a disc";
             case DEFEATED -> "Defeated";
             case PLAYER_HELD -> "Held by a player";
+            case APPEARED -> "Appeared";
         };
         return Component.translatableWithFallback(TEXT + "reason." + reason.id(), fallback);
     }

@@ -32,21 +32,42 @@ public final class Sunken {
     /** How the ground gives way. */
     public enum Way { DIVER, WAIST, HELD }
 
+    /** WAIST: how far down it takes a body. */
+    public enum Depth {
+        /** The wearer's own side in his domain: a little, and they walk and jump as ever. */
+        OWN_SIDE,
+        WAIST,
+        /** Until the eyes are just under. */
+        OVER_HEAD;
+
+        /** In blocks below the surface, for the body as it stands now. */
+        public double blocks(LivingEntity body) {
+            return switch (this) {
+                case OWN_SIDE -> OasisSpec.DOMAIN_OWN_SIDE_BLOCKS;
+                case WAIST -> Math.min(OasisSpec.SINK_MAX_BLOCKS, body.getBbHeight() * OasisSpec.SINK_SHARE_OF_HEIGHT);
+                case OVER_HEAD -> body.getEyeHeight() + OasisSpec.DOMAIN_UNDER_BLOCKS;
+            };
+        }
+    }
+
     private static final double EPSILON = 2.0E-3;
-    /** What stays of a floor with air below it. */
-    private static final double UNDERSIDE_BLOCKS = 1.0 / 16;
 
     final LivingEntity body;
     Way way = Way.WAIST;
     HardLand land = HardLand.NONE;
     /** WAIST: whether the ground still takes the body down; else it is coming up. */
     boolean down = true;
+    Depth limit = Depth.WAIST;
+    /** Server, WAIST: whose ground it is. */
+    @Nullable LivingEntity by;
     /** WAIST: the top of the ground round the body, and how low its feet may come. NaN where nothing gives way. */
     private double surfaceY = Double.NaN;
     private double floorY = Double.NaN;
     /** The last place where the body stood outside the ground. */
     @Nullable Vec3 lastFree;
     int risingTicks;
+    /** DIVER: it is his domain he dives in, and he carries no round with him. */
+    boolean inDomain;
     /** Loaded or rewound: the body carried the soft ground itself. */
     boolean wasDiver;
     /** HELD: whether whoever holds the body still does. */
@@ -109,8 +130,22 @@ public final class Sunken {
         return way != Way.WAIST || Double.isNaN(surfaceY) ? 0 : Math.max(0, surfaceY - body.getY());
     }
 
-    public static double fullDepth(LivingEntity body) {
-        return Math.min(OasisSpec.SINK_MAX_BLOCKS, body.getBbHeight() * OasisSpec.SINK_SHARE_OF_HEIGHT);
+    /** Whether it sticks: it walks slowly and cannot jump. */
+    public boolean sticks() {
+        return depth() > 0 && limit != Depth.OWN_SIDE;
+    }
+
+    /** Whether it has nothing but ground before its eyes and its mouth. Not for a diver, nor for whoever a hand holds. */
+    public boolean eyesUnder() {
+        return way == Way.WAIST && !Double.isNaN(surfaceY) && body.getEyeY() < surfaceY;
+    }
+
+    // Whoever is deeper than the ground takes him now is still in it, and has to find its surface above him. In a cave below it
+    // he is not.
+    private double reach() {
+        double taken = limit.blocks(body);
+        double deep = depth();
+        return deep > taken && isInside() ? deep : taken;
     }
 
     /**
@@ -119,8 +154,7 @@ public final class Sunken {
      * @param depth where to, in blocks below the surface
      */
     public void settle(double depth) {
-        double full = fullDepth(body);
-        findSurface(full);
+        findSurface(reach());
         if (Double.isNaN(surfaceY)) {
             return;
         }
@@ -139,10 +173,10 @@ public final class Sunken {
 
     /** Server, for a player: his client sinks him, and the server never holds him higher than that. */
     void followClient() {
-        double full = fullDepth(body);
-        findSurface(full);
+        double reach = reach();
+        findSurface(reach);
         if (!Double.isNaN(surfaceY)) {
-            floorY = surfaceY - full - OasisSpec.SINK_BLOCKS_PER_TICK;
+            floorY = surfaceY - reach - OasisSpec.SINK_BLOCKS_PER_TICK;
         }
     }
 
@@ -154,9 +188,9 @@ public final class Sunken {
         body.resetFallDistance();
     }
 
-    private void findSurface(double full) {
+    private void findSurface(double reach) {
         double before = surfaceY;
-        surfaceY = SoftGround.surface(body.level(), body.getBoundingBox(), full + OasisSpec.SINK_BLOCKS_PER_TICK, land);
+        surfaceY = SoftGround.surface(body.level(), body.getBoundingBox(), reach + OasisSpec.SINK_BLOCKS_PER_TICK, land);
         if (Double.isNaN(surfaceY)) {
             // Something hard carries him from here on. He keeps the depth he has, or he would be stuck in it.
             boolean stillIn = !Double.isNaN(before) && before > body.getY() + EPSILON && isInside();
@@ -175,7 +209,7 @@ public final class Sunken {
             if (kept >= own.max(Direction.Axis.Y) || !SoftGround.isSoft(level, pos, state, land)) {
                 return own;
             }
-            double least = own.min(Direction.Axis.Y) + UNDERSIDE_BLOCKS;
+            double least = own.min(Direction.Axis.Y) + SoftGround.UNDERSIDE_BLOCKS;
             if (kept < least && !restsOnMore(level, pos, own)) {
                 if (least >= own.max(Direction.Axis.Y)) {
                     return own;
@@ -197,7 +231,7 @@ public final class Sunken {
         return Block.isFaceFull(level.getBlockState(below).getCollisionShape(level, below), Direction.UP);
     }
 
-    /** Saved are the fact, whether it was the wearer, and where the body last stood free. */
+    /** Saved are the fact, whether it was the wearer in the round he carries with him, and where the body last stood free. */
     public static final class Serializer implements IAttachmentSerializer<CompoundTag, Sunken> {
         private static final String DIVER = "Diver";
         private static final String FREE_X = "FreeX";
@@ -207,7 +241,7 @@ public final class Sunken {
         @Override
         public CompoundTag write(Sunken sunken, HolderLookup.Provider registries) {
             CompoundTag tag = new CompoundTag();
-            tag.putBoolean(DIVER, sunken.way == Way.DIVER);
+            tag.putBoolean(DIVER, sunken.way == Way.DIVER && !sunken.inDomain);
             if (sunken.lastFree != null) {
                 tag.putDouble(FREE_X, sunken.lastFree.x);
                 tag.putDouble(FREE_Y, sunken.lastFree.y);

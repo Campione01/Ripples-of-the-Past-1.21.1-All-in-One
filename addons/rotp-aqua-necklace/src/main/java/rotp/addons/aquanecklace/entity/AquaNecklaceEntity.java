@@ -259,7 +259,8 @@ public final class AquaNecklaceEntity extends StandEntity {
     }
 
     // 1.16 tick: liquid in water or rain is fully invisible,
-    // and seeping through doors or bars blinds the user.
+    // and seeping through doors or bars blinds the user. Only while the user
+    // steers it: 1.16 also blinded a user whose Stand merely hovered in a doorway.
     private void applyFluidStealth(
             MaterialState state, @Nullable LivingEntity owner) {
         if (state == MaterialState.LIQUID
@@ -271,6 +272,7 @@ public final class AquaNecklaceEntity extends StandEntity {
         }
         if (owner != null
                 && state != MaterialState.SOLID
+                && isManuallyControlled()
                 && touchesTraversableBlock(Vec3.ZERO)) {
             owner.addEffect(new MobEffectInstance(
                     MobEffects.BLINDNESS,

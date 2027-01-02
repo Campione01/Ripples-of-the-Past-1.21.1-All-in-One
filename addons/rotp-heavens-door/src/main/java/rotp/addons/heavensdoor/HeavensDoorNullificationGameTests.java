@@ -9,6 +9,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
@@ -21,6 +22,7 @@ import rotp.addons.heavensdoor.state.BookState;
 import rotp.addons.heavensdoor.state.BookStateRules;
 import rotp.addons.heavensdoor.state.BookStateService;
 import rotp.addons.heavensdoor.state.WrittenCommandService;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandNullificationEvent;
 
@@ -92,6 +94,57 @@ public final class HeavensDoorNullificationGameTests {
             outside.discard();
             HeavensDoorOwnerRulesGameTests.close(other);
             HeavensDoorOwnerRulesGameTests.close(caster);
+        }
+    }
+
+    // Owner #856: nobody whom another power keeps safe becomes a book, and nobody writes into one who has become proof since.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40, batch = "rotp_hd_proof")
+    public static void whoeverIsProofBecomesNoBook(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> whoeverIsProofBecomesNoBookInArea(helper));
+    }
+
+    private static void whoeverIsProofBecomesNoBookInArea(GameTestHelper helper) {
+        ServerPlayer writer = HeavensDoorOwnerRulesGameTests.owner(helper, "HdProofWriter");
+        Cow target = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 2);
+        ResourceLocation id = HeavensDoorAddon.id("test_proof");
+        boolean[] proof = {true};
+        try (var registration = PowerEffectImmunity.register(id, 100, new PowerEffectImmunity.Provider() {
+            @Override
+            public PowerEffectImmunity.Mode mode() {
+                return PowerEffectImmunity.Mode.VOID;
+            }
+
+            @Override
+            public boolean protects(Entity entity) {
+                return entity == target && proof[0];
+            }
+
+            @Override
+            public PowerEffectImmunity.Verdict test(PowerEffectImmunity.Query query) {
+                return PowerEffectImmunity.Verdict.VOID;
+            }
+
+            @Override
+            public PowerEffectImmunity.Verdict commit(PowerEffectImmunity.Query query) {
+                return PowerEffectImmunity.Verdict.VOID;
+            }
+        })) {
+            writer.setPos(target.position().add(-2.0D, 0.0D, 0.0D));
+            PowerEffectImmunity.protect(id, target);
+            helper.assertTrue(!BookStateService.markFromHit(HeavensDoorAddon.controller(writer), target)
+                            && !target.hasEffect(HeavensDoorAddon.BOOK_EFFECT) && !HeavensDoorAddon.bookState(target).active(),
+                    "Whoever is proof became a book");
+            proof[0] = false;
+            helper.assertTrue(BookStateService.markFromHit(HeavensDoorAddon.controller(writer), target)
+                    && BookStateService.ownedBookTarget(writer, target) == target, "Control: an ordinary creature became no book");
+            proof[0] = true;
+            helper.assertTrue(BookStateService.ownedBookTarget(writer, target) == null && !BookStateService.tearPage(writer, target),
+                    "The writer still writes into whoever has become proof");
+            helper.succeed();
+        }
+        finally {
+            target.discard();
+            HeavensDoorOwnerRulesGameTests.close(writer);
         }
     }
 

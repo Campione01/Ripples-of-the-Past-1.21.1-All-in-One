@@ -6,7 +6,6 @@ import java.util.List;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.BlockAttachedEntity;
@@ -18,6 +17,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.entity.PartEntity;
+import rotp.core.api.world.FinishedChunks;
 
 final class RealmCopyPlacementSafety {
     private RealmCopyPlacementSafety() {}
@@ -111,8 +111,8 @@ final class RealmCopyPlacementSafety {
         return bounds.minY >= level.getMinBuildHeight() && bounds.maxY <= level.getMaxBuildHeight()
                 && bounds.minX >= border.getMinX() && bounds.maxX <= border.getMaxX()
                 && bounds.minZ >= border.getMinZ() && bounds.maxZ <= border.getMaxZ()
-                && level.hasChunksAt(Mth.floor(bounds.minX - 1), Mth.floor(bounds.minZ - 1),
-                        Mth.floor(bounds.maxX + 1), Mth.floor(bounds.maxZ + 1));
+                && FinishedChunks.areReady(level, BlockPos.containing(bounds.minX - 1, bounds.minY, bounds.minZ - 1),
+                        BlockPos.containing(bounds.maxX + 1, bounds.maxY, bounds.maxZ + 1));
     }
 
     private record Lift(Entity entity, double y, AABB bounds) {}

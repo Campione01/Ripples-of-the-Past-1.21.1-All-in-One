@@ -18,6 +18,8 @@ import rotp.addons.twoh.overwrite.race.RaceOverwrites.Code;
 import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
+import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.powersystem.playerpower.PlayerPowerType;
 
 public final class RaceJobs {
     private static final ResourceLocation RESTORE_ID = TheWorldOverHeavenAddon.id("restore_truth");
@@ -36,11 +38,21 @@ public final class RaceJobs {
         public static Quote rejected(Code code) { return new Quote(code, 0, false, false, Map.of(), null); }
     }
     public record Archive(ResourceLocation power, Map<Field, Double> values) {}
-    public record TargetData(ResourceLocation current, List<ResourceLocation> destinations, List<Archive> archives,
-                             List<RaceWeaknesses.Entry> weaknesses, List<Edit> restores,
-                             Map<Field, Double> currentTraining, List<StandTraining> standSlots) {
+
+    /**
+     * @param current   his main power, {@link RaceChange#HUMAN} without any
+     * @param held      every power he holds, in the order he got them
+     * @param trainings of those he holds that have a training, by the power
+     * @param along     what goes with one he holds or comes with another, by that power
+     */
+    public record TargetData(ResourceLocation current, List<ResourceLocation> held, List<ResourceLocation> destinations,
+                             List<Archive> archives, List<RaceWeaknesses.Entry> weaknesses, List<Edit> restores,
+                             Map<ResourceLocation, Map<Field, Double>> trainings,
+                             Map<ResourceLocation, List<ResourceLocation>> along, List<StandTraining> standSlots) {
         public TargetData {
-            currentTraining = Map.copyOf(currentTraining);
+            held = List.copyOf(held);
+            trainings = Map.copyOf(trainings);
+            along = Map.copyOf(along);
             standSlots = List.copyOf(standSlots);
         }
     }
@@ -88,7 +100,7 @@ public final class RaceJobs {
                     RaceOverwrites.authoredRecord(author, target, action.operation()).orElse(null));
             case RestoreRace ignored -> {
                 var store = RaceArchives.get(author.server);
-                var ticket = store.planAuthorRestore(target.getUUID(), author.getUUID(), RaceChange.current(target));
+                var ticket = store.planAuthorRestore(target.getUUID(), author.getUUID(), RaceHeld.of(target));
                 yield restoreQuote(author, target, ticket.orElse(null));
             }
             case RestoreWeakness action -> {
@@ -171,7 +183,7 @@ public final class RaceJobs {
         for (Operation op : Operation.values()) {
             if (RaceOverwrites.authoredRecord(author, target, op).isPresent()) rests.add(new RestoreTraining(op));
         }
-        if (store.planAuthorRestore(target.getUUID(), author.getUUID(), RaceChange.current(target)).isPresent()) {
+        if (store.planAuthorRestore(target.getUUID(), author.getUUID(), RaceHeld.of(target)).isPresent()) {
             rests.add(new RestoreRace());
         }
         WeaknessWrites.get(author.server).forTarget(target.getUUID()).entrySet().stream()
@@ -179,9 +191,12 @@ public final class RaceJobs {
                 .map(Map.Entry::getKey).sorted().map(RestoreWeakness::new).forEach(rests::add);
         List<Archive> slots = author == target ? archive.archived().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey()).map(row -> summarize(row.getValue())).toList() : List.of();
+        var power = PlayerPower.get(target);
         return new TargetData(Objects.requireNonNullElse(RaceChange.current(target), RaceChange.HUMAN),
-                RaceChange.installedRaces(target instanceof ServerPlayer), slots, RaceWeaknesses.listFor(target),
-                List.copyOf(rests), RaceNativeValues.currentTraining(target), RaceNativeValues.standTraining(target));
+                power == null ? List.of() : power.heldTypes().stream().map(PlayerPowerType::getId).toList(),
+                RaceChange.destinations(target), slots, RaceWeaknesses.listFor(target),
+                List.copyOf(rests), RaceNativeValues.trainings(target),
+                RaceNativeValues.along(target, archive.archived().get(RaceChange.ULTIMATE)), RaceNativeValues.standTraining(target));
     }
 
     private static Archive summarize(RaceArchives.Slot slot) {

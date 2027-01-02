@@ -77,15 +77,12 @@ public final class D4CCorpseLightGameTests {
                         "A successful single-part pulse must start the shared 60-second cooldown");
 
                 registry.resetForTest();
-                var completeHolder = D4CCorpseTestPlayers.silent(helper, "CorpseLightComplete", ORIGIN);
-                var complete = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-                helper.assertTrue(registry.allocateFromExternal(complete, completeHolder),
-                        "Fixture must have a genuine Complete Corpse");
-                completeHolder.getInventory().setItem(0, complete);
-                helper.assertTrue(D4CCorpseLight.pulse(completeHolder, (actor, target) -> target == actor)
-                                && completeHolder.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG)
+                var whole = D4CCorpseTestPlayers.silent(helper, "CorpseLightWhole", ORIGIN);
+                D4CCorpseTestPlayers.issueWhole(helper, registry, whole, 0);
+                helper.assertTrue(D4CCorpseLight.pulse(whole, (actor, target) -> target == actor)
+                                && whole.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG)
                                         .getLong(D4CCorpseLight.READY_AT) == now + 600,
-                        "The Complete Corpse must use the 30-second cooldown");
+                        "The whole Corpse must use the 30-second cooldown");
             } finally {
                 near.discard();
                 far.discard();

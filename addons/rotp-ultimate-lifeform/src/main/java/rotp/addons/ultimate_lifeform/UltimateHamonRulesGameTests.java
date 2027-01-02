@@ -10,15 +10,12 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
@@ -35,9 +32,7 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -46,13 +41,9 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.boss.EnderDragonPart;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.monster.Zombie;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.scores.PlayerTeam;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -61,18 +52,16 @@ import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformCombat;
-import rotp.addons.ultimate_lifeform.effect.UltimateHamonSpreadEffect;
-import rotp.addons.ultimate_lifeform.entity.UltimateAreaEffectEntity;
 import rotp.addons.ultimate_lifeform.network.UltimateSparkBurstPayload;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
-import rotp.core.impl.powers.hamon.entity.LeavesGliderEntity;
+import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.KnockbackCollisionImpact;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
-import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
@@ -83,173 +72,35 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.target.ActionTarget;
 
 /**
- * 1.16 rules of the Ultimate Lifeform's Hamon moves restored in wave 28 (lane F2): the Ultimate Hamon hit and burn,
- * the targets of the strikes, the swings, sounds and sparks, and the Hamon charge's save and sync.
+ * 1.16 rules of the Ultimate Hamon Overdrive, the one Hamon move the Ultimate Lifeform keeps beside the core's Hamon:
+ * its target, sounds, sparks and price; and of the plain barrage's strike. UltimateHamonFormGameTests has the rest.
  */
 @GameTestHolder(UltimateLifeformAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class UltimateHamonRulesGameTests {
     private UltimateHamonRulesGameTests() {}
 
-    /*
-     * 1.16 KarsUtil.dealUltimateHamonDamage gave every undead target the Hamon spread with no skill needed;
-     * CustomDamageSources.stackUltimateHamonBurn burned an undead target 12000 ticks and any other 200, one level up
-     * on each new burn; the burn's own hits were plain hurts under the hurt cooldown, without a knockback.
-     */
+    // 100 on the living; on the undead 100 for each full sixth of the Hamon bar, 600 from a full one, which it empties
     @GameTest(template = "empty", timeoutTicks = 20)
-    public static void hamonHitSpreadsIntoUndeadAndTheBurnStacksAs116(GameTestHelper helper) {
-        Holder holder = holder(helper, "UltimateHamonRulesBurn", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f01");
-        holder.data.addHamonCharge(3_000);
+    public static void ultimateOverdriveStrikesByTheHamonBarAndEmptiesIt(GameTestHelper helper) {
+        Holder holder = holder(helper, "UltimateHamonRulesBar", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f01");
+        HamonData hamon = PlayerPower.getPowerData(holder.player, ModPlayerPowers.HAMON).orElseThrow();
         Zombie zombie = mob(helper, EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 4.5D));
-        holder.aim(zombie);
-        UltimateLifeformCombat.perform(holder.player, holder.data, UltimateLifeformSpec.HAMON_OVERDRIVE, 0);
-        helper.assertTrue(zombie.hasEffect(ModStatusEffects.HAMON_SPREAD),
-                "1.16 KarsUtil spread the Hamon into an undead target without any Hamon skill;"
-                        + " the zombie hit by the Hamon Overdrive got no Hamon spread");
-        MobEffectInstance undeadBurn = zombie.getEffect(UltimateLifeformAddon.HAMON_SPREAD);
-        helper.assertTrue(undeadBurn != null && undeadBurn.getDuration() > 11_000,
-                "1.16 burned an undead target 12000 ticks; got " + undeadBurn);
+        holder.lookAt(zombie);
+        for (float[] row : new float[][] { { 7000.0F, 600.0F }, { 3500.0F, 300.0F } }) {
+            hamon.setEnergy(row[0]);
+            zombie.setHealth(zombie.getMaxHealth());
+            zombie.invulnerableTime = 0;
+            UltimateLifeformCombat.tickHeld(holder.player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_OVERDRIVE, 5);
+            // the zombie's 2 armor points take a little of a physical hit
+            float lost = zombie.getMaxHealth() - zombie.getHealth();
+            helper.assertTrue(lost > row[1] * 0.9F && lost <= row[1] && hamon.getEnergy() == 0.0F,
+                    "At " + row[0] + " of 7000 Hamon the strike must deal " + row[1] + " to an undead and empty the bar;"
+                            + " it dealt " + lost + " and left " + hamon.getEnergy());
+        }
+        helper.assertTrue(zombie.getEffect(UltimateLifeformAddon.HAMON_SPREAD).getAmplifier() == 4,
+                "1.16's strike burned at level V: " + zombie.getEffect(UltimateLifeformAddon.HAMON_SPREAD));
         zombie.discard();
-        Cow cow = mob(helper, EntityType.COW, new Vec3(2.5D, 2.0D, 4.5D));
-        holder.aim(cow);
-        UltimateLifeformCombat.perform(holder.player, holder.data, UltimateLifeformSpec.HAMON_OVERDRIVE, 0);
-        MobEffectInstance first = cow.getEffect(UltimateLifeformAddon.HAMON_SPREAD);
-        helper.assertTrue(first != null && first.getDuration() == 200 && first.getAmplifier() == 0,
-                "1.16 burned a living target 200 ticks at level I; got " + first);
-        cow.invulnerableTime = 0;
-        UltimateLifeformCombat.perform(holder.player, holder.data, UltimateLifeformSpec.HAMON_OVERDRIVE, 0);
-        MobEffectInstance second = cow.getEffect(UltimateLifeformAddon.HAMON_SPREAD);
-        helper.assertTrue(second != null && second.getAmplifier() == 1,
-                "1.16 stacked a second burn one level up; got " + second);
-        cow.discard();
-        Cow burning = mob(helper, EntityType.COW, new Vec3(5.5D, 2.0D, 5.5D));
-        burning.invulnerableTime = 0;
-        float before = burning.getHealth();
-        for (int tick = 0; tick < 5; tick++) {
-            UltimateLifeformAddon.HAMON_SPREAD.get().applyEffectTick(burning, 0);
-        }
-        float lost = before - burning.getHealth();
-        helper.assertTrue(Math.abs(lost - 2.0F) < 1.0E-4F,
-                "1.16 burn hits respected the hurt cooldown: 5 burn ticks in a row dealt one hit of 2; lost " + lost);
-        Vec3 push = burning.getDeltaMovement();
-        helper.assertTrue(push.x * push.x + push.z * push.z < 1.0E-6D,
-                "1.16 burn hits named no entity and pushed nothing; the cow moves " + push);
-        burning.discard();
-        holder.close();
-        helper.succeed();
-    }
-
-    /*
-     * 1.16 UltimateHamonSendoOverdriveEntity: each wave hurt with the raw damage through the hurt cooldown and burned
-     * whether or not the hit landed; the spark sound came with each added wave but the last.
-     */
-    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_own_sendo_waves_hit_raw_burn_always_and_ring_but")
-    public static void sendoWavesHitRawBurnAlwaysAndRingButForTheLastWave(GameTestHelper helper) {
-        Cow owner = mob(helper, EntityType.COW, new Vec3(1.5D, 2.0D, 1.5D));
-        BlockPos block = helper.absolutePos(new BlockPos(4, 1, 4));
-        UltimateAreaEffectEntity sendo = UltimateLifeformAddon.ULTIMATE_SENDO_HAMON_OVERDRIVE.get()
-                .create(helper.getLevel());
-        helper.assertTrue(sendo != null, "fixture: no Sendo entity");
-        sendo.initializeSendo(owner, block, Direction.UP, 1.125F, 9.0F, 8);
-        helper.getLevel().addFreshEntity(sendo);
-        Cow target = mob(helper, EntityType.COW, new Vec3(4.5D, 2.0D, 5.0D));
-        Cow shielded = mob(helper, EntityType.COW, new Vec3(5.5D, 2.0D, 4.0D));
-        shielded.setInvulnerable(true);
-        target.invulnerableTime = 20;
-        float before = target.getHealth();
-        try (Sounds sounds = new Sounds(helper)) {
-            for (int tick = 0; tick < 4; tick++) {
-                sendo.tick();
-            }
-            helper.assertTrue(Math.abs(before - target.getHealth() - 1.125F) < 1.0E-4F,
-                    "1.16 waves hurt with the raw 1.125 through the hurt cooldown; lost "
-                            + (before - target.getHealth()));
-            helper.assertTrue(shielded.hasEffect(UltimateLifeformAddon.HAMON_SPREAD),
-                    "1.16 waves burned a target whose hit did not land");
-            for (int tick = 4; tick < 36; tick++) {
-                sendo.tick();
-            }
-            long rings = sounds.heard.stream()
-                    .filter(h -> h.sound.equals(ModSoundEvents.HAMON_SPARK.get().getLocation()))
-                    .count();
-            helper.assertTrue(rings == 7,
-                    "1.16 rang the spark sound for each of the 8 waves but the last; rang " + rings);
-        }
-        sendo.discard();
-        target.discard();
-        shielded.discard();
-        owner.discard();
-        helper.succeed();
-    }
-
-    /*
-     * 1.16 UltimateLifeformHamonOverdrive: ENTITY target requirement (silent without one, target_too_far beyond
-     * reach), the perform at that entity only, and swingHand(): the main arm swung.
-     */
-    @GameTest(template = "empty", timeoutTicks = 20)
-    public static void hamonOverdriveTakesTheCrosshairEntityAndSwings(GameTestHelper helper) {
-        Holder holder = holder(helper, "UltimateHamonRulesOverdrive", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f02");
-        holder.data.addHamonCharge(3_000);
-        Ability ability = holder.power.getAbility(UltimateLifeformSpec.HAMON_OVERDRIVE.id);
-        holder.aimNothing();
-        ConditionCheck none = ability.checkConditions(holder.power);
-        helper.assertTrue(!none.isPositive() && none.getWarning() == null,
-                "1.16 refused a Hamon Overdrive with no entity under the crosshair without a message; got "
-                        + (none.isPositive() ? "admitted" : String.valueOf(none.getWarning())));
-        helper.getLevel().setBlockAndUpdate(helper.absolutePos(new BlockPos(2, 3, 5)),
-                Blocks.STONE.defaultBlockState());
-        Cow hidden = mob(helper, EntityType.COW, new Vec3(2.5D, 2.0D, 7.5D));
-        holder.aim(hidden);
-        ConditionCheck far = ability.checkConditions(holder.power);
-        helper.assertTrue(!far.isPositive() && isWarning(far, "target_too_far"),
-                "1.16 said target_too_far for an entity past reach without a line of sight; got "
-                        + (far.isPositive() ? "admitted" : String.valueOf(far.getWarning())));
-        hidden.discard();
-        Cow cow = mob(helper, EntityType.COW, new Vec3(2.5D, 2.0D, 4.0D));
-        holder.lookAt(cow);
-        holder.aimNothing();
-        UltimateLifeformCombat.perform(holder.player, holder.data, UltimateLifeformSpec.HAMON_OVERDRIVE, 0);
-        helper.assertTrue(cow.getHealth() == cow.getMaxHealth(),
-                "1.16 struck only the entity its press took; a mob in front with nothing under the crosshair took "
-                        + (cow.getMaxHealth() - cow.getHealth()));
-        holder.aim(cow);
-        helper.assertTrue(ability.checkConditions(holder.power).isPositive(),
-                "Premise: the Hamon Overdrive at a cow in reach was refused");
-        holder.player.swinging = false;
-        UltimateLifeformCombat.perform(holder.player, holder.data, UltimateLifeformSpec.HAMON_OVERDRIVE, 0);
-        helper.assertTrue(holder.player.swinging && cow.getHealth() < cow.getMaxHealth(),
-                "1.16 swung the main arm (swingHand) and struck the crosshair cow; swinging="
-                        + holder.player.swinging + " health=" + cow.getHealth());
-        cow.discard();
-        holder.close();
-        helper.succeed();
-    }
-
-    /*
-     * 1.16 UltimateLifeformHamonBeat.Instance tick 5: the mouse target of that tick; punch re-checked the hands and
-     * dealt the Hamon hit (and its burn) only with both free.
-     */
-    @GameTest(template = "empty", timeoutTicks = 20)
-    public static void beatTakesTheTickFiveCrosshairAndRechecksTheHands(GameTestHelper helper) {
-        Holder holder = holder(helper, "UltimateHamonRulesBeat", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f03");
-        Cow cow = mob(helper, EntityType.COW, new Vec3(2.5D, 2.0D, 6.0D));
-        holder.lookAt(cow);
-        holder.aimNothing();
-        UltimateLifeformCombat.tickHeld(holder.player, holder.data, UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT, 5);
-        helper.assertTrue(cow.getHealth() == cow.getMaxHealth(),
-                "1.16 punched only the tick 5 mouse target; a mob 3.5 blocks in front with nothing under the"
-                        + " crosshair took " + (cow.getMaxHealth() - cow.getHealth()));
-        holder.aim(cow);
-        holder.player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.STONE));
-        UltimateLifeformCombat.tickHeld(holder.player, holder.data, UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT, 5);
-        helper.assertTrue(!cow.hasEffect(UltimateLifeformAddon.HAMON_SPREAD),
-                "1.16 dealt no Hamon hit (no burn) once a hand was filled at the punch");
-        holder.player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-        cow.invulnerableTime = 0;
-        UltimateLifeformCombat.tickHeld(holder.player, holder.data, UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT, 5);
-        helper.assertTrue(cow.hasEffect(UltimateLifeformAddon.HAMON_SPREAD),
-                "Premise: the Beat with free hands did not burn the crosshair cow");
-        cow.discard();
         holder.close();
         helper.succeed();
     }
@@ -264,7 +115,6 @@ public final class UltimateHamonRulesGameTests {
     public static void ultimateOverdriveStrikesTheRayLikeAPunchAndBreaksTheCube(GameTestHelper helper) {
         Holder holder = holder(helper, "UltimateHamonRulesStrike", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f04");
         ServerPlayer player = holder.player;
-        holder.data.addHamonCharge(3_000);
         try (Sounds sounds = new Sounds(helper)) {
             player.swinging = false;
             UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_OVERDRIVE, 1);
@@ -326,7 +176,6 @@ public final class UltimateHamonRulesGameTests {
                 userSent);
         PlayerPower power = PlayerPower.get(user);
         UltimateLifeformData data = power.getCurTypeData(UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
-        data.addHamonCharge(3_000);
         SoundWatcher watcher = new SoundWatcher(helper.getLevel(), "UltimateSparksWatcher");
         SoundWatcher stranger = new SoundWatcher(helper.getLevel(), "UltimateSparksStranger");
         ChunkMap.TrackedEntity tracked = helper.getLevel().getChunkSource().chunkMap.entityMap.get(user.getId());
@@ -361,7 +210,6 @@ public final class UltimateHamonRulesGameTests {
             }
             user.getAttribute(Attributes.SCALE).setBaseValue(2.0D);
             user.refreshDimensions();
-            data.addHamonCharge(3_000);
             ahead.setHealth(ahead.getMaxHealth());
             user.lookAt(EntityAnchorArgument.Anchor.EYES, ahead.getBoundingBox().getCenter());
             userSent.clear();
@@ -373,45 +221,6 @@ public final class UltimateHamonRulesGameTests {
         finally {
             tracked.seenBy.remove(watcher.connection);
             ahead.discard();
-            power.setPowerType(null);
-            user.discard();
-        }
-        helper.succeed();
-    }
-
-    /*
-     * 1.16 UltimateLifeformHamonBarrage.holdTick drew 8 sparks on the user's client for each entity hit, following the
-     * hit entity (createUltimateHamonSparkParticles(entity, ...)): no other client saw them.
-     */
-    @GameTest(template = "empty", timeoutTicks = 20)
-    public static void hamonBarrageSparksFollowTheHitMobOnTheUsersClientOnly(GameTestHelper helper) {
-        List<Packet<?>> userSent = new ArrayList<>();
-        ServerPlayer user = recordingPlayer(helper, "UltimateHamonRulesBarrageSparks",
-                "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f13", userSent);
-        PlayerPower power = PlayerPower.get(user);
-        UltimateLifeformData data = power.getCurTypeData(UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
-        data.addHamonCharge(3_000);
-        SoundWatcher watcher = new SoundWatcher(helper.getLevel(), "UltimateBarrageSparksWatcher");
-        ChunkMap.TrackedEntity tracked = helper.getLevel().getChunkSource().chunkMap.entityMap.get(user.getId());
-        helper.assertTrue(tracked != null, "Premise: the user is not tracked");
-        tracked.seenBy.add(watcher.connection);
-        Cow cow = mob(helper, EntityType.COW, new Vec3(2.5D, 2.0D, 4.5D));
-        try {
-            user.lookAt(EntityAnchorArgument.Anchor.EYES, cow.getBoundingBox().getCenter());
-            LivingComponentAction.getComponent(user).entityAim.setTarget(new ActionTarget(cow));
-            user.tickCount = 2;
-            userSent.clear();
-            UltimateLifeformCombat.tickHeld(user, data, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE, 2);
-            List<UltimateSparkBurstPayload> toUser = sparkBursts(userSent);
-            helper.assertTrue(toUser.size() == 1 && toUser.get(0).entityId() == cow.getId()
-                            && toUser.get(0).count() == 8 && toUser.get(0).emitterTicks() == 0
-                            && sparkBursts(watcher.sent).isEmpty(),
-                    "1.16 drew the barrage's 8 sparks on the user's client alone, following the hit mob; the user got "
-                            + toUser + ", a tracker " + sparkBursts(watcher.sent));
-        }
-        finally {
-            tracked.seenBy.remove(watcher.connection);
-            cow.discard();
             power.setPowerType(null);
             user.discard();
         }
@@ -443,14 +252,12 @@ public final class UltimateHamonRulesGameTests {
     }
 
     /*
-     * 1.16 UltimateLifeformHamonUltimateOverdrive.Instance tick 1 (:151-153): every client that ran the strike instance,
-     * the user's and those tracking the user (PlayerUtilCap.setContinuousAction sent TrPlayerContinuousActionPacket to
-     * the trackers and the user), played KARS_OVERDRIVE on its own player (ClientTickingSoundsHelper.playEntitySound(
-     * ClientUtil.getClientPlayer(), ...)): each heard it at full volume wherever it stood, a player not tracking the user
-     * did not, and no sound was played into the level at the user.
+     * 1.16 UltimateLifeformHamonUltimateOverdrive.Instance tick 1 (:151-153) sent KARS_OVERDRIVE to the client of the
+     * user and of each player tracking the user, and to no other. 1.16 played it on each client's own player, at full
+     * volume wherever it stood; ours binds it to the user, so it comes from the user and fades with distance.
      */
     @GameTest(template = "empty", timeoutTicks = 20)
-    public static void ultimateOverdriveStrikeSoundPlaysOnEachTrackingPlayerAsIn116(GameTestHelper helper) {
+    public static void ultimateOverdriveStrikeSoundComesFromTheUser(GameTestHelper helper) {
         List<Packet<?>> userSent = new ArrayList<>();
         ServerPlayer user = recordingPlayer(helper, "UltimateHamonRulesKars", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f11",
                 userSent);
@@ -471,14 +278,14 @@ public final class UltimateHamonRulesGameTests {
             List<ClientboundSoundEntityPacket> toUser = karsSounds(userSent, kars);
             List<ClientboundSoundEntityPacket> toWatcher = karsSounds(watcher.sent, kars);
             helper.assertTrue(toUser.size() == 1 && boundTo(toUser.get(0), user)
-                            && toWatcher.size() == 1 && boundTo(toWatcher.get(0), watcher)
+                            && toWatcher.size() == 1 && boundTo(toWatcher.get(0), user)
                             && karsSounds(stranger.sent, kars).isEmpty(),
-                    "1.16 played KARS_OVERDRIVE on the own player of the user's client and of each client tracking the"
-                            + " user (volume 1, pitch 1, the player's sound source), and on no other client; the user got "
+                    "KARS_OVERDRIVE must go to the user's client and each tracking client, from the user (volume 1,"
+                            + " pitch 1, the player's sound source), and to no other client; the user got "
                             + describe(toUser) + ", a tracker 48 blocks away " + describe(toWatcher)
                             + ", a player not tracking the user " + describe(karsSounds(stranger.sent, kars)));
             helper.assertTrue(!sounds.anyOf(kars),
-                    "1.16 played KARS_OVERDRIVE on each client's own player, not into the level at the user; heard "
+                    "KARS_OVERDRIVE must reach the trackers alone, not be played into the level; heard "
                             + sounds.heard);
         }
         finally {
@@ -490,17 +297,8 @@ public final class UltimateHamonRulesGameTests {
     }
 
     private static List<ClientboundSoundEntityPacket> karsSounds(List<Packet<?>> sent, SoundEvent kars) {
-        List<Packet<?>> parts = new ArrayList<>();
-        for (Packet<?> packet : sent) {
-            if (packet instanceof ClientboundBundlePacket bundle) {
-                bundle.subPackets().forEach(parts::add);
-            }
-            else {
-                parts.add(packet);
-            }
-        }
         List<ClientboundSoundEntityPacket> found = new ArrayList<>();
-        for (Packet<?> part : parts) {
+        for (Packet<?> part : parts(sent)) {
             if (part instanceof ClientboundSoundEntityPacket sound && sound.getSound().value() == kars) {
                 found.add(sound);
             }
@@ -527,7 +325,6 @@ public final class UltimateHamonRulesGameTests {
     public static void ultimateOverdriveStrikeWalksAtHalfSpeed(GameTestHelper helper) {
         Holder holder = holder(helper, "UltimateHamonRulesStrikeWalk", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f05");
         holder.data.setCommandEnergy(holder.player, UltimateLifeformData.MAX_ENERGY);
-        holder.data.addHamonCharge(3_000);
         short key = (short) 32_300;
         float[] charging = new float[1];
         helper.runAfterDelay(1, () -> holder.press(helper, UltimateLifeformSpec.ULTIMATE_HAMON_OVERDRIVE, key));
@@ -548,66 +345,10 @@ public final class UltimateHamonRulesGameTests {
         });
     }
 
-    /*
-     * 1.16 UltimateLifeformHamonShock.Instance tick 9: the crosshair target; a non-living one said living_mob_shock;
-     * core Hamon sparks (with their sound) at the shocked target then and on every tick after tick 10.
-     */
-    @GameTest(template = "empty", timeoutTicks = 20)
-    public static void hamonShockTakesTheCrosshairAndSparksAsTheCoreDid(GameTestHelper helper) {
-        Holder holder = holder(helper, "UltimateHamonRulesShock", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f06");
-        holder.data.addHamonCharge(3_000);
-        ServerPlayer player = holder.player;
-        Cow cow = mob(helper, EntityType.COW, new Vec3(2.5D, 2.0D, 4.5D));
-        // a stun takes no mob without its AI (core StunEffect.isApplicable)
-        cow.setNoAi(false);
-        holder.lookAt(cow);
-        holder.aimNothing();
-        UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.HAMON_SHOCK, 9);
-        helper.assertTrue(!cow.hasEffect(ModStatusEffects.HAMON_SHOCK) && holder.data.getHamonCharge() == 3_000
-                        && holder.data.getShockedTarget() == null,
-                "1.16 shocked only the tick 9 crosshair target; a mob in front with nothing under the crosshair"
-                        + " was shocked (shock=" + cow.hasEffect(ModStatusEffects.HAMON_SHOCK) + ", Hamon "
-                        + holder.data.getHamonCharge() + ")");
-        Zombie zombie = mob(helper, EntityType.ZOMBIE, new Vec3(4.5D, 2.0D, 4.5D));
-        holder.aim(zombie);
-        UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.HAMON_SHOCK, 9);
-        helper.assertTrue(holder.saw("living_mob_shock") && !zombie.hasEffect(ModStatusEffects.HAMON_SHOCK),
-                "1.16 refused a non-living target with \"living_mob_shock\"; messages " + holder.messages);
-        zombie.discard();
-        holder.aim(cow);
-        try (Sounds sounds = new Sounds(helper)) {
-            Vec3 center = cow.getBoundingBox().getCenter();
-            UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.HAMON_SHOCK, 9);
-            helper.assertTrue(cow.hasEffect(ModStatusEffects.HAMON_SHOCK)
-                            && sounds.atPosition(ModSoundEvents.HAMON_SPARK.get(), center),
-                    "1.16 shocked the crosshair cow with core Hamon sparks and their sound; heard " + sounds.heard);
-            sounds.heard.clear();
-            UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.HAMON_SHOCK, 10);
-            boolean tenth = sounds.atPosition(ModSoundEvents.HAMON_SPARK.get(), center);
-            UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.HAMON_SHOCK, 11);
-            helper.assertTrue(!tenth && sounds.atPosition(ModSoundEvents.HAMON_SPARK.get(), center),
-                    "1.16 sparked at the shocked target on every tick after tick 10 (not on tick 10); heard "
-                            + sounds.heard);
-        }
-        cow.discard();
-        holder.data.releaseHeld(player);
-        holder.close();
-        helper.succeed();
-    }
-
+    // The 1.16 holdTick attacked the raw crosshair entity. Only a living entity took the extra hit.
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void ultimateBarrageAttacksTheDecodedDragonHead(GameTestHelper helper) {
-        barrageOnDragonHead(helper, UltimateLifeformSpec.ULTIMATE_BARRAGE, "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f31");
-    }
-
-    @GameTest(template = "empty", timeoutTicks = 20)
-    public static void ultimateHamonBarrageAttacksTheDecodedDragonHead(GameTestHelper helper) {
-        barrageOnDragonHead(helper, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE, "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f32");
-    }
-
-    // Both 1.16 holdTick methods attacked the raw crosshair entity. Only a living entity took the extra hit.
-    private static void barrageOnDragonHead(GameTestHelper helper, UltimateLifeformSpec spec, String uuid) {
-        Holder holder = holder(helper, spec.id, uuid);
+        Holder holder = holder(helper, "UltimateHamonRulesDragon", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f31");
         ServerPlayer player = holder.player;
         ServerLevel level = helper.getLevel();
         BarrageDragon dragon = new BarrageDragon(level);
@@ -645,28 +386,16 @@ public final class UltimateHamonRulesGameTests {
             UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.BLADE_BARRAGE, 1);
             helper.assertTrue(blows.isEmpty() && dragon.partCalls == 0 && dragon.ownerCalls == 0,
                     "Blade Barrage must not opt into part targeting");
-            boolean hamon = spec == UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE;
-            if (hamon) {
-                holder.data.addHamonCharge(40);
-                // On hit five, applying the extra living-only effect to the owner would burn it.
-                for (int i = 0; i < 4; i++) {
-                    holder.data.countHamonBarrageHit();
-                }
-            }
-            int charge = holder.data.getHamonCharge();
             float health = dragon.getHealth();
-            UltimateLifeformCombat.tickHeld(player, holder.data, spec, 1);
+            UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_BARRAGE, 1);
             helper.assertTrue(blows.size() == 1 && blows.getFirst() == dragon.head,
-                    spec.id + " must attack the decoded dragon head exactly once, got " + blows);
+                    "The barrage must attack the decoded dragon head exactly once, got " + blows);
             helper.assertTrue(dragon.partCalls == 1 && dragon.lastPart == dragon.head && dragon.ownerCalls == 0
-                            && dragon.getHealth() < health && !dragon.hasEffect(UltimateLifeformAddon.HAMON_SPREAD),
-                    spec.id + " expected only a damaging head hit, got " + dragon.partCalls + " part and "
+                            && dragon.getHealth() < health,
+                    "Expected only a damaging head hit, got " + dragon.partCalls + " part and "
                             + dragon.ownerCalls + " direct owner calls");
-            helper.assertTrue(holder.data.getHamonCharge() == charge - (hamon ? 20 : 0)
-                            && (!hamon || holder.data.countHamonBarrageHit() == 6),
-                    spec.id + " changed the drain or the nonliving hit count");
             helper.assertTrue(aim.isClientEntityMissing() && UltimateLifeformCombat.crosshairTarget(player).isEmpty(level),
-                    spec.id + " leaked the part into ordinary power targeting");
+                    "The barrage leaked the part into ordinary power targeting");
         }
         finally {
             NeoForge.EVENT_BUS.unregister(record);
@@ -700,233 +429,15 @@ public final class UltimateHamonRulesGameTests {
         }
     }
 
-    /*
-     * 1.16 UltimateLifeformHamonBarrage.holdTick: the crosshair target of the tick; the player's own attack with the
-     * hurt cooldown put back, then a plain 3 Hamon hit under the cooldown; the burn on every fifth entity hit; at a
-     * block the dig rule; the swing (every 2nd tick) and spark sounds for the user; no start sound.
-     */
+    // 1.16 InitEffects marked the burn, both armors and the health boost as tracked effects
     @GameTest(template = "empty", timeoutTicks = 20)
-    public static void hamonBarrageAttacksHitsRawUnderTheCooldownAndBurnsEveryFifthHit(GameTestHelper helper) {
-        Holder holder = holder(helper, "UltimateHamonRulesBarrage", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f07");
-        ServerPlayer player = holder.player;
-        try (Sounds sounds = new Sounds(helper)) {
-            UltimateLifeformCombat.started(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE);
-            helper.assertTrue(!sounds.anyOf(UltimateLifeformAddon.SOUNDS.get("ultimate_hamon_barrage").get()),
-                    "1.16 played no start sound for the Ultimate Hamon Barrage; heard " + sounds.heard);
-        }
-        Cow cow = mob(helper, EntityType.COW, new Vec3(2.5D, 2.0D, 4.5D));
-        holder.lookAt(cow);
-        holder.aimNothing();
-        UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE, 1);
-        helper.assertTrue(cow.getHealth() == cow.getMaxHealth(),
-                "1.16 hit only the crosshair entity; a mob in front with nothing under the crosshair took "
-                        + (cow.getMaxHealth() - cow.getHealth()));
-        holder.aim(cow);
-        holder.notified.clear();
-        player.tickCount = 2;
-        UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE, 2);
-        float first = cow.getMaxHealth() - cow.getHealth();
-        helper.assertTrue(first >= 3.0F,
-                "1.16 hit the crosshair mob with the player's attack and a raw 3 Hamon (not 3 x 0.2); lost " + first);
-        helper.assertTrue(holder.notified.contains(ModSoundEvents.HAMON_SPARK.get().getLocation() + " ambient 1.0 1.0"),
-                "1.16 played the spark sound for the user on each barrage tick; notified " + holder.notified);
-        player.tickCount = 3;
-        UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE, 3);
-        helper.assertTrue(cow.getMaxHealth() - cow.getHealth() == first,
-                "1.16 hit under the target's hurt cooldown: nothing more on the next tick; lost "
-                        + (cow.getMaxHealth() - cow.getHealth()) + " after " + first);
-        for (int ticksHeld = 4; ticksHeld <= 5; ticksHeld++) {
-            player.tickCount = ticksHeld;
-            UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE,
-                    ticksHeld);
-            helper.assertTrue(!cow.hasEffect(UltimateLifeformAddon.HAMON_SPREAD),
-                    "1.16 burned only on the fifth entity hit; burning after the hit of tick " + ticksHeld);
-        }
-        player.tickCount = 6;
-        UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE, 6);
-        helper.assertTrue(cow.hasEffect(UltimateLifeformAddon.HAMON_SPREAD),
-                "1.16 burned the target on its fifth entity hit (hurtCount), not on every fifth tick");
-        cow.discard();
-        BlockPos dirt = holder.aimBlock(helper, new BlockPos(2, 3, 4), Blocks.DIRT);
-        player.tickCount = 7;
-        UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE, 7);
-        helper.assertTrue(helper.getLevel().getBlockState(dirt).isAir(),
-                "1.16 broke a soft crosshair block in the Ultimate Hamon Barrage");
-        long swings = holder.notified.stream()
-                .filter(line -> line.equals(ModSoundEvents.STAND_PUNCH_BARRAGE_SWING.get().getLocation()
-                        + " player 1.0 1.0"))
-                .count();
-        helper.assertTrue(swings == 3,
-                "1.16 played the barrage swing for the user every 2nd tick: on 3 of the ticks 2 to 7; got "
-                        + swings);
-        holder.close();
-        helper.succeed();
-    }
-
-    /*
-     * 1.16 UltimateLifeformHamonKick: swingHand(), ULTIMATE_LIFEFORM_KICK (ultimate_hamon_barrage, 1.0, 1.25) for the
-     * kicker; the kick ended on the ground or in a fluid, not on a solid block at the feet.
-     */
-    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_own_kick_swings_sounds_for_the_kicker_and_ends_i")
-    public static void kickSwingsSoundsForTheKickerAndEndsInAFluid(GameTestHelper helper) {
-        Holder holder = holder(helper, "UltimateHamonRulesKick", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f08");
-        ServerPlayer player = holder.player;
-        player.swinging = false;
-        try (Sounds sounds = new Sounds(helper)) {
-            UltimateLifeformCombat.started(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_KICK);
-            SoundEvent kick = UltimateLifeformAddon.SOUNDS.get("ultimate_hamon_barrage").get();
-            helper.assertTrue(player.swinging
-                            && holder.notified.contains(kick.getLocation() + " player 1.0 1.25")
-                            && !sounds.anyOf(kick),
-                    "1.16 swung and played the kick sound (1.0, 1.25) for the kicker alone; swinging="
-                            + player.swinging + " notified " + holder.notified + " heard " + sounds.heard);
-        }
-        player.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(5, 4, 5))));
-        holder.data.beginHeld(player, UltimateLifeformSpec.ULTIMATE_HAMON_KICK);
-        player.setOnGround(false);
-        BlockPos feet = player.blockPosition();
-        helper.getLevel().setBlockAndUpdate(feet, Blocks.STONE.defaultBlockState());
-        UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_KICK, 2);
-        helper.assertTrue(holder.data.getHeldAbility() == UltimateLifeformSpec.ULTIMATE_HAMON_KICK,
-                "1.16 went on kicking with a solid block at the feet off the ground");
-        helper.getLevel().setBlockAndUpdate(feet, Blocks.WATER.defaultBlockState());
-        UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_KICK, 3);
-        helper.assertTrue(holder.data.getHeldAbility() == null,
-                "1.16 ended the kick in a fluid");
-        // only the kick's own waves: a neighbouring test's stay its own
-        helper.getLevel().getEntitiesOfClass(UltimateAreaEffectEntity.class,
-                player.getBoundingBox().inflate(8.0D), wave -> wave.getOwner() == player).forEach(Entity::discard);
-        holder.close();
-        helper.succeed();
-    }
-
-    /*
-     * 1.16 UltimateHamonTurquoiseBlueOverdriveEntity: KarsUtil's hit (Hamon spread into undead), hits with no owner,
-     * no team rule, the projectile box as the hit area, and removal once its known owner died.
-     */
-    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_own_turquoise_hits_as_kars_util_without_owner_or")
-    public static void turquoiseHitsAsKarsUtilWithoutOwnerOrTeamRuleAndDiesWithItsOwner(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        // a walled pool, so no water leaves the test's box
-        for (int x = 0; x < 8; x++) {
-            for (int z = 0; z < 8; z++) {
-                for (int y = 1; y <= 4; y++) {
-                    boolean wall = y == 1 || x == 0 || x == 7 || z == 0 || z == 7;
-                    level.setBlockAndUpdate(helper.absolutePos(new BlockPos(x, y, z)),
-                            wall ? Blocks.STONE.defaultBlockState() : Blocks.WATER.defaultBlockState());
-                }
-            }
-        }
-        Cow owner = mob(helper, EntityType.COW, new Vec3(1.5D, 2.0D, 1.5D));
-        Zombie undead = mob(helper, EntityType.ZOMBIE, new Vec3(4.5D, 2.0D, 6.5D));
-        PlayerTeam team = level.getScoreboard().addPlayerTeam("ulf_f2_turquoise");
-        level.getScoreboard().addPlayerToTeam(owner.getScoreboardName(), team);
-        level.getScoreboard().addPlayerToTeam(undead.getScoreboardName(), team);
-        undead.baseTick();
-        owner.baseTick();
-        helper.assertTrue(undead.isInWaterOrBubble() && owner.isAlliedTo(undead),
-                "Premise: the allied zombie is not in the water");
-        UltimateAreaEffectEntity wave = turquoise(helper, owner, undead.position().add(0.0D, 1.0D, 0.0D));
-        wave.tick();
-        helper.assertTrue(undead.getHealth() < undead.getMaxHealth(),
-                "1.16 had no team rule: the owner's team mate in the wave's box was hit");
-        helper.assertTrue(undead.hasEffect(ModStatusEffects.HAMON_SPREAD),
-                "1.16 KarsUtil spread the wave's Hamon into an undead target");
-        wave.discard();
-        level.getScoreboard().removePlayerTeam(team);
-        Zombie second = mob(helper, EntityType.ZOMBIE, new Vec3(6.5D, 2.0D, 2.5D));
-        second.baseTick();
-        UltimateAreaEffectEntity ownerless = turquoise(helper, owner, second.position().add(0.0D, 1.0D, 0.0D));
-        owner.discard();
-        ownerless.tick();
-        helper.assertTrue(!ownerless.isRemoved() && second.getHealth() < second.getMaxHealth(),
-                "1.16 hit with no owner to be found; removed=" + ownerless.isRemoved() + " health="
-                        + second.getHealth());
-        ownerless.discard();
-        Cow dying = mob(helper, EntityType.COW, new Vec3(1.5D, 2.0D, 6.5D));
-        UltimateAreaEffectEntity orphan = turquoise(helper, dying, second.position().add(0.0D, 1.0D, 0.0D));
-        dying.setHealth(0.0F);
-        orphan.tick();
-        helper.assertTrue(orphan.isRemoved(),
-                "1.16 removed the wave once its owner was dead");
-        undead.discard();
-        second.discard();
-        dying.discard();
-        helper.succeed();
-    }
-
-    // 1.16 summonGlider: HamonUtil.emitHamonSparkParticles at the top of the glider (intensity 0.1, sound 0.2)
-    @GameTest(template = "empty", timeoutTicks = 20)
-    public static void lifeMagnetismSparksAtTheGlider(GameTestHelper helper) {
-        Holder holder = holder(helper, "UltimateHamonRulesGlider", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f09");
-        holder.data.addHamonCharge(1_000);
-        holder.player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_LEAVES));
-        holder.aimNothing();
-        try (Sounds sounds = new Sounds(helper)) {
-            UltimateLifeformCombat.perform(holder.player, holder.data, UltimateLifeformSpec.HAMON_LIFE_MAGNETISM, 0);
-            List<LeavesGliderEntity> gliders = helper.getLevel().getEntitiesOfClass(LeavesGliderEntity.class,
-                    holder.player.getBoundingBox().inflate(4.0D));
-            helper.assertTrue(gliders.size() == 1, "Premise: no glider; " + gliders.size());
-            LeavesGliderEntity glider = gliders.get(0);
-            Vec3 top = new Vec3(glider.getX(), glider.getY(1.0D), glider.getZ());
-            helper.assertTrue(sounds.heard.stream().anyMatch(h ->
-                            h.sound.equals(ModSoundEvents.HAMON_SPARK.get().getLocation())
-                                    && h.position.distanceToSqr(top) < 1.0E-4D && Math.abs(h.volume - 0.2F) < 1.0E-4F),
-                    "1.16 emitted core Hamon sparks with their sound (0.2) at the glider's top; heard " + sounds.heard);
-            holder.player.stopRiding();
-            glider.discard();
-        }
-        holder.close();
-        helper.succeed();
-    }
-
-    /*
-     * 1.16 UltimateLifeformData.writeNBT kept no hamonCooldown; setCurrentHamonCharge sent the data on every change,
-     * so every breath tick reached the user's client; the add-on's effects were tracked effects.
-     */
-    @GameTest(template = "empty", timeoutTicks = 20)
-    public static void chargeLoadsWithoutItsTimerBreathSyncsEachTickAndEffectsAreTracked(GameTestHelper helper) {
-        List<Packet<?>> sent = new ArrayList<>();
-        ServerPlayer player = recordingPlayer(helper, "UltimateHamonRulesSync", "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f10",
-                sent);
-        PlayerPower power = PlayerPower.get(player);
-        UltimateLifeformData data = power.getCurTypeData(UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
-        data.addHamonCharge(3_000);
-        CompoundTag saved = data.serializeNBT(helper.getLevel().registryAccess());
-        helper.assertTrue(!saved.contains("HamonCooldown"),
-                "1.16 writeNBT kept no hamonCooldown; the save holds " + saved.get("HamonCooldown"));
-        saved.putInt("HamonCooldown", 600);
-        UltimateLifeformData loaded = new UltimateLifeformData();
-        loaded.deserializeNBT(helper.getLevel().registryAccess(), saved);
-        helper.assertTrue(loaded.getHamonCooldown() == 0 && loaded.getHamonCharge() == 3_000,
-                "1.16 loaded a charge whose decay timer started again; timer=" + loaded.getHamonCooldown());
-        sent.clear();
-        for (int ticksHeld = 1; ticksHeld <= 4; ticksHeld++) {
-            UltimateLifeformCombat.tickHeld(player, data, UltimateLifeformSpec.HAMON_BREATH, ticksHeld);
-        }
-        long syncs = sent.stream().filter(packet -> packet instanceof ClientboundCustomPayloadPacket custom
-                && custom.payload().getClass().getSimpleName().equals("TrPowerDataPacket")).count();
-        helper.assertTrue(syncs >= 4,
-                "1.16 sent the charge to the user on each of 4 breath ticks; sent " + syncs);
+    public static void theEffectsOthersSeeAreTracked(GameTestHelper helper) {
         helper.assertTrue(ModStatusEffects.TRACKED_EFFECTS.contains(UltimateLifeformAddon.HAMON_SPREAD)
                         && ModStatusEffects.TRACKED_EFFECTS.contains(UltimateLifeformAddon.ULTIMATE_ARMOR)
                         && ModStatusEffects.TRACKED_EFFECTS.contains(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR)
                         && ModStatusEffects.TRACKED_EFFECTS.contains(UltimateLifeformAddon.ULTIMATE_HEALTH_BOOST),
                 "1.16 InitEffects marked the burn, both armors and the health boost as tracked effects");
-        power.setPowerType(null);
-        player.discard();
         helper.succeed();
-    }
-
-    private static UltimateAreaEffectEntity turquoise(GameTestHelper helper, LivingEntity owner, Vec3 at) {
-        UltimateAreaEffectEntity wave = UltimateLifeformAddon.ULTIMATE_TURQUOISE_BLUE_OVERDRIVE.get()
-                .create(helper.getLevel());
-        helper.assertTrue(wave != null, "fixture: no Turquoise entity");
-        wave.initializeTurquoise(owner, 10.0F, 1.5F, 190, 0.0D);
-        wave.setPos(at);
-        helper.getLevel().addFreshEntity(wave);
-        wave.baseTick();
-        return wave;
     }
 
     private static <T extends LivingEntity> T mob(GameTestHelper helper, EntityType<T> type, Vec3 relative) {
@@ -945,11 +456,6 @@ public final class UltimateHamonRulesGameTests {
         mob.setHealth(1_000.0F);
         helper.getLevel().addFreshEntity(mob);
         return mob;
-    }
-
-    private static boolean isWarning(ConditionCheck check, String postfix) {
-        return check.getWarning() != null && check.getWarning().getContents() instanceof TranslatableContents contents
-                && ("jojo.message.action_condition." + postfix).equals(contents.getKey());
     }
 
     private static ServerPlayer recordingPlayer(GameTestHelper helper, String name, String uuid,
@@ -986,7 +492,6 @@ public final class UltimateHamonRulesGameTests {
 
     private static Holder holder(GameTestHelper helper, String name, String uuid) {
         List<Component> messages = new ArrayList<>();
-        List<String> notified = new ArrayList<>();
         ServerPlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.fromString(uuid), name)) {
             @Override
             public void displayClientMessage(Component message, boolean overlay) {
@@ -995,8 +500,6 @@ public final class UltimateHamonRulesGameTests {
                 }
             }
         };
-        // the sounds sent to this player alone
-        UserSoundRecorder.attach(player, heard -> notified.add(heard.line()));
         UltimateLifeformFixtures.claim(helper, player);
         player.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(2, 2, 2))));
         player.setGameMode(GameType.SURVIVAL);
@@ -1009,11 +512,11 @@ public final class UltimateHamonRulesGameTests {
         }
         power.updateAvailableMoves();
         UltimateLifeformData data = power.getCurTypeData(UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
-        return new Holder(player, power, data, messages, notified);
+        return new Holder(player, power, data, messages);
     }
 
     private record Holder(ServerPlayer player, PlayerPower power, UltimateLifeformData data,
-            List<Component> messages, List<String> notified) {
+            List<Component> messages) {
         void press(GameTestHelper helper, UltimateLifeformSpec spec, short key) {
             Ability ability = power.getAbility(spec.id);
             BufferingState buffering = BufferingState.clickCanBuffer();
@@ -1029,11 +532,6 @@ public final class UltimateHamonRulesGameTests {
             }
         }
 
-        void aim(Entity target) {
-            lookAt(target);
-            aimAt(target);
-        }
-
         void aimAt(Entity target) {
             LivingComponentAction.getComponent(player).entityAim.setTarget(new ActionTarget(target));
         }
@@ -1044,24 +542,6 @@ public final class UltimateHamonRulesGameTests {
             player.xRotO = player.getXRot();
             player.setYBodyRot(player.getYRot());
             player.yBodyRotO = player.getYRot();
-        }
-
-        void aimNothing() {
-            LivingComponentAction.getComponent(player).entityAim.setTarget(ActionTarget.EMPTY);
-        }
-
-        BlockPos aimBlock(GameTestHelper helper, BlockPos relative, Block block) {
-            BlockPos pos = helper.absolutePos(relative);
-            helper.getLevel().setBlockAndUpdate(pos, block.defaultBlockState());
-            player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(pos));
-            LivingComponentAction.getComponent(player).entityAim.setTarget(new ActionTarget(pos, Direction.NORTH));
-            return pos;
-        }
-
-        boolean saw(String postfix) {
-            String key = "jojo.message.action_condition." + postfix;
-            return messages.stream().anyMatch(message -> message.getContents() instanceof TranslatableContents contents
-                    && key.equals(contents.getKey()));
         }
 
         void close(short key) {
@@ -1130,11 +610,6 @@ public final class UltimateHamonRulesGameTests {
         boolean atEntity(SoundEvent sound, Entity entity, float volume, float pitch) {
             return heard.stream().anyMatch(h -> h.sound.equals(sound.getLocation()) && h.entity == entity
                     && h.volume == volume && h.pitch == pitch);
-        }
-
-        boolean atPosition(SoundEvent sound, Vec3 position) {
-            return heard.stream().anyMatch(h -> h.sound.equals(sound.getLocation()) && h.entity == null
-                    && h.position.distanceToSqr(position) < 1.0E-4D);
         }
 
         boolean anyOf(SoundEvent sound) {

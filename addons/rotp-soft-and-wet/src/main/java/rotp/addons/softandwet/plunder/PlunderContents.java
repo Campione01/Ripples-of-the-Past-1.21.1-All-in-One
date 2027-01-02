@@ -52,6 +52,8 @@ import rotp.addons.softandwet.SoftAndWetTargets;
 import rotp.addons.softandwet.SoftAndWetTargets.Kind;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoMod;
+import rotp.core.powersystem.playerpower.PassiveEffects;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.util.functions.JojoModUtil;
 
 public final class PlunderContents {
@@ -213,8 +215,9 @@ public final class PlunderContents {
                 if (effects.size() >= PLUNDER_MAX_EFFECTS) {
                     break;
                 }
-                if (movable(effect) && living.removeEffect(effect.getEffect())) {
-                    effects.add(effect);
+                MobEffectInstance taken = PassiveEffects.ofOthers(effect);
+                if (taken != null && movable(taken) && living.removeEffect(effect.getEffect())) {
+                    effects.add(taken);
                 }
             }
         } else if (target instanceof AreaEffectCloud cloud) {
@@ -253,9 +256,10 @@ public final class PlunderContents {
                 .filter(key -> JojoMod.MOD_ID.equals(key.location().getNamespace())).isEmpty();
     }
 
-    public void capture(Holder<SoundEvent> sound, SoundSource source, float volume, float pitch) {
+    public void capture(Holder<SoundEvent> sound, SoundSource source, float volume, float pitch,
+                        boolean standHearersOnly) {
         if (sounds.size() < PLUNDER_MAX_SOUNDS) {
-            sounds.add(new CapturedSound(sound, source, volume, pitch));
+            sounds.add(new CapturedSound(sound, source, volume, pitch, standHearersOnly));
         }
     }
 
@@ -263,8 +267,13 @@ public final class PlunderContents {
         if (!sounds.isEmpty()) {
             PlunderEvents.replaySounds(() -> {
                 for (CapturedSound sound : sounds) {
-                    level.playSound(null, position.x, position.y, position.z,
-                            sound.sound(), sound.source(), sound.volume(), sound.pitch());
+                    if (sound.standHearersOnly()) {
+                        StandUtil.playSoundToStandHearers(level, null, position,
+                                sound.sound(), sound.source(), sound.volume(), sound.pitch());
+                    } else {
+                        level.playSound(null, position.x, position.y, position.z,
+                                sound.sound(), sound.source(), sound.volume(), sound.pitch());
+                    }
                 }
             });
             sounds.clear();
@@ -443,14 +452,17 @@ public final class PlunderContents {
         }
     }
 
-    private record CapturedSound(Holder<SoundEvent> sound, SoundSource source, float volume, float pitch) {
+    // standHearersOnly: taken from a sound for Stand users alone, and released to them alone
+    private record CapturedSound(Holder<SoundEvent> sound, SoundSource source, float volume, float pitch,
+                                 boolean standHearersOnly) {
         private static final Codec<SoundSource> SOURCE_CODEC = Codec.STRING.xmap(CapturedSound::sourceByName,
                 SoundSource::getName);
         private static final Codec<CapturedSound> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 SoundEvent.CODEC.fieldOf("sound").forGetter(CapturedSound::sound),
                 SOURCE_CODEC.fieldOf("source").forGetter(CapturedSound::source),
                 Codec.FLOAT.fieldOf("volume").forGetter(CapturedSound::volume),
-                Codec.FLOAT.fieldOf("pitch").forGetter(CapturedSound::pitch)
+                Codec.FLOAT.fieldOf("pitch").forGetter(CapturedSound::pitch),
+                Codec.BOOL.optionalFieldOf("standHearersOnly", false).forGetter(CapturedSound::standHearersOnly)
         ).apply(instance, CapturedSound::new));
 
         private static SoundSource sourceByName(String name) {

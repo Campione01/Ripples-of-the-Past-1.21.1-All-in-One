@@ -4,6 +4,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import net.minecraft.client.Camera;
@@ -13,7 +14,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
 /** Where on a target, and in the viewer's own view, an effect stands. */
-final class FxShapes {
+public final class FxShapes {
     private FxShapes() {}
 
     /** Whether this is the body the camera is in (first person): nothing is drawn around the viewer's own eyes. */
@@ -45,19 +46,29 @@ final class FxShapes {
                 inView(a.x() + a.halfWidth(), a.y() + a.halfHeight(), a.ahead()));
     }
 
-    /** A body's breast; a thing has none, there it is the middle of what is seen of it. */
+    /**
+     * The partial tick this one is drawn with in a frame of the given one: in stopped or slowed time not the frame's. Whom the
+     * viewer looks out of is not drawn; the camera goes by the same. For the place and the turn of a body alone: the clock of an
+     * effect is FxClock's and StoppedTime's. Client, render thread.
+     */
+    public static float drawnTick(Entity e, float partialTick) {
+        return ClientUtil.partialTick(e);
+    }
+
+    /** A body's breast in this frame; a thing has none, there it is the middle of what is seen of it. */
     static Vec3 chest(Entity e, float partialTick) {
-        return e instanceof LivingEntity ? e.getPosition(partialTick).add(0, e.getBbHeight() * 0.6, 0)
-                : WritePlace.middle(e, partialTick);
+        float drawn = drawnTick(e, partialTick);
+        return e instanceof LivingEntity ? e.getPosition(drawn).add(0, e.getBbHeight() * 0.6, 0) : WritePlace.middle(e, drawn);
     }
 
     /** Where it would touch the ground: a thing under that middle. */
     static Vec3 feet(Entity e, float partialTick) {
-        Vec3 at = e.getPosition(partialTick);
+        float drawn = drawnTick(e, partialTick);
+        Vec3 at = e.getPosition(drawn);
         if (e instanceof LivingEntity) {
             return at;
         }
-        Vec3 middle = WritePlace.middle(e, partialTick);
+        Vec3 middle = WritePlace.middle(e, drawn);
         return new Vec3(middle.x, at.y, middle.z);
     }
 

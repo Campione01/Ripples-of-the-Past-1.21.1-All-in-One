@@ -3,6 +3,7 @@ package rotp.addons.twoh;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -18,6 +19,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
@@ -32,6 +34,9 @@ import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.powersystem.PowerClass;
 
 import static rotp.addons.twoh.TheWorldOverHeavenAddon.id;
@@ -299,6 +304,59 @@ public final class TwohAttributeRecordGameTests {
         var returned = new TwohMockPlayer(helper);
         returned.restoreFrom(player, true);
         near(helper, returned.getHealth(), 28, "His health on the way back from the End");
+        helper.succeed();
+    }
+
+    /** A rewind may put a living body back in its place, with its records of then. King Crimson's tells nobody of it. */
+    @GameTest(template = "empty", batch = BATCH + "_put_back")
+    public static void aBodyPutBackHasTheWritesOfThatMomentAlone(GameTestHelper helper) {
+        aBodyIsPutBack(helper, target -> EventHooks.fireEntityTickPre(target));
+    }
+
+    @GameTest(template = "empty", batch = BATCH + "_rewound")
+    public static void aBodyOfARewoundRegionHasTheWritesOfThatMomentAlone(GameTestHelper helper) {
+        aBodyIsPutBack(helper, target -> RewindAppliedEvent.post(null, helper.getLevel(), helper.getLevel().getGameTime(),
+                target.getBoundingBox().inflate(1), id("gametest_region")));
+    }
+
+    private static void aBodyIsPutBack(GameTestHelper helper, Consumer<LivingEntity> afterwards) {
+        var player = writer(helper);
+        var cow = TwohCreatureTestFixtures.spawnWithoutChanceStand(() -> helper.spawn(EntityType.COW, new BlockPos(2, 2, 2)));
+        cow.setNoGravity(true);
+        try {
+            for (LivingEntity target : List.of(cow, player)) {
+                String who = target == player ? "The writer's " : "The cow's ";
+                double health = target.getMaxHealth();
+                double speed = target.getAttributeValue(Attributes.MOVEMENT_SPEED);
+                var unwritten = EntityStateRestore.capture(target);
+                write(helper, player, target, "attr/max_health", null, 50);
+                write(helper, player, target, "attr/scale", null, -50);
+                write(helper, player, target, "attr/movement_speed", null, 40);
+                EntityStateRestore.restore(target, unwritten, ProofItems.STAY);
+                afterwards.accept(target);
+                helper.assertTrue(OverwriteStates.records(target).isEmpty() && OverwriteStates.authored(player).isEmpty(),
+                        who + "writes of since are still listed: " + OverwriteStates.authored(player));
+                near(helper, target.getMaxHealth(), health, who + "health before the writes");
+                near(helper, target.getAttributeValue(Attributes.MOVEMENT_SPEED), speed, who + "speed before the writes");
+                near(helper, size(target), 1, who + "size before the writes");
+
+                write(helper, player, target, "attr/movement_speed", null, 40);
+                double quick = target.getAttributeValue(Attributes.MOVEMENT_SPEED);
+                helper.assertTrue(quick > speed * 1.1, who + "speed did not change by the write: " + quick);
+                var written = EntityStateRestore.capture(target);
+                helper.assertTrue(OverwriteStates.restore(target, OverwriteStates.records(target).getFirst().id()),
+                        who + "write could not be undone");
+                EntityStateRestore.restore(target, written, ProofItems.STAY);
+                afterwards.accept(target);
+                near(helper, target.getAttributeValue(Attributes.MOVEMENT_SPEED), quick, who + "speed under the write");
+                helper.assertValueEqual(OverwriteStates.authored(player).size(), 1, who + "write in the writer's list");
+                helper.assertTrue(OverwriteStates.restore(target, OverwriteStates.records(target).getFirst().id()),
+                        who + "write could not be undone once it was back");
+                near(helper, target.getAttributeValue(Attributes.MOVEMENT_SPEED), speed, who + "speed in the end");
+            }
+        } finally {
+            cow.discard();
+        }
         helper.succeed();
     }
 

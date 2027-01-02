@@ -132,6 +132,11 @@ public final class TheFoolConfig {
         SPEC = builder.build();
     }
 
+    /** The fastest fall of whoever glides, in blocks per tick. */
+    public double glideFall(boolean improved) {
+        return (improved ? glideFallSpeedImproved : glideFallSpeed).get();
+    }
+
     public static int i(IntValue value) {
         return value.get();
     }

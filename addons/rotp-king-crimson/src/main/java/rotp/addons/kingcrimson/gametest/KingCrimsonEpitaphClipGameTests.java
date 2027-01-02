@@ -224,8 +224,9 @@ public final class KingCrimsonEpitaphClipGameTests {
                 && EpitaphClipChooser.choose(List.of(event(30, 20, 35, 20)), 200, 5, random).equals(EpitaphClip.NONE)
                 && EpitaphClipChooser.choose(List.of(event(50, 45, 55, 20)), 60, 30, random).equals(EpitaphClip.NONE),
                 "An empty or unusably early future produced a clip");
-        var pig = scene.mob(EntityType.PIG, 7.5D, 3.5D);
-        helper.runAfterDelay(5, () -> scene.guarded(() -> scene.press(pig).foreseeAll()));
+        // near him and not pointed at: one he points at is an event by itself (KingCrimsonEpitaphAimedGameTests)
+        scene.mob(EntityType.PIG, 7.5D, 3.5D);
+        helper.runAfterDelay(5, () -> scene.guarded(() -> scene.press(null).foreseeAll()));
         helper.runAfterDelay(47, () -> scene.guarded(() -> {
             var wire = KingCrimsonEraseFixture.listener(scene.user);
             helper.assertTrue(wire.payloads(EpitaphClipPayload.class).stream().anyMatch(p -> p.reason() == EpitaphClipPayload.Reason.NOTHING)
@@ -303,7 +304,7 @@ public final class KingCrimsonEpitaphClipGameTests {
         var scene = scene(helper, "kc-clip-escape");
         var b = scene.other("kc-clip-escape-b", 5.5D, 3.5D);
         var ledger = apply(scene, List.of(injury(scene.user, 40), injury(b, 40)));
-        EpitaphClipFates.add(scene.user, SESSION, ledger, new EpitaphClip(40, 20, 40));
+        EpitaphClipFates.add(scene.user, SESSION, ledger, new EpitaphClip(40, 20, 40), true);
         EpitaphClipSlowdown.begin(scene.level.getServer(), scene.level, scene.user.getUUID(), SESSION, 30);
         helper.runAfterDelay(10, () -> scene.guarded(() ->
                 helper.assertTrue(scene.base.holdErase(scene.user).isActionSuccess, "Time Erase refused during the clip")));
@@ -358,7 +359,7 @@ public final class KingCrimsonEpitaphClipGameTests {
     public static void aDisablerEndsTheCastersClipFate(GameTestHelper helper) {
         var scene = scene(helper, "kc-clip-disabler");
         var fate = apply(scene, List.of(injury(scene.user, 40)));
-        EpitaphClipFates.add(scene.user, SESSION, fate, new EpitaphClip(40, 20, 40));
+        EpitaphClipFates.add(scene.user, SESSION, fate, new EpitaphClip(40, 20, 40), true);
         ServerPlayer disabler = scene.other("kc-clip-nullifies", 4.5D, 3.5D);
         StandNullificationEvent.post(disabler, scene.user.position(), 16, KingCrimsonAddon.id("mock_disabler"));
         helper.assertTrue(!fate.running() && KingCrimsonAddon.id("disabler").equals(fate.endCause())

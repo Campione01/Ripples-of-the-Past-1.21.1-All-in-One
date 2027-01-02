@@ -7,6 +7,7 @@ import java.util.UUID;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.damagesource.DamageContainer;
@@ -45,6 +46,14 @@ public final class D4CRevivalBlockerGameTests {
                     "A vetoed spine rescue changed the hit, restored health or spent its cooldown");
 
             BLOCKED.remove(player.getUUID());
+            // More than the health alone, but the golden hearts take what is over.
+            player.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(8);
+            player.setAbsorptionAmount(8);
+            player.hurt(source, health + 4);
+            helper.assertTrue(player.getHealth() == 4 && !player.getPersistentData().contains(READY_AT),
+                    "The spine was spent on a hit that golden hearts made survivable: health " + player.getHealth());
+            player.setHealth(health);
+            player.invulnerableTime = 0;
             player.hurt(source, 1000);
             helper.assertTrue(player.isAlive() && player.getHealth() == 1 && player.hasEffect(MobEffects.REGENERATION)
                             && player.getPersistentData().getLong(READY_AT)

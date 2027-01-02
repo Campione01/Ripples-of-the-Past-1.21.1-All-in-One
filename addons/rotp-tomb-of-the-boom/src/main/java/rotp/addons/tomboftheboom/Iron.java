@@ -170,7 +170,10 @@ public final class Iron {
         }
     }
 
-    /** The current offhand wins. A living target yields iron only when the drain deals damage. */
+    /**
+     * The aimed being first, the offhand only without one, down to its last point of durability. A living target yields
+     * iron only when the drain deals damage.
+     */
     public static boolean absorb(LivingEntity user, @Nullable LivingEntity target, @Nullable BlockPos block, int heldTicks) {
         if (heldTicks < 0 || !(user.level() instanceof ServerLevel level)
                 || !user.isAlive() || !TombOfTheBoomAddon.hasStand(user)) return false;
@@ -185,24 +188,7 @@ public final class Iron {
         double gain;
         double experience;
         boolean localSource = false;
-        if (metal(offhand)) {
-            if (power.getStamina() >= power.getMaxStamina()) return false;
-            source = user.getBoundingBox().getCenter();
-            gain = IronConfig.offhandGain.get();
-            experience = IronConfig.itemXp.get();
-            if (offhand.isDamageableItem()) {
-                double rarity = switch (offhand.getRarity()) {
-                    case UNCOMMON -> IronConfig.uncommon.get();
-                    case RARE -> IronConfig.rare.get();
-                    case EPIC -> IronConfig.epic.get();
-                    default -> 1.0;
-                };
-                int wear = Math.min(IronConfig.durability.get(), offhand.getMaxDamage() - offhand.getDamageValue());
-                experience = wear * rarity * IronConfig.toolXp.get();
-                offhand.hurtAndBreak(wear, user, EquipmentSlot.OFFHAND);
-            }
-        }
-        else if (target != null) {
+        if (target != null) {
             if (target == user || target instanceof StandEntity || target.level() != level || !target.isAlive()
                     || target.getBoundingBox().distanceToSqr(eye) > reach * reach || !stand.canAttackEntity(target)
                     || TombCombat.protectedFromMob(user, target)
@@ -214,6 +200,23 @@ public final class Iron {
             if (!drainVictim(target, drain)) return false;
             gain = IronConfig.entityGain.get();
             experience = gain * IronConfig.absorbXp.get();
+        }
+        else if (metal(offhand) && !onLastDurability(offhand)) {
+            if (power.getStamina() >= power.getMaxStamina()) return false;
+            source = user.getBoundingBox().getCenter();
+            gain = IronConfig.offhandGain.get();
+            experience = IronConfig.itemXp.get();
+            if (offhand.isDamageableItem()) {
+                double rarity = switch (offhand.getRarity()) {
+                    case UNCOMMON -> IronConfig.uncommon.get();
+                    case RARE -> IronConfig.rare.get();
+                    case EPIC -> IronConfig.epic.get();
+                    default -> 1.0;
+                };
+                int wear = Math.min(IronConfig.durability.get(), durabilityLeft(offhand) - 1);
+                experience = wear * rarity * IronConfig.toolXp.get();
+                offhand.hurtAndBreak(wear, user, EquipmentSlot.OFFHAND);
+            }
         }
         else if (block != null && new AABB(block).distanceToSqr(eye) <= reach * reach && level.hasChunkAt(block)) {
             // Terrain is free and endless; at full stamina it would only farm experience.
@@ -237,6 +240,14 @@ public final class Iron {
             level.playSound(null, stand.blockPosition(), SoundEvents.SAND_STEP, SoundSource.PLAYERS, 0.45F, 0.75F);
         }
         return true;
+    }
+
+    private static int durabilityLeft(ItemStack stack) {
+        return stack.getMaxDamage() - stack.getDamageValue();
+    }
+
+    private static boolean onLastDurability(ItemStack stack) {
+        return stack.isDamageableItem() && durabilityLeft(stack) <= 1;
     }
 
     private static boolean drainVictim(LivingEntity target, DamageSource drain) {

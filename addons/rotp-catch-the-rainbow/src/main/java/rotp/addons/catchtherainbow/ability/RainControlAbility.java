@@ -5,6 +5,7 @@ import rotp.addons.catchtherainbow.CatchTheRainbowAddon;
 import rotp.addons.catchtherainbow.effect.RainPrisonEffect;
 import rotp.addons.catchtherainbow.effect.RainShieldEffect;
 import rotp.addons.catchtherainbow.util.RainExposure;
+import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -73,8 +74,22 @@ public final class RainControlAbility extends StandEntityAbility {
             return base;
         }
         LivingEntity user = context.getUser();
-        return CatchTheRainbowAddon.isCreative(user) || RainExposure.isExposedToRain(user)
-                ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("needs_rain");
+        if (!CatchTheRainbowAddon.isCreative(user) && !RainExposure.isExposedToRain(user)) {
+            return ConditionCheck.createNegative("needs_rain");
+        }
+        if (!(context instanceof StandPower power)) return ConditionCheck.NEGATIVE;
+        if (move == Move.SHIELD) {
+            return power.userStandEffects.getEffectOfType(CatchTheRainbowAddon.SHIELD.get()).isPresent()
+                    ? base : checkFirstPayment(power, 0.0F, RainShieldEffect.firstUpkeep(power));
+        }
+        return checkFirstPayment(power, RainPrisonEffect.CAST_COST, RainPrisonEffect.firstUpkeep(power));
+    }
+
+    // Ticking upkeep posts next tick, so the same balance must meet both the floor and the first debit.
+    static ConditionCheck checkFirstPayment(StandPower power, float activation, float upkeep) {
+        return power.isStaminaInfinite() || power.getStamina() - power.getStaminaCostShare(activation) >= upkeep
+                || ResolveModeEffect.getResolveEffectLvl(power.getUser()) >= 0
+                ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("not_enough_stamina");
     }
 
     @Override

@@ -39,6 +39,9 @@ public final class GerBeamEntity extends Entity {
                     GerBeamEntity.class,
                     EntityDataSerializers.LONG);
 
+    /** Client: where the fist that shot it was drawn last. */
+    @Nullable private Vec3 drawnFrom;
+
     public GerBeamEntity(
             EntityType<? extends GerBeamEntity> type,
             Level level) {
@@ -88,6 +91,16 @@ public final class GerBeamEntity extends Entity {
 
     public void setExpiresAt(long expiresAt) {
         entityData.set(EXPIRES_AT, expiresAt);
+    }
+
+    /** Client: a place in the world, null until the fist has been drawn once in the shot's pose. */
+    @Nullable
+    public Vec3 getDrawnFrom() {
+        return drawnFrom;
+    }
+
+    public void setDrawnFrom(Vec3 fist) {
+        drawnFrom = fist;
     }
 
     @Override

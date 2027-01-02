@@ -13,6 +13,7 @@ import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -65,6 +66,27 @@ public final class KillerQueenStandEntityRenderer extends StandEntityRenderer<
     @Override
     public void extractRenderState(StandEntity entity, StandEntityRenderState renderState, float partialTick) {
         super.extractRenderState(entity, renderState, partialTick);
+        // arms alone are drawn in first person too, without doRender
+        if (entity.isArmsOnlyMode()) {
+            fadeIntoHost(entity, renderState, partialTick);
+        }
+    }
+
+    /**
+     * Each pass by itself: right at the camera the core draws the arms apart from the body, with the opacity from before
+     * its own fade, and sets the state's back after each pass.
+     */
+    @Override
+    public void doRender(StandEntity entity, float entityYaw, float partialTicks, PoseStack poseStack,
+            MultiBufferSource bufferSource, int light) {
+        StandEntityRenderState renderState = RenderStateCrutches.currentStandEntityRenderState;
+        if (renderState != null && !entity.isArmsOnlyMode()) {
+            fadeIntoHost(entity, renderState, partialTicks);
+        }
+        super.doRender(entity, entityYaw, partialTicks, poseStack, bufferSource, light);
+    }
+
+    private static void fadeIntoHost(StandEntity entity, StandEntityRenderState renderState, float partialTick) {
         float alpha = BtdLook.standAlpha(entity.getId(), partialTick);
         if (alpha < 1.0F) {
             renderState.alpha *= alpha;

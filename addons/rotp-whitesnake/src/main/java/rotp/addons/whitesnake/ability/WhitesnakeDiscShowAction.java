@@ -35,8 +35,11 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.damagesource.DamageContainer;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 /**
  * The show of {@link WhitesnakeDiscShows} (R773): Whitesnake's Stand disc removal as another add-on plays it, on the
@@ -45,6 +48,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
  * the ability's own action it has a fixed target, fires at the end of its windup, sets no cooldown, takes no stamina and
  * moves no disc: at the perform tick it answers its caller, who moves the data.
  */
+@EventBusSubscriber(modid = WhitesnakeAddon.MOD_ID)
 public final class WhitesnakeDiscShowAction extends EntityActionInstance {
     private static final Logger LOGGER = LogUtils.getLogger();
     // the shows that have not answered yet, by their Stand; server thread only
@@ -55,6 +59,11 @@ public final class WhitesnakeDiscShowAction extends EntityActionInstance {
     private final ActionTarget aim;
     private final Consumer<Outcome> atPerform;
     private boolean answered;
+
+    @SubscribeEvent
+    static void onServerStopped(ServerStoppedEvent event) {
+        RUNNING.keySet().removeIf(stand -> stand.getServer() == event.getServer());
+    }
 
     private WhitesnakeDiscShowAction(EntityActionType ability, StandEntity stand, LivingEntity target,
             Consumer<Outcome> atPerform) {
@@ -124,7 +133,7 @@ public final class WhitesnakeDiscShowAction extends EntityActionInstance {
             return false;
         }
         double range = WhitesnakeRemoveStandDiscAbility.TARGET_RANGE * StandUserSize.stand(user).rangeScale();
-        return target.getBoundingBox().distanceToSqr(user.getEyePosition()) <= range * range
+        return target.getBoundingBox().distanceToSqr(ActionTargetRange.standLooker(user).getEyePosition()) <= range * range
                 && ActionTargetRange.isEntityWithinRange(ActionTargetRange.standPerformer(user), target,
                         ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ * Mth.square(StandUserSize.stand(user).reachScale()));
     }
@@ -191,6 +200,7 @@ public final class WhitesnakeDiscShowAction extends EntityActionInstance {
         else {
             WhitesnakeRemoveMemoryDiscAbility.standBeforeTarget(stand, user, aim);
         }
+        turnToTarget();
         Ability.sayShoutOf(ability, user, WhitesnakeAddon.PUCCI_REMOVE_DISK);
     }
 
@@ -206,6 +216,15 @@ public final class WhitesnakeDiscShowAction extends EntityActionInstance {
                 return;
             }
             keepStandAimedAtTarget(aim);
+            turnToTarget();
+        }
+    }
+
+    // The core turns a Stand its action moves by itself only to the task's target, which this action does not hold: the
+    // next punch would take it over, and it may be a friend.
+    private void turnToTarget() {
+        if (!stand.isManuallyControlled()) {
+            stand.lookAtTarget(aim, true);
         }
     }
 

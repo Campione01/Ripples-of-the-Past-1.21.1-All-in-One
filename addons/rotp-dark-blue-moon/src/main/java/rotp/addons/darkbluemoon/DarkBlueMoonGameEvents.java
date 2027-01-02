@@ -5,19 +5,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import rotp.addons.darkbluemoon.effect.DbmBoostEffect;
 import rotp.addons.darkbluemoon.entity.DarkBlueMoonEntity;
 import rotp.addons.darkbluemoon.util.BarnacleBinds;
 import rotp.addons.darkbluemoon.util.DbmWater;
 import rotp.addons.darkbluemoon.util.ScaleShotAmmo;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.standpower.StandPower;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.Container;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.CraftingContainer;
@@ -32,6 +35,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.registries.DeferredHolder;
 
 /**
  * The 1.16 game-bus handlers: DarkBlueMoonEventHandler (water and rain boosts), ScaleShotAmmoHandler (scale regen),
@@ -39,8 +43,9 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
  */
 @EventBusSubscriber(modid = DarkBlueMoonAddon.MOD_ID)
 public final class DarkBlueMoonGameEvents {
-    private static final List<Holder<MobEffect>> WATER_VANILLA_EFFECTS = List.of(
-            MobEffects.WATER_BREATHING, MobEffects.DOLPHINS_GRACE, MobEffects.NIGHT_VISION, MobEffects.DIG_SPEED);
+    private static final ResourceLocation IN_WATER = DarkBlueMoonAddon.id("in_water");
+    /** From one tick of the user or the Stand to the next. */
+    private static final int GIFT_TICKS = 2;
     private static final Map<UUID, Integer> TRAP_TARGET_TIMER = new HashMap<>();
 
     private DarkBlueMoonGameEvents() {}
@@ -56,56 +61,36 @@ public final class DarkBlueMoonGameEvents {
     }
 
     /*
-     * 1.16 DarkBlueMoonEventHandler: a Dark Blue Moon user in water gets the water boost, Water Breathing (7440 ticks),
-     * Dolphin's Grace III, Night Vision (400) and Haste; in the rain under the open sky the rain boost instead. Out of
-     * both, 1.16 removed those four vanilla effects from every player on every tick, potions and beacons included; the
-     * port removes only the instances this handler gave (no particles, not ambient, icon shown).
+     * 1.16 DarkBlueMoonEventHandler: a Dark Blue Moon user in water gets the water boost, Water Breathing, Dolphin's
+     * Grace, Night Vision and Haste; in the rain under the open sky the rain boost instead. The owner, 2026-12-31: all of
+     * it by the user's nature, no potion effects.
      */
     private static void tickWaterAndRainBoosts(Player player) {
         boolean hasDbm = hasDarkBlueMoon(player);
         boolean inWater = hasDbm && player.isAlive() && DbmWater.isInWater(player);
         boolean inRain = hasDbm && player.isAlive() && !inWater
                 && player.level().isRaining() && player.level().canSeeSky(player.blockPosition());
+        boost(player, DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_USER, inWater);
+        boost(player, DarkBlueMoonAddon.DARK_BLUE_MOON_RAIN_USER, inRain);
         if (inWater) {
-            player.addEffect(new MobEffectInstance(DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_USER, 40, 0, false, false, true));
-            addBoostEffect(player, MobEffects.WATER_BREATHING, 7440, 0);
-            addBoostEffect(player, MobEffects.DOLPHINS_GRACE, 40, 2);
-            addBoostEffect(player, MobEffects.NIGHT_VISION, 400, 0);
-            addBoostEffect(player, MobEffects.DIG_SPEED, 40, 0);
-            player.removeEffect(DarkBlueMoonAddon.DARK_BLUE_MOON_RAIN_USER);
-        }
-        else if (inRain) {
-            player.addEffect(new MobEffectInstance(DarkBlueMoonAddon.DARK_BLUE_MOON_RAIN_USER, 40, 0, false, false, true));
-            player.removeEffect(DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_USER);
-            removeOwnVanillaEffects(player);
+            player.setAirSupply(player.getMaxAirSupply());
+            NativeGifts.lend(player, IN_WATER, NativeGift.SWIMMING, 1, GIFT_TICKS);
+            NativeGifts.lend(player, IN_WATER, NativeGift.NIGHT_VISION, 1, GIFT_TICKS);
+            NativeGifts.lend(player, IN_WATER, NativeGift.HASTE, 1, GIFT_TICKS);
         }
         else {
-            player.removeEffect(DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_USER);
-            player.removeEffect(DarkBlueMoonAddon.DARK_BLUE_MOON_RAIN_USER);
-            removeOwnVanillaEffects(player);
+            NativeGifts.takeBack(player, IN_WATER);
         }
     }
 
-    // addEffect copies the new instance's flags onto the held one whatever the duration, so a potion or beacon effect
-    // under the boost would look like the boost's own when the user leaves the water
-    private static void addBoostEffect(Player player, Holder<MobEffect> effect, int duration, int amplifier) {
-        MobEffectInstance held = player.getEffect(effect);
-        if (held == null || isOwnBoostInstance(held) || held.getAmplifier() < amplifier) {
-            player.addEffect(new MobEffectInstance(effect, duration, amplifier, false, false, true));
+    /** The attack, speed and swim speed of one of the boosts, for the user or the Stand, as long as this is called with true. */
+    public static void boost(LivingEntity entity, DeferredHolder<MobEffect, DbmBoostEffect> boost, boolean on) {
+        if (on) {
+            NativeGifts.lendModifiers(entity, boost.getId(), boost, 1, GIFT_TICKS);
         }
-    }
-
-    private static void removeOwnVanillaEffects(Player player) {
-        for (Holder<MobEffect> effect : WATER_VANILLA_EFFECTS) {
-            MobEffectInstance instance = player.getEffect(effect);
-            if (instance != null && isOwnBoostInstance(instance)) {
-                player.removeEffect(effect);
-            }
+        else {
+            NativeGifts.takeBack(entity, boost.getId());
         }
-    }
-
-    private static boolean isOwnBoostInstance(MobEffectInstance instance) {
-        return !instance.isAmbient() && !instance.isVisible() && instance.showIcon();
     }
 
     // 1.16 asked the Stand power's type, whether the Stand was out or not
@@ -198,7 +183,7 @@ public final class DarkBlueMoonGameEvents {
         }
         for (Player player : level.players()) {
             DarkBlueMoonEntity dbm = summonedTrapStand(player);
-            if (dbm == null) {
+            if (dbm == null || StoppedTime.holds(player)) {
                 continue;
             }
             BlockPos trapPos = dbm.getBarnacleTrapPos();

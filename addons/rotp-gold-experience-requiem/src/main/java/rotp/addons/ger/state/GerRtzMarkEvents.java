@@ -1,8 +1,8 @@
 package rotp.addons.ger.state;
 
-import java.util.List;
 import java.util.function.BiConsumer;
 
+import rotp.core.api.creature.CreatureTurnedEvent;
 import rotp.core.api.time.event.RewindAppliedEvent;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
@@ -14,7 +14,6 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
-import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 
@@ -51,35 +50,28 @@ public final class GerRtzMarkEvents {
     }
 
     @SubscribeEvent
-    public static void onConversion(LivingConversionEvent.Post event) {
-        tellEachMark(event.getEntity(), (mark, hostile) ->
-                mark.converted(event.getEntity().getUUID(), event.getOutcome().getUUID(), hostile));
+    public static void onTurned(CreatureTurnedEvent event) {
+        tellEachMark(event.getFrom(), (mark, hostile) ->
+                mark.converted(event.getFrom().getUUID(), event.getInto().getUUID(), hostile));
     }
 
-    /**
-     * Somebody else's rewind took the user to before the first use: it never happened. The core closes the session itself
-     * where the whole world went back; this is for the rewinds that do not go through its sessions.
-     */
+    /** A mark outlives everybody else's rewind, and one that puts its user out of the square does not count as their leaving. */
     @SubscribeEvent
     public static void onRewind(RewindAppliedEvent event) {
         GerRtzHistory history = GerRtzHistory.existing(event.getLevel().getServer());
         if (history == null) {
             return;
         }
-        for (GerRtzMark mark : List.copyOf(history.marks.values())) {
-            ServerPlayer owner = mark.ownerIn(event.getLevel());
-            if (owner != null
-                    && owner.level() == event.getLevel()
-                    && event.getRewindPoint() < mark.rewindPoint()
-                    && event.getRegion().contains(owner.position())
-                    && !event.isExcluded(owner)) {
-                GerRtzRewindService.end(event.getLevel().getServer(), mark);
+        for (GerRtzMark mark : history.marks.values()) {
+            ServerPlayer user = mark.ownerIn(event.getLevel());
+            if (user != null && !mark.isUsedUp() && !event.isExcluded(user)) {
+                mark.userWasPut(user);
             }
         }
     }
 
     /** With whether the creature stands against the user of each. */
-    private static void tellEachMark(Entity entity, BiConsumer<GerRtzMark, Boolean> tell) {
+    static void tellEachMark(Entity entity, BiConsumer<GerRtzMark, Boolean> tell) {
         if (!(entity.level() instanceof ServerLevel level) || entity instanceof Player) {
             return;
         }

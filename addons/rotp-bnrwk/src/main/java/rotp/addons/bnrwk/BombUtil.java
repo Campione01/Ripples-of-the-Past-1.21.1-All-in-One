@@ -41,6 +41,7 @@ import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.JojoModUtil;
 
 /** The donor's BombUtil: touch rays, the per-user pin cap and the clock pin's own blast (not vanilla TNT). */
@@ -89,8 +90,9 @@ public final class BombUtil {
     /** Plant Bomb must reach the same exposed grip from the Stand's eye as from the user's crosshair. */
     @Nullable
     static Touch plantTarget(Level level, LivingEntity user, Vec3 standEye, double range, boolean hands) {
-        Vec3 eye = user.getEyePosition(1);
-        Vec3 look = user.getViewVector(1);
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 eye = looker.getEyePosition(1);
+        Vec3 look = looker.getViewVector(1);
         Touch aimed = trace(level, user, eye, look, range + standEye.distanceTo(eye), TraceMode.PLANT, hands);
         if (aimed != null && aimed.hand() != null) {
             Vec3 grip = HeldItemTouch.grip((LivingEntity) aimed.entity(), aimed.hand());
@@ -104,8 +106,9 @@ public final class BombUtil {
 
     /** Smoke Bomb keeps the original center correction for a Stand beside its user. */
     public static Vec3 aimFromStand(Level level, LivingEntity user, Vec3 standEye, double range) {
-        Vec3 eye = user.getEyePosition(1);
-        Vec3 look = user.getViewVector(1);
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 eye = looker.getEyePosition(1);
+        Vec3 look = looker.getViewVector(1);
         Touch aimed = touch(level, user, eye, look, range + standEye.distanceTo(eye));
         if (aimed == null) return look;
         Vec3 point = aimed.entity() != null ? aimed.entity().getBoundingBox().getCenter() : aimed.pos();

@@ -42,6 +42,7 @@ public final class TwohOptionalMixinGuard implements IMixinConfigPlugin {
         return switch (mixinClassName.substring(mixinPackagePrefix.length())) {
             case "HeavenIrisKeepMixin" -> Branch.RETAIN;
             case "HeavenIrisAliasMixin" -> Branch.ALIAS;
+            case "HeavenIrisLevelMixin" -> Branch.VALUES;
             default -> null;
         };
     }
@@ -49,6 +50,15 @@ public final class TwohOptionalMixinGuard implements IMixinConfigPlugin {
     static Problem inspect(Branch branch, ClassBytes classes) {
         var target = read(classes, branch.owner);
         if (target == null) return branch.problem("class " + branch.owner);
+        if (branch == Branch.VALUES) {
+            for (String value : TwohIrisHooks.DIMENSION_VALUES) {
+                int descriptor = value.indexOf('(');
+                if (method(target, value.substring(0, descriptor), value.substring(descriptor), true, false) == null) {
+                    return branch.problem("missing static method " + value);
+                }
+            }
+            return null;
+        }
         MethodNode method = method(target, branch.method, branch.descriptor, false, false);
         if (method == null || (method.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
             return branch.problem("missing executable method " + branch.method + branch.descriptor);
@@ -106,7 +116,9 @@ public final class TwohOptionalMixinGuard implements IMixinConfigPlugin {
         RETAIN("iris", TwohIrisHooks.RETAIN_BRANCH, TwohIrisHooks.PIPELINE,
                 TwohIrisHooks.DESTROY, TwohIrisHooks.DESTROY_DESC),
         ALIAS("iris", TwohIrisHooks.ALIAS_BRANCH, TwohIrisHooks.PIPELINE,
-                TwohIrisHooks.PREPARE, TwohIrisHooks.PREPARE_DESC);
+                TwohIrisHooks.PREPARE, TwohIrisHooks.PREPARE_DESC),
+        VALUES("iris", TwohIrisHooks.VALUES_BRANCH, TwohIrisHooks.WORLD_INFO,
+                TwohIrisHooks.DESCRIBE, TwohIrisHooks.DESCRIBE_DESC);
 
         private final String host;
         private final String label;

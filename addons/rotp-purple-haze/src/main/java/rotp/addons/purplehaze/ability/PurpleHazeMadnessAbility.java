@@ -1,5 +1,6 @@
 package rotp.addons.purplehaze.ability;
 
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -13,7 +14,6 @@ import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 
@@ -118,17 +118,20 @@ public final class PurpleHazeMadnessAbility
         }
 
         @Override
-        public void onActionSet(
-                EntityActionInstance previousAction) {
-            if (!level().isClientSide()
+        public void onSetPhase(ActionPhase newPhase) {
+            // the Stand's clip is the held charge's and ends with it
+            if (level().isClientSide() && newPhase == ActionPhase.BUTTON_CHARGE
                     && getPerformer()
                             instanceof StandEntity stand) {
-                StandUtil.playStandEntitySound(
-                        stand,
-                        PurpleHazeAddon.PH_MADNESS,
-                        1.0F,
-                        1.0F);
+                ClientsideSoundsHelper.playStandActionClip(
+                        PurpleHazeAddon.PH_MADNESS.get(),
+                        stand, this, ActionPhase.BUTTON_CHARGE, 1.0F, 1.0F);
             }
+        }
+
+        @Override
+        public void onActionSet(
+                EntityActionInstance previousAction) {
             // 1.16 purple_haze_madness .shout(PURPLE_HAZE_MADNESS_FUGO)
             LivingEntity shouter = getPowerUser();
             if (!level().isClientSide() && shouter != null) {

@@ -161,8 +161,14 @@ public final class IndividualTimeOverwrite {
                 rate, paid, rate < 1, List.of(), duration, 0, realm);
     }
 
+    /** It has come, or was put back to another moment: also a record that is gone since clients were told of it is news to them. */
     static void joined(Entity target) {
-        if (state(target) != null) changed(target);
+        if (state(target) != null || isLoaded(target)) changed(target);
+    }
+
+    private static boolean isLoaded(Entity target) {
+        var loaded = LOADED.get(target.getServer());
+        return loaded != null && loaded.get(target.getUUID()) == target;
     }
 
     static void left(Entity target, ServerLevel level) {
@@ -191,6 +197,7 @@ public final class IndividualTimeOverwrite {
         var loaded = LOADED.get(event.getServer());
         if (loaded == null) return;
         for (Entity target : List.copyOf(loaded.values())) {
+            if (target.isAlive()) OverwriteStates.followPutBack(target);
             StateRecord record = state(target);
             if (record != null && !valid(target, record)) OverwriteStates.restore(target, record.id());
         }

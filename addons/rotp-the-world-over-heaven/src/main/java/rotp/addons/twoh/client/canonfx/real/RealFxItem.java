@@ -37,10 +37,16 @@ public interface RealFxItem {
      */
     default void world(FxDraw.Ctx ctx, ClientLevel level, float now, float partial) {}
 
+    /** Whether {@link #opaque} has something to draw in this frame: only then is the GL state asked for and saved for it. */
+    default boolean drawsOpaque() {
+        return false;
+    }
+
     /**
      * AFTER_BLOCK_ENTITIES, with the frame's framebuffer and depth bound and the GL state saved around it: world geometry
      * drawn with raw GL and the depth test (a rift's opening with no shader pack). Called before depth copy A is taken,
-     * so what it writes to the depth is in it. Never make a GL object here (the frame's middle).
+     * so what it writes to the depth is in it. Never make a GL object here (the frame's middle). Only while
+     * {@link #drawsOpaque}.
      */
     default void opaque(RealFxView view, ClientLevel level, float now) {}
 

@@ -2,6 +2,7 @@ package rotp.addons.scarymonsters.gametest;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -12,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -41,7 +43,14 @@ import rotp.core.api.history.AreaMemory;
 import rotp.core.api.history.AreaRefusal;
 import rotp.core.api.history.AreaRules;
 import rotp.core.api.history.AreaShape;
+import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.WholeWorldRequest;
+import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /** For the history of a place a creature or thing and the dinosaur it was turned into are one and the same. */
 @GameTestHolder(ScaryMonstersAddon.MOD_ID)
@@ -50,6 +59,8 @@ public final class ScaryTurnedCreatureGameTests {
     private static final int RADIUS_BLOCKS = 4;
     private static final int DEATH_TICKS = 25;
     private static final int REMEMBERED_TICKS = 200;
+    private static final int LEVEL = 3;
+    private static final ResourceLocation LOOK = ScaryMonstersAddon.id("gametest_turned_look");
     /** Around whom the recent past is kept; null for nobody. */
     @Nullable private static UUID remembered;
 
@@ -92,6 +103,58 @@ public final class ScaryTurnedCreatureGameTests {
                     "Who comes back for the two that are dead");
             helper.succeed();
         });
+    }
+
+    // Its Stand waits in the dinosaur with the rest of it. Cured, or once the world has gone back, it is there with that one.
+    @GameTest(template = "empty", batch = "scary_turned_stand_user", timeoutTicks = 60 + GameTestChunkTickets.WAIT_TICKS)
+    public static void aStandUserWhoWasADinosaurHasTheirOneStandAgain(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> standUser(h));
+    }
+
+    private static void standUser(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        UUID owner = UUID.randomUUID();
+        Cow user = cow(helper, 1.5D);
+        StandPower power = PowerClass.STAND.attachGet(user);
+        power.setStand(ModStands.THE_WORLD.get());
+        power.setSelectedSkin(Optional.of(LOOK));
+        power.setResolveLevel(LEVEL);
+        ScaryDinosaurEntity first = turn(helper, owner, user);
+        assertStandUsers(helper, "While it is a dinosaur", List.of());
+        helper.assertTrue(ScaryMonstersService.cureDinosaur(first), "The dinosaur was not cured");
+        Cow cured = (Cow) level.getEntity(user.getUUID());
+        assertStandUsers(helper, "Once it is cured", List.of(cured));
+
+        var opened = WorldHistory.openWholeWorld(level.getServer(),
+                WholeWorldRequest.of(ScaryMonstersAddon.id("gametest_turned_stand_user"), null));
+        helper.assertTrue(opened.opened(), "The mark was refused: " + opened.refusal());
+        WholeWorldSession mark = opened.session();
+        UUID[] second = new UUID[1];
+        helper.runAfterDelay(2, () -> second[0] = turn(helper, owner, cured).getUUID());
+        helper.runAfterDelay(4, () -> helper.assertTrue(WorldHistory.runAtSafePoint(level.getServer(),
+                () -> mark.prepareRewind(RewindRequest.EVERYTHING).run()), "The rewind was not taken"));
+        helper.runAfterDelay(6, () -> {
+            mark.close();
+            helper.assertTrue(level.getEntity(user.getUUID()) instanceof Cow && level.getEntity(second[0]) == null,
+                    "The cow has to be there again, and the dinosaur gone");
+            Cow back = (Cow) level.getEntity(user.getUUID());
+            assertStandUsers(helper, "Once the world has gone back", List.of(back));
+            back.discard();
+            helper.succeed();
+        });
+    }
+
+    private static void assertStandUsers(GameTestHelper helper, String when, List<Cow> expected) {
+        ServerLevel level = helper.getLevel();
+        AABB around = new AABB(helper.absolutePos(BlockPos.ZERO)).inflate(6.0D);
+        var users = level.getEntitiesOfClass(LivingEntity.class, around, body -> !(body instanceof StandEntity)
+                && StandPower.getOptional(body).filter(power -> power.getPowerType() == ModStands.THE_WORLD.get()).isPresent());
+        helper.assertValueEqual(users, List.<LivingEntity>copyOf(expected), when + ": who has the Stand");
+        for (Cow user : expected) {
+            StandPower power = StandPower.get(user);
+            helper.assertTrue(power.getResolveLevel() == LEVEL && power.getSelectedSkin().equals(Optional.of(LOOK)),
+                    when + ": the Stand is not as it was, level " + power.getResolveLevel() + ", " + power.getSelectedSkin());
+        }
     }
 
     // Two boats with a chest are dinosaurs. At the moment one boat stands in the world, for its dinosaur poses as it, and

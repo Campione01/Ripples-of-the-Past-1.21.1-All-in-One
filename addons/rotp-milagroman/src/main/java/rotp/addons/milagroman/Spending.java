@@ -88,7 +88,9 @@ public final class Spending {
     public static boolean isNobodysMoney(ServerPlayer player, Merchant merchant, ItemStack goods) {
         Ledger ledger = Ledger.get(player.server);
         return ledger.host() == null && goods.is(Items.EMERALD) && Curse.isReal(player)
-                && merchant instanceof Villager villager && villager.getUUID().equals(ledger.villager);
+                && merchant instanceof Villager villager && villager.getUUID().equals(ledger.villager)
+                // To them they are only emeralds, and the villager keeps the curse.
+                && !Curse.isProof(player, false);
     }
 
     // A trader of another mod need not be an entity. All of one kind count as one then.
@@ -150,11 +152,13 @@ public final class Spending {
      *
      * @param goods    the stack that was taken, as far as it is still one
      * @param nobodys  whether it was the money of the cursed villager, asked before the trade
+     * @param laidFirst a copy of what lay in the first payment slot before
      * @param before   the cursed money in the payment slots before
      * @param after    the same now
      * @return whether cursed money had a part in it
      */
-    public static boolean traded(ServerPlayer player, Merchant merchant, ItemStack goods, boolean nobodys, int[] before, int[] after) {
+    public static boolean traded(ServerPlayer player, Merchant merchant, ItemStack goods, boolean nobodys, ItemStack laidFirst,
+            int[] before, int[] after) {
         if (nobodys) {
             Ledger ledger = Ledger.get(player.server);
             if (ledger.host() == null && merchant instanceof Entity villager) {
@@ -173,8 +177,27 @@ public final class Spending {
             paid[i] = Math.max(0, before[i] - after[i]);
             any |= paid[i] > 0;
         }
-        if (any) spend(player, Ledger.get(player.server), idOf(merchant), merchant instanceof Entity trader ? trader : null, paid);
-        return any;
+        if (!any) return false;
+        Ledger ledger = Ledger.get(player.server);
+        if (merchant instanceof Villager villager && villager.isAlive() && !villager.getUUID().equals(ledger.origin)
+                && isEnoughToPassOn(ledger, laidFirst) && Curse.hasNeverHadASecondPlayer(player.server, player.getUUID())) {
+            Curse.passToVillager(player, villager);
+        } else {
+            spend(player, ledger, idOf(merchant), merchant instanceof Entity trader ? trader : null, paid);
+        }
+        return true;
+    }
+
+    /**
+     * Whether what lay in the first payment slot takes the curse along: a whole stack of the money, or all the host had of its
+     * kind if that is less. The latter only once some has been spent before, or it would be over with their first loaf of
+     * bread. The second slot cannot count: a trade with one price wants it empty.
+     */
+    private static boolean isEnoughToPassOn(Ledger ledger, ItemStack laidFirst) {
+        Money kind = Money.isCursed(laidFirst) ? Money.of(laidFirst) : null;
+        if (kind == null) return false;
+        return laidFirst.getCount() >= kind.maxStack()
+                || laidFirst.getCount() == ledger.bag[kind.ordinal()] && ledger.hostHasSpent();
     }
 
     private static void spend(ServerPlayer host, Ledger ledger, UUID traderId, @Nullable Entity trader, int[] paid) {

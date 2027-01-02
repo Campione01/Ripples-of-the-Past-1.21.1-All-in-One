@@ -1,14 +1,21 @@
 package rotp.addons.tomboftheboom.gametest;
 
+import java.util.List;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -17,6 +24,7 @@ import rotp.addons.tomboftheboom.Blood;
 import rotp.addons.tomboftheboom.Magnetism;
 import rotp.addons.tomboftheboom.TombOfTheBoomAddon;
 import rotp.addons.tomboftheboom.TombStandEntity;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.standpower.StandPower;
@@ -357,6 +365,62 @@ public final class ChainGameTests {
                 cross(h, user, track);
             });
         });
+    }
+
+    // R778: a field meets the same body every tick, and whoever turns it away pays for every answer: they are only asked.
+    @GameTest(template = "empty", templateNamespace = MOD, timeoutTicks = 60)
+    public static void theMagnetAndTheTrailOnlyAskWhoeverIsProof(GameTestHelper h) {
+        Cow user = SandGameTests.user(h);
+        TombStandEntity stand = TombGameTests.summon(h, user);
+        SandGameTests.cow(h, 12, 12);
+        TombGameTests.start(user, stand, "chase_target");
+        h.runAfterDelay(12, () -> {
+            Cow proof = SandGameTests.cow(h, 19, 5);
+            Cow witness = SandGameTests.cow(h, 19, 9);
+            Cow magnet = SandGameTests.cow(h, 19, 12);
+            double normal = speed(proof);
+            for (Cow armored : List.of(proof, witness)) {
+                armored.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+                move(armored, stand.position());
+            }
+            move(magnet, stand.position().add(3, 0, 0));
+            h.assertTrue(Magnetism.mark(user, magnet), "Premise: no magnet beside the trail");
+            Refusal refusal = new Refusal(proof);
+            var registration = PowerEffectImmunity.register(Refusal.OWNER, 0, refusal);
+            PowerEffectImmunity.protect(Refusal.OWNER, proof);
+            h.runAfterDelay(4, () -> {
+                registration.close();
+                h.assertTrue(speed(witness) < normal && witness.getDeltaMovement().horizontalDistanceSqr() > 0,
+                        "Premise: both fields must take hold of the other body");
+                h.assertTrue(speed(proof) == normal && proof.getDeltaMovement().equals(Vec3.ZERO),
+                        "A field took hold of whoever is proof against it");
+                h.assertTrue(refusal.tests >= 4 && refusal.commits == 0, "The fields asked " + refusal.tests
+                        + " times and were answered " + refusal.commits + " times");
+                h.succeed();
+            });
+        });
+    }
+
+    private static final class Refusal implements PowerEffectImmunity.Provider {
+        static final ResourceLocation OWNER = TombOfTheBoomAddon.id("gametest_refusal");
+        final Cow holder;
+        int tests;
+        int commits;
+
+        Refusal(Cow holder) { this.holder = holder; }
+
+        @Override public PowerEffectImmunity.Mode mode() { return PowerEffectImmunity.Mode.VOID; }
+        @Override public boolean protects(Entity entity) { return entity == holder; }
+
+        @Override public PowerEffectImmunity.Verdict test(PowerEffectImmunity.Query query) {
+            tests++;
+            return PowerEffectImmunity.Verdict.VOID;
+        }
+
+        @Override public PowerEffectImmunity.Verdict commit(PowerEffectImmunity.Query query) {
+            commits++;
+            return PowerEffectImmunity.Verdict.VOID;
+        }
     }
 
     private static void cross(GameTestHelper h, Cow user, Vec3 track) {

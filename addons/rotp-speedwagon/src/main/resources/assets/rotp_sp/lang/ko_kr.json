@@ -28,7 +28,7 @@
   "jojo_ripples.skill.rotp_sp_skill3.controls": "선택한 능력 길게 누르기",
   "rotp_sp.chat.message.learnt_sp": "이제 파워 S를 사용할 수 있습니다",
   "rotp_sp.chat.message.new_sp_learner": "%s이(가) S 파워를 배우고 싶어 합니다 (상호작용하여 파워 S를 가르쳐 주세요)",
-  "rotp_sp.chat.message.cant_learn_sp": "이미 S 파워와 양립할 수 없는 능력을 가지고 있습니다",
+  "rotp_sp.chat.message.cant_learn_sp": "이미 S 파워를 가지고 있습니다",
   "rotp_sp.hud_layout.element.speedwagon_energy": "스피드왜건 에너지",
   "jojo.message.action_condition.no_energy_speedwagon": "피곤해요, 보스",
   "jojo.message.action_condition.hat": "칼날 모자는 어딨어?",

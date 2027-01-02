@@ -13,11 +13,11 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
-import rotp.core.impl.powers.zombie.ZombieData;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -176,9 +176,8 @@ public final class ZombieOrdersEvents {
                 .orElse(null);
         if (conversion.convertedFromNoPower()) {
             if (source != null && target != null
-                    && source.getPowerType() == ModPlayerPowers.ZOMBIE.get()
-                    && target.getPowerType() == ModPlayerPowers.ZOMBIE.get()) {
-                target.setPowerType(null);
+                    && source.holds(ModPlayerPowers.ZOMBIE)) {
+                target.takePower(ModPlayerPowers.ZOMBIE.get());
             }
             ZombieOwnership.removeFromOwnerRoster(original);
             endConversion(original, restored);
@@ -189,16 +188,10 @@ public final class ZombieOrdersEvents {
         }
         PlayerPowerTransitions.Snapshot snapshot =
                 conversion.previousPower().orElse(null);
-        float deathTimeZombieEnergy = source
-                .getCurTypeData(ModPlayerPowers.ZOMBIE)
-                .map(ZombieData::getEnergy)
-                .orElse(0.0F);
-        if (PlayerPowerTransitions.restoreAfterDeath(
-                target, source, snapshot)) {
-            ZombiePowerEnergy.setCurrent(
-                    target,
-                    restored,
-                    deathTimeZombieEnergy);
+        // a command or a memory disc may have taken the zombie before
+        if (source.getTemporaryType() == null
+                || PlayerPowerTransitions.restoreAfterDeath(
+                        target, source, snapshot)) {
             ZombieOwnership.removeFromOwnerRoster(original);
             endConversion(original, restored);
         }
@@ -264,12 +257,18 @@ public final class ZombieOrdersEvents {
         }
     }
 
+    /** Whether a click of this player gives this zombie an order or its gear. Asked for a Stand's arms' mode too, on either side. */
+    static boolean takesOrders(Player player, Entity target) {
+        return target instanceof HungryZombieEntity zombie
+                && zombie.isEntityOwner(player);
+    }
+
     @SubscribeEvent
     public static void onInteract(
             PlayerInteractEvent.EntityInteract event) {
-        if (!(event.getTarget()
-                        instanceof HungryZombieEntity zombie)
-                || zombie.getOwner() != event.getEntity()) {
+        if (!takesOrders(event.getEntity(), event.getTarget())
+                || !(event.getTarget()
+                        instanceof HungryZombieEntity zombie)) {
             return;
         }
         event.setCanceled(true);

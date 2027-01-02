@@ -58,6 +58,12 @@ public final class Detour {
         }
     }
 
+    /** Whether the mover still has the speed although nobody assists it any more. */
+    static boolean leftOver(LivingEntity mover) {
+        AttributeInstance speed = mover.getAttribute(Attributes.MOVEMENT_SPEED);
+        return speed != null && speed.hasModifier(SPEED.id()) && !assisted(mover, null);
+    }
+
     static void refresh(LivingEntity user) {
         refreshSpeed(user, null);
         if (user.getVehicle() instanceof LivingEntity mount) {

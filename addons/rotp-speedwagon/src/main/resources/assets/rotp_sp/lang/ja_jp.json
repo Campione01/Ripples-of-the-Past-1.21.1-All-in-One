@@ -28,7 +28,7 @@
   "jojo_ripples.skill.rotp_sp_skill3.controls": "選択した能力を長押し",
   "rotp_sp.chat.message.learnt_sp": "パワー S が使えるようになった",
   "rotp_sp.chat.message.new_sp_learner": "%s は S パワーを学びたがっている（話しかけてパワー S を教えよう）",
-  "rotp_sp.chat.message.cant_learn_sp": "すでに S パワーと相容れない力を持っている",
+  "rotp_sp.chat.message.cant_learn_sp": "すでに S パワーを持っている",
   "rotp_sp.hud_layout.element.speedwagon_energy": "スピードワゴンのエネルギー",
   "jojo.message.action_condition.no_energy_speedwagon": "疲れましたよ、ボス",
   "jojo.message.action_condition.hat": "刃付き帽子はどうした？",

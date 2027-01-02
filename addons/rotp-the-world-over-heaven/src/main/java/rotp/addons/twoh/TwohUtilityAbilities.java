@@ -132,7 +132,7 @@ public final class TwohUtilityAbilities {
         // The normal head turn takes the Stand's yaw from the start of the tick, before it follows its user.
         private void followYaw() {
             LivingEntity user = getPowerUser();
-            if (user != null && getPerformer() instanceof StandEntity stand) {
+            if (user != null && getPerformer() instanceof StandEntity stand && !stand.isManuallyControlled()) {
                 stand.setYRot(user.getYRot());
                 stand.yRotO = user.yRotO;
                 stand.yBodyRot = user.yBodyRot;

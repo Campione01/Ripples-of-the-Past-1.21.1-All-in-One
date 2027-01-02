@@ -24,7 +24,7 @@ public final class BdthClientEvents {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
-        ClientSquash.tick();
+        ClientSquash.tick(Minecraft.getInstance().isPaused());
     }
 
     @SubscribeEvent

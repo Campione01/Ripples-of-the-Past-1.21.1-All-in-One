@@ -28,8 +28,11 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.item.ItemStack;
@@ -37,6 +40,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.PlayerTeam;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.metallica.MetallicaAddon;
@@ -328,13 +332,70 @@ public final class MetallicaNoCapGameTests {
         });
     }
 
+    // R778 B3: neither the passive nor the blades inside touch a team mate or the user's own dog; the passive leaves an
+    // armour stand its armour too. A villager stays a target of both.
+    @GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+    public static void onesOwnSideKeepsItsIronAndItsBlood(GameTestHelper helper) {
+        run(helper, scene -> {
+            List<LivingEntity> beings = new ArrayList<>();
+            List<Vec3> spots = scene.spots(4);
+            for (EntityType<? extends LivingEntity> type : List.of(EntityType.VILLAGER, EntityType.COW, EntityType.WOLF,
+                    EntityType.ARMOR_STAND)) {
+                LivingEntity being = type.create(scene.level);
+                being.setNoGravity(true);
+                being.setPos(spots.get(beings.size()));
+                if (being instanceof Mob mob) {
+                    mob.setNoAi(true);
+                }
+                scene.level.addFreshEntity(being);
+                scene.spawned.add(being);
+                being.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+                beings.add(being);
+            }
+            LivingEntity villager = beings.get(0);
+            LivingEntity mate = beings.get(1);
+            Wolf dog = (Wolf) beings.get(2);
+            dog.setTame(true, false);
+            dog.setOwnerUUID(scene.owner.getUUID());
+            PlayerTeam team = scene.level.getScoreboard().addPlayerTeam("metallica_own_side");
+            try {
+                scene.level.getScoreboard().addPlayerToTeam(scene.owner.getScoreboardName(), team);
+                scene.level.getScoreboard().addPlayerToTeam(mate.getScoreboardName(), team);
+                for (int pass = 0; pass < STRIP_PASSES; pass++) {
+                    beings.forEach(being -> being.tickCount = 0);
+                    MetallicaIronService.tickActiveUser(scene.owner);
+                }
+                Ability blades = scene.power.getAbility(MetallicaAddon.VICTIM_BLADES_NAME);
+                AbilityInput.keyPress(KEY, blades, scene.owner, null, InputMethod.HOLD, 0.0F,
+                        BufferingState.clickCanBuffer(), blades.getAbilityId());
+                EntityActionInstance action = LivingComponentAction.getCurEntityAction(scene.stand);
+                helper.assertTrue(action != null && action.ability == blades, "The victim-blades hold did not start");
+                for (int tick = 0; tick < 20 && !villager.hasEffect(MetallicaAddon.LACK_OF_IRON); tick++) {
+                    action._tickAction();
+                }
+            }
+            finally {
+                scene.level.getScoreboard().removePlayerTeam(team);
+            }
+            helper.assertTrue(villager.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
+                            && villager.hasEffect(MetallicaAddon.LACK_OF_IRON),
+                    "A villager is a target of the passive and of the blades");
+            for (LivingEntity spared : beings.subList(1, beings.size())) {
+                helper.assertTrue(spared.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET)
+                                && !spared.hasEffect(MetallicaAddon.LACK_OF_IRON)
+                                && spared.getHealth() == spared.getMaxHealth(),
+                        "One's own side or an armour stand was stripped or cut: " + spared);
+            }
+        });
+    }
+
     private static boolean pulledToward(Entity entity, ServerPlayer user) {
         Vec3 motion = entity.getDeltaMovement();
         Vec3 toUser = user.position().subtract(entity.getBoundingBox().getCenter());
         return motion.lengthSqr() > 0.0D && motion.dot(toUser) > 0.0D;
     }
 
-    private static void run(GameTestHelper helper, java.util.function.Consumer<Scene> body) {
+    static void run(GameTestHelper helper, java.util.function.Consumer<Scene> body) {
         BlockPos template = helper.absolutePos(new BlockPos(0, 2, 0));
         ChunkPos chunk = new ChunkPos(template);
         BlockPos ownerPos = new BlockPos(chunk.getMinBlockX() + 8, template.getY() + 8, chunk.getMinBlockZ() + 8);
@@ -354,13 +415,13 @@ public final class MetallicaNoCapGameTests {
     }
 
     // A GameTest listener, so a failed or timed-out test still clears its entities.
-    private static final class Scene implements GameTestListener {
-        private final ServerLevel level;
-        private final BlockPos ownerPos;
-        private final ServerPlayer owner;
-        private final StandPower power;
-        private final MetallicaStandEntity stand;
-        private final List<Entity> spawned = new ArrayList<>();
+    static final class Scene implements GameTestListener {
+        final ServerLevel level;
+        final BlockPos ownerPos;
+        final ServerPlayer owner;
+        final StandPower power;
+        final MetallicaStandEntity stand;
+        final List<Entity> spawned = new ArrayList<>();
         private boolean closed;
 
         private Scene(GameTestHelper helper, BlockPos ownerPos) {

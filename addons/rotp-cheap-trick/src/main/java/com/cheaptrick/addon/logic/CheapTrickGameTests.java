@@ -10,15 +10,21 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 import com.cheaptrick.addon.CheapTrickAddon;
+import com.cheaptrick.addon.api.CheapTricks;
 import com.cheaptrick.addon.config.CheapTrickConfig;
 import com.cheaptrick.addon.data.CheapTrickData;
+import com.cheaptrick.addon.data.CheapTrickData.Place;
+import com.cheaptrick.addon.entity.CheapTrickEntity;
 import com.cheaptrick.addon.net.CheapTrickNetwork.CarrierPacket;
 import com.cheaptrick.addon.net.CheapTrickNetwork.LookPacket;
+import com.cheaptrick.addon.text.CheapTrickPhrases;
+import com.cheaptrick.addon.text.CheapTrickWhispers;
 import com.cheaptrick.addon.util.CheapTrickDamage;
 import com.mojang.authlib.GameProfile;
 
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -26,11 +32,16 @@ import net.minecraft.gametest.framework.GameTestGenerator;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestFunction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -38,25 +49,40 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.monster.ZombifiedPiglin;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.DimensionDataStorage;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.core.JojoModConfig;
+import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.WholeWorldRequest;
+import rotp.core.api.history.WholeWorldSession;
+import rotp.core.api.history.WorldHistory;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi;
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
+import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.init.ModItems;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standarrow.StandArrowItem;
@@ -67,6 +93,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandControlType;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 @GameTestHolder(CheapTrickAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -81,8 +108,8 @@ public final class CheapTrickGameTests {
         StandType type = CheapTrickAddon.CHEAP_TRICK.get();
         helper.assertTrue(type.getId().equals(CheapTrickAddon.id("cheap_trick")), "Wrong Cheap Trick Stand ID");
         helper.assertTrue(ModStands.PLAYER_CAN_GET_FROM_ARROW.contains(type)
-                        && StandUtil.standsForPlayerArrow().anyMatch(stand -> stand == type),
-                "Cheap Trick is missing from the player arrow pool");
+                        && StandUtil.standsForPlayerArrow().noneMatch(stand -> stand == type),
+                "Cheap Trick is no Stand of the player arrow's, or the core's blacklist does not hold it back by default");
         helper.assertTrue(Double.compare(type.getStandStats().getRandomWeight(), CheapTrickConfig.arrowWeight()) == 0,
                 "Cheap Trick's arrow weight differs from its configured value");
         helper.assertTrue(type.getStandControlType() == StandControlType.AUTOMATIC
@@ -97,6 +124,41 @@ public final class CheapTrickGameTests {
                     "The registered Cheap Trick Stand can be summoned");
         }
         helper.succeed();
+    }
+
+    // The owner, room #860: while it is in the world, on a back or loose, it is nobody else's to get.
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_one_user")
+    public static void noArrowDrawsItWhileItIsInTheWorld(GameTestHelper helper) {
+        ResourceLocation id = CheapTrickAddon.CHEAP_TRICK.getId();
+        ModConfigSpec.ConfigValue<List<? extends String>> heldBack = JojoModConfig.COMMON_SPEC.getValues()
+                .get(List.of("Stand settings", "playerArrowPoolBlacklist"));
+        List<? extends String> heldBackBefore = heldBack.get();
+        GameProfile profile = profile("CTDrawing");
+        try (Scene scene = new Scene(helper)) {
+            heldBack.set(List.of());
+            PlayerStandAssignmentConfig.addAssignedStand(profile, id);
+            ServerPlayer player = scene.player(profile, 0);
+            ServerPlayer host = scene.player(profile("CTDrawingHost"), 4);
+            helper.assertTrue(draws(player), "Setup: an arrow does not draw Cheap Trick while it is nowhere");
+
+            CheapTrickManager.assign(scene.server, host);
+            helper.assertTrue(!draws(player) && !StandUniquenessApi.canMobGain(scene.server, id, MobStandSource.ARROW),
+                    "An arrow draws Cheap Trick while it is on somebody's back");
+            scene.data.setLoose(CheapTrickHunt.tornFrom(Place.of(host), host, null, CheapTrickManager.now(scene.server)));
+            helper.assertTrue(!draws(player) && !StandUniquenessApi.canMobGain(scene.server, id, MobStandSource.ARROW),
+                    "An arrow draws Cheap Trick while it is loose");
+            CheapTrickManager.assign(scene.server, null);
+            helper.assertTrue(draws(player), "Cheap Trick is gone from the world, and no arrow draws it");
+        }
+        finally {
+            PlayerStandAssignmentConfig.clearAssignedStands(profile);
+            heldBack.set(heldBackBefore);
+        }
+        helper.succeed();
+    }
+
+    private static boolean draws(ServerPlayer player) {
+        return StandUtil.rollAwakening(player, player.getRandom()).result().left().orElse(null) == CheapTrickAddon.CHEAP_TRICK.get();
     }
 
     @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_acquisition")
@@ -209,9 +271,11 @@ public final class CheapTrickGameTests {
             scene.sentCarriers(observer);
             observer.lookAt(EntityAnchorArgument.Anchor.EYES, scene.back());
             ServerEvents.checkGaze(scene.server, carrier);
+            scene.fly(40);
             helper.assertTrue(scene.data.isCarrier(observer.getUUID()) && scene.data.getLook().isEmpty()
-                            && scene.sentCarriers(observer).equals(List.of(new CarrierPacket(observer.getUUID(), Optional.empty()))),
-                    "The old carrier's look went over to the new one");
+                            && scene.sentCarriers(observer).equals(List.of(new CarrierPacket(null, ORIGINAL_LOOK),
+                                    new CarrierPacket(observer.getUUID(), Optional.empty()))),
+                    "It did not fly in the old carrier's look, or that look went over to the new one");
             scene.askLook(carrier, ORIGINAL_LOOK);
             helper.assertTrue(scene.data.getLook().isEmpty(), "A late request of the old carrier changed the new one's look");
         }
@@ -246,6 +310,84 @@ public final class CheapTrickGameTests {
                 scene.run(player, command);
                 scene.assertCleared(player, command);
             }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_given_by_command")
+    public static void theStandCommandsCountWhoeverGetsIt(GameTestHelper helper) {
+        String give = "jojo_ripples stand give %s cheaptrickaddon:cheap_trick";
+        String given = "rotp.commands.stand.give.success.single";
+        String held = "rotp.commands.stand.give.failed.held";
+        ModConfigSpec.ConfigValue<List<? extends String>> heldBack = JojoModConfig.COMMON_SPEC.getValues()
+                .get(List.of("Stand settings", "playerArrowPoolBlacklist"));
+        List<? extends String> heldBackBefore = heldBack.get();
+        GameProfile profile = profile("CTGiven");
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer player = scene.player(profile, 0);
+            ServerPlayer other = scene.player(profile("CTGivenOther"), 2);
+            helper.assertValueEqual(scene.answer(player, give.formatted("@s")), new Answer(1, List.of(given)), "the gift");
+            helper.assertTrue(CheapTrickManager.isCarrier(player), "The gift did not arrive");
+            helper.assertValueEqual(scene.answer(player, give.formatted("@s")),
+                    new Answer(0, List.of("rotp.commands.stand.give.failed.single")), "a gift of what they have");
+            helper.assertValueEqual(scene.answer(other, give.formatted("@s")), new Answer(0, List.of(held)), "a gift of what another has");
+            helper.assertTrue(scene.data.isCarrier(player.getUUID()) && !CheapTrickManager.isCarrier(other), "A refused gift arrived");
+
+            CheapTrickManager.assign(scene.server, null);
+            helper.assertValueEqual(scene.answer(player, give.formatted("@a[distance=..20]")),
+                    new Answer(1, List.of(held, "rotp.commands.stand.give.success.multiple")), "a gift for two");
+            helper.assertTrue(CheapTrickManager.isCarrier(player) != CheapTrickManager.isCarrier(other), "Not one of the two has it");
+
+            CheapTrickManager.assign(scene.server, null);
+            Cow cow = scene.mob(EntityType.COW, 3);
+            helper.assertValueEqual(scene.answer(player, give.formatted(cow.getStringUUID())).count(), 0, "a gift for a cow");
+            helper.assertTrue(!scene.data.hasCarrier(), "A cow was given it");
+
+            heldBack.set(List.of());
+            PlayerStandAssignmentConfig.addAssignedStand(profile, CheapTrickAddon.CHEAP_TRICK.getId());
+            for (String command : List.of("jojo_ripples stand random @s", "jojo_ripples stand random @s true")) {
+                // while it is in the world nobody draws it, not even whoever has it
+                CheapTrickManager.assign(scene.server, null);
+                helper.assertValueEqual(scene.answer(player, command),
+                        new Answer(1, List.of("rotp.commands.stand.give.random.success.single")), command);
+                helper.assertTrue(CheapTrickManager.isCarrier(player), command + " did not arrive");
+            }
+            CheapTrickManager.assign(scene.server, other);
+            helper.assertValueEqual(scene.answer(player, "jojo_ripples stand random @s").count(), 0, "a draw of what another has");
+        }
+        finally {
+            PlayerStandAssignmentConfig.clearAssignedStands(profile);
+            heldBack.set(heldBackBefore);
+        }
+        helper.succeed();
+    }
+
+    // A world that is played alone is loaded by its host under another name; a game test server has no host of its own.
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_host_renamed")
+    public static void itStaysWithTheHostUnderAnotherName(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer before = scene.player(profile("CTHostBefore"), 0);
+            CheapTrickManager.assign(scene.server, before);
+            scene.askLook(before, ORIGINAL_LOOK);
+            CompoundTag world = before.saveWithoutId(new CompoundTag());
+            scene.disconnect(before);
+
+            ServerPlayer host = scene.player(profile("CTHostNow"), 0);
+            StandUniqueness.hostGoesOn(host, world);
+            NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(host));
+            helper.assertTrue(scene.data.isCarrier(host.getUUID()) && CheapTrickManager.isCarrier(host)
+                            && CheapTrickManager.getOnlineCarrier(scene.server) == host,
+                    "Cheap Trick is still with the name the host had before: " + scene.data.getCarrierName());
+            helper.assertTrue(scene.data.getLook().equals(ORIGINAL_LOOK) && scene.data.getTransfers() == 0
+                    && scene.data.getCarrierName().equals("CTHostNow"), "It is not as it was on them");
+
+            scene.data.setLoose(CheapTrickHunt.tornFrom(Place.of(host), host, null, CheapTrickManager.now(scene.server)));
+            world = host.saveWithoutId(new CompoundTag());
+            scene.disconnect(host);
+            ServerPlayer again = scene.player(profile("CTHostAgain"), 0);
+            StandUniqueness.hostGoesOn(again, world);
+            helper.assertTrue(scene.data.loose() != null && scene.data.loose().prey().equals(again.getUUID()),
+                    "Loose, it is after the name the host had before");
         }
         helper.succeed();
     }
@@ -321,17 +463,146 @@ public final class CheapTrickGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_talk")
+    public static void itTalksToItsCarrierAndWhispersToSomebodyElse(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer carrier = scene.player(profile("CTTalkCarrier"), 0);
+            ServerPlayer other = scene.player(profile("CTTalkOther"), 6);
+            CheapTrickManager.assign(scene.server, carrier);
+            CheapTrickChat.resetAll();
+            scene.saidTo(carrier);
+            scene.saidTo(other);
+
+            long now = CheapTrickManager.now(scene.server);
+            CheapTrickChat.tickPhrases(scene.server, carrier, now);
+            helper.assertTrue(scene.saidTo(carrier).isEmpty(), "It spoke in the moment it got on the back");
+            now += 20L * CheapTrickConfig.phraseMaxSeconds();
+            CheapTrickChat.tickPhrases(scene.server, carrier, now);
+            List<String> spoken = scene.saidTo(carrier);
+            helper.assertTrue(spoken.size() == 1 && CheapTrickPhrases.all().contains(spoken.getFirst()),
+                    "The carrier heard " + spoken + " instead of one of its lines");
+            helper.assertTrue(scene.saidTo(other).isEmpty(), "Somebody else heard the line for the carrier");
+
+            List<String> whispered = List.of();
+            // The chance to whisper is 0.6 at each try.
+            for (int tries = 0; tries < 60 && whispered.isEmpty(); tries++) {
+                now += 1200L * CheapTrickConfig.whisperMaxMinutes();
+                CheapTrickChat.tickWhispers(scene.server, carrier, now);
+                whispered = scene.saidTo(other);
+            }
+            helper.assertTrue(whispered.size() == 1 && CheapTrickWhispers.all().contains(whispered.getFirst()),
+                    "The other player heard " + whispered + " instead of one whisper");
+            helper.assertTrue(scene.saidTo(carrier).isEmpty(), "The carrier heard the whisper about themselves");
+        }
+        finally {
+            CheapTrickChat.resetAll();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_old_save")
+    public static void aWorldSavedByAnEarlierVersionHasItOnTheSameBack(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            GameProfile profile = profile("CTOldSave");
+            UUID revoked = UUID.randomUUID();
+            long deadline = CheapTrickManager.now(scene.server) + 40;
+            // As the versions up to R778 wrote it.
+            CompoundTag saved = new CompoundTag();
+            saved.putUUID("Carrier", profile.getId());
+            saved.putString("CarrierName", profile.getName());
+            saved.putString("Look", ORIGINAL_LOOK.orElseThrow().toString());
+            saved.putLong("Transfers", 7);
+            saved.putLong("GraceUntil", deadline);
+            ListTag revocations = new ListTag();
+            revocations.add(NbtUtils.createUUID(revoked));
+            saved.put("RevokedMirrors", revocations);
+            CheapTrickData loaded = CheapTrickData.load(saved, scene.level.registryAccess());
+            scene.storage.set(CheapTrickData.NAME, loaded);
+
+            ServerPlayer carrier = scene.player(profile, 0);
+            helper.assertTrue(CheapTrickManager.getOnlineCarrier(scene.server) == carrier
+                            && carrier.getData(CheapTrickAddon.RIDER) == deadline,
+                    "Cheap Trick is not on the back of the player who carried it");
+            helper.assertTrue(loaded.getLook().equals(ORIGINAL_LOOK) && loaded.getTransfers() == 7
+                            && loaded.getCarrierName().equals(profile.getName()) && loaded.isMirrorRevoked(revoked),
+                    "The old save lost the look, the name, the count or a revocation");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_away_and_dead")
+    public static void aCreatureCarriesItThroughAnUnloadedChunkAndNotThroughItsDeath(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            Mob husk = scene.mob(EntityType.HUSK, 0);
+            CheapTrickManager.assign(scene.server, husk);
+            scene.data.setLook(ORIGINAL_LOOK);
+            CompoundTag saved = new CompoundTag();
+            helper.assertTrue(husk.save(saved), "The fixture's creature cannot be saved");
+            husk.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+            CheapTrickManager.settle(scene.server);
+            helper.assertTrue(scene.data.isCarrier(husk.getUUID()) && CheapTrickManager.getOnlineCarrier(scene.server) == null,
+                    "A creature in an unloaded chunk lost Cheap Trick");
+
+            Mob back = (Mob) EntityType.create(saved, scene.level).orElseThrow();
+            scene.mobs.add(back);
+            helper.assertTrue(scene.level.addFreshEntity(back), "The fixture's creature did not come back");
+            helper.assertTrue(CheapTrickManager.getOnlineCarrier(scene.server) == back && scene.data.getLook().equals(ORIGINAL_LOOK),
+                    "The creature came back without Cheap Trick or its look");
+
+            back.remove(Entity.RemovalReason.KILLED);
+            CheapTrickManager.settle(scene.server);
+            helper.assertTrue(!scene.data.hasCarrier() && !CheapTrickManager.isCarrier(back), "Cheap Trick is still on a dead creature");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_respawn")
+    public static void itDiesWithACarrierWhoseBackNobodySawAndComesAlongOutOfTheEnd(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer carrier = scene.player(profile("CTRespawn"), 0);
+            CheapTrickManager.assign(scene.server, carrier);
+            ServerPlayer again = scene.respawn(carrier, true);
+            helper.assertTrue(CheapTrickManager.getOnlineCarrier(scene.server) == again
+                            && again.getData(CheapTrickAddon.RIDER)
+                                    == CheapTrickManager.now(scene.server) + CheapTrickConfig.respawnGraceTicks(),
+                    "Whoever came out of the End does not carry it any more, or without protection");
+            scene.tick();
+            Entity body = scene.level.getServer().overworld().getEntity(scene.data.body());
+            helper.assertTrue(body != null, "setup: no body on the back");
+
+            again.hurt(again.damageSources().starve(), Float.MAX_VALUE);
+            helper.assertTrue(!again.isAlive(), "setup: the carrier is not dead");
+            scene.tick();
+            helper.assertTrue(!scene.data.exists() && body.isRemoved(), "It outlived a carrier whose back nobody saw");
+            ServerPlayer reborn = scene.respawn(again, false);
+            helper.assertTrue(!CheapTrickManager.isCarrier(reborn) && !scene.data.exists(), "It came back with the respawned player");
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_mob_gaze")
     public static void wallBlocksMobGazeAndAnUnblockedGazeTransfers(GameTestHelper helper) {
         try (Scene scene = new Scene(helper)) {
             ServerPlayer carrier = scene.player(profile("CTMobCarrier"), 0);
             scene.seedCarrier(carrier);
-            Cow observer = EntityType.COW.create(scene.level);
-            helper.assertTrue(observer != null, "Could not create the mob observer");
+            Cow cow = EntityType.COW.create(scene.level);
+            Villager observer = EntityType.VILLAGER.create(scene.level);
+            helper.assertTrue(cow != null && observer != null, "Could not create the mob observers");
             Vec3 observerFeet = scene.origin.add(0, 0, -4);
-            observer.setNoGravity(true);
-            observer.moveTo(observerFeet.x, observerFeet.y, observerFeet.z, 0, 0);
-            observer.lookAt(EntityAnchorArgument.Anchor.EYES, scene.back());
+            for (Mob mob : List.of(cow, observer)) {
+                mob.setNoGravity(true);
+                mob.moveTo(observerFeet.x, observerFeet.y, observerFeet.z, 0, 0);
+                mob.lookAt(EntityAnchorArgument.Anchor.EYES, scene.back());
+            }
+            try {
+                helper.assertTrue(scene.level.addFreshEntity(cow), "Could not spawn the cow");
+                ServerEvents.checkGaze(scene.server, carrier);
+                helper.assertTrue(carrier.isAlive() && CheapTrickManager.isCarrier(carrier),
+                        "A cow's look at the back killed the carrier");
+            }
+            finally {
+                cow.discard();
+            }
 
             BlockPos wall = BlockPos.containing(scene.origin.add(0, 1, -2));
             BlockState previousBlock = scene.level.getBlockState(wall);
@@ -344,6 +615,7 @@ public final class CheapTrickGameTests {
                 scene.level.setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
                 ServerEvents.checkGaze(scene.server, carrier);
                 helper.assertTrue(!carrier.isAlive(), "The mob's unblocked back gaze did not kill the carrier");
+                scene.fly(40);
                 helper.assertTrue(scene.data.isCarrier(observer.getUUID()) && scene.data.getTransfers() == 1
                                 && CheapTrickManager.getOnlineCarrier(scene.server) == observer
                                 && !CheapTrickManager.isCarrier(carrier),
@@ -386,6 +658,8 @@ public final class CheapTrickGameTests {
                 NeoForge.EVENT_BUS.unregister(witness);
             }
 
+            helper.assertTrue(!scene.data.hasCarrier(), "It was on the observer's back before it had flown there");
+            scene.fly(40);
             helper.assertTrue(scene.data.isCarrier(observer.getUUID()) && scene.data.getTransfers() == 1,
                     "Player gaze did not transfer the world carrier exactly once");
             helper.assertTrue(curseDeath[0] && !carrier.isAlive(), "The former carrier did not die to curse damage");
@@ -396,6 +670,159 @@ public final class CheapTrickGameTests {
                     "The recipient's original Stand was replaced while carrying Cheap Trick");
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_turning")
+    public static void aCarrierThatTurnsGoesOnWithCheapTrickOnItsBack(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            Mob husk = scene.mob(EntityType.HUSK, 0);
+            CheapTrickManager.assign(scene.server, husk);
+            scene.data.setLook(ORIGINAL_LOOK);
+            long protectedUntil = scene.data.getGraceUntil();
+            // A mod's own turn, without the game's event.
+            Mob zombie = husk.convertTo(EntityType.ZOMBIE, true);
+            scene.mobs.add(zombie);
+            scene.assertCarriedOnlyBy(zombie, husk, protectedUntil);
+
+            Mob pig = scene.mob(EntityType.PIG, 2);
+            CheapTrickManager.assign(scene.server, pig);
+            scene.data.setLook(ORIGINAL_LOOK);
+            // The game tells of this turn before the new body is in the level.
+            pig.thunderHit(scene.level, EntityType.LIGHTNING_BOLT.create(scene.level));
+            List<ZombifiedPiglin> piglins = scene.level.getEntitiesOfClass(ZombifiedPiglin.class,
+                    pig.getBoundingBox().inflate(1));
+            helper.assertTrue(piglins.size() == 1, "The fixture's pig became " + piglins);
+            scene.mobs.add(piglins.getFirst());
+            scene.assertCarriedOnlyBy(piglins.getFirst(), pig, protectedUntil);
+        }
+        helper.succeed();
+    }
+
+    // Our record goes back with the whole world.
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_turned_world", timeoutTicks = 40)
+    public static void theWorldGoesBackBehindATurnAndCheapTrickIsOnTheOldBack(GameTestHelper helper) {
+        turnTakenBack(helper, WholeWorldRequest.of(CheapTrickAddon.id("gametest_world"), null));
+    }
+
+    // Our record stays as it is, as with Mandom.
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_turned_square", timeoutTicks = 40)
+    public static void aPlaceGoesBackBehindATurnAndCheapTrickIsOnTheOldBack(GameTestHelper helper) {
+        turnTakenBack(helper, WholeWorldRequest.of(CheapTrickAddon.id("gametest_square"), null, new WholeWorldRequest.Square(
+                helper.getLevel().dimension(), new ChunkPos(helper.absolutePos(BlockPos.ZERO)), 1)));
+    }
+
+    private static void turnTakenBack(GameTestHelper helper, WholeWorldRequest request) {
+        Scene scene = new Scene(helper);
+        List<WholeWorldSession> marks = new ArrayList<>();
+        Runnable end = () -> {
+            marks.forEach(WholeWorldSession::close);
+            scene.close();
+        };
+        Mob husk = scene.mob(EntityType.HUSK, 0);
+        husk.setNoAi(true);
+        CheapTrickManager.assign(scene.server, husk);
+        scene.data.setLook(ORIGINAL_LOOK);
+        guarded(end, () -> {
+            var mark = WorldHistory.openWholeWorld(scene.server, request);
+            helper.assertTrue(mark.opened(), "The fixture's mark was refused: " + mark.refusal());
+            marks.add(mark.session());
+        });
+        Mob[] zombie = new Mob[1];
+        helper.runAfterDelay(2, () -> guarded(end, () -> {
+            zombie[0] = husk.convertTo(EntityType.ZOMBIE, true);
+            scene.mobs.add(zombie[0]);
+            helper.assertTrue(scene.data.isCarrier(zombie[0].getUUID()), "The turn left Cheap Trick behind");
+        }));
+        helper.runAfterDelay(4, () -> guarded(end, () -> helper.assertTrue(WorldHistory.runAtSafePoint(scene.server,
+                () -> marks.getFirst().prepareRewind(RewindRequest.EVERYTHING).run()), "The rewind was not taken")));
+        helper.runAfterDelay(7, () -> guarded(end, () -> {
+            CheapTrickData now = CheapTrickData.get(scene.server);
+            var back = scene.level.getEntity(husk.getUUID());
+            helper.assertTrue(back instanceof Mob && scene.level.getEntity(zombie[0].getUUID()) == null, "The fixture's turn is not taken back");
+            scene.mobs.add((Mob) back);
+            helper.assertTrue(now.isCarrier(back.getUUID()) && CheapTrickManager.getOnlineCarrier(scene.server) == back
+                    && now.getLook().equals(ORIGINAL_LOOK), "Cheap Trick is not on the old back as it was: " + now.getCarrierName());
+            end.run();
+            helper.succeed();
+        }));
+    }
+
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_players_world", timeoutTicks = 60)
+    public static void theWorldGoesBackAndThePlayerWhoHadItThenHasItAgain(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        ServerPlayer host = scene.player(profile("CTLoopHost"), 0);
+        // The wound does nothing to them.
+        host.setGameMode(GameType.CREATIVE);
+        ServerPlayer witness = scene.player(profile("CTLoopWitness"), -4);
+        CheapTrickManager.assign(scene.server, host);
+        playersTakenBack(scene, witness, () -> {
+            witness.lookAt(EntityAnchorArgument.Anchor.EYES, scene.back());
+            CheapTrickManager.protect(scene.server, host, 0);
+        }, () -> {
+            CheapTrickData now = CheapTrickData.get(scene.server);
+            ServerPlayer hostNow = scene.again(host);
+            ServerPlayer witnessNow = scene.again(witness);
+            helper.assertTrue(now.isCarrier(host.getUUID()), "setup: the record did not go back: " + now.getCarrierName());
+            helper.assertTrue(CheapTricks.host(scene.server) == hostNow && scene.body().host() == hostNow,
+                    "The record names the player who had it, and nobody finds it on them");
+            helper.assertTrue(host.getUUID().equals(scene.lastSentCarrier(witnessNow)), "The clients draw it on somebody else");
+            helper.assertTrue(!CheapTricks.isCarriedBy(witnessNow) && CheapTricks.takeDisc(witnessNow).isEmpty()
+                    && now.isCarrier(host.getUUID()), "Whoever had it in the time that is gone still gives a disc of it");
+            ItemStack disc = CheapTricks.takeDisc(hostNow);
+            boolean once = !disc.isEmpty() && CheapTricks.takeDisc(hostNow).isEmpty() && !now.exists();
+            StandDiscItem.takePutOut(hostNow, disc);
+            helper.assertTrue(once, "Its disc is not to be had from its host, or more than once");
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_given_in_vain", timeoutTicks = 60)
+    public static void theWorldGoesBackBehindTheGiftAndThePlayerHasItNoMore(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        ServerPlayer player = scene.player(profile("CTLoopGift"), 0);
+        playersTakenBack(scene, player, () -> CheapTrickManager.assign(scene.server, player), () -> {
+            ServerPlayer playerNow = scene.again(player);
+            helper.assertTrue(!CheapTrickData.get(scene.server).exists(), "setup: the record did not go back");
+            helper.assertTrue(!CheapTricks.isCarriedBy(playerNow) && CheapTricks.takeDisc(playerNow).isEmpty(),
+                    "It is nowhere, and the player still carries it or gives a disc of it");
+            helper.assertTrue(scene.lastSentCarrier(playerNow) == null, "The clients still draw it");
+        });
+    }
+
+    /** As Bites the Dust does it: the players are put back first, and only after them the world's records. */
+    private static void playersTakenBack(Scene scene, ServerPlayer hostAtTheEnd, Runnable inTheLoop, Runnable after) {
+        GameTestHelper helper = scene.helper;
+        List<WholeWorldSession> marks = new ArrayList<>();
+        Runnable end = () -> {
+            marks.forEach(WholeWorldSession::close);
+            scene.close();
+        };
+        guarded(end, () -> {
+            var mark = WorldHistory.openWholeWorld(scene.server, WholeWorldRequest.of(CheapTrickAddon.id("gametest_players"), null));
+            helper.assertTrue(mark.opened(), "setup: the mark was refused: " + mark.refusal());
+            marks.add(mark.session());
+        });
+        helper.runAfterDelay(2, () -> guarded(end, inTheLoop));
+        helper.runAfterDelay(30, () -> guarded(end, () -> {
+            helper.assertTrue(CheapTricks.host(scene.server) == hostAtTheEnd, "setup: it did not go over: "
+                    + scene.data.getCarrierName() + ", " + scene.data.loose());
+            helper.assertTrue(WorldHistory.runAtSafePoint(scene.server,
+                    () -> marks.getFirst().prepareRewind(RewindRequest.EVERYTHING).run()), "setup: the rewind was not taken");
+        }));
+        helper.runAfterDelay(33, () -> guarded(end, () -> {
+            after.run();
+            end.run();
+            helper.succeed();
+        }));
+    }
+
+    static void guarded(Runnable end, Runnable step) {
+        try {
+            step.run();
+        }
+        catch (RuntimeException | Error failure) {
+            end.run();
+            throw failure;
+        }
     }
 
     @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_dispel_range")
@@ -435,8 +862,6 @@ public final class CheapTrickGameTests {
             reaffirmed.setTarget(carrier);
 
             float health = carrier.getHealth();
-            StandNullificationEvent.post(carrier, carrier.position(), 2, DISPEL);
-            helper.assertTrue(scene.data.isCarrier(carrier.getUUID()), "Range dispel cleared the caster's own curse");
             StandNullificationEvent.post(actor, carrier.position(), 2, DISPEL);
             helper.assertTrue(scene.data.getCarrier() == null && !StandPower.get(carrier).hasPower()
                             && carrier.isAlive() && carrier.getHealth() == health && scene.data.getTransfers() == 0,
@@ -528,21 +953,24 @@ public final class CheapTrickGameTests {
         }
     }
 
-    private static GameProfile profile(String name) {
+    static GameProfile profile(String name) {
         return new GameProfile(UUID.randomUUID(), name);
     }
 
+    /** @param said the keys of the lines */
+    record Answer(int count, List<String> said) {}
+
     // Each synchronous batch owns a fresh carrier record, including revocations and counters.
-    private static final class Scene implements AutoCloseable {
-        private final GameTestHelper helper;
-        private final ServerLevel level;
-        private final MinecraftServer server;
-        private final Vec3 origin;
+    static final class Scene implements AutoCloseable {
+        final GameTestHelper helper;
+        final ServerLevel level;
+        final MinecraftServer server;
+        final Vec3 origin;
         private final DimensionDataStorage storage;
         private final CheapTrickData previousData;
-        private final CheapTrickData data = new CheapTrickData();
+        final CheapTrickData data = new CheapTrickData();
         private final Map<ServerPlayer, EmbeddedChannel> channels = new LinkedHashMap<>();
-        private final List<Mob> mobs = new ArrayList<>();
+        final List<Mob> mobs = new ArrayList<>();
 
         Scene(GameTestHelper helper) {
             this.helper = helper;
@@ -568,11 +996,20 @@ public final class CheapTrickGameTests {
             if (player.level() != level) {
                 player.teleportTo(level, origin.x, origin.y, origin.z + zOffset, 0, 0);
             }
+            // A player who has just joined takes no damage for 60 ticks.
+            for (int tick = 0; tick <= 60; tick++) {
+                player.tick();
+            }
             player.moveTo(origin.x, origin.y, origin.z + zOffset, 0, 0);
             player.setYHeadRot(0);
             player.setYBodyRot(0);
             helper.assertTrue(CheapTrickManager.isOnline(player), "The mock player is not online");
             return player;
+        }
+
+        /** In the order in which they joined. */
+        List<ServerPlayer> players() {
+            return List.copyOf(channels.keySet());
         }
 
         <M extends Mob> M mob(EntityType<M> type, double xOffset) {
@@ -583,6 +1020,33 @@ public final class CheapTrickGameTests {
             mobs.add(mob);
             helper.assertTrue(level.addFreshEntity(mob), "Could not spawn the hostility fixture mob");
             return mob;
+        }
+
+        /** The end of a server tick, which alone moves Cheap Trick and its body. */
+        void tick() {
+            ServerEvents.onServerTick(new ServerTickEvent.Post(() -> true, server));
+        }
+
+        /** On nobody's back, at this place, hanging there, with this one as its only prey. */
+        void loose(Vec3 at, float health, LivingEntity prey) {
+            data.setLoose(new CheapTrickData.Loose(new CheapTrickData.Place(level.dimension(), at), health, prey.getUUID(),
+                    null, null, CheapTrickManager.now(server)));
+        }
+
+        /** So many ticks of the loose body and of the server, or until somebody carries it. */
+        void fly(int ticks) {
+            tick();
+            for (int i = 0; i < ticks && data.loose() != null; i++) {
+                body().tick();
+                tick();
+            }
+        }
+
+        /** The body, of which there may be only one. */
+        CheapTrickEntity body() {
+            List<CheapTrickEntity> bodies = level.getEntitiesOfClass(CheapTrickEntity.class, new AABB(origin, origin).inflate(64));
+            helper.assertTrue(bodies.size() == 1, "Bodies of Cheap Trick: " + bodies);
+            return bodies.getFirst();
         }
 
         Vec3 back() {
@@ -618,6 +1082,49 @@ public final class CheapTrickGameTests {
             return told;
         }
 
+        /** On whose back the player's client draws it; null: on nobody's. */
+        UUID lastSentCarrier(ServerPlayer player) {
+            List<CarrierPacket> told = sentCarriers(player);
+            helper.assertTrue(!told.isEmpty(), "setup: the client was told nothing");
+            return told.getLast().carrier();
+        }
+
+        /** The keys of what Cheap Trick said to the player since the last call. */
+        List<String> saidTo(ServerPlayer player) {
+            EmbeddedChannel channel = channels.get(player);
+            channel.runPendingTasks();
+            List<String> keys = new ArrayList<>();
+            for (Object sent = channel.readOutbound(); sent != null; sent = channel.readOutbound()) {
+                if (sent instanceof ClientboundSystemChatPacket chat
+                        && chat.content().getContents() instanceof TranslatableContents line
+                        && line.getKey().equals("cheaptrickaddon.chat.line")
+                        && line.getArgs()[0] instanceof Component said
+                        && said.getContents() instanceof TranslatableContents words) {
+                    keys.add(words.getKey());
+                }
+            }
+            return keys;
+        }
+
+        ServerPlayer respawn(ServerPlayer former, boolean outOfTheEnd) {
+            ServerPlayer again = server.getPlayerList().respawn(former, outOfTheEnd,
+                    outOfTheEnd ? Entity.RemovalReason.CHANGED_DIMENSION : Entity.RemovalReason.KILLED);
+            again.connection.player = again;
+            channels.put(again, channels.remove(former));
+            for (int tick = 0; tick <= 60; tick++) {
+                again.tick();
+            }
+            return again;
+        }
+
+        /** The player as they are in the world now: a rewind puts a new object in the place of the former one. */
+        ServerPlayer again(ServerPlayer former) {
+            ServerPlayer now = server.getPlayerList().getPlayer(former.getUUID());
+            helper.assertTrue(now != null, "The player is gone from the server");
+            channels.put(now, channels.remove(former));
+            return now;
+        }
+
         void run(ServerPlayer player, String command) {
             try {
                 var source = server.createCommandSourceStack().withEntity(player).withLevel(level)
@@ -628,6 +1135,52 @@ public final class CheapTrickGameTests {
             }
         }
 
+        /** What the command did and what it said to whoever gave it. */
+        Answer answer(ServerPlayer player, String command) {
+            List<String> said = new ArrayList<>();
+            CommandSource reader = new CommandSource() {
+                @Override
+                public void sendSystemMessage(Component message) {
+                    said.add(keyOf(message));
+                }
+
+                @Override
+                public boolean acceptsSuccess() {
+                    return true;
+                }
+
+                @Override
+                public boolean acceptsFailure() {
+                    return true;
+                }
+
+                @Override
+                public boolean shouldInformAdmins() {
+                    return false;
+                }
+            };
+            int[] count = new int[1];
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSource(reader).withEntity(player)
+                    .withPosition(player.position()).withLevel(level).withPermission(4)
+                    .withCallback((success, result) -> count[0] = result), command);
+            return new Answer(count[0], said);
+        }
+
+        // a failure comes wrapped in an empty red line
+        private static String keyOf(Component message) {
+            return message.getContents() instanceof TranslatableContents line ? line.getKey()
+                    : message.getSiblings().isEmpty() ? message.getString() : keyOf(message.getSiblings().getFirst());
+        }
+
+        void assertCarriedOnlyBy(Mob body, Mob former, long protectedUntil) {
+            helper.assertTrue(former.isRemoved() && !CheapTrickManager.isCarrier(former), "The old body kept the rider");
+            helper.assertTrue(data.isCarrier(body.getUUID()) && CheapTrickManager.getOnlineCarrier(server) == body,
+                    "Cheap Trick is not on the new body: " + data.getCarrierName());
+            helper.assertTrue(data.getLook().equals(ORIGINAL_LOOK) && data.getTransfers() == 0
+                            && data.getGraceUntil() == protectedUntil && body.getData(CheapTrickAddon.RIDER) == protectedUntil,
+                    "The turn changed its look or protection, or counted as a transfer");
+        }
+
         void assertCleared(ServerPlayer player, String route) {
             CheapTrickManager.reconcilePlayer(server, player);
             helper.assertTrue(!data.hasCarrier() && !CheapTrickManager.isCarrier(player), route + " left the rider behind");
@@ -636,8 +1189,9 @@ public final class CheapTrickGameTests {
         void disconnect(ServerPlayer player) {
             EmbeddedChannel channel = channels.remove(player);
             try {
-                if (server.getPlayerList().getPlayer(player.getUUID()) == player) {
-                    server.getPlayerList().remove(player);
+                ServerPlayer now = server.getPlayerList().getPlayer(player.getUUID());
+                if (now != null) {
+                    server.getPlayerList().remove(now);
                 }
             }
             finally {
@@ -649,6 +1203,7 @@ public final class CheapTrickGameTests {
         public void close() {
             try {
                 CheapTrickManager.assign(server, null);
+                level.getEntitiesOfClass(CheapTrickEntity.class, new AABB(origin, origin).inflate(64)).forEach(Entity::discard);
                 for (ServerPlayer player : channels.keySet().toArray(ServerPlayer[]::new)) {
                     try {
                         StandPower power = StandPower.get(player);

@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Locale;
 
 import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.init.ModDamageTypes;
@@ -158,9 +160,8 @@ public final class UltimateLifeformGameEvents {
      * checks), ran UltimateLifeformUltimateAgility.onUserAttacked (Evasion and
      * Agility) and UltimateLifeformBladeBarrage.onUserAttacked; the core's
      * cancelLivingAttack there asked the running ContinuousActionInstance:
-     * the Blade Dash cancelled every hit, the kick every melee hit (its
-     * living attacker the direct entity, DamageUtil.isMeleeAttack). Called
-     * from PlayerUltimateFireArmorMixin after the fire armor.
+     * the Blade Dash cancelled every hit. Called from
+     * PlayerUltimateFireArmorMixin after the fire armor.
      */
     public static boolean cancelHeldMoveHit(
             Player player, DamageSource source) {
@@ -174,9 +175,6 @@ public final class UltimateLifeformGameEvents {
         UltimateLifeformSpec held = data.getHeldAbility();
         if (held == UltimateLifeformSpec.BLADE_DASH_ATTACK) {
             return true;
-        }
-        if (held == UltimateLifeformSpec.ULTIMATE_HAMON_KICK) {
-            return DamageUtil.getMeleeAttacker(source) != null;
         }
         Entity direct = source.getDirectEntity();
         if (held == UltimateLifeformSpec.EVASION
@@ -264,14 +262,13 @@ public final class UltimateLifeformGameEvents {
     /*
      * 1.16 GameplayEventHandler.cancelDamage on LivingAttackEvent, which Forge
      * posted at the head of PlayerEntity.hurt, before the creative, dead and
-     * Fire Resistance checks: while the fire armor effect was on, lava, hot
-     * floor, in fire (campfires too) and on fire hits were counted and
-     * cancelled; fireballs got through. Called from PlayerUltimateFireArmorMixin.
+     * Fire Resistance checks: while the fire armor was on, lava, hot floor, in
+     * fire (campfires too) and on fire hits were counted and cancelled;
+     * fireballs got through. Called from PlayerUltimateFireArmorMixin.
      */
     public static boolean cancelFireArmorHit(
             Player player, DamageSource source) {
         if (player.level().isClientSide()
-                || !player.hasEffect(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR)
                 || !(source.is(DamageTypes.LAVA)
                         || source.is(DamageTypes.HOT_FLOOR)
                         || source.is(DamageTypes.IN_FIRE)
@@ -280,7 +277,7 @@ public final class UltimateLifeformGameEvents {
             return false;
         }
         UltimateLifeformData data = data(player);
-        if (data == null) {
+        if (data == null || !data.isArmorOn(UltimateLifeformData.ArmorType.FIRE)) {
             return false;
         }
         data.addFireDamageCount();
@@ -316,8 +313,10 @@ public final class UltimateLifeformGameEvents {
                         instanceof PickaxeItem
                 && !UltimateLifeformWeaknesses.isSuppressed(
                         target, UltimateLifeformWeaknesses.STONE_FORM_PICKAXE)) {
-            // 1.16 removed Resistance on every matching hit, even a fully absorbed one.
+            // 1.16 removed Resistance on every matching hit, even a fully absorbed one; the stone form's was back with
+            // the next tick.
             target.removeEffect(MobEffects.DAMAGE_RESISTANCE);
+            NativeGifts.withhold(target, NativeGift.RESISTANCE, 1);
             // Legacy LivingDamage ran after absorption; NeoForge Pre runs before it.
             float absorbed = Math.min(
                     target.getAbsorptionAmount(), event.getNewDamage());
@@ -363,8 +362,16 @@ public final class UltimateLifeformGameEvents {
      * bypassMagic, no source entity), with its own death message.
      */
     public static void applyHeightLimit(Player player) {
-        if (data(player) != null && player.getY() > UltimateLifeformPowerType.HIGH_ALTITUDE_LIMIT
-                && !UltimateLifeformWeaknesses.isSuppressed(
+        UltimateLifeformData data = data(player);
+        if (data == null) {
+            return;
+        }
+        if (player.getY() <= UltimateLifeformPowerType.HIGH_ALTITUDE_LIMIT) {
+            if (!player.hasEffect(MobEffects.LEVITATION)) {
+                data.setBlownSkyward(false);
+            }
+        }
+        else if (!UltimateLifeformWeaknesses.isSuppressed(
                         player, UltimateLifeformWeaknesses.HIGH_ALTITUDE_FREEZE)) {
             player.addEffect(new MobEffectInstance(
                     ModStatusEffects.FREEZE,
@@ -399,15 +406,16 @@ public final class UltimateLifeformGameEvents {
                 player, ModPlayerPowers.PILLAR_MAN)
                 .orElse(null);
         PlayerPower power = PlayerPower.get(player);
-        if (pillarman == null
-                || power == null
-                || power.getPowerType()
-                        != ModPlayerPowers.PILLAR_MAN.get()) {
+        if (pillarman == null || power == null) {
             return;
         }
         PillarmanMode oldMode = pillarman.getMode();
-        power.setPowerType(
-                UltimateLifeformAddon.ULTIMATE_LIFEFORM.get());
+        // the Pillar Man becomes it; every other power stays
+        if (!power.replacePower(
+                ModPlayerPowers.PILLAR_MAN.get(),
+                UltimateLifeformAddon.ULTIMATE_LIFEFORM.get())) {
+            return;
+        }
         UltimateLifeformData ultimateData = data(player);
         if (ultimateData == null) {
             return;
@@ -442,18 +450,17 @@ public final class UltimateLifeformGameEvents {
                                 .FIRE_ESSENCE.get())
                 && !player.isEyeInFluid(FluidTags.LAVA)
                 && !player.isOnFire()) {
-            player.addEffect(hidden(
-                    MobEffects.FIRE_RESISTANCE, 400, 0));
+            NativeGifts.lend(player, UltimateLifeformAddon.FIRE_ESSENCE.getId(),
+                    NativeGift.FIRE_PROOF, 1, 400);
         }
         if (hasItem(
                         player,
                         UltimateLifeformAddon
                                 .WATER_ESSENCE.get())
                 && player.isEyeInFluid(FluidTags.WATER)) {
-            player.addEffect(hidden(
-                    MobEffects.WATER_BREATHING, 15, 0));
-            player.addEffect(hidden(
-                    MobEffects.DOLPHINS_GRACE, 15, 1));
+            player.setAirSupply(player.getMaxAirSupply());
+            NativeGifts.lend(player, UltimateLifeformAddon.WATER_ESSENCE.getId(),
+                    NativeGift.SWIMMING, 1, 15);
         }
         if (hasItem(
                         player,
@@ -553,7 +560,6 @@ public final class UltimateLifeformGameEvents {
                 || block instanceof CoralWallFanBlock;
     }
 
-    // Projectiles are charged by UltimateHamonProjectileCharge.
     @SubscribeEvent
     public static void onPlayerJoin(
             EntityJoinLevelEvent event) {
@@ -562,15 +568,10 @@ public final class UltimateLifeformGameEvents {
                         instanceof ServerPlayer player)) {
             return;
         }
-        PlayerPower power = PlayerPower.get(player);
         UltimateLifeformData flightData = data(player);
-        if (power != null
-                && power.getPowerType()
-                        == UltimateLifeformAddon.ULTIMATE_LIFEFORM.get()
-                && flightData != null
+        if (flightData != null
                 && flightData.isFlying()
-                && !player.hasEffect(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR)
-                && !player.hasEffect(UltimateLifeformAddon.ULTIMATE_ARMOR)
+                && !flightData.isArmorOn()
                 && player.isAlive()
                 && !player.onGround()
                 && player.isFallFlying()) {
@@ -586,7 +587,6 @@ public final class UltimateLifeformGameEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             UltimateLifeformData data = data(player);
             if (data != null) {
-                data.clearNightVisionOnLogin(player);
                 data.clearHealthDebuffOnLogin(player);
             }
         }
@@ -678,6 +678,16 @@ public final class UltimateLifeformGameEvents {
         data.syncOnUpdate(user);
     }
 
+    // after the core has given the new player what the death left
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onClone(PlayerEvent.Clone event) {
+        UltimateLifeformData before = data(event.getOriginal());
+        if (event.isWasDeath() && before != null
+                && data(event.getEntity()) == null) {
+            before.takeLentHamonBack(event.getEntity());
+        }
+    }
+
     private static void removeSummons(LivingEntity owner) {
         if (owner.getServer() == null) {
             return;
@@ -713,6 +723,7 @@ public final class UltimateLifeformGameEvents {
                                     .SKY_LAUNCH_ENERGY_PERCENT
                                     .get()
                                     / 100.0F) {
+                data.setBlownSkyward(true);
                 living.addEffect(new MobEffectInstance(
                         MobEffects.LEVITATION,
                         200,

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "addon": "rotp_twoh",
-  "addonVersion": "1.0.4",
+  "addonVersion": "1.0.6",
   "hosts": [
     {
       "modId": "eclipticseasons",
@@ -1041,6 +1041,67 @@
           ]
         },
         {
+          "branch": "iris-realm-dimension-values",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms$WorldInfoUniforms",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms$WorldInfoUniforms",
+              "name": "lambda$addWorldInfoUniforms$0",
+              "desc": "(Lnet/minecraft/client/multiplayer/ClientLevel;)I",
+              "access": [
+                "static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms$WorldInfoUniforms",
+              "name": "lambda$addWorldInfoUniforms$2",
+              "desc": "(Lnet/minecraft/client/multiplayer/ClientLevel;)I",
+              "access": [
+                "static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms$WorldInfoUniforms",
+              "name": "lambda$addWorldInfoUniforms$3",
+              "desc": "(Lnet/minecraft/client/multiplayer/ClientLevel;)I",
+              "access": [
+                "static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms$WorldInfoUniforms",
+              "name": "lambda$addWorldInfoUniforms$4",
+              "desc": "(Lnet/minecraft/client/multiplayer/ClientLevel;)Z",
+              "access": [
+                "static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms$WorldInfoUniforms",
+              "name": "lambda$addWorldInfoUniforms$5",
+              "desc": "(Lnet/minecraft/client/multiplayer/ClientLevel;)Z",
+              "access": [
+                "static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms$WorldInfoUniforms",
+              "name": "lambda$addWorldInfoUniforms$6",
+              "desc": "(Lnet/minecraft/client/multiplayer/ClientLevel;)F",
+              "access": [
+                "static"
+              ]
+            }
+          ]
+        },
+        {
           "branch": "iris-pack-depth-of-field",
           "kind": "api",
           "class": "net/irisshaders/iris/shaderpack/ShaderPack",
@@ -1243,6 +1304,12 @@
           "jar": "immersive_machinery-0.2.3+1.21.1-neoforge.jar",
           "sha256": "cf51c9e7f16e333e23bfaf7291220126469d9d377ad5f7d38729e237ec7f896e",
           "date": "2026-12-22"
+        },
+        {
+          "version": "0.2.4+1.21.1",
+          "jar": "immersive_machinery-0.2.4+1.21.1-neoforge.jar",
+          "sha256": "bf7f345c2b536a231fa3466c8804f3df083d970931cc827150bb122081954dba",
+          "date": "2026-12-29"
         }
       ],
       "hooks": [

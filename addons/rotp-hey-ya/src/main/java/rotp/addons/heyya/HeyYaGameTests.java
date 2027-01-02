@@ -5,14 +5,17 @@ import java.util.List;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -42,12 +45,15 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
@@ -120,6 +126,31 @@ public final class HeyYaGameTests {
                 user.hurt(user.damageSources().generic(), 100);
                 helper.assertTrue(!user.isAlive() && !user.hasData(HeyYaMod.SAVE_READY), "Recalled miracle still fired");
             } finally { remove(user); }
+            helper.succeed();
+        });
+    }
+
+    /** A Stand without a body: its key calls it and does the skill in the same press (the core's StandCalledByPress). */
+    @GameTest(template = "empty", templateNamespace = HeyYaMod.MOD_ID, timeoutTicks = 40)
+    public static void aKeyCallsItInTheSamePress(GameTestHelper helper) {
+        helper.runAfterDelay(2, () -> {
+            ServerPlayer user = summon(helper);
+            var power = StandPower.get(user);
+            var wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+            try {
+                HeyYaMod.HEY_YA.get().forceUnsummon(user, power);
+                power.recomputeAvailableMoves();
+                NetworkRegistry.configureMockConnection(user.connection.getConnection());
+                var move = power.getAbility(HeyYaMod.CHEER.getId().getPath());
+                ServerboundCustomPayloadPacket.STREAM_CODEC.encode(wire, new ServerboundCustomPayloadPacket(
+                        ClAbilityInputPacket.keyPress((short) 1, 1, user, move, InputEventType.PRESS_CLICK, 0)));
+                NetworkRegistry.handleModdedPayload(user.connection, ServerboundCustomPayloadPacket.STREAM_CODEC.decode(wire));
+                helper.assertTrue(power.isSummoned() && HeyYaState.view(user).active(), "The key did not call Hey Ya!");
+                helper.assertTrue(HeyYaState.view(user).cheerAt() == helper.getLevel().getGameTime(), "Hey Ya! came and did not cheer");
+            } finally {
+                wire.release();
+                remove(user);
+            }
             helper.succeed();
         });
     }
@@ -218,6 +249,13 @@ public final class HeyYaGameTests {
         ServerPlayer user = summon(helper);
         user.getAttribute(Attributes.MAX_HEALTH).setBaseValue(40);
         user.setHealth(20);
+        user.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(8);
+        user.setAbsorptionAmount(8);
+        user.hurt(user.damageSources().generic(), 24);
+        helper.assertTrue(user.getHealth() == 4 && !user.hasData(HeyYaMod.SAVE_READY),
+                "The miracle was spent on a hit that golden hearts made survivable: health " + user.getHealth());
+        user.setHealth(20);
+        user.invulnerableTime = 0;
         long now = user.level().getGameTime();
         user.hurt(user.damageSources().generic(), 60);
         helper.assertTrue(user.getHealth() == 4 && user.getData(HeyYaMod.SAVE_READY) == now + 4000

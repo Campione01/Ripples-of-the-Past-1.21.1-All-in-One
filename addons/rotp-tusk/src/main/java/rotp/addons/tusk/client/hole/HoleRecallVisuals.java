@@ -17,6 +17,7 @@ import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.entity.SurfacePath;
 import rotp.addons.tusk.network.TuskRecallVisualPayload;
+import rotp.core.client.util.functions.ClientUtil;
 
 /** The recall warp: the entity shrinks into the hole and grows out at the landing (0.8.0 HoleRecallVisuals). */
 @EventBusSubscriber(modid = TuskAddon.MOD_ID, value = Dist.CLIENT)
@@ -73,7 +74,7 @@ public final class HoleRecallVisuals {
         if (age < 6.0F) {
             float t = smooth(age / 6.0F);
             Vec3 source = level.getEntity(active.holeId()) instanceof NailHoleEntity hole && !hole.isRemoved()
-                    ? hole.getPosition(partial) : active.source();
+                    ? hole.getPosition(ClientUtil.partialTick(hole)) : active.source();
             position = actual.lerp(source, t);
             scale = 1.0F - 0.98F * t;
         } else {
@@ -82,7 +83,7 @@ public final class HoleRecallVisuals {
             NailHoleEntity exit = level.getEntity(active.entryId()) instanceof NailHoleEntity hole && !hole.isRemoved()
                     ? hole : null;
             boolean fromHole = active.selfWarp() && exit != null;
-            Vec3 point = fromHole ? exit.getPosition(partial) : active.entry();
+            Vec3 point = fromHole ? exit.getPosition(ClientUtil.partialTick(exit)) : active.entry();
             Vec3 lift = fromHole ? SurfacePath.normal(exit.getSurfaceNormal()) : new Vec3(0.0, 1.0, 0.0);
             position = point.lerp(active.landing(), t).add(lift.scale(Math.sin(Math.PI * p) * 0.45));
             scale = 0.02F + 0.98F * t;

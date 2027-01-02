@@ -1,8 +1,6 @@
 package rotp.addons.d4c;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -172,40 +170,29 @@ public final class D4CSpringGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_spring")
-    public static void springRecallUnpacksNineOriginalsExactlyOnce(GameTestHelper helper) {
+    public static void springRecallTakesOnePartOutOfTheWholeCorpse(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
-            var player = D4CCorpseTestPlayers.silent(helper, "SpringCraft", new Vec3(1.5, 2, 1.5));
+            var player = D4CCorpseTestPlayers.silent(helper, "SpringWhole", new Vec3(1.5, 2, 1.5));
             Item ears = D4CAddon.SAINT_CORPSE_EARS.get();
             UUID token = issue(helper, registry, player, ears);
             Map<Item, UUID> others = new LinkedHashMap<>();
-            List<ItemStack> eyes = new ArrayList<>();
-            List<ItemStack> ingredients = new ArrayList<>();
-            ingredients.add(player.getInventory().removeItemNoUpdate(0));
             for (Item part : D4CSaintCorpse.parts()) {
                 if (part == ears) continue;
                 ItemStack stack = new ItemStack(part);
                 helper.assertTrue(registry.allocateFromExternal(stack, player) && stack.has(D4CSaintCorpse.TOKEN.get()),
-                        "D4C_SPRING_ASSEMBLY_INPUT " + part);
+                        "D4C_SPRING_WHOLE_INPUT " + part);
                 others.put(part, stack.get(D4CSaintCorpse.TOKEN.get()));
-                if (D4CSaintCorpse.isEye(part)) eyes.add(stack);
-                else ingredients.add(stack);
+                player.getInventory().setItem(others.size(), stack);
             }
-            ItemStack bundle = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-            helper.assertTrue(registry.assemble(eyes, bundle, player, player.serverLevel(), player.blockPosition()) != null,
-                    "D4C_SPRING_ASSEMBLE_EYES");
-            ingredients.add(bundle);
-            ItemStack full = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-            helper.assertTrue(registry.assemble(ingredients, full, player, player.serverLevel(), player.blockPosition()) != null
-                            && others.size() == 9 && registry.entry(ears).state() == State.IN_COMPLETE
-                            && registry.activeStack(full), "D4C_SPRING_ASSEMBLE_TEN");
-            player.getInventory().setItem(0, full);
-            ItemStack old = full.copy();
-            helper.assertTrue(registry.returnToSource(player.server, token, TRIAL) && !registry.activeStack(old),
-                    "D4C_SPRING_WRAPPER_STILL_VALID");
+            D4CCorpseEvents.scan(player);
+            ItemStack old = player.getInventory().getItem(0).copy();
+            helper.assertTrue(D4CSaintCorpse.hasWhole(player) && registry.activeStack(old), "D4C_SPRING_WHOLE_FIXTURE");
+            helper.assertTrue(registry.returnToSource(player.server, token, TRIAL) && !registry.activeStack(old)
+                            && !D4CSaintCorpse.hasWhole(player), "D4C_SPRING_RECALLED_PART_STILL_VALID");
             for (int scan = 1; scan <= 2; scan++) {
                 D4CCorpseEvents.scan(player);
                 assertAtSpring(helper, registry, ears, token);
-                helper.assertTrue(player.getInventory().items.stream().filter(stack -> !stack.isEmpty()).count() == 9
+                helper.assertTrue(player.getInventory().items.stream().filter(stack -> !stack.isEmpty()).count() == others.size()
                                 && !registry.activeStack(old), "D4C_SPRING_REMAINDER_COUNT_SCAN_" + scan);
                 others.forEach((part, original) -> assertCarried(helper, registry, player, part, original));
             }
@@ -232,7 +219,7 @@ public final class D4CSpringGameTests {
             D4CPhase2BService.returnLoveTrainCorpse(owner);
             assertAtSpring(helper, registry, arm, token);
             helper.assertTrue(!owner.hasEffect(D4CAddon.LOVE_TRAIN) && !D4CPhase2BService.ownsLoveTrainCorpse(owner)
-                            && D4CSaintCorpse.absorbed(owner).size() == 9 && !D4CSaintCorpse.hasAbsorbed(owner, arm)
+                            && D4CSaintCorpse.absorbed(owner).size() == D4CSaintCorpse.parts().size() - 1 && !D4CSaintCorpse.hasAbsorbed(owner, arm)
                             && owner.getInventory().isEmpty(), "D4C_SPRING_TRAIN_RETURN_ONCE");
         });
         helper.succeed();

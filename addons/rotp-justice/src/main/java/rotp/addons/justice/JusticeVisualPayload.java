@@ -11,16 +11,21 @@ import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import rotp.addons.justice.client.JusticeClientState;
 
-public record JusticeVisualPayload(UUID owner, ResourceLocation dimension, boolean fog, JusticeDisguise.Mode mode)
+/** @param fogReach how many blocks the fog reaches around its user, whose size decides it on the server; 0 without fog */
+public record JusticeVisualPayload(UUID owner, ResourceLocation dimension, float fogReach, JusticeDisguise.Mode mode)
         implements CustomPacketPayload {
     public static final Type<JusticeVisualPayload> TYPE = new Type<>(JusticeAddon.id("visual_state"));
     private static final StreamCodec<RegistryFriendlyByteBuf, JusticeVisualPayload> CODEC = StreamCodec.composite(
             UUIDUtil.STREAM_CODEC, JusticeVisualPayload::owner,
             ResourceLocation.STREAM_CODEC, JusticeVisualPayload::dimension,
-            ByteBufCodecs.BOOL, JusticeVisualPayload::fog,
+            ByteBufCodecs.FLOAT, JusticeVisualPayload::fogReach,
             ByteBufCodecs.VAR_INT.map(JusticeVisualPayload::modeFromId, JusticeVisualPayload::modeId),
             JusticeVisualPayload::mode,
             JusticeVisualPayload::new);
+
+    public boolean fog() {
+        return fogReach > 0.0F;
+    }
 
     private static JusticeDisguise.Mode modeFromId(int id) {
         return switch (id) {
@@ -39,7 +44,7 @@ public record JusticeVisualPayload(UUID owner, ResourceLocation dimension, boole
     }
 
     static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(TYPE, CODEC,
+        event.registrar("2").playToClient(TYPE, CODEC,
                 (payload, context) -> context.enqueueWork(() -> JusticeClientState.receive(payload)));
     }
 

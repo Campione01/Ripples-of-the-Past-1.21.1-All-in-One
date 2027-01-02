@@ -1,7 +1,5 @@
 package rotp.addons.stickyfingers.entity;
 
-import java.util.HashSet;
-import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -9,9 +7,8 @@ import javax.annotation.Nullable;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
+import rotp.core.customobjects.entity_projectile.PulledBodies;
 import rotp.core.init.ModSoundEvents;
-import rotp.core.init.ModStatusEffects;
-import rotp.core.mechanics.ImmobilizeEffect;
 import rotp.core.powersystem.standpower.entity.ManualStandMovementLock.InputDirection;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
@@ -19,18 +16,15 @@ import rotp.core.util.functions.JojoModUtil;
 
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.StickyFingersPhase1Spec;
-import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -62,7 +56,7 @@ public final class StickyFingersExtendedPunchEntity
             new Vec3(-0.35D, -0.2D, 0.1D);
     private static final double PULL_STOP_DISTANCE_SQR = 4.0D;
 
-    private final Set<Entity> draggedEntities = new HashSet<>();
+    private final PulledBodies pulled = new PulledBodies();
     @Nullable
     private UUID attachedEntityUuid;
     private int lifeSpan =
@@ -157,7 +151,7 @@ public final class StickyFingersExtendedPunchEntity
 
     @Override
     public void tick() {
-        clearDraggedMotion();
+        pulled.letGo();
         resolveAttachedEntity();
         super.tick();
         if (!isAlive()) {
@@ -188,10 +182,17 @@ public final class StickyFingersExtendedPunchEntity
             return;
         }
 
-        if (!level().isClientSide()) {
-            dragTarget(attached, toOwner.normalize());
-            attached.fallDistance = 0.0F;
+        pull(attached, toOwner.normalize());
+        if (attached.getRootVehicle() instanceof StandEntity stand
+                && stand.getUser() != null) {
+            pull(stand.getUser(), toOwner.normalize());
         }
+    }
+
+    private void pull(LivingEntity target, Vec3 motion) {
+        pulled.pull(getOwner(), target, motion);
+        target.fallDistance = 0.0F;
+        target.getRootVehicle().fallDistance = 0.0F;
     }
 
     @Override
@@ -370,45 +371,14 @@ public final class StickyFingersExtendedPunchEntity
                 target.getZ());
     }
 
-    private void dragTarget(Entity target, Vec3 impulse) {
-        Entity root = target.getRootVehicle();
-        doDragEntity(root, impulse);
-        if (root instanceof StandEntity stand) {
-            LivingEntity user = stand.getUser();
-            if (user != null) {
-                doDragEntity(user.getRootVehicle(), impulse);
-            }
-        }
-    }
-
-    private void doDragEntity(Entity entity, Vec3 impulse) {
-        if (entity instanceof LivingEntity living) {
-            for (Holder<MobEffect> effect
-                    : living.getActiveEffectsMap().keySet()) {
-                if (effect.is(ModStatusEffects.IMMOBILIZE)
-                        && effect.value()
-                                instanceof ImmobilizeEffect immobilize
-                        && immobilize.resetsDeltaMovement()) {
-                    entity.move(MoverType.PLAYER, impulse);
-                    return;
-                }
-            }
-        }
-        entity.setDeltaMovement(impulse);
-        draggedEntities.add(entity);
-        entity.fallDistance = 0.0F;
-        entity.hurtMarked = true;
-    }
-
-    private void clearDraggedMotion() {
-        draggedEntities.forEach(
-                entity -> entity.setDeltaMovement(Vec3.ZERO));
-        draggedEntities.clear();
+    @Override
+    public void onRemovedFromLevel() {
+        super.onRemovedFromLevel();
+        pulled.letGo();
     }
 
     @Override
     public void remove(RemovalReason reason) {
-        clearDraggedMotion();
         if (getOwner() instanceof StandEntity stand) {
             stand.getManualMovementLocks().removeLock(
                     MANUAL_MOVEMENT_LOCK);

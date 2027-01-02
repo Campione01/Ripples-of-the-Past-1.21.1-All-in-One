@@ -22,6 +22,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ItemStack;
@@ -32,12 +33,15 @@ import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.echoes.EchoesGameEvents;
 import rotp.addons.echoes.RotpEchoes;
+import rotp.addons.echoes.ability.EchoesGravityAbility.Mode;
 import rotp.addons.echoes.block.EchoesSoundMarkBlockEntity;
 import rotp.addons.echoes.entity.EchoesTailNeedleEntity;
+import rotp.addons.echoes.init.EchoesAttachments;
 import rotp.addons.echoes.init.EchoesStands;
 import rotp.addons.echoes.network.EchoesOnomatopoeiaPayloads;
 import rotp.addons.echoes.state.EchoesAct0Awakening;
@@ -46,6 +50,8 @@ import rotp.addons.echoes.state.EchoesOnomatopoeia;
 import rotp.addons.echoes.state.EchoesOnomatopoeiaService;
 import rotp.addons.echoes.state.EchoesSoundService;
 import rotp.addons.echoes.state.EchoesUserState;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandPower;
@@ -273,6 +279,57 @@ public final class EchoesAuthorActionsGameTests {
             EchoesPilotGameTests.refuses(helper, cancel, power, MESSAGE + "need_own_gravity_item");
         } finally {
             EchoesPilotGameTests.remove(helper, user);
+        }
+        helper.succeed();
+    }
+
+    // A living body is put back without leaving the world, where nothing but the freeze itself takes its holds off.
+    @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot", timeoutTicks = 40,
+            batch = "rotpEchoesBodyPutBack")
+    public static void aBodyPutBackToBeforeItsFreezeMovesAgain(GameTestHelper helper) {
+        ServerPlayer user = EchoesPilotGameTests.connectedFreezer(helper, "EchoesPutBack");
+        Pig pig = EchoesPilotGameTests.pig(helper, user.position().add(0.0D, 0.0D, 2.0D));
+        try {
+            StandPower power = PowerClass.STAND.attachGet(user);
+            power.setStand(EchoesStands.ECHOES_ACT3.get());
+            power.setStamina(power.getMaxStamina());
+            double pigJump = pig.getAttributeValue(Attributes.JUMP_STRENGTH);
+            for (boolean frozenBefore : new boolean[] {false, true}) {
+                if (frozenBefore) {
+                    RotpEchoes.freezeState(pig);
+                }
+                helper.assertTrue(pig.hasData(EchoesAttachments.FREEZE_STATE) == frozenBefore, "Setup: the pig's freeze");
+                EntityStateRestore.Snapshot before = EntityStateRestore.capture(pig);
+                EchoesGravityService.freezeFinisherTarget(user, pig);
+                helper.assertTrue(pig.getAttributeValue(Attributes.JUMP_STRENGTH) == 0.0D, "Setup: the pig is not frozen");
+                EntityStateRestore.restore(pig, before, ProofItems.STAY);
+                EchoesGameEvents.onEntityTick(new EntityTickEvent.Post(pig));
+                helper.assertTrue(!EchoesGravityService.isFrozen(pig)
+                                && pig.getAttributeValue(Attributes.JUMP_STRENGTH) == pigJump,
+                        "The pig put back to before its freeze (one before that: " + frozenBefore + ") jumps with "
+                                + pig.getAttributeValue(Attributes.JUMP_STRENGTH) + " of " + pigJump);
+            }
+
+            double jump = user.getAttributeValue(Attributes.JUMP_STRENGTH);
+            double speed = user.getAttributeValue(Attributes.MOVEMENT_SPEED);
+            RotpEchoes.userState(user).clearActiveSkill();
+            for (Mode freeze : new Mode[] {Mode.FREEZE_SELF, Mode.HAND_FREEZE_SELF}) {
+                EntityStateRestore.Snapshot before = EntityStateRestore.capture(user);
+                EchoesGravityService.perform(user, freeze);
+                helper.assertTrue(EchoesGravityService.keptFromLeaping(user), "Setup: no " + freeze);
+                EntityStateRestore.restore(user, before, ProofItems.STAY);
+                EchoesGameEvents.onPlayerTick(new PlayerTickEvent.Post(user));
+                EchoesGameEvents.onEntityTick(new EntityTickEvent.Post(user));
+                helper.assertTrue(!EchoesGravityService.isFrozen(user) &&!EchoesGravityService.keptFromLeaping(user)
+                                && user.getAttributeValue(Attributes.JUMP_STRENGTH) == jump
+                                && user.getAttributeValue(Attributes.MOVEMENT_SPEED) == speed,
+                        "The user put back to before " + freeze + " jumps with "
+                                + user.getAttributeValue(Attributes.JUMP_STRENGTH) + " of " + jump + " and walks at "
+                                + user.getAttributeValue(Attributes.MOVEMENT_SPEED) + " of " + speed);
+            }
+        } finally {
+            pig.discard();
+            EchoesPilotGameTests.disconnect(user);
         }
         helper.succeed();
     }

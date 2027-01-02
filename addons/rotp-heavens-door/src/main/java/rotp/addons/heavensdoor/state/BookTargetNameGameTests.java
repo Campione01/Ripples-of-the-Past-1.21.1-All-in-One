@@ -17,6 +17,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.heavensdoor.HeavensDoorAddon;
 import rotp.addons.heavensdoor.network.BookPlayerOption;
 import rotp.addons.heavensdoor.network.OpenBookSnapshotPayload;
+import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.powersystem.PowerClass;
 
 @GameTestHolder(HeavensDoorAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -59,6 +61,30 @@ public final class BookTargetNameGameTests {
             Component oversizedResult = roundTripName(helper, target, state, session);
             helper.assertTrue(oversizedResult.equals(target.getType().getDescription()),
                     "Oversized book target name did not fall back to the translated entity type");
+            helper.succeed();
+        }
+        finally {
+            target.discard();
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void thePageNamesEveryPower(GameTestHelper helper) {
+        Cow target = EntityType.COW.create(helper.getLevel());
+        helper.assertTrue(target != null, "Could not create the book target");
+        long expiresAt = helper.getLevel().getGameTime() + 200;
+        BookState state = new BookState();
+        state.mark(UUID.randomUUID(), target.getUUID(), helper.getLevel().dimension().location(), expiresAt, 0);
+        var session = new BookCommandSessionService.IssuedSession(UUID.randomUUID(), 3, expiresAt, 1, List.of());
+        try {
+            var power = PowerClass.PLAYER_POWER.attachGet(target);
+            power.setPowerType(ModPlayerPowers.HAMON.get());
+            String hamon = OpenBookSnapshotPayload.from(target, state, session).playerPowerId();
+            power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+            String both = OpenBookSnapshotPayload.from(target, state, session).playerPowerId();
+            helper.assertTrue(hamon.equals(power.heldPower(ModPlayerPowers.HAMON.get()).getName().getString())
+                            && both.equals(hamon + ", " + power.getName().getString()),
+                    "The page of a vampire with Hamon says \"" + both + "\"");
             helper.succeed();
         }
         finally {

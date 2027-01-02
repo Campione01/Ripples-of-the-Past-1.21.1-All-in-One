@@ -3,6 +3,7 @@ package rotp.addons.darkbluemoon.client.render;
 import rotp.addons.darkbluemoon.DarkBlueMoonAddon;
 import rotp.addons.darkbluemoon.client.DarkBlueMoonModels;
 import rotp.addons.darkbluemoon.entity.BarnaclePullEntity;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.util.functions.MathUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -37,10 +38,11 @@ public class BarnaclePullRenderer extends EntityRenderer<BarnaclePullEntity> {
     public void render(BarnaclePullEntity entity, float entityYaw, float partialTicks, PoseStack poseStack,
             MultiBufferSource buffer, int packedLight) {
         if (!entity.isInvisible() || !entity.isInvisibleTo(Minecraft.getInstance().player)) {
-            Vec3 extent = entity.getPosition(partialTicks).subtract(entity.getOriginPoint(partialTicks));
+            LivingEntity owner = entity.getOwner();
+            Vec3 extent = entity.getPosition(partialTicks)
+                    .subtract(entity.getOriginPoint(ClientUtil.partialTickOfOther(owner, partialTicks)));
             float length = (float) extent.length();
             if (length > 1.0E-5F) {
-                LivingEntity owner = entity.getOwner();
                 if (owner != null) {
                     packedLight = entityRenderDispatcher.getPackedLightCoords(owner, partialTicks);
                 }

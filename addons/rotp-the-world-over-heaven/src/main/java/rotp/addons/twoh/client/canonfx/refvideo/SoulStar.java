@@ -154,7 +154,7 @@ public final class SoulStar {
     }
 
     private static void put(Long2IntLinkedOpenHashMap m, int i, int j, int colour) {
-        m.put(MarkCracks.pack(i, j), colour);
+        m.put(Texels.pack(i, j), colour);
     }
 
     /** The classic arc (ErosionWisp.arc in double): a quadratic from a to b, its middle lifted 1.5. */
@@ -247,8 +247,8 @@ public final class SoulStar {
             double oy = dot(o, up) * s - dot(c, up);
             double step = PX * s;
             for (long key : d.texels().keySet()) {
-                int i = MarkCracks.unpackI(key);
-                int j = MarkCracks.unpackJ(key);
+                int i = Texels.unpackI(key);
+                int j = Texels.unpackJ(key);
                 pieces = cut(pieces, ox + i * step, oy + j * step, ox + (i + 1) * step, oy + (j + 1) * step);
             }
         }

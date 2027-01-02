@@ -12,13 +12,13 @@ import rotp.addons.oasis.Melting;
 import rotp.addons.oasis.OasisAddon;
 import rotp.addons.oasis.OasisSpec;
 import rotp.addons.oasis.entity.OasisControllerEntity;
-import rotp.addons.oasis.ground.Sunken;
 import rotp.addons.oasis.ground.SunkenBodies;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -39,6 +39,12 @@ public final class GrabAbility extends StandEntityAbility {
     @Override
     public float getStaminaCost(Power<?> context) {
         return OasisSpec.GRAB_STAMINA_PER_TICK;
+    }
+
+    @Override
+    public ConditionCheck checkSpecificConditions(Power<?> context) {
+        ConditionCheck check = super.checkSpecificConditions(context);
+        return check.isPositive() ? StandAbilityStamina.check(this, context, OasisSpec.GRAB_STAMINA_PER_TICK, true) : check;
     }
 
     // Taken as he lets go of somebody: a hand that met nobody costs nothing.
@@ -114,7 +120,7 @@ public final class GrabAbility extends StandEntityAbility {
                 return;
             }
             if (moves) {
-                boolean below = under != null && stand.isGroundSoft() && Sunken.find(wearer) instanceof Sunken own && own.isInside();
+                boolean below = under != null && stand.isInOwnGround();
                 SunkenBodies.takeTo(body, hand, below ? under : at, OasisSpec.GRAB_BLOCKS_PER_TICK);
             }
             if (ticks > 0 && ticks % OasisSpec.GRAB_HURTS_EVERY_TICKS == 0) {

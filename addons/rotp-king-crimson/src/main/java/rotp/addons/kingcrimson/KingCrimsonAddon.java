@@ -13,6 +13,7 @@ import rotp.core.api.history.SilentBlocks;
 import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.power.AbilityRefusals;
+import rotp.core.api.power.OutsideForces;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandStaminaModifiers;
 import rotp.core.api.time.EntityTimeRates;
@@ -47,6 +48,7 @@ import rotp.addons.kingcrimson.ability.KingCrimsonPassiveEraseAbility;
 import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseAbility;
 import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseStepAbility;
 import rotp.addons.kingcrimson.state.KingCrimsonCreatureErase;
+import rotp.addons.kingcrimson.state.KingCrimsonEraseWard;
 import rotp.addons.kingcrimson.state.KingCrimsonReflexErase;
 import rotp.addons.kingcrimson.ability.KingCrimsonTimeSkipAbility;
 import rotp.addons.kingcrimson.ability.KingCrimsonTripleProjectileThrowAbility;
@@ -80,6 +82,7 @@ import rotp.addons.kingcrimson.network.TimeEraseTransitionPayload;
 import rotp.addons.kingcrimson.stand.KingCrimsonStandType;
 import rotp.addons.kingcrimson.state.KingCrimsonBloodThrowService;
 import rotp.addons.kingcrimson.state.KingCrimsonEraseWorldEffects;
+import rotp.addons.kingcrimson.state.KingCrimsonOutsideShelter;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
 import rotp.addons.kingcrimson.state.KingCrimsonTimeEraseStepService;
@@ -523,6 +526,7 @@ public final class KingCrimsonAddon {
         }
         rotp.core.powersystem.ability.EntityActionAbility.addPendingPressBreak(
                 KingCrimsonTemporalStateService::breakPendingErasePress);
+        KingCrimsonEraseWard.register();
         // the time skip's player action lives in its user's Stand-power slot
         if (!RotpAddonApi.supportsFeature(
                         RotpAddonApi.FEATURE_STAND_POWER_ACTION_SLOT_V1)
@@ -568,6 +572,7 @@ public final class KingCrimsonAddon {
         // The bar of a user who is walked in the slow phase fills at the pace of his track.
         StandStaminaModifiers.registerTickGain(id("epitaph_walk"), EpitaphSessions::staminaGain);
         // A player who is walked along his foreseen track uses no ability but the erase that frees him.
+        OutsideForces.register(id("time_erase"), new KingCrimsonOutsideShelter());
         AbilityRefusals.register(id("epitaph_forced_walk"), ForcedWalk::refuse);
         // In the window of a prediction a participant opens no container and takes no crafting result.
         PlayerOperationPolicies.register(id("epitaph_window"), WindowBoundary::decide);

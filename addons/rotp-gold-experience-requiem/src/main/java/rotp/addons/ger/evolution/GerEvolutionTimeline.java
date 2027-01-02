@@ -30,7 +30,7 @@ public final class GerEvolutionTimeline {
     public enum Stage { NONE, TAKE, WINDUP, STAB, GLOW, CRACKS, SHATTER, FLASH, EFFECTS }
 
     public enum Outcome {
-        NONE(0), COMPLETED(1), RETURNED(2), SPENT(3), REWOUND(4);
+        NONE(0), COMPLETED(1), RETURNED(2), REWOUND(4);
 
         private final int id;
 

@@ -18,6 +18,7 @@ import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.util.mod.LogOnce;
@@ -139,7 +140,7 @@ public final class MagnetForceHandler {
     }
 
     public static void applyMagnetForce(LivingEntity entity) {
-        if (isMagnetDisabled(entity)) {
+        if (isMagnetDisabled(entity) || StoppedTime.holds(MagnetizedData.outletUser(entity))) {
             return;
         }
         Level level = entity.level();

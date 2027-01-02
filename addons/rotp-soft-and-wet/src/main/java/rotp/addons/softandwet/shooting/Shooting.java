@@ -35,6 +35,7 @@ import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandDamageAuthorizers;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 public final class Shooting {
     private static final Comparator<CombatBubbleEntity> OLDEST_FIRST =
@@ -165,7 +166,7 @@ public final class Shooting {
     }
 
     private static void shoot(CombatBubbleEntity bubble, LivingEntity user, double speed, float inaccuracy) {
-        Vec3 direction = user.getLookAngle();
+        Vec3 direction = ActionTargetRange.standLooker(user).getLookAngle();
         bubble.shoot(direction.x, direction.y, direction.z, (float) speed, inaccuracy);
     }
 
@@ -215,10 +216,11 @@ public final class Shooting {
 
     @Nullable
     private static TargetContact goBeyondContact(LivingEntity user) {
-        Vec3 start = user.getEyePosition();
-        Vec3 ray = user.getLookAngle().scale(GO_BEYOND_RANGE * StandUserSize.stand(user).rangeScale());
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 start = looker.getEyePosition();
+        Vec3 ray = looker.getLookAngle().scale(GO_BEYOND_RANGE * StandUserSize.stand(user).rangeScale());
         return TargetContacts.projectileRay(user.level(), user, start, start.add(ray),
-                user.getBoundingBox().expandTowards(ray).inflate(1), 0,
+                looker.getBoundingBox().expandTowards(ray).inflate(1), 0,
                 (contact, target) -> target instanceof LivingEntity && contact.isPickable()
                         && SoftAndWetTargets.mayAffect(user, target, SoftAndWetTargets.Kind.DAMAGE)
                         && !PerceptionBlockers.isBlocked(user, target)).orElse(null);

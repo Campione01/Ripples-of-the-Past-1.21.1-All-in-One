@@ -13,8 +13,6 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import rotp.addons.d4c.D4CAddon;
-import rotp.addons.d4c.D4CPhase2BService;
 import rotp.addons.d4c.D4CSaintCorpse;
 import rotp.addons.d4c.network.AbsorbedCorpsePartsPayload;
 import rotp.addons.d4c.network.OpenCompanionCorpsePayload;
@@ -127,8 +125,7 @@ public final class D4CCorpseInfoBlock {
         }
         // In manga mode only the server sees the vessel, so the corpse alone can promise nothing here.
         boolean manga = rotp.addons.d4c.api.D4CLoveTrainVessel.mangaMode();
-        boolean ready = !manga && figure.loveTrainReady(
-                D4CPhase2BService.hasCorpseItem(player, D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+        boolean ready = !manga && D4CSaintCorpse.hasWhole(player);
         PaperKit.glyph(graphics, manga ? PaperKit.Glyph.ARROW : ready ? PaperKit.Glyph.CHECK : PaperKit.Glyph.LOCK,
                 x, y + FOOTER, ready ? PaperKit.ON : PaperKit.INK_FAINT);
         graphics.drawString(font, Component.translatable("rotp_d4c.ability.love_train"), x + 12, y + FOOTER,
@@ -179,16 +176,13 @@ public final class D4CCorpseInfoBlock {
         }
         if (target >= 0) return describe(D4CSaintCorpse.parts().get(target));
         if (target == HEADER_HINT) {
-            if (figure.companionId != null) return List.of(title);
-            List<Component> lines = describe(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-            lines.add(loveTrainHint());
-            return lines;
+            return figure.companionId != null ? List.of(title) : List.of(title, loveTrainHint());
         }
         if (target == LOVE_TRAIN_HINT) return List.of(loveTrainHint());
         if (target == EFFECTS_HINT) {
             List<Component> all = new ArrayList<>();
             all.add(Component.translatable("effect.rotp_d4c.saints_corpse.parts"));
-            all.addAll(plain(D4CCorpseEffectClient.partLines(player.getActiveEffects())));
+            all.addAll(plain(D4CCorpseEffectClient.partLines(player)));
             return all;
         }
         return List.of();
@@ -198,7 +192,7 @@ public final class D4CCorpseInfoBlock {
         if (rotp.addons.d4c.api.D4CLoveTrainVessel.mangaMode()) {
             return Component.translatable("message.rotp_d4c.love_train_manga.needs_vessel");
         }
-        return Component.translatable("item.rotp_d4c.complete_saint_corpse.tooltip.love_train",
+        return Component.translatable("screen.rotp_d4c.corpse.love_train",
                 Component.translatable("rotp_d4c.ability.love_train"));
     }
 
@@ -229,7 +223,7 @@ public final class D4CCorpseInfoBlock {
 
     private static List<FormattedCharSequence> effectLines(Font font, Player player, int width) {
         List<FormattedCharSequence> lines = new ArrayList<>();
-        for (Component line : plain(D4CCorpseEffectClient.partLines(player.getActiveEffects()))) {
+        for (Component line : plain(D4CCorpseEffectClient.partLines(player))) {
             lines.addAll(CjkText.split(font, line, width));
         }
         return lines;

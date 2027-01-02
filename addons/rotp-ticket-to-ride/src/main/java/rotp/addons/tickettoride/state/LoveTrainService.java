@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 import com.google.common.collect.MapMaker;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.HitAnswerExemptions;
@@ -89,6 +90,7 @@ public final class LoveTrainService {
                 TicketToRideAddon.LOVE_TRAIN);
         if (user.hasData(TicketToRideAddon.LOVE_TRAIN_STATE)) {
             changed |= TicketToRideAddon.loveTrainState(user).clear();
+            PartedSea.putBack(level, user);
         }
         if (changed) {
             level.playSound(
@@ -269,7 +271,8 @@ public final class LoveTrainService {
 
     // 1.16 LoveTrainEventHandler.clearPartingSea: along the full look vector
     // through a point 1.5 above the feet, six columns across, water and lava
-    // blocks only (a waterlogged block or a water plant stays).
+    // blocks only (a waterlogged block or a water plant stays). 1.16 took them
+    // for good; here they come back as the train ends (PartedSea).
     private static void clearFluids(
             ServerLevel level,
             LivingEntity user,
@@ -294,6 +297,7 @@ public final class LoveTrainService {
                     BlockState state = level.getBlockState(cursor);
                     if (state.is(Blocks.WATER)
                             || state.is(Blocks.LAVA)) {
+                        PartedSea.take(level, user, cursor, state);
                         level.setBlockAndUpdate(
                                 cursor,
                                 Blocks.AIR.defaultBlockState());
@@ -305,7 +309,8 @@ public final class LoveTrainService {
 
     // 1.16 LoveTrainEventHandler.repelEntities: a living entity inside the
     // repel radius is put back onto its edge and sent outwards; Stands and
-    // Love Train holders or passengers stay where they are.
+    // Love Train holders or passengers stay where they are, and unlike 1.16
+    // the user's own creatures and team too.
     private static void repel(
             ServerLevel level,
             LivingEntity user,
@@ -325,6 +330,10 @@ public final class LoveTrainService {
                     || target.hasEffect(TicketToRideAddon.LOVE_TRAIN)
                     || target.hasEffect(
                             TicketToRideAddon.SHARED_LOVE_TRAIN)) {
+                continue;
+            }
+            if (user.isAlliedTo(target) || target.isAlliedTo(user)
+                    || CreatureBonds.isFriendlyFire(user, target)) {
                 continue;
             }
             double dx = target.getX() - user.getX();

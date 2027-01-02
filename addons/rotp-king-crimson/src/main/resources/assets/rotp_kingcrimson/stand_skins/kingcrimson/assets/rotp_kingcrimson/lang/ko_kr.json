@@ -142,7 +142,7 @@
   "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale": "멀티플레이어 환영 속도",
   "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale.tooltip": "여러 플레이어가 있을 때 환영의 진행 시간입니다.",
   "rotp_kingcrimson.configuration.epitaphPhantomSounds": "환영 소리",
-  "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom": "사용자가 환영을 따라감",
+  "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom": "사용자 자신의 행동 예지",
   "rotp_kingcrimson.configuration.epitaphStepFreesUser": "이동 시 궤적 해제",
   "rotp_kingcrimson.configuration.epitaphStepFreesUser.tooltip": "시간 삭제 이동을 사용하면 예지된 궤적에서 벗어납니다.",
   "rotp_kingcrimson.configuration.epitaphReleaseOnVoidBlow": "빗나간 일격 시 추적 해제",

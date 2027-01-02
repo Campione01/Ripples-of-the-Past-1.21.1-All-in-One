@@ -25,14 +25,16 @@ import org.slf4j.Logger;
 import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.addons.stand_bearing_creatures.util.MobStandHistory;
+import rotp.addons.stand_bearing_creatures.util.NaturalStands;
 
 /**
  * Lets an add-on replace the Stand a creature rolled (spawn, Arrow, random command, Debug Stand), once per roll at the end
  * of MobPowerUtil.randomStand. Adjusters are asked in ascending order of their owner id, mod load order being no
  * contract; the first non-null answer is the answer. The answer still has to be enabled, not banned by the core's
- * bannedStands nor by blockedStandsForMobs, allowed for this recipient, and free of the player-held rule for that
- * roll's source; otherwise the normal roll stands. An adjuster may give a Stand outside the tier table's pool on
- * purpose (Maid in Heaven's Whitesnake). With no adjuster a roll is what it was.
+ * bannedStands nor by blockedStandsForMobs, allowed for this recipient, free of the player-held rule for that roll's
+ * source, and for a spawn one that nature has not given yet (NaturalStands); otherwise the normal roll stands. An
+ * adjuster may give a Stand outside the tier table's pool on purpose (Maid in Heaven's Whitesnake). With no adjuster a
+ * roll is what it was.
  */
 public final class MobStandRollAdjusters {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -117,6 +119,7 @@ public final class MobStandRollAdjusters {
                 && MobPowerUtil.allowsStand(recipient, stand.getId())
                 && !MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.get().contains(stand.getId().toString())
                 && MobStandHistory.multiplier(server, stand.getId()) > 0.0D
+                && !NaturalStands.isHeldBack(server, recipient, stand.getId(), source)
                 && (server == null || StandUniquenessApi.canMobGain(server, stand.getId(), source));
     }
 

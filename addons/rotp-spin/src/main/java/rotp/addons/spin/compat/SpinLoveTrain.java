@@ -24,6 +24,7 @@ import rotp.addons.spin.breaker.BallBreakerSenescence;
 import rotp.addons.spin.compat.tusk.SpinTuskCompat;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.entity.SteelBallEntity;
+import rotp.core.api.power.PowerEffectImmunity;
 
 public final class SpinLoveTrain {
     private static final String D4C_ID = "rotp_d4c";
@@ -107,10 +108,24 @@ public final class SpinLoveTrain {
         LivingEntity previous = provenance.rotp_spin$applicationTarget();
         provenance.rotp_spin$setApplicationTarget(target);
         try {
-            return target.addEffect(effect);
+            return throughLoveTrain(target, () -> target.addEffect(effect));
         } finally {
             provenance.rotp_spin$setApplicationTarget(previous);
         }
+    }
+
+    /** What crosses D4C's own door for effects crosses the question the core asks the Love Train before it as well. */
+    private static boolean throughLoveTrain(LivingEntity target, BooleanSupplier application) {
+        if (!underLoveTrain(target)) {
+            return application.getAsBoolean();
+        }
+        boolean[] applied = {false};
+        PowerEffectImmunity.runAfterPass(target, PowerEffectImmunity.Kind.STATE, () -> applied[0] = application.getAsBoolean());
+        return applied[0];
+    }
+
+    private static boolean underLoveTrain(LivingEntity target) {
+        return BuiltInRegistries.MOB_EFFECT.getHolder(LOVE_TRAIN).map(target::hasEffect).orElse(false);
     }
 
     /** Applies a fresh Tusk Infinite Spin instance and retains successful golden applications across Love Train. */
@@ -153,7 +168,7 @@ public final class SpinLoveTrain {
         InfiniteSpinPermit previous = INFINITE_SPIN_PERMIT.get();
         INFINITE_SPIN_PERMIT.set(new InfiniteSpinPermit(target, effect));
         try {
-            return application.getAsBoolean();
+            return throughLoveTrain(target, application);
         } finally {
             if (previous == null) {
                 INFINITE_SPIN_PERMIT.remove();
@@ -187,7 +202,7 @@ public final class SpinLoveTrain {
 
     public static boolean retainDuringPurge(LivingEntity target, @Nullable MobEffectInstance effect) {
         return effect != null && (isBallBreakerEffect(effect) || SpinTuskCompat.isInfiniteRotation(effect)) && retained(effect)
-                && supported() && BuiltInRegistries.MOB_EFFECT.getHolder(LOVE_TRAIN).map(target::hasEffect).orElse(false);
+                && supported() && underLoveTrain(target);
     }
 
     public static boolean supported() {

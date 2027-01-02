@@ -37,12 +37,7 @@ public final class SaintCorpsePartItem extends SaintCorpseItem {
         super(properties);
     }
 
-    // 1.16 ab.hasEffect: every corpse part always shines
-    @Override
-    public boolean isFoil(ItemStack stack) {
-        return true;
-    }
-
+    // Without the glint 1.16's parts always had (ab.hasEffect), on purpose: it dyes the models violet.
     @Override
     public void appendHoverText(
             ItemStack stack,
@@ -60,23 +55,13 @@ public final class SaintCorpsePartItem extends SaintCorpseItem {
 
     public static void appendCorpseTooltip(
             String itemKey, List<Component> tooltip) {
-        boolean complete = itemKey.endsWith(".complete_saint_corpse");
         String prefix = itemKey + ".tooltip.";
         tooltip.add(Component.empty());
         addRows(tooltip, ABSORB_HINT, ChatFormatting.AQUA);
-        if (complete) {
-            tooltip.add(Component.translatable("item.rotp_d4c.complete_saint_corpse.tooltip.love_train",
-                    Component.translatable("rotp_d4c.ability.love_train")).withStyle(ChatFormatting.GOLD));
-        }
         tooltip.add(Component.empty());
         addRows(tooltip, prefix + "line1", ChatFormatting.GOLD);
         addRows(tooltip, prefix + "line2", ChatFormatting.YELLOW);
-        addRows(tooltip, prefix + "line3", complete
-                ? ChatFormatting.LIGHT_PURPLE : ChatFormatting.GRAY);
-        addRows(tooltip, prefix + "separate", ChatFormatting.GRAY);
-        if (complete) {
-            addRows(tooltip, prefix + "line4", ChatFormatting.AQUA);
-        }
+        addRows(tooltip, prefix + "line3", ChatFormatting.GRAY);
         addRows(tooltip, prefix + "effect", ChatFormatting.GREEN);
         tooltip.add(Component.empty());
         addRows(tooltip, GENERAL,

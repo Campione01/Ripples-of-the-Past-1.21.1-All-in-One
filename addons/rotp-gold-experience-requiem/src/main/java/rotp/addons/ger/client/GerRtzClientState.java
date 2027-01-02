@@ -11,6 +11,8 @@ import rotp.addons.ger.client.GerRtzVfxSettings.Mode;
 import rotp.addons.ger.network.GerRtzPayloads.RunningPayload;
 import rotp.addons.ger.network.GerRtzPayloads.StartPayload;
 import rotp.addons.ger.state.GerRtzPackRoute;
+import rotp.core.client.ClientGlobals;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
@@ -32,7 +34,7 @@ public final class GerRtzClientState {
             Player player, RunningPayload payload) {
         if (player != null && player.getUUID().equals(payload.owner())) {
             GoldExperienceRequiemAddon.playerState(player)
-                    .setReturnToZero(payload.endsAt(), payload.center(), payload.level());
+                    .setReturnToZero(payload.setAt(), payload.center(), payload.level());
         }
     }
 
@@ -52,13 +54,21 @@ public final class GerRtzClientState {
                 presentationTotalTicks(payload));
         GerRtzDiagnostics.begin(payload, effectiveMode);
         updateDiagnostics(0.0F);
-        if (elapsedTicks < payload.keepTicks()) {
+        // It plays once: whoever comes in later does not hear it from its beginning.
+        if (elapsedTicks == 0 && hearsRequiem()) {
             GerRtzDiagnostics.recordLoopSoundPlayRequest();
             Minecraft.getInstance()
                     .getSoundManager()
                     .play(new GerReturnToZeroSound(payload));
         }
         setLocalPresentationFlag(payload.owner(), true);
+    }
+
+    // 1.16 PlayReturnToZeroSoundS2CPacket: a sound of the Stand, for those who can hear it.
+    private static boolean hearsRequiem() {
+        return sourceEntity() instanceof StandEntity stand
+                ? ClientGlobals.canHearStand(stand)
+                : ClientGlobals.canHearStands;
     }
 
     /**

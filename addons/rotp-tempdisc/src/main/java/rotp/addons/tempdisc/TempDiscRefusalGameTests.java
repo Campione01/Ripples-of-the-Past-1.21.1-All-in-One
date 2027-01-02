@@ -8,9 +8,9 @@ import com.mojang.authlib.GameProfile;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandPowerTransitions;
-import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.gametest.GameTestStandUsers;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -98,7 +98,7 @@ public final class TempDiscRefusalGameTests {
         int cooldown = TempDiscAddon.COOLDOWN_SECONDS.get();
         try (Table table = new Table(helper)) {
             TempDiscAddon.DURATION_SECONDS.set(1);
-            TempDiscAddon.COOLDOWN_SECONDS.set(2);
+            TempDiscAddon.COOLDOWN_SECONDS.set(4);
             Viewer user = table.join("DiscLoaner");
             StandType original = table.type("star_platinum");
             table.grant(user, original);
@@ -114,6 +114,11 @@ public final class TempDiscRefusalGameTests {
             }
             helper.assertTrue(table.power(user).temporaryLoanId() == null && table.power(user).getPowerType() == original,
                     "Fixture: the loan did not end");
+            // past the forty ticks for which the refusal keeps every countdown off the line
+            for (int tick = 0; tick < 65; tick++) {
+                user.doTick();
+            }
+            helper.assertTrue(user.timers.isEmpty(), "The time after the return was counted down: " + user.timers);
             helper.assertTrue(table.use(user, other) == InteractionResult.FAIL && user.keys().equals(List.of("jojo.disc.cannot_use")),
                     "A disc during the cooldown did not say so: " + user.keys());
         }
@@ -242,14 +247,14 @@ public final class TempDiscRefusalGameTests {
         }
     }
 
-    /** Real players on an empty registry under the rules of a multiplayer server; everything goes back at close. */
+    /** Real players on an empty registry, none of whom may share a Stand; everything goes back at close. */
     private static final class Table implements AutoCloseable {
         final GameTestHelper helper;
         final MinecraftServer server;
         final PlayerStandRegistry registry;
         final StandHolders counts;
         final CompoundTag registryBefore;
-        final MultiplayerMode modeBefore;
+        final GameTestStandUsers.AutoCloseableScope counted = GameTestStandUsers.playersCounted();
         final boolean revealBefore;
         final List<Viewer> players = new ArrayList<>();
 
@@ -260,9 +265,7 @@ public final class TempDiscRefusalGameTests {
             counts = StandHolders.get(server);
             registryBefore = registry.save(new CompoundTag(), helper.getLevel().registryAccess());
             registry.readFrom(new CompoundTag());
-            modeBefore = this.<MultiplayerMode>setting("multiplayerMode").get();
             revealBefore = this.<Boolean>setting("revealHolderToPlayers").get();
-            this.<MultiplayerMode>setting("multiplayerMode").set(MultiplayerMode.ALWAYS);
             this.<Boolean>setting("revealHolderToPlayers").set(true);
         }
 
@@ -328,7 +331,7 @@ public final class TempDiscRefusalGameTests {
                 counts.setHeld(player.getUUID(), null);
                 server.getPlayerList().remove(player);
             }
-            this.<MultiplayerMode>setting("multiplayerMode").set(modeBefore);
+            counted.close();
             this.<Boolean>setting("revealHolderToPlayers").set(revealBefore);
             registry.readFrom(registryBefore);
         }

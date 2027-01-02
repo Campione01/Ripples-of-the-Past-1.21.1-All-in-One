@@ -4,6 +4,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -34,10 +35,15 @@ public final class PigMenu extends AbstractContainerMenu implements MountMenu.Ho
         return new PigMenu(id, inventory, (Pig) inventory.player.level().getEntity(data.readVarInt()));
     }
 
+    /** Whether a click of this player opens the menu of this pig. Asked for a Stand's arms' mode too, on either side. */
+    static boolean opens(Player player, Entity target) {
+        return target instanceof Pig pig && !pig.isBaby() && player.isShiftKeyDown() && player.getMainHandItem().isEmpty();
+    }
+
     static void interact(PlayerInteractEvent.EntityInteract event) {
         Player player = event.getEntity();
-        if (event.getTarget() instanceof Pig pig && !pig.isBaby() && event.getHand() == InteractionHand.MAIN_HAND
-                && player.isShiftKeyDown() && player.getMainHandItem().isEmpty()) {
+        if (event.getHand() == InteractionHand.MAIN_HAND && opens(player, event.getTarget())
+                && event.getTarget() instanceof Pig pig) {
             if (!player.level().isClientSide()) {
                 player.openMenu(new SimpleMenuProvider((id, inventory, viewer) -> new PigMenu(id, inventory, pig),
                         pig.getDisplayName()), buf -> buf.writeVarInt(pig.getId()));

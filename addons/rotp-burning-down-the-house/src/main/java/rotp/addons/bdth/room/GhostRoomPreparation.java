@@ -17,6 +17,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.Vec3;
 import rotp.addons.bdth.room.GhostRoomWorldData.Room;
 import rotp.core.api.stand.StandNullificationEvent;
 
@@ -35,16 +36,31 @@ public final class GhostRoomPreparation {
 
     static boolean submit(LivingEntity actor, ServerLevel source, ServerLevel destination, Room room,
             @Nullable UUID roomOwner, BooleanSupplier valid, BooleanSupplier complete, Runnable canceled) {
-        if (isPending(actor)) {
-            return false;
-        }
         BlockPos origin = room.getOrigin();
         boolean playerEntry = actor instanceof ServerPlayer;
         List<ChunkPos> chunks = room.isBuilt() && !playerEntry
                 ? List.of(new ChunkPos(BlockPos.containing(GhostRoomBuilder.getEntryPos(origin))))
                 : floorChunks(origin);
+        return submit(actor, source, destination, chunks, roomOwner, valid, complete, canceled);
+    }
+
+    static void prepareReturn(LivingEntity actor, ServerLevel destination, Vec3 saved,
+            BooleanSupplier valid, BooleanSupplier complete, Runnable canceled) {
+        // The three-by-three search, the body's overhang and the collision query's outer block.
+        BlockPos center = BlockPos.containing(saved);
+        int reach = 2 + Math.round(actor.getBbWidth() * 0.5F);
+        List<ChunkPos> chunks = ChunkPos.rangeClosed(new ChunkPos(center.offset(-reach, 0, -reach)),
+                new ChunkPos(center.offset(reach, 0, reach))).toList();
+        submit(actor, (ServerLevel) actor.level(), destination, chunks, null, valid, complete, canceled);
+    }
+
+    private static boolean submit(LivingEntity actor, ServerLevel source, ServerLevel destination, List<ChunkPos> chunks,
+            @Nullable UUID roomOwner, BooleanSupplier valid, BooleanSupplier complete, Runnable canceled) {
+        if (isPending(actor)) {
+            return false;
+        }
         boolean alreadyReady = ready(destination, chunks);
-        if (alreadyReady && !playerEntry) {
+        if (alreadyReady && !(actor instanceof ServerPlayer)) {
             return complete.getAsBoolean();
         }
         var pending = new Pending(actor, source, destination, UUID.randomUUID(), chunks, roomOwner,

@@ -15,7 +15,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
  * Survivor's row of the Disabler table, on the core's Stand nullification (Gold Experience Requiem's Disabler).
  * <ul>
  * <li>SV1: Survivor's anger in range ends, releasing the target and speed modifier of an affected mob's forced hunt.
- * A hunt sustained by the caster stays.</li>
+ * The caster is freed too, unless Survivor is their own Stand. A hunt sustained by the caster stays.</li>
  * </ul>
  * The wetness that grows the anger is the creature's own and stays.
  */
@@ -31,8 +31,9 @@ public final class SurvivorNullification {
             UUID owner = MobAggroHandler.huntOwner(creature);
             if (creature.isAlive() && event.isInRange(creature)
                     && (StandNullificationEvent.standUserOf(creature) != event.getCaster()
-                            // Anger keeps no owner and grows on Survivor's own user too.
-                            || creature == event.getTarget() && !SurvivorAddon.isSurvivorUser(creature))
+                            // Anger keeps no owner. On whoever nullifies it is their own only if Survivor is their Stand.
+                            || (creature == event.getCaster() || creature == event.getTarget())
+                                    && !SurvivorAddon.isSurvivorUser(creature))
                     && !event.isCaster(owner) && (owner != null || hasAnger(creature))) {
                 AngerHelper.resetAnger(creature);
                 MobAggroHandler.forget(creature);

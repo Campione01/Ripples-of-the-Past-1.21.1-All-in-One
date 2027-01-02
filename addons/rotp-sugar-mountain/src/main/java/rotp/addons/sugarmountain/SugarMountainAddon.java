@@ -9,6 +9,7 @@ import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLConstructModEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.creature.HandAnswers;
 
 @Mod(SugarMountainAddon.MOD_ID)
 public final class SugarMountainAddon {
@@ -32,9 +33,11 @@ public final class SugarMountainAddon {
         bus.addListener(SugarMountainAddon::setup);
         NeoForge.EVENT_BUS.register(SpringTrial.class);
         NeoForge.EVENT_BUS.register(SunsetLedger.class);
+        NeoForge.EVENT_BUS.register(Assimilation.class);
         NeoForge.EVENT_BUS.register(SpringPackets.class);
         NeoForge.EVENT_BUS.register(SpringViolations.class);
         NeoForge.EVENT_BUS.register(FairTrade.class);
+        HandAnswers.register(id("fair_trade"), FairTrade::offersTo);
     }
 
     private static void setup(FMLCommonSetupEvent event) {

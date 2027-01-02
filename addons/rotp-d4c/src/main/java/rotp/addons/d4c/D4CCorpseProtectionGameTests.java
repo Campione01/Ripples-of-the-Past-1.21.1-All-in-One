@@ -73,11 +73,11 @@ public final class D4CCorpseProtectionGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void completeCorpseKeepsTheLeftEyeAndLoveTrainRules(GameTestHelper helper) {
+    public static void wholeCorpseKeepsTheLeftEyeAndLoveTrainRules(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             ServerPlayer holder = D4CCorpseTestPlayers.silent(helper, "SpineWhole", POSITION);
             ServerPlayer source = D4CCorpseTestPlayers.silent(helper, "SpineSource", POSITION.add(2, 0, 0));
-            holder.setItemSlot(EquipmentSlot.MAINHAND, issue(helper, registry, holder, D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+            D4CCorpseTestPlayers.issueWhole(helper, registry, holder, 0);
             apply(helper, holder, MobEffects.MOVEMENT_SLOWDOWN, 150, 60);
             var incoming = new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1);
             StandStatusOrigins.apply(holder, incoming, source);

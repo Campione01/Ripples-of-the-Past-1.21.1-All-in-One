@@ -20,6 +20,7 @@ import rotp.addons.twoh.client.canonfx.overwrite.real.AuraFlames;
 import rotp.addons.twoh.client.canonfx.overwrite.real.FlameStance;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.canonfx.real.RealFxFrame;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 import rotp.addons.twoh.client.overwrite.fx.IndividualTimeFx;
 
 /**
@@ -155,7 +156,7 @@ public final class RealBodyTime extends LastingItem {
     public static void few(TongueSink tongues, Look look, Vec3 camera, Vector3f right, Vector3f up, float partial) {
         Timed timed = look.timed();
         Entity body = timed.body();
-        FewTongues.lay(tongues, body.getPosition(partial).subtract(camera).toVector3f(), right, up, body.getBbWidth(), body.getBbHeight(),
+        FewTongues.lay(tongues, body.getPosition(FxShapes.drawnTick(body, partial)).subtract(camera).toVector3f(), right, up, body.getBbWidth(), body.getBbHeight(),
                 look.stance().longer(), timed.much(), look.stance().clock(), body.getId());
     }
 

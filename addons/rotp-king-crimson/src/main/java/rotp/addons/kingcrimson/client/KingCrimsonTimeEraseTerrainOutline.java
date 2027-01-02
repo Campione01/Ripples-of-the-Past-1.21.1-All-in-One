@@ -39,6 +39,7 @@ import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterVoidDepth;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPackRoute;
 import rotp.addons.kingcrimson.shatter.KingCrimsonTerrainOutlineField;
 import rotp.addons.kingcrimson.shatter.KingCrimsonTerrainOutlineScan;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * The owner's outlines for Time Erase's movement: the world is gone but its blocks still stop the eraser, so what blocks the way around him
@@ -136,7 +137,7 @@ public final class KingCrimsonTimeEraseTerrainOutline {
                 upload();
             }
             if (segments > 0 || faces > 0) {
-                draw(event, player.getPosition(partial), feet, fadeIn);
+                draw(event, player.getPosition(ClientUtil.partialTick(player)), feet, fadeIn);
             }
         } catch (RuntimeException | LinkageError failure) {
             failed = true;

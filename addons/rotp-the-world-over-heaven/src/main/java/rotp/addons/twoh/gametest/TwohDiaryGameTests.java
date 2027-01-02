@@ -48,8 +48,8 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandUniquenessApi.Identity;
-import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.api.world.DimensionNames;
+import rotp.core.gametest.GameTestStandUsers;
 import rotp.core.init.power.ModStands;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
@@ -325,7 +325,7 @@ public final class TwohDiaryGameTests {
             helper.assertTrue(player.ascensionCount == 1 && !player.ascensionFx.rite() && player.ascensionFx.durationTicks() == 60
                     && player.ascensionFx.standId() == stand.getId() && stand.getCurStandAction() == null,
                     "The awakening must send its own effect once and leave the Stand free");
-            giveParts(player, 10);
+            giveWholeCorpse(player);
             countParts(player);
             helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(player) && player.ascensionCount == 1
                     && stand.getCurStandAction() == null, "The rite interrupted the awakening");
@@ -342,16 +342,16 @@ public final class TwohDiaryGameTests {
             logins.login(host);
             var type = TheWorldOverHeavenAddon.TWOH.get();
             var power = player.grantStand(type);
-            giveParts(player, 10);
+            giveWholeCorpse(player);
             helper.assertTrue(type.summon(player, power), "Could not summon outside");
             countParts(player);
-            refuseAbsorption(helper, player, 10, "outside");
+            refuseAbsorption(helper, player, CorpsePower.PART_COUNT, "outside");
             helper.assertTrue(RealmArrivalFixtures.sendPrepared(List.of(host, player), 45)
                     && player.level() == heaven && TwohRealm.isInsideOwnRealm(host, player), "The holder did not enter as a guest");
             try {
                 countParts(player);
                 helper.assertTrue(power.isSummoned(), "The guest lost the Stand");
-                refuseAbsorption(helper, player, 10, "guest");
+                refuseAbsorption(helper, player, CorpsePower.PART_COUNT, "guest");
             } finally {
                 RealmService.back(host);
             }
@@ -360,13 +360,14 @@ public final class TwohDiaryGameTests {
             try {
                 countParts(player);
                 helper.assertFalse(power.isSummoned(), "Completing the corpse summoned the Stand");
-                refuseAbsorption(helper, player, 10, "Stand away");
+                refuseAbsorption(helper, player, CorpsePower.PART_COUNT, "Stand away");
                 helper.assertTrue(type.summon(player, power), "Could not summon in the holder's arena");
-                var tenth = player.getInventory().removeItemNoUpdate(18);
+                int others = CorpsePower.PART_COUNT - 1;
+                var last = player.getInventory().removeItemNoUpdate(9 + others);
                 countParts(player);
-                helper.assertValueEqual(CorpsePower.partIds(player).size(), 9, "Nine published parts");
-                refuseAbsorption(helper, player, 9, "nine parts");
-                player.getInventory().setItem(18, tenth);
+                helper.assertValueEqual(CorpsePower.partIds(player).size(), others, "Published parts without the last one");
+                refuseAbsorption(helper, player, others, "a part less");
+                player.getInventory().setItem(9 + others, last);
                 countParts(player);
                 helper.assertTrue(player.mayAbsorb && !host.mayAbsorb && player.ascensionCount == 0,
                         "The last part must reveal the slot only to its holder and wait for the press");
@@ -421,14 +422,14 @@ public final class TwohDiaryGameTests {
             logins.login(player);
             var power = player.grantStand(ModStands.THE_WORLD.get());
             var diary = prepareAscension(helper, player, power);
-            giveParts(player, 10);
+            giveWholeCorpse(player);
             finishAscensionHold(helper, player, diary);
             var stand = power.getSummonedStandEntity();
             helper.assertTrue(TheWorldOverHeavenAddon.isTwoh(player) && SaintCorpseHolders.isStandUserWithAll(player)
                     && stand != null && stand.getCurStandAction() == null && player.ascensionCount == 1
                     && !player.ascensionFx.rite() && player.ascensionFx.standId() == stand.getId()
                     && player.ascensionFx.durationTicks() == 60, "The whole corpse displaced the awakening");
-            refuseAbsorption(helper, player, 10, "evolution outside");
+            refuseAbsorption(helper, player, CorpsePower.PART_COUNT, "evolution outside");
         }
         helper.succeed();
     }
@@ -466,8 +467,8 @@ public final class TwohDiaryGameTests {
         return new ItemStack(BuiltInRegistries.ITEM.getOptional(CorpsePower.PART_IDS.get(index)).orElseThrow());
     }
 
-    private static void giveParts(TestPlayer player, int count) {
-        for (int i = 0; i < count; i++) {
+    private static void giveWholeCorpse(TestPlayer player) {
+        for (int i = 0; i < CorpsePower.PART_COUNT; i++) {
             player.getInventory().setItem(9 + i, part(i));
         }
     }
@@ -483,8 +484,8 @@ public final class TwohDiaryGameTests {
         helper.assertTrue(slot != null && slot.conditionCheck.isPositive() && player.mayAbsorb,
                 "The holder cannot select absorption");
         helper.assertTrue(pressAbsorption(player), "The absorption press was refused");
-        helper.assertValueEqual(CorpsePower.absorbedParts(player), 10, "Absorbed parts");
-        for (int i = 0; i < 10; i++) {
+        helper.assertValueEqual(CorpsePower.absorbedParts(player), CorpsePower.PART_COUNT, "Absorbed parts");
+        for (int i = 0; i < CorpsePower.PART_COUNT; i++) {
             helper.assertTrue(player.getInventory().getItem(9 + i).isEmpty(), "Part still carried after absorption " + i);
         }
         helper.assertTrue(stand != null && player.ascensionCount == 1 && player.ascensionFx.rite()
@@ -1404,7 +1405,7 @@ public final class TwohDiaryGameTests {
             previousRegistry = registry.save(new CompoundTag(), helper.getLevel().registryAccess());
             registry.readFrom(new CompoundTag());
             set("uniquePlayerStands", true);
-            set("multiplayerMode", MultiplayerMode.ALWAYS);
+            restoreSettings.add(GameTestStandUsers.playersCounted()::close);
             set("standIdentity", Identity.FAMILY);
             set("offlinePlayersHold", true);
             set("offlineHoldExpiryDays", 0);

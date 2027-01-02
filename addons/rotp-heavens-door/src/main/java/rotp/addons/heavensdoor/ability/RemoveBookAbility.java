@@ -15,11 +15,9 @@ import rotp.core.subsystems.target.AimingEntity;
 
 import rotp.addons.heavensdoor.HeavensDoorAddon;
 import rotp.addons.heavensdoor.state.BookState;
-import rotp.addons.heavensdoor.state.BookStateRules;
 import rotp.addons.heavensdoor.state.BookStateService;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
@@ -64,7 +62,7 @@ public final class RemoveBookAbility
         LivingEntity target = TearOutAPageAbility.aimedTarget(this, user);
         LivingEntity book = user.level().isClientSide()
                 ? clientSnapshotTarget(user, target)
-                : BookStateService.ownedBookTarget(user, target);
+                : BookStateService.ownedBook(user, target);
         return book != null
                 ? ConditionCheck.POSITIVE
                 : ConditionCheck.createNegative("heavens_door_no_book");
@@ -77,8 +75,6 @@ public final class RemoveBookAbility
                 || target == owner
                 || owner.level() != target.level()
                 || !target.isAlive()
-                || owner.distanceToSqr(target)
-                        > Mth.square(BookStateRules.actionRange(owner))
                 || !target.hasData(HeavensDoorAddon.BOOK_STATE)) {
             return null;
         }
@@ -121,10 +117,10 @@ public final class RemoveBookAbility
                         ? living
                         : null;
                 LivingEntity book =
-                        BookStateService.authorizedTarget(user, aimed);
+                        BookStateService.ownedBook(user, aimed);
                 if (book == null && user != null
                         && ability instanceof RemoveBookAbility remove) {
-                    book = BookStateService.authorizedTarget(
+                    book = BookStateService.ownedBook(
                             user, TearOutAPageAbility.aimedTarget(remove, user));
                 }
                 if (book != null) {

@@ -36,6 +36,7 @@ import rotp.addons.twoh.overwrite.conversion.ConversionEvents;
 import rotp.addons.twoh.worldrules.TwohWorldRules;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.entity.BossLikeEntities;
+import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.TimeFlowMotion;
@@ -116,6 +117,7 @@ final class BlackHoleEntityForces {
         Vec3 acceleration = Vec3.ZERO;
         double drag = 0;
         double speedLimit = 0;
+        LivingEntity puller = null;
         double damageFactor = 0;
         BlackHoleRuntime.ActiveHole damageHole = null;
         List<BlackHoleRuntime.ActiveHole> captureHoles = null;
@@ -165,6 +167,7 @@ final class BlackHoleEntityForces {
                 captureHoles.add(state);
             }
             if (inPull) {
+                puller = state.owner;
                 double resistance = 1;
                 if (entity instanceof LivingEntity living) {
                     resistance -= Mth.clamp(state.tuning.knockbackResistanceScale()
@@ -204,16 +207,17 @@ final class BlackHoleEntityForces {
             Vec3 delta = fieldPlayer != null
                     ? BlackHolePhysics.clampLength(acceleration, BlackHolePhysics.MAX_ACCELERATION).scale(rate)
                     : BlackHolePhysics.clampLength(acceleration.scale(rate), BlackHolePhysics.MAX_ACCELERATION);
+            if (entity instanceof ServerPlayer player) {
+                SteeredMotion.push(puller, player, delta, speedLimit);
+                return fixture ? null : flight;
+            }
             Vec3 slowed = motion.scale(Math.exp(-drag));
             double cap = entity instanceof Projectile ? Math.max(speedLimit, PROJECTILE_SPEED_LIMIT) : speedLimit;
-            Vec3 result = boundedAddition(slowed, delta, Math.max(motion.length(), cap));
+            Vec3 result = SteeredMotion.addWithin(slowed, delta, Math.max(motion.length(), cap));
             if (!result.equals(motion) && BlackHolePhysics.finite(result)) {
                 if (fieldPlayer != null) {
                     TimeFlowMotion.setImpulse(fieldPlayer, result);
                     fieldPlayer.hasImpulse = true;
-                    if (fieldPlayer instanceof ServerPlayer) {
-                        fieldPlayer.hurtMarked = true;
-                    }
                 } else {
                     BlackHoleRuntime.velocity(entity, result);
                 }
@@ -303,22 +307,6 @@ final class BlackHoleEntityForces {
                 || PowerEffectImmunity.test(new PowerEffectImmunity.Query(target, state.owner, PowerClass.STAND,
                 ABILITY, PowerEffectImmunity.Kind.DISPLACEMENT, PowerEffectImmunity.Intent.HARMFUL, false, state.hole))
                 == PowerEffectImmunity.Verdict.PASS;
-    }
-
-    private static Vec3 boundedAddition(Vec3 motion, Vec3 acceleration, double speedLimit) {
-        Vec3 result = motion.add(acceleration);
-        if (result.lengthSqr() <= speedLimit * speedLimit) {
-            return result;
-        }
-        double a = acceleration.lengthSqr();
-        double b = motion.dot(acceleration);
-        double headroom = Math.max(0, speedLimit * speedLimit - motion.lengthSqr());
-        double discriminant = b * b + a * headroom;
-        if (!(a > 0) || !Double.isFinite(discriminant)) {
-            return motion;
-        }
-        double fraction = Mth.clamp((Math.sqrt(discriminant) - b) / a, 0, 1);
-        return motion.add(acceleration.scale(fraction));
     }
 
     record Flight(Vec3 origin, AABB bounds, List<BlackHoleRuntime.ActiveHole> holes) {}

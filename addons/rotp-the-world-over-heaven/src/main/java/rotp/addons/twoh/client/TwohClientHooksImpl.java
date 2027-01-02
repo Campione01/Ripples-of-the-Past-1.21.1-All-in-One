@@ -17,9 +17,9 @@ import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 
 import rotp.addons.twoh.client.canonfx.armament.ArmamentFx;
+import rotp.addons.twoh.client.canonfx.bend.MarkFx;
 import rotp.addons.twoh.client.canonfx.blink.StandBlinkFx;
 import rotp.addons.twoh.client.canonfx.hit.TrueHitFx;
-import rotp.addons.twoh.client.canonfx.refvideo.MarkCrackFx;
 import rotp.addons.twoh.client.diary.DiaryOpener;
 import rotp.addons.twoh.client.diary.DiaryState;
 import rotp.addons.twoh.client.diary.DiaryVoice;
@@ -551,8 +551,8 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     }
 
     /**
-     * race-details-3 in the page's shape: the race now and its live
-     * training (currentTraining), the races it may become, the reader's kept-aside trainings, its weaknesses, the
+     * race-details-4 in the page's shape: the powers it holds and their live
+     * trainings, the races it may become, the reader's kept-aside trainings, its weaknesses, the
      * reader's own writes he may restore, and each occupied Stand slot (standSlots: slot, power, xp, resolve and the
      * moves with their trainingKey, percent and writable, named here by moveName).
      */
@@ -592,8 +592,10 @@ final class TwohClientHooksImpl implements TwohClientHooks {
             stands.add(new RaceModel.StandSlot(s.slot(), s.power(), s.xp(), s.resolve() == null ? null
                     : new RaceModel.Resolve(s.resolve().level(), s.resolve().gaugePercent()), skills));
         }
-        return new RaceModel.Details(data.current(), List.copyOf(data.destinations()), archives, weaknesses, restores,
-                fields(data.currentTraining()), stands);
+        Map<ResourceLocation, Map<RaceModel.Field, Double>> trainings = new HashMap<>();
+        data.trainings().forEach((power, values) -> trainings.put(power, fields(values)));
+        return new RaceModel.Details(data.current(), data.held(), List.copyOf(data.destinations()), archives, weaknesses,
+                restores, trainings, data.along(), stands);
     }
 
     /**
@@ -635,7 +637,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
             case RaceModel.Train t -> new RaceJobs.Train(new RaceOrder(RaceOrder.Operation.valueOf(t.operation().name()),
                     t.powerId(), t.slot(), t.ability(), wireFields(t.values())));
             case RaceModel.Swap s -> new RaceJobs.Swap(new RaceChange.Order(s.expected(), s.destination(),
-                    s.fullVampire(), s.pillarStage(), PillarmanMode.values()[s.mode()], s.permanent()));
+                    s.fullVampire(), s.pillarStage(), PillarmanMode.values()[s.mode()], s.permanent(), s.alone()));
             case RaceModel.Suppress s -> new RaceJobs.Suppress(new RaceWeaknesses.Order(s.weakness(), s.grade(), s.permanent()));
             case RaceModel.RestoreTraining r -> new RaceJobs.RestoreTraining(
                     RaceOrder.Operation.valueOf(r.operation().name()));
@@ -1508,7 +1510,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
             }
             List<OwFx.Spot> spots = new ArrayList<>();
             for (int i = 0; i < p.targets().size(); i++) {
-                spots.add(OwFx.Spot.of(p.targets().get(i), opOf[i]));
+                spots.add(OwFx.Spot.of(p.targets().get(i), opOf[i], p.isWhatItBecame(i)));
             }
             int held = p.startGameTime() > 0 ? (int) Math.max(0, Math.min(p.totalTicks(), now() - p.startGameTime()))
                     : 0;
@@ -1571,14 +1573,13 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         onMain(() -> EnvSync.accept(payload));
     }
 
-    /** A mark's first creation (the server never sends a refresh): the cracks where the touch landed. */
+    /** A mark's first creation (the server never sends a refresh): its show, on the target. */
     @Override
     public void initialMarkFx(InitialMarkFxPayload payload) {
         onMain(() -> {
             var level = Minecraft.getInstance().level;
             if (level != null) {
-                MarkCrackFx.firstMark(level, payload.targetEntityId(), payload.hitPosition().x,
-                        payload.hitPosition().y, payload.hitPosition().z, payload.seed());
+                MarkFx.firstMark(level, payload.targetEntityId(), payload.casterEntityId(), payload.hitPosition(), payload.seed());
             }
         });
     }

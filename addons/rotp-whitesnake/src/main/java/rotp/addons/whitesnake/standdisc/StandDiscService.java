@@ -90,6 +90,16 @@ public final class StandDiscService {
         return Result.of(Status.APPLIED);
     }
 
+    /** Server: gives a disc whose Stand is nowhere else any more: into a free slot, else to the recipient's feet. */
+    static void handTo(LivingEntity recipient, ItemStack disc) {
+        if (hasRoom(recipient)) {
+            ItemUtil.giveItemTo(recipient, disc, true);
+        }
+        else {
+            recipient.level().addFreshEntity(ItemUtil.dropAt(recipient, disc));
+        }
+    }
+
     private static boolean hasRoom(LivingEntity recipient) {
         Player holder = switch (recipient) {
             case Player player -> player;
@@ -173,14 +183,13 @@ public final class StandDiscService {
         return Status.CORE_TRANSITION_FAILED;
     }
 
-    /** The core's uniqueness rule refused the target this Stand: another player holds it. */
+    /** The core's uniqueness rule refused the target, player or creature, this Stand: somebody else, of either kind, has it. */
     public static boolean heldByAnotherPlayer(
             StandPowerTransitions.Status status,
             LivingEntity target,
             ResourceLocation standId) {
         return status == StandPowerTransitions.Status.VETOED
-                && target instanceof ServerPlayer player
-                && !StandUniquenessApi.canPlayerGain(player, standId);
+                && !StandUniquenessApi.canGain(target, standId);
     }
 
     private static String oldReservationKey(UUID extractionId) {

@@ -31,6 +31,7 @@ import rotp.addons.diverdown.DiverDownAddon;
 import rotp.addons.diverdown.entity.DiverDownStandEntity;
 import rotp.addons.diverdown.entity.KineticTrapEntity;
 import rotp.addons.diverdown.state.DiverDownAuthority;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -112,6 +113,9 @@ public final class DiverDownReviewGameTests {
     @GameTest(template = "empty", templateNamespace = "rotp_dd_review_fixes", timeoutTicks = GameTestPlacement.WAIT_TEST_TICKS + 30)
     public static void protectionSharesOnlyPostAbsorptionHealthDamage(GameTestHelper helper) {
         protectionCase(helper, 2, fixture -> fixture.target.setAbsorptionAmount(3.0F), fixture -> {
+            helper.assertTrue(LateDefences.past(fixture.target,
+                            helper.getLevel().damageSources().mobAttack(fixture.owner), 8.0F) == 5.5F,
+                    "Who asks ahead what a hit will take is not told of the half the protector takes");
             helper.assertTrue(fixture.target.hurt(
                             helper.getLevel().damageSources().mobAttack(fixture.owner), 8.0F),
                     "Partially absorbed hit was rejected");

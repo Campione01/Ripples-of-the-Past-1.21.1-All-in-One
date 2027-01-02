@@ -24,6 +24,7 @@ import rotp.core.client.cosmos.CosmosPlateBuilder;
 import rotp.core.client.cosmos.CosmosPlateMesh;
 import rotp.core.client.cosmos.CosmosPlatePlan;
 import rotp.core.client.cosmos.CosmosPlateRenderer;
+import rotp.core.client.util.functions.ClientUtil;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -149,7 +150,7 @@ public final class KingCrimsonShatterClient {
     public static void tick() {
         warmUp();
         Session current = sync();
-        if (current == null) {
+        if (current == null || Minecraft.getInstance().isPaused()) {
             return;
         }
         current.heldTicks++;
@@ -245,16 +246,25 @@ public final class KingCrimsonShatterClient {
     // A pack that does not declare the void has shaded the shell as a dark wall: the universe goes over its final image.
     private static void paintUniverse(RenderLevelStageEvent event) {
         Session current = session;
-        if (current == null) {
-            KingCrimsonShatterReturnFade.paint(event.getModelViewMatrix(), event.getProjectionMatrix());
-            return;
-        }
-        if (current.route != KingCrimsonShatterPackRoute.UNDECLARED || !current.irisVoidDrawn || current.irisFailed) {
+        if (current == null || current.route != KingCrimsonShatterPackRoute.UNDECLARED || !current.irisVoidDrawn
+                || current.irisFailed) {
             return;
         }
         KingCrimsonShatterUniverse.paintOverFinal(event.getModelViewMatrix(), event.getProjectionMatrix(),
                 KingCrimsonShatterVoidDepth.mask(), KingCrimsonShatterVoidDepth.maskWidth(), KingCrimsonShatterVoidDepth.maskHeight(),
                 1.0F);
+    }
+
+    /** At AFTER_LEVEL behind everybody else, with the glow of the bodies and the lines on the ground in the picture. */
+    public static void afterFinishedPicture() {
+        Session current = session;
+        if (current == null) {
+            KingCrimsonShatterReturnFade.paint();
+        } else if (current.fadesTheReturn()) {
+            KingCrimsonShatterReturnFade.keep();
+        } else {
+            KingCrimsonShatterReturnFade.close();
+        }
     }
 
     private static void renderPlates(RenderLevelStageEvent event, Session current) {
@@ -267,7 +277,7 @@ public final class KingCrimsonShatterClient {
                 event.getCamera(),
                 event.getFrustum(),
                 Minecraft.getInstance().renderBuffers().bufferSource(),
-                current.player.getPosition(partial).add(0.0D, 1.1D, 0.0D),
+                current.player.getPosition(ClientUtil.partialTick(current.player)).add(0.0D, 1.1D, 0.0D),
                 current.ticks + partial);
         current.recordFrame(start, System.nanoTime());
     }
@@ -346,8 +356,9 @@ public final class KingCrimsonShatterClient {
             } finally {
                 try {
                     if (returning && ended.fadesTheReturn()) {
-                        KingCrimsonShatterReturnFade.begin(KingCrimsonShatterVoidDepth.handOverMask(),
-                                KingCrimsonShatterVoidDepth.maskWidth(), KingCrimsonShatterVoidDepth.maskHeight());
+                        KingCrimsonShatterReturnFade.begin();
+                    } else {
+                        KingCrimsonShatterReturnFade.close();
                     }
                 } finally {
                     try {

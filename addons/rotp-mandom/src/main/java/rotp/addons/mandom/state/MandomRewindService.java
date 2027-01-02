@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.function.BiConsumer;
 
 import javax.annotation.Nullable;
 
@@ -38,11 +39,13 @@ import rotp.addons.mandom.network.RewindEffectPayload;
 import rotp.addons.mandom.state.MandomLevelHistory.RewindWindow;
 import rotp.addons.mandom.state.MandomLevelHistory.WorldSnapshot;
 import rotp.core.api.history.BlockCopy;
+import rotp.core.api.history.WorldHistory;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.WorldEffects;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.LevelTimeRates;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.api.time.event.RewindStartEvent;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.timestop.TimeStopState;
@@ -186,8 +189,7 @@ public final class MandomRewindService {
                 continue;
             }
             MandomLevelHistory active = serverHistory.open(level);
-            active.prune(now);
-            active.capture(level, now);
+            active.endTick(level, now);
         }
     }
 
@@ -374,6 +376,16 @@ public final class MandomRewindService {
         if (recording(entity.level())) journal(entity.level()).entityChanged(entity.getUUID());
     }
 
+    public static void turned(Entity from, Entity into) {
+        if (recording(from.level())) {
+            MandomLevelHistory history = journal(from.level());
+            long tick = history.stamp(from.level().getGameTime());
+            history.turns.turned(from.getUUID(), into.getUUID(), tick);
+            // what keeps the one body from going back keeps the other: goods that left the reach, or that it came from elsewhere
+            history.link(from, into, tick);
+        }
+    }
+
     public static void loadedFromDisk(Entity entity, Level level) {
         if (recording(level) && MandomEntitySnapshot.isTracked(entity)) {
             MandomLevelHistory history = journal(level);
@@ -471,10 +483,29 @@ public final class MandomRewindService {
 
     // ---- the rewind
 
+    private record Aim(MandomLevelHistory history, long now, long stamp, boolean dayTime, WorldSnapshot world,
+            MandomEntitySnapshot target, Vec3 origin, AABB region) {
+        MandomRewindStage.Staged stage(ServerLevel level, LivingEntity user, @Nullable LivingEntity performer) {
+            return MandomRewindStage.stage(level, history, world, user, target, performer, origin, region);
+        }
+    }
+
+    /** The action answers once, at the press for a refusal or at this tick's safe point. */
+    public static void press(ServerLevel level, LivingEntity user, @Nullable LivingEntity performer,
+            BiConsumer<LivingEntity, Result> answer) {
+        Result result = prepare(level, user, performer, answer);
+        if (result != Result.SUCCESS) answer.accept(user, result);
+    }
+
     public static Result rewind(
             ServerLevel level,
             LivingEntity user,
             LivingEntity performer) {
+        return prepare(level, user, performer, null);
+    }
+
+    private static Result prepare(ServerLevel level, LivingEntity user, @Nullable LivingEntity performer,
+            @Nullable BiConsumer<LivingEntity, Result> answer) {
         if (user.level() != level) {
             return Result.WRONG_DIMENSION;
         }
@@ -497,23 +528,54 @@ public final class MandomRewindService {
 
         Vec3 origin = user.position();
         AABB region = rewindRegion(origin);
-        MandomRewindStage.Staged staged = MandomRewindStage.stage(
-                level, history, worldTarget, user, userTarget, performer, region);
-        MandomRewindPlan plan = staged.plan();
-        if (plan == null) {
+        Aim aim = new Aim(history, now, history.stamp(now), worldRate <= 1.0F, worldTarget, userTarget, origin, region);
+        MandomRewindStage.Staged staged = aim.stage(level, user, performer);
+        if (staged.plan() == null) {
             return staged.result();
         }
-        MandomRewindCommit commit = new MandomRewindCommit(level, history, plan, user, performer);
-        if (!commit.run(worldRate <= 1.0F)) {
+        if (answer == null) return land(level, user, performer, aim, staged.plan());
+        UUID id = user.getUUID();
+        UUID acting = performer != null ? performer.getUUID() : null;
+        if (!WorldHistory.runAtSafePoint(level.getServer(), () -> {
+            try {
+                LivingEntity live = level.getEntity(id) instanceof LivingEntity here ? here : null;
+                LivingEntity actor = acting != null && level.getEntity(acting) instanceof LivingEntity here ? here : null;
+                Result result = finishPress(level, live, actor, aim);
+                answer.accept(live != null ? live : user, result);
+            }
+            finally {
+                history.answered(level);
+            }
+        })) {
             return Result.COMMIT_FAILED;
         }
+        history.queued();
+        RewindStartEvent.post(user, level, region, REWIND_SOURCE, origin);
+        return Result.SUCCESS;
+    }
 
-        history.windows.put(user.getUUID(), new RewindWindow(null, history.stamp(now)));
+    private static Result finishPress(ServerLevel level, @Nullable LivingEntity user, @Nullable LivingEntity performer,
+            Aim aim) {
+        if (user == null || user.level() != level) return Result.WRONG_DIMENSION;
+        MandomLevelHistory history = journal(level);
+        if (history != aim.history() || !user.isAlive() || !MandomAddon.isMandomUser(user)
+                || history.rewindTarget(user, aim.now(), aim.world()) != aim.target()) {
+            return Result.HISTORY_NOT_READY;
+        }
+        MandomRewindStage.Staged checked = aim.stage(level, user, performer);
+        return checked.plan() == null ? checked.result() : land(level, user, performer, aim, checked.plan());
+    }
+
+    private static Result land(ServerLevel level, LivingEntity user, @Nullable LivingEntity performer, Aim aim,
+            MandomRewindPlan plan) {
+        MandomRewindCommit commit = new MandomRewindCommit(level, aim.history(), plan, user, performer);
+        if (!commit.run(aim.dayTime(), aim.stamp())) return Result.COMMIT_FAILED;
+        aim.history().windows.put(user.getUUID(), new RewindWindow(null, aim.stamp()));
         commit.finish();
         repinMoved(level, plan);
-        postRewindApplied(level, user, targetTick, region, plan.excluded());
-        playSuccessSafely(level, user, origin);
-        rotp.addons.mandom.presentation.MandomRewindTrail.sendTrace(level, user, origin);
+        postRewindApplied(level, user, aim.world().tick(), aim.region(), plan.excluded());
+        playSuccessSafely(level, user, aim.origin());
+        rotp.addons.mandom.presentation.MandomRewindTrail.sendTrace(level, user, aim.origin());
         return Result.SUCCESS;
     }
 

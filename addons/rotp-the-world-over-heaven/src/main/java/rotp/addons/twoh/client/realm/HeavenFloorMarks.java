@@ -22,6 +22,7 @@ import rotp.core.client.entityanim.pose.AnimFramePose.ModelPartFrame;
 import rotp.core.client.entityanim.pose.AnimatedEntity;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import virtuoel.pehkui.util.ScaleUtils;
@@ -176,7 +177,8 @@ public final class HeavenFloorMarks {
         int nb = Math.min(MAX_BODIES, bodies.size());
         for (int i = 0; i < nb; i++) {
             LivingEntity e = bodies.get(i);
-            Vec3 p = e.getPosition(partial).add(carriedInTheRite(e, partial));
+            float drawn = ClientUtil.partialTick(e);
+            Vec3 p = e.getPosition(drawn).add(carriedInTheRite(e, drawn));
             put(data, 24 + i, (float) (p.x - origin.x), (float) (p.z - origin.z), Math.max(0.3F, e.getBbWidth() * 0.75F),
                     (float) Math.max(0.0, p.y - HeavenRealm.FLOOR_TOP));
         }

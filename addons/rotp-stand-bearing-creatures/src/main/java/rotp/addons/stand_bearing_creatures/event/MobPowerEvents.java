@@ -33,6 +33,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
 import rotp.addons.stand_bearing_creatures.command.MobPowerCommands;
@@ -42,6 +43,7 @@ import rotp.addons.stand_bearing_creatures.entity.goal.PlayerPowerMobGoal;
 import rotp.addons.stand_bearing_creatures.entity.goal.StandPowerMobGoal;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.ComboManager;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
+import rotp.addons.stand_bearing_creatures.util.NaturalStands;
 import org.slf4j.Logger;
 
 @EventBusSubscriber(modid = MobsWithPowersAddon.MOD_ID)
@@ -112,8 +114,17 @@ public final class MobPowerEvents {
         }
 
         CompoundTag data = mob.getPersistentData();
-        if (data.getBoolean(MobPowerUtil.PROCESSED_TAG)
-                || MobPowerUtil.isGoldExperienceCreated(mob)) {
+        if (MobPowerUtil.isGoldExperienceCreated(mob)) {
+            return;
+        }
+        if (data.getBoolean(MobPowerUtil.PROCESSED_TAG)) {
+            NaturalStands.cameBack(mob);
+            return;
+        }
+        if (MobPowerUtil.hasStand(mob)) {
+            // It has brought one: a pig that is struck is its zombified piglin before that one is here.
+            data.putBoolean(MobPowerUtil.PROCESSED_TAG, true);
+            NaturalStands.hadItsDraw(mob, null);
             return;
         }
         if (!MobPowerUtil.advancementGateOpen(
@@ -135,12 +146,14 @@ public final class MobPowerEvents {
         }
 
         double chance = MobPowerConfig.PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB.getAsDouble();
+        ResourceLocation drawn = null;
         if (mob.getRandom().nextDouble() < chance / 100.0D) {
             if (MobPowerUtil.convertBabyVillager(mob) == null
                     && !MobPowerUtil.keptFromBoyIIMan(mob)) {
                 StandType stand = MobPowerUtil.randomStand(
                         mob, MobStandSource.SPAWN);
                 if (MobPowerUtil.grantStand(mob, stand, false)) {
+                    drawn = stand.getId();
                     StandPower power = StandPower.get(mob);
                     if (power != null) {
                         power.setResolveLevel(
@@ -150,6 +163,7 @@ public final class MobPowerEvents {
             }
         }
         data.putBoolean(MobPowerUtil.PROCESSED_TAG, true);
+        NaturalStands.hadItsDraw(mob, drawn);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -200,6 +214,11 @@ public final class MobPowerEvents {
             DISCS_ON_THE_WAY.put(drop, mob);
             event.getDrops().add(drop);
         });
+    }
+
+    @SubscribeEvent
+    static void onServerStopped(ServerStoppedEvent event) {
+        DISCS_ON_THE_WAY.values().removeIf(mob -> mob.getServer() == event.getServer());
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

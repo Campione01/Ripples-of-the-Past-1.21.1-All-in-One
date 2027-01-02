@@ -1,8 +1,10 @@
 package rotp.addons.heyya;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 
 import com.mojang.serialization.Codec;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -44,6 +46,10 @@ public final class HeyYaMod {
     /** The whispers already spoken in this ride and since the health last fell; each comes once. */
     static final DeferredHolder<AttachmentType<?>, AttachmentType<HashSet<String>>> SPOKEN =
             DATA.register("spoken", () -> AttachmentType.builder(() -> new HashSet<String>()).build());
+    /** The places whose treasure the passive has told of, the oldest first; each is told once. */
+    static final DeferredHolder<AttachmentType<?>, AttachmentType<ArrayList<GlobalPos>>> TOLD_TREASURE =
+            DATA.register("told_treasure", () -> AttachmentType.builder(() -> new ArrayList<GlobalPos>())
+                    .serialize(GlobalPos.CODEC.listOf().xmap(ArrayList::new, places -> places)).copyOnDeath().build());
 
     static final DeferredHolder<SoundEvent, SoundEvent> SUMMON =
             SOUNDS.register("stand_summon", SoundEvent::createVariableRangeEvent);

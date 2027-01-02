@@ -60,6 +60,12 @@ public final class EchoesSimulatedCopyGameTests {
                 EntitySimulations.unregister(rule);
             }
             helper.assertTrue(heard.isEmpty(), "A copy of the Stand played the author's greeting in the real level");
+            // R778 #992: nor do the arms that come for each blow of the arms' mode
+            EchoesStandEntity arms = standOf(level, author(level, at));
+            arms.setArmsOnlyMode();
+            arms.markArmsOfMode();
+            arms.onAddedToLevel();
+            helper.assertTrue(arms.isArmsOfMode() && heard.isEmpty(), "The arms of the arms' mode played the author's greeting");
             plain.onAddedToLevel();
             helper.assertTrue(heard.size() == 1,
                     "Control: a Stand that is no copy played the author's greeting " + heard.size() + " times");

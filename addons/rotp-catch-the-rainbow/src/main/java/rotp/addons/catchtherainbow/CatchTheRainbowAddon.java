@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.function.BiFunction;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.entity.PlayerDataCarryOver;
 import rotp.core.api.overwrite.OverwriteProviders;
 import rotp.core.core.JojoRegistries;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
@@ -349,6 +350,8 @@ public final class CatchTheRainbowAddon {
         STAND_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
         RainRedemptionWeather.register();
+        // only for CatchTheRainbowEvents.onPlayerClone: without the mark it cannot tell the hearts it has to end
+        PlayerDataCarryOver.register(TempHealthAbility.ABSORPTION_TAG);
         ResolveCounter.addAttackerResolveMultTier(
                 id("catch_the_rainbow"), ATTACKER_RESOLVE_MULT_TIER);
         modEventBus.addListener(

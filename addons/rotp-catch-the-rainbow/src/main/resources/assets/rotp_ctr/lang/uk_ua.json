@@ -45,6 +45,7 @@
   "action.rotp_ctr.catch_the_rainbow_rain_shield": "Дощовий щит",
   "action.rotp_ctr.catch_the_rainbow_rain_prison": "Дощова в'язниця",
   "action.rotp_ctr.catch_the_rainbow_release_prison": "Звільнити з в'язниці",
+  "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_redemption.desc": "Затягує смертельні рани дощовою водою, але вихід з-під дощу призводить до загибелі.",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_shield.desc": "Перебуваючи під дощем, утримуйте краплі навколо себе, щоб відбивати ворожі снаряди.",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_shield.controls": "Утримуйте особливу здібність; утримуйте знову, щоб опустити",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_prison.desc": "Зупиняє дощ навколо цілей попереду, ранячи їх щоразу, коли вони рухаються.",

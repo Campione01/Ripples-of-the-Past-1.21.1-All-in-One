@@ -4,6 +4,7 @@ import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.creature.HandAnswers;
 import rotp.core.api.playerpower.PlayerPowerMovesetExtensions;
 import rotp.core.api.playerpower.PlayerPowerTransitions;
 import rotp.core.core.JojoRegistries;
@@ -120,6 +121,8 @@ public final class ZombieOrdersAddon {
             var conversion = entity.getExistingDataOrNull(CONVERSION_STATE.get());
             return conversion != null && conversion.isConverted();
         });
+        HandAnswers.register(internalId("orders"),
+                ZombieOrdersEvents::takesOrders);
         modEventBus.addListener(this::commonSetup);
     }
 

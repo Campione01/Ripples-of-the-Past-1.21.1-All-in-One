@@ -293,22 +293,22 @@ public final class TwohHardStopGameTests {
     public static void aRaceHeTookIsNotLostWithTheServer(GameTestHelper helper) {
         var holders = new Holders(helper, EntityType.PIG);
         var author = holders.scene.author.player;
-        var hamon = ModPlayerPowers.HAMON.get();
+        var pillar = ModPlayerPowers.PILLAR_MAN.get();
         for (var holder : holders.all()) {
             var power = PowerClass.PLAYER_POWER.attachGet(holder);
-            power.setPowerType(hamon);
-            power.getCurTypeData(ModPlayerPowers.HAMON).orElseThrow().setBreathingLevel(70);
+            power.setPowerType(pillar);
+            power.getCurTypeData(ModPlayerPowers.PILLAR_MAN).orElseThrow().setEvolutionStage(3, holder);
         }
         var restore = new RaceJobs.RestoreRace();
-        holders.dieAround(new RaceJobs.Swap(new RaceChange.Order(hamon.getId(), RaceChange.HUMAN)), restore, human -> {
+        holders.dieAround(new RaceJobs.Swap(new RaceChange.Order(pillar.getId(), RaceChange.HUMAN)), restore, human -> {
             for (var holder : holders.all()) {
                 var page = RaceJobs.view(author, holder);
-                helper.assertValueEqual(page.current(), human ? RaceChange.HUMAN : hamon.getId(), "The race of " + holder);
-                helper.assertValueEqual(page.currentTraining().getOrDefault(Field.BREATHING, 0.0), human ? 0.0 : 70.0,
-                        "The breathing of " + holder);
+                helper.assertValueEqual(page.current(), human ? RaceChange.HUMAN : pillar.getId(), "The race of " + holder);
+                helper.assertValueEqual(page.trainings().getOrDefault(pillar.getId(), Map.of()).getOrDefault(Field.STAGE, 0.0), human ? 0.0 : 3.0,
+                        "The stage of " + holder);
                 helper.assertValueEqual(page.restores(), human ? List.of(restore) : List.of(), "What can be undone on " + holder);
                 helper.assertValueEqual(RaceArchives.get(author.server).view(holder.getUUID()).archived().keySet(),
-                        human ? Set.of(hamon.getId()) : Set.of(), "The races kept for " + holder);
+                        human ? Set.of(pillar.getId()) : Set.of(), "The races kept for " + holder);
             }
         }).thenSucceed();
     }

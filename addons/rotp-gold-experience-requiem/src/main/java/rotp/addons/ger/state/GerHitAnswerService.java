@@ -1,9 +1,15 @@
 package rotp.addons.ger.state;
 
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
+
 import javax.annotation.Nullable;
 
 import org.joml.Vector3f;
 
+import rotp.core.api.damage.LateDefences;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -13,7 +19,6 @@ import rotp.core.subsystems.timestop.TimeStopState;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.GoldExperienceRequiemGameEvents;
-import rotp.addons.ger.ability.GerDisablerAbility;
 import rotp.addons.ger.damage.GerUnavoidableDamage;
 import rotp.addons.ger.network.GerAnswerPayloads;
 import net.minecraft.core.particles.DustParticleOptions;
@@ -25,7 +30,6 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -53,9 +57,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 @EventBusSubscriber(modid = GoldExperienceRequiemAddon.MOD_ID)
 public final class GerHitAnswerService {
-    /** The Disabler's own length: its user is untouchable for as long as its victims are held. */
-    public static final int UNTOUCHABLE_TICKS =
-            GerDisablerAbility.LEGACY_DURATION_TICKS;
     /** The owner: "傷害大於7%最大生命值的攻擊". */
     public static final float HEAVY_HIT_SHARE = 0.07F;
     public static final float STAMINA_PER_DAMAGE = 10.0F;
@@ -69,6 +70,9 @@ public final class GerHitAnswerService {
             new Vector3f(1.0F, 0.9F, 0.31F);
     private static final ThreadLocal<Integer> OWN_EFFECTS =
             ThreadLocal.withInitial(() -> 0);
+    /** Blows that get their answer at the end of the event, for the mark may have to take them. Server thread only. */
+    private static final Set<LivingIncomingDamageEvent> LEFT_TO_THE_END =
+            Collections.newSetFromMap(new WeakHashMap<>());
 
     private GerHitAnswerService() {}
 
@@ -92,11 +96,15 @@ public final class GerHitAnswerService {
                 : null;
     }
 
-    /** The Disabler went off: its user cannot be touched while it lasts. */
-    public static void startUntouchable(ServerPlayer user) {
+    /**
+     * The Disabler went off: its user cannot be touched while it lasts.
+     *
+     * @param ticks as long as its victims are held
+     */
+    public static void startUntouchable(ServerPlayer user, int ticks) {
         GoldExperienceRequiemAddon.livingState(user)
-                .startUntouchable(UNTOUCHABLE_TICKS);
-        sendGlow(user, UNTOUCHABLE_TICKS);
+                .startUntouchable(ticks);
+        sendGlow(user, ticks);
     }
 
     /** Runs the effects a lockdown gives itself, which are no hit to answer. */
@@ -108,6 +116,10 @@ public final class GerHitAnswerService {
         finally {
             OWN_EFFECTS.set(OWN_EFFECTS.get() - 1);
         }
+    }
+
+    static boolean givingOwnEffects() {
+        return OWN_EFFECTS.get() > 0;
     }
 
     /** Every tick of every living entity: one number kept, and the window counted down. */
@@ -137,13 +149,62 @@ public final class GerHitAnswerService {
             LivingIncomingDamageEvent event) {
         LivingEntity user = event.getEntity();
         DamageSource source = event.getSource();
+        boolean comesAgain = GerRtzDeathZero.resumes(event);
         float amount = event.getAmount();
         if (user.level().isClientSide()
-                || amount <= 0.0F
-                // an operator's command is no hit
-                || source.is(DamageTypes.GENERIC_KILL)) {
+                || amount <= 0.0F) {
             return;
         }
+        if (GerRtzDeathZero.holds(user)
+                || GerRtzDeathZero.isTheVoid(user, source) && GerRtzDeathZero.answersBlow(user, source, amount)) {
+            event.setCanceled(true);
+            return;
+        }
+        // a command is no hit
+        if (source.is(DamageTypes.GENERIC_KILL)) {
+            return;
+        }
+        if (comesAgain || endsTheMarked(user, source, amount)) {
+            LEFT_TO_THE_END.add(event);
+            return;
+        }
+        answerHit(event);
+    }
+
+    /**
+     * The mark is asked at the last place where a blow can be refused without a trace, when all others have stopped it or
+     * changed its amount. At the damage event the cry, the red flash and the push could no longer be kept from them, and the
+     * order with whoever saves from a death there would be left to chance.
+     */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onIncomingDamageEnd(LivingIncomingDamageEvent event) {
+        boolean left = LEFT_TO_THE_END.remove(event);
+        LivingEntity user = event.getEntity();
+        DamageSource source = event.getSource();
+        GerRtzDeathZero.resumes(event);
+        float amount = event.getAmount();
+        if (user.level().isClientSide() || amount <= 0.0F || source.is(DamageTypes.GENERIC_KILL)) {
+            return;
+        }
+        if (GerRtzDeathZero.holds(user)
+                || endsTheMarked(user, source, amount) && GerRtzDeathZero.answersBlow(user, source, amount)) {
+            event.setCanceled(true);
+        }
+        else if (left) {
+            answerHit(event);
+        }
+    }
+
+    /** Whether they have a mark set and would die of it, as far as can be told. In the Disabler's window no blow gets here. */
+    private static boolean endsTheMarked(LivingEntity user, DamageSource source, float amount) {
+        return user instanceof ServerPlayer player && GerRtzRewindService.isRunning(player)
+                && policyOf(user) != Policy.FREE && isDeadly(user, source, amount);
+    }
+
+    private static void answerHit(LivingIncomingDamageEvent event) {
+        LivingEntity user = event.getEntity();
+        DamageSource source = event.getSource();
+        float amount = event.getAmount();
         Policy policy = policyOf(user);
         if (policy == null || HitAnswerExemptions.isExempt(user, source)) {
             return;
@@ -152,17 +213,12 @@ public final class GerHitAnswerService {
         if (attacker != null && !GerSides.isOwn(user, attacker)) {
             GerAttackOrigins.watch(user, bodyOf(attacker));
         }
-        // What vanilla's hurt cooldown or his shield stops by itself needs no answer.
-        boolean cooling = user.invulnerableTime > 10
-                && !source.is(DamageTypeTags.BYPASSES_COOLDOWN);
-        if (cooling && amount <= user.lastHurt
-                || user.isDamageSourceBlocked(source)) {
+        if (stopsByItself(user, source, amount)) {
             return;
         }
         GerLivingState state =
                 GoldExperienceRequiemAddon.livingState(user);
-        float taken = damageTaken(
-                user, source, cooling ? amount - user.lastHurt : amount);
+        float taken = damageTaken(user, source, beyondCooldown(user, source, amount));
         boolean ignites = ignites(user, state, source);
         float cost = 0.0F;
         if (policy == Policy.PAID) {
@@ -194,6 +250,22 @@ public final class GerHitAnswerService {
         answer(user, source.getDirectEntity(), attacker, policy);
     }
 
+    /** What vanilla's hurt cooldown or his shield stops needs no answer. */
+    private static boolean stopsByItself(LivingEntity user, DamageSource source, float amount) {
+        return beyondCooldown(user, source, amount) <= 0.0F || user.isDamageSourceBlocked(source);
+    }
+
+    /** The part of the amount that vanilla's hurt cooldown lets through. */
+    private static float beyondCooldown(LivingEntity user, DamageSource source, float amount) {
+        return user.invulnerableTime > 10 && !source.is(DamageTypeTags.BYPASSES_COOLDOWN) ? amount - user.lastHurt : amount;
+    }
+
+    private static boolean isDeadly(LivingEntity user, DamageSource source, float amount) {
+        return !stopsByItself(user, source, amount)
+                && LateDefences.past(user, source, damageTaken(user, source, beyondCooldown(user, source, amount)))
+                        >= user.getHealth() + user.getAbsorptionAmount();
+    }
+
     /**
      * What the hit would take from his body: the amount after his armour, his
      * Resistance and his armour's enchantments, by vanilla's own rules.
@@ -213,12 +285,11 @@ public final class GerHitAnswerService {
         if (source.is(DamageTypeTags.BYPASSES_EFFECTS)) {
             return damage;
         }
-        MobEffectInstance resistance =
-                user.getEffect(MobEffects.DAMAGE_RESISTANCE);
-        if (resistance != null
+        int resistance = NativeGifts.resistanceLevel(user);
+        if (resistance > 0
                 && !source.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
             damage = Math.max(
-                    damage * (25 - (resistance.getAmplifier() + 1) * 5)
+                    damage * (25 - resistance * 5)
                             / 25.0F,
                     0.0F);
         }
@@ -245,7 +316,7 @@ public final class GerHitAnswerService {
     }
 
     /** One cause is paid once a tick, however many hits and effects it brings. */
-    private static boolean pay(
+    static boolean pay(
             LivingEntity user,
             GerLivingState state,
             @Nullable Entity cause,
@@ -278,6 +349,7 @@ public final class GerHitAnswerService {
         if (user.level().isClientSide()
                 || effect == null
                 || OWN_EFFECTS.get() > 0
+                || event.getResult() == MobEffectEvent.Applicable.Result.DO_NOT_APPLY
                 || effect.getEffect().value().getCategory()
                         != MobEffectCategory.HARMFUL
                 || effect.getEffect().value().isInstantenous()) {
@@ -355,7 +427,7 @@ public final class GerHitAnswerService {
         }
     }
 
-    private static void answer(
+    static void answer(
             LivingEntity user,
             @Nullable Entity direct,
             @Nullable Entity attacker,

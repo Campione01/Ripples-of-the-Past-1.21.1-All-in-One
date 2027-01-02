@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.AbilityType;
@@ -176,6 +177,9 @@ public final class AchtungBabyAddon {
         STAND_TYPES.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);
         ATTACHMENTS.register(modEventBus);
+        // A spectator can press nothing; the same move has to end the mode it began.
+        ZeroingSpectatorAccess.registerOwnMode(
+                id("achtung_baby"), GHOST_MODE_NAME, AchtungBabyService::isGhost);
         modEventBus.addListener(AchtungBabyGameEvents::registerAttributes);
         modEventBus.addListener(AchtungBabyAddon::registerPayloads);
         if (net.neoforged.fml.ModList.get().isLoaded("rotp_anubis")) {

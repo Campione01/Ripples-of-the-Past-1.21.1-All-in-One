@@ -26,6 +26,7 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import net.neoforged.neoforge.registries.RegisterEvent;
 import rotp.core.api.overwrite.OverwriteLifecycle;
+import rotp.core.api.world.FinishedChunks;
 
 /** Transient per-level projection. The host receipt owns the durable cells and deadlines. */
 @EventBusSubscriber(modid = MOD_ID)
@@ -163,7 +164,7 @@ public final class CellPinState {
         var min = BlockPos.containing(box.minX, box.minY, box.minZ);
         var max = BlockPos.containing(box.maxX, box.maxY, box.maxZ);
         return level.isInWorldBounds(min) && level.isInWorldBounds(max) && level.getWorldBorder().isWithinBounds(min)
-                && level.getWorldBorder().isWithinBounds(max) && level.hasChunksAt(min, max)
+                && level.getWorldBorder().isWithinBounds(max) && FinishedChunks.areReadyForCollision(level, min, max)
                 && level.noBlockCollision(mob, box);
     }
 

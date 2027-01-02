@@ -22,6 +22,7 @@ import rotp.addons.heavensdoor.state.BookCommandSessionService;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
@@ -167,7 +168,7 @@ public record OpenBookSnapshotPayload(
                         ? nameOrNone(standPower.getName())
                         : Component.translatable(NONE_KEY),
                 playerPower != null && playerPower.hasPower()
-                        ? nameOrNone(playerPower.getName())
+                        ? heldNames(playerPower)
                         : Component.translatable(NONE_KEY),
                 state.pageCount(),
                 Math.max(
@@ -220,6 +221,15 @@ public record OpenBookSnapshotPayload(
         return name != null
                 ? name
                 : Component.translatable(NONE_KEY);
+    }
+
+    private static Component heldNames(PlayerPower power) {
+        return ComponentUtils.formatList(
+                power.heldTypes().stream()
+                        .map(type -> nameOrNone(
+                                power.heldPower(type).getName()))
+                        .toList(),
+                Component.literal(", "));
     }
 
     // Plain-text views kept for the add-on smoke harness.

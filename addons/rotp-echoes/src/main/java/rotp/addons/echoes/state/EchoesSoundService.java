@@ -13,8 +13,10 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -263,11 +265,16 @@ public final class EchoesSoundService {
 
     public static void cancelGive(ServerPlayer caster, LivingEntity target) {
         List<Give> gives = GIVES.get(caster.getUUID());
-        if (gives != null && gives.removeIf(give -> give.target.equals(target.getUUID()))) {
-            endGive(target);
+        if (gives == null) {
+            return;
+        }
+        List<Give> ended = gives.stream().filter(give -> give.target.equals(target.getUUID())).toList();
+        if (!ended.isEmpty()) {
+            gives.removeAll(ended);
             if (gives.isEmpty()) {
                 GIVES.remove(caster.getUUID());
             }
+            ended.forEach(give -> endGive(target, give));
             syncGives(caster);
         }
     }
@@ -278,8 +285,12 @@ public final class EchoesSoundService {
             return;
         }
         for (Give give : gives) {
-            if (caster.serverLevel().getEntity(give.target) instanceof LivingEntity living) {
-                endGive(living);
+            // every level: a caster who has just left the dimension still ends its targets' loops
+            for (ServerLevel level : caster.server.getAllLevels()) {
+                if (level.getEntity(give.target) instanceof LivingEntity living) {
+                    endGive(living, give);
+                    break;
+                }
             }
         }
         syncGives(caster);
@@ -335,10 +346,20 @@ public final class EchoesSoundService {
         }
     }
 
-    private static void endGive(LivingEntity target) {
+    // called with the grant already out of GIVES
+    private static void endGive(LivingEntity target, Give ended) {
         target.removeEffect(MobEffects.CONFUSION);
-        if (target instanceof ServerPlayer player) {
-            stopGiveLoop(player);
+        if (target instanceof ServerPlayer player && GIVE_LOOPS.remove(ended.target, ended)) {
+            restoreLoop(player);
+        }
+    }
+
+    // The ending grant's hold on its listener's loop and no other: what a grant or a mark that goes on plays is brought
+    // back, and a loop the ended one did not hold is left alone. Called with the grant already out of GIVES.
+    private static void releaseLoop(MinecraftServer server, Give ended) {
+        ServerPlayer listener = server.getPlayerList().getPlayer(ended.target);
+        if (GIVE_LOOPS.remove(ended.target, ended) && listener != null) {
+            restoreLoop(listener);
         }
     }
 
@@ -421,7 +442,10 @@ public final class EchoesSoundService {
             }
         }
         if (mark != null) {
-            boolean immune = isImmune(player);
+            if (rests(level, player, mark.owner())) {
+                return;
+            }
+            boolean immune = isImmune(player) || isProof(player, null);
             if (!immune) {
                 stun(player);
             }
@@ -441,11 +465,12 @@ public final class EchoesSoundService {
     }
 
     private static void tickOtherOnMark(LivingEntity entity, ServerLevel level) {
-        if (EchoesSoundMarkBlockEntity.at(level, entity.blockPosition()) == null) {
+        EchoesSoundMarkBlockEntity mark = EchoesSoundMarkBlockEntity.at(level, entity.blockPosition());
+        if (mark == null || rests(level, entity, mark.owner())) {
             return;
         }
         haunt(entity);
-        if (!isImmune(entity)) {
+        if (!isImmune(entity) && !isProof(entity, null)) {
             stun(entity);
             hurt(entity);
             if (entity instanceof Mob mob) {
@@ -483,23 +508,17 @@ public final class EchoesSoundService {
             while (gives.hasNext()) {
                 Give give = gives.next();
                 Entity entity = level.getEntity(give.target);
-                if (--give.remainingTicks <= 0) {
-                    GIVE_LOOPS.remove(give.target, give);
-                    ServerPlayer targetPlayer = server.getPlayerList().getPlayer(give.target);
-                    if (targetPlayer != null) {
-                        stopGiveLoop(targetPlayer);
-                    }
-                    gives.remove();
-                    changed = true;
+                if (entity instanceof LivingEntity listener && rests(level, listener, entry.getKey())) {
                     continue;
                 }
-                if (!(entity instanceof LivingEntity target) || !target.isAlive()) {
-                    GIVE_LOOPS.remove(give.target, give);
+                // run out, or the being is gone: a listener in another dimension hears the grant end too
+                if (--give.remainingTicks <= 0 || !(entity instanceof LivingEntity target) || !target.isAlive()) {
                     gives.remove();
                     changed = true;
+                    releaseLoop(server, give);
                     continue;
                 }
-                boolean immune = isImmune(target);
+                boolean immune = isImmune(target) || isProof(target, caster);
                 if (!immune) {
                     stun(target);
                     hurt(target);
@@ -522,6 +541,13 @@ public final class EchoesSoundService {
                 syncGives(caster);
             }
         }
+    }
+
+    // Owner, 2026-12-31: the sound is outside the body and lives by vibration, so it waits while a stop of time holds
+    // whoever it is on, or its user, and goes on afterwards with what was left.
+    private static boolean rests(ServerLevel level, LivingEntity listener, @Nullable UUID user) {
+        return StoppedTime.holds(listener)
+                || user != null && level.getEntity(user) instanceof LivingEntity living && StoppedTime.holds(living);
     }
 
     private static void stun(LivingEntity entity) {
@@ -561,6 +587,14 @@ public final class EchoesSoundService {
         }
     }
 
+    /** Whether another power keeps the running sound off them now. Only asks, for it is asked every tick. */
+    private static boolean isProof(LivingEntity entity, @Nullable LivingEntity caster) {
+        return PowerEffectImmunity.isProtected(entity)
+                && PowerEffectImmunity.test(new PowerEffectImmunity.Query(entity, caster, PowerClass.STAND,
+                RotpEchoes.id("sound"), PowerEffectImmunity.Kind.STATE, PowerEffectImmunity.Intent.HARMFUL, false, null))
+                != PowerEffectImmunity.Verdict.PASS;
+    }
+
     /**
      * master EchoesImmunityUtil with EchoesConfig's defaults: Star Platinum, The World and Crazy Diamond users and Hamon,
      * vampire, Pillar Man and zombie users are immune to the sound's harm.
@@ -573,9 +607,7 @@ public final class EchoesSoundService {
             return true;
         }
         PlayerPower power = PlayerPower.get(entity);
-        return power != null && power.hasPower() && (power.getPowerType() == ModPlayerPowers.HAMON.get()
-                || power.getPowerType() == ModPlayerPowers.VAMPIRISM.get()
-                || power.getPowerType() == ModPlayerPowers.PILLAR_MAN.get()
-                || power.getPowerType() == ModPlayerPowers.ZOMBIE.get());
+        return power != null && (power.holds(ModPlayerPowers.HAMON) || power.holds(ModPlayerPowers.VAMPIRISM)
+                || power.holds(ModPlayerPowers.PILLAR_MAN) || power.holds(ModPlayerPowers.ZOMBIE));
     }
 }

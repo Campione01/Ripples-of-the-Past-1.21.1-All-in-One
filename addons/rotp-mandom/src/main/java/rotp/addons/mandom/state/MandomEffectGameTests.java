@@ -23,14 +23,24 @@ import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.mandom.MandomAddon;
-import rotp.core.impl.powers.vampirism.VampirismData;
-import rotp.core.impl.powers.zombie.ZombieData;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.playerpower.PassiveEffects;
+import rotp.core.powersystem.playerpower.PlayerPower;
 
+/**
+ * The rewind of effects beside one that a power keeps on its holder. Since the owner's word of 2026-12-31 what helps the
+ * holder is no effect any more; what is left to keep are the signs of a vampire's cure in its last stage. A zombie has none.
+ */
 @GameTestHolder(MandomAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class MandomEffectGameTests {
+    /** One of the cure's signs, of the same level in every difficulty. */
+    private static final Holder<MobEffect> CURE_SIGN = MobEffects.BLINDNESS;
+    /** As the core gives it: hidden, and for so long. */
+    private static final int CURE_SIGN_TICKS = 1 << 30;
+
     private MandomEffectGameTests() {}
 
     @GameTest(template = "empty", templateNamespace = "rotp_mandom",
@@ -41,7 +51,7 @@ public final class MandomEffectGameTests {
 
     @GameTest(template = "empty", templateNamespace = "rotp_mandom",
             batch = "mandom_m7_zombie_identical", timeoutTicks = 180)
-    public static void zombieIdenticalPassiveRestoresOrdinaryEffects(GameTestHelper helper) {
+    public static void aZombiesNatureOutlastsTheRewindOfItsEffects(GameTestHelper helper) {
         runCase(helper, false, false, Failure.NONE);
     }
 
@@ -49,12 +59,6 @@ public final class MandomEffectGameTests {
             batch = "mandom_m7_vampire_differing", timeoutTicks = 180)
     public static void vampireDifferingKeptPassiveUsesDonorMerge(GameTestHelper helper) {
         runCase(helper, true, true, Failure.NONE);
-    }
-
-    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
-            batch = "mandom_m7_zombie_differing", timeoutTicks = 180)
-    public static void zombieDifferingKeptPassiveUsesDonorMerge(GameTestHelper helper) {
-        runCase(helper, false, true, Failure.NONE);
     }
 
     @GameTest(template = "empty", templateNamespace = "rotp_mandom",
@@ -100,13 +104,16 @@ public final class MandomEffectGameTests {
                     "The powered player is not in the production entity timeline");
             var power = PowerClass.PLAYER_POWER.attachGet(target);
             power.setPowerType(vampire ? ModPlayerPowers.VAMPIRISM.get() : ModPlayerPowers.ZOMBIE.get());
-            if (differing) {
-                target.forceAddEffect(new MobEffectInstance(
-                        MobEffects.NIGHT_VISION, 600, 0, false, false, false), null);
+            if (vampire) {
+                PlayerPower.getPowerData(target, ModPlayerPowers.VAMPIRISM).orElseThrow()
+                        .setCuringTicks(target, Integer.MAX_VALUE);
             }
-            MobEffectInstance passive = target.getEffect(MobEffects.NIGHT_VISION);
-            helper.assertTrue(passive != null && kept(target, passive),
-                    "The real vampire/zombie power did not grant a kept passive");
+            if (differing) {
+                // the power's own after 600 ticks: the core knows it by the time it has left
+                target.forceAddEffect(new MobEffectInstance(
+                        CURE_SIGN, CURE_SIGN_TICKS - 600, 0, false, false, false), null);
+            }
+            assertNature(helper, target, vampire, "setup");
             helper.assertTrue(target.addEffect(new MobEffectInstance(
                     MobEffects.MOVEMENT_SPEED, 600, 4, false, true, true)),
                     "Could not add historical ordinary Speed");
@@ -124,16 +131,16 @@ public final class MandomEffectGameTests {
             }
             target.setAbsorptionAmount(9.0F);
             target.setHealth(target.getMaxHealth() - 3.0F);
-            captureAtSample(helper, fixtures, differing, failure);
+            captureAtSample(helper, fixtures, vampire, differing, failure);
         });
     }
 
     private static void captureAtSample(
-            GameTestHelper helper, Fixtures fixtures, boolean differing, Failure failure) {
+            GameTestHelper helper, Fixtures fixtures, boolean vampire, boolean differing, Failure failure) {
         guard(fixtures, () -> {
             var level = helper.getLevel();
             if (level.getGameTime() % 20L != 0L) {
-                helper.runAfterDelay(1, () -> captureAtSample(helper, fixtures, differing, failure));
+                helper.runAfterDelay(1, () -> captureAtSample(helper, fixtures, vampire, differing, failure));
                 return;
             }
             MandomRewindService.tick(level.getServer());
@@ -160,10 +167,10 @@ public final class MandomEffectGameTests {
                 target.setHealth(target.getMaxHealth() - 7.0F);
                 if (differing) {
                     target.forceAddEffect(new MobEffectInstance(
-                            MobEffects.NIGHT_VISION, Integer.MAX_VALUE, 0, false, false, false), null);
+                            CURE_SIGN, CURE_SIGN_TICKS, 0, false, false, false), null);
                 }
                 helper.runAfterDelay(119, () -> guard(fixtures, () -> verifyRewind(
-                        helper, fixtures, historicalTick, historical, differing, failure)));
+                        helper, fixtures, historicalTick, historical, vampire, differing, failure)));
             }));
         });
     }
@@ -173,6 +180,7 @@ public final class MandomEffectGameTests {
             Fixtures fixtures,
             long historicalTick,
             Effects historical,
+            boolean vampire,
             boolean differing,
             Failure failure) {
         FakePlayer target = fixtures.target();
@@ -226,8 +234,7 @@ public final class MandomEffectGameTests {
             NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, MobEffectEvent.Added.class, observeAdded);
             helper.assertTrue(helper.getLevel().getGameTime() == historicalTick + 120L,
                     "The test did not reach the production six-second rewind target");
-            helper.assertTrue(kept(target, target.getEffect(MobEffects.NIGHT_VISION)),
-                    "The inverse fixture no longer has a genuinely protected passive");
+            assertNature(helper, target, vampire, "before the rewind");
             helper.assertTrue(historical.health() > inverse.maxHealth(),
                     "The fixture does not require HP restoration after a max-health cap increase");
             if (failure == Failure.CURRENT_EFFECT_VETO) {
@@ -252,9 +259,10 @@ public final class MandomEffectGameTests {
                 helper.assertTrue(result == MandomRewindService.Result.SUCCESS,
                         "An effect that stays rejected the whole rewind: " + result);
                 historical.assertOrdinary(helper, target);
-                Tag expectedPassive = differing ? inverse.nightVision() : historical.nightVision();
-                assertEffect(helper, target, MobEffects.NIGHT_VISION, expectedPassive,
+                Tag expectedPassive = differing ? inverse.cureSign() : historical.cureSign();
+                assertEffect(helper, target, CURE_SIGN, expectedPassive,
                         "Kept passive did not follow donor no-change merge semantics");
+                assertNature(helper, target, vampire, "after the rewind");
                 if (failure == Failure.REMOVE) {
                     helper.assertTrue(rejected[0] > 0, "setup: nothing refused its removal");
                 }
@@ -269,7 +277,7 @@ public final class MandomEffectGameTests {
                 helper.assertTrue(result == MandomRewindService.Result.COMMIT_FAILED && rejected[0] > 0,
                         "A genuine API rejection was not reported as a failed transaction");
                 inverse.assertOrdinary(helper, target);
-                assertEffect(helper, target, MobEffects.NIGHT_VISION, inverse.nightVision(),
+                assertEffect(helper, target, CURE_SIGN, inverse.cureSign(),
                         "Rollback changed the original protected passive");
                 assertEffect(helper, target, MobEffects.CONFUSION, inverseExtra,
                         "Rollback lost an ordinary effect got since");
@@ -300,9 +308,14 @@ public final class MandomEffectGameTests {
                 message + ": expected " + expected + ", found " + found);
     }
 
-    private static boolean kept(FakePlayer target, MobEffectInstance effect) {
-        return effect != null && (VampirismData.isKeptPassiveEffect(target, effect)
-                || ZombieData.isKeptPassiveEffect(target, effect));
+    /** A vampire in its cure has the sign, and its power keeps it; a zombie sees in the dark and has no effect for it. */
+    private static void assertNature(GameTestHelper helper, FakePlayer target, boolean vampire, String when) {
+        MobEffectInstance sign = target.getEffect(CURE_SIGN);
+        boolean asItShouldBe = vampire
+                ? sign != null && PassiveEffects.isKept(target, sign)
+                : sign == null && NativeGifts.seesInTheDark(target) && !target.hasEffect(MobEffects.NIGHT_VISION);
+        helper.assertTrue(asItShouldBe, when + ": the " + (vampire ? "vampire in its cure" : "zombie") + " has "
+                + target.getActiveEffects() + " and sees in the dark: " + NativeGifts.seesInTheDark(target));
     }
 
     private static void guard(Fixtures fixtures, Runnable action) {
@@ -326,7 +339,7 @@ public final class MandomEffectGameTests {
     }
 
     private record Effects(
-            Tag speed, Tag absorption, Tag healthBoost, Tag nightVision, Tag poison,
+            Tag speed, Tag absorption, Tag healthBoost, Tag cureSign, Tag poison,
             float absorptionAmount, float health,
             double movementSpeed, double maxAbsorption, double maxHealth) {
         private static Effects capture(FakePlayer target) {
@@ -334,7 +347,7 @@ public final class MandomEffectGameTests {
                     target.getEffect(MobEffects.MOVEMENT_SPEED).save(),
                     target.getEffect(MobEffects.ABSORPTION).save(),
                     target.getEffect(MobEffects.HEALTH_BOOST).save(),
-                    target.getEffect(MobEffects.NIGHT_VISION).save(),
+                    target.hasEffect(CURE_SIGN) ? target.getEffect(CURE_SIGN).save() : null,
                     target.hasEffect(MobEffects.POISON) ? target.getEffect(MobEffects.POISON).save() : null,
                     target.getAbsorptionAmount(),
                     target.getHealth(),

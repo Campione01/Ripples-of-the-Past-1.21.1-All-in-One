@@ -5,10 +5,12 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.power.PowerSkillUnlocks;
+import rotp.core.api.stand.StandHearersSoundEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.timestop.TimeStopEntityMovementAuthorizers;
 import rotp.core.core.JojoMod;
@@ -84,6 +86,8 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
@@ -2502,6 +2506,77 @@ public final class SexPistolsGameTests {
                         + member.position().subtract(owner.position())
                         + " from the user's feet, expected "
                         + expected.subtract(owner.position()));
+    }
+
+    // With No. 1 away from the food, one of those that do beg calls for it:
+    // the lowest number among them, and no second one in the same while.
+    @GameTest(
+            templateNamespace = "rotp_addon_api_smoke",
+            template = "empty",
+            timeoutTicks = 80 + GameTestChunkTickets.WAIT_TICKS)
+    public static void anotherPistolCallsForFoodWhileNumberOneIsAway(
+            GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper)
+                .whenTicking(() -> {}, h -> hungryCallBody(h));
+    }
+
+    private static void hungryCallBody(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer owner = makeCompatibleMockPlayer(
+                helper, "sex-pistols-hungry-call");
+        positionPlayer(helper, owner, 1, 2, 1);
+        owner.setNoGravity(true);
+        SexPistolsCoordinator coordinator =
+                SexPistolsAttachments.coordinator(owner);
+        List<Integer> callers = new ArrayList<>();
+        Consumer<StandHearersSoundEvent> calls = event -> {
+            if (event.getEmitter() instanceof SexPistolsEntity pistol
+                    && pistol.getSwarmOwner() == owner
+                    && event.getSound().value()
+                            == SexPistolsSounds.SEX_PISTOLS_HUNGRY.get()) {
+                callers.add(pistol.getMemberNumber());
+            }
+        };
+        try {
+            prepareSexPistols(helper, owner);
+        }
+        catch (RuntimeException | Error failure) {
+            cleanupOwner(level, owner, coordinator);
+            throw failure;
+        }
+        int away = SexPistolsIds.SEX_PISTOLS_NUMBERS[0];
+        helper.runAfterDelay(2, () -> {
+            SexPistolsEntity first = coordinator.member(level, away);
+            // straight up, past the nine blocks in which food is noticed
+            Vec3 high = first.position().add(0.0D, 14.0D, 0.0D);
+            first.setCommandTarget(high);
+            first.setMemberState(SexPistolsMemberState.SCOUTING);
+            first.moveTo(high.x, high.y, high.z);
+            owner.setItemInHand(InteractionHand.MAIN_HAND,
+                    new ItemStack(Items.COOKED_BEEF));
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false,
+                    StandHearersSoundEvent.class, calls);
+            coordinator.debugSetHungry(owner, true);
+        });
+        helper.runAfterDelay(40, () -> {
+            try {
+                SexPistolsEntity first = coordinator.member(level, away);
+                helper.assertTrue(
+                        first != null && first.isAlive()
+                                && !first.isFoodBegging(),
+                        "Setup: No. 1 must be there and not begging");
+                helper.assertTrue(
+                        callers.equals(List.of(
+                                SexPistolsIds.SEX_PISTOLS_NUMBERS[1])),
+                        "One call, by the next in number, was due; heard "
+                                + callers);
+                helper.succeed();
+            }
+            finally {
+                NeoForge.EVENT_BUS.unregister(calls);
+                cleanupOwner(level, owner, coordinator);
+            }
+        });
     }
 
     // 1.16 InitStands :95-104: every Sex Pistols control was a StandAction,

@@ -37,6 +37,7 @@
   "jojo.message.action_condition.beach_boy_reel_or_hook": "Спочатку потрібно змотати гачок або підчепити ворога",
   "jojo.message.action_condition.beach_boy_need_hooked": "Спочатку потрібно підчепити ціль гачком",
   "jojo.message.action_condition.beach_boy_need_trap_target": "Застосуйте це до живої істоти або блока",
+  "jojo.message.action_condition.beach_boy_no_room": "Інвентар повний",
   "rotp_beach_boy.ability.beach_boy_whip": "Шмагання",
   "rotp_beach_boy.ability.beach_boy_slash": "Удар зверху",
   "rotp_beach_boy.ability.beach_boy_rip": "Вирвати",

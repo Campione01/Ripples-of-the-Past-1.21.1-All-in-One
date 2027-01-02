@@ -19,6 +19,7 @@ import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
+import net.minecraft.world.entity.npc.Npc;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import rotp.addons.spin.SpinAddon;
@@ -32,7 +33,8 @@ import rotp.addons.spin.world.SpinMasterSpawns;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 
-public final class SpinMasterEntity extends PathfinderMob {
+/** Npc, as the core's Hamon Master: that is what tells the core he is a person, who bleeds and can be drained. */
+public final class SpinMasterEntity extends PathfinderMob implements Npc {
     public static final String LEGACY_ID = "rotp_spin:gyro_teacher";
     private boolean established;
     private boolean admitted;
@@ -86,9 +88,9 @@ public final class SpinMasterEntity extends PathfinderMob {
             return;
         }
         PlayerPower power = PlayerPower.get(player);
-        boolean given = power != null && power.getPowerType() == null && power.trySetPowerType(SpinAddon.SPIN.get());
-        player.sendSystemMessage(Component.translatable(given ? "rotp_spin.message.master_spin_given"
-                : "rotp_spin.message.master_has_other").withStyle(given ? ChatFormatting.GOLD : ChatFormatting.GRAY));
+        if (power != null && power.trySetPowerType(SpinAddon.SPIN.get())) {
+            player.sendSystemMessage(Component.translatable("rotp_spin.message.master_spin_given").withStyle(ChatFormatting.GOLD));
+        }
     }
 
     // World generation serializes a candidate before the server thread admits it.

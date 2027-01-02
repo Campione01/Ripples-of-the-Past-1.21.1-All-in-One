@@ -2,6 +2,8 @@ package rotp.addons.ger.client;
 
 import java.util.Set;
 
+import rotp.core.api.client.animation.AddonStandAnimations;
+import rotp.core.api.client.animation.AddonStandAnimations.StandAnimationState;
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
 import rotp.core.api.client.render.ClientSkyRenderers;
 import rotp.core.api.client.render.ObserverWorldRenderPolicies;
@@ -14,13 +16,14 @@ import rotp.addons.ger.client.GerRtzVfxSettings.Mode;
 import rotp.addons.ger.client.evolution.EvolutionPicture;
 import rotp.addons.ger.client.evolution.GerEvolutionClientSetup;
 import rotp.addons.ger.client.evolution.GerEvolutionCrackLayer;
+import rotp.addons.ger.entity.GerStandEntity;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 
 @EventBusSubscriber(
@@ -30,6 +33,15 @@ import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 public final class GoldExperienceRequiemClientEvents {
     private static final GerRtzCosmicSkyRenderer RTZ_COSMIC_SKY =
             new GerRtzCosmicSkyRenderer();
+    // The particles stay: they belong to what is still there. The round shadows go with the terrain.
+    private static final Set<Pass> HIDDEN_IN_THE_COSMOS =
+            Set.of(
+                    Pass.TERRAIN,
+                    Pass.WEATHER,
+                    Pass.BLOCK_ENTITIES);
+    /** animations/ger_disabler.animation.json */
+    private static final ResourceLocation DISABLER_GUARD_CLIPS =
+            GoldExperienceRequiemAddon.id("ger_disabler");
     private static boolean policiesRegistered;
 
     private GoldExperienceRequiemClientEvents() {}
@@ -73,16 +85,9 @@ public final class GoldExperienceRequiemClientEvents {
             RegisterShadersEvent event) {
         GerRtzCosmicSkyRenderer.onRegisterShaders(event);
         GerRtzVoidShell.onRegisterShaders(event);
+        GerRtzPackCopy.onRegisterShaders(event);
+        GerBeamLight.onRegisterShaders(event);
         GerEvolutionClientSetup.registerShaders(event);
-    }
-
-    @SubscribeEvent
-    public static void registerGuiLayers(
-            RegisterGuiLayersEvent event) {
-        event.registerBelowAll(
-                GoldExperienceRequiemAddon.id(
-                        "rtz_golden_fog_shader_pack"),
-                new GerRtzGoldenFogShaderPackLayer());
     }
 
     private static void registerClientPolicies() {
@@ -91,6 +96,15 @@ public final class GoldExperienceRequiemClientEvents {
         }
         policiesRegistered = true;
         GerEvolutionClientSetup.registerClientPolicies();
+        AddonStandAnimations.register(
+                GoldExperienceRequiemAddon.id("disabler_guard"),
+                (stand, partialTick) -> stand instanceof GerStandEntity requiem
+                        && requiem.guardTime(partialTick) >= 0.0F
+                        ? new StandAnimationState(
+                                DISABLER_GUARD_CLIPS,
+                                "ger_disabler",
+                                requiem.guardTime(partialTick))
+                        : null);
         AbilitySelectionVisualPolicies.register(
                 GoldExperienceRequiemAddon.id("life_shot_selection"),
                 GoldExperienceRequiemAddon::lifeShotSelectionTint);
@@ -107,7 +121,7 @@ public final class GoldExperienceRequiemClientEvents {
                 GoldExperienceRequiemAddon.id(
                         "rtz_cosmic_sky_terrain"),
                 context -> GerRtzClientState.hidesTerrain()
-                        ? Set.of(Pass.TERRAIN)
+                        ? HIDDEN_IN_THE_COSMOS
                         : Set.of());
         // The owner, R773: an invasion's cosmos is the stop's background in place of its own, never an absolute stop's.
         TimeStopBackgroundOverrides.register(

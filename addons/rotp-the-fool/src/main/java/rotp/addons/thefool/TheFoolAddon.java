@@ -27,6 +27,7 @@ import rotp.addons.thefool.entity.SandCloneEntity;
 import rotp.addons.thefool.entity.SandSpikeEntity;
 import rotp.addons.thefool.network.SandSyncPayload;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
@@ -94,6 +95,7 @@ public final class TheFoolAddon {
         BLOCKS.register(bus);
         bus.addListener(TheFoolAddon::registerAttributes);
         bus.addListener(TheFoolAddon::registerPayloads);
+        LateDefences.register(id("sand_armor"), TheFoolEvents::pastArmor);
         container.registerConfig(ModConfig.Type.COMMON, TheFoolConfig.SPEC, "rotp_the_fool-common.toml");
     }
 

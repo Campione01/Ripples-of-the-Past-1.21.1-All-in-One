@@ -39,6 +39,7 @@ import rotp.addons.twoh.overwrite.ValueOverwrites;
 import rotp.addons.twoh.overwrite.past.PastRefusal.Why;
 import rotp.core.api.overwrite.Refusal.Code;
 import rotp.core.api.soul.SoulDescent;
+import rotp.core.subsystems.history.items.ItemWatcher;
 
 /**
  * Changes the present for one rewrite. Each change is noted with its way back as it happens, so what was done before a
@@ -56,6 +57,7 @@ final class PastActs {
     private final List<PastBack> back = new ArrayList<>();
     private final Map<LivingEntity, LivingEntity> bodies = new IdentityHashMap<>();
     private final List<BlockPos> filled = new ArrayList<>();
+    private final List<Runnable> itemMoves = new ArrayList<>();
     private boolean settled;
 
     PastActs(ServerPlayer writer, long now) {
@@ -91,6 +93,11 @@ final class PastActs {
     /** The places that hold again what they held before the deed. */
     List<BlockPos> filled() {
         return filled;
+    }
+
+    /** A refused write puts everything back, so only a finished write tells the rewind. */
+    void tellItemMoves() {
+        itemMoves.forEach(Runnable::run);
     }
 
     /** The body that this one has now. A creature that came into another world got a new one. */
@@ -190,6 +197,7 @@ final class PastActs {
             left -= stack.getCount();
             ItemEntity item = drop(being, slot, stack, to);
             if (item != null && to == being) item.setPickUpDelay(LET_GO_TICKS);
+            else if (item != null) itemMoves.add(() -> ItemWatcher.returned(item, being));
         }
     }
 
@@ -197,23 +205,28 @@ final class PastActs {
      * This comes into somebody's bag, or to their feet where that is full.
      *
      * @param from where it lay until now; empty for what is made
+     * @return how many went into the bag
      */
-    void give(Player player, ItemStack stack, Optional<PastLying> from) throws PastRefusal {
+    int give(Player player, ItemStack stack, Optional<PastLying> from) throws PastRefusal {
         PastPockets.Handed handed = PastPockets.give(player, stack);
         if (handed == null) throw new PastRefusal(Why.NO_ROOM);
         ItemEntity rest = handed.rest();
         int below = rest == null ? 0 : rest.getItem().getCount();
-        if (below < stack.getCount()) {
-            back.add(new PastBack.Given(player.getUUID(), stack.copyWithCount(stack.getCount() - below), Optional.empty(), from));
+        int kept = stack.getCount() - below;
+        if (kept > 0) {
+            back.add(new PastBack.Given(player.getUUID(), stack.copyWithCount(kept), Optional.empty(), from));
         }
         if (rest != null) back.add(new PastBack.Given(player.getUUID(), rest.getItem().copy(), Optional.of(PastLying.of(rest)), from));
+        return kept;
     }
 
     /** So many of what lies there are in somebody's bag now. */
     void fetch(Player player, ItemEntity lying, int count) throws PastRefusal {
         PastLying was = PastLying.before(lying, count);
-        give(player, lying.getItem().copyWithCount(count), Optional.of(was));
+        ItemStack original = lying.getItem().copy();
+        int kept = give(player, original.copyWithCount(count), Optional.of(was));
         PastPockets.take(lying, count);
+        if (kept > 0) itemMoves.add(() -> ItemWatcher.took(player, lying, kept, original));
     }
 
     /** So many of what lies there were never there. */

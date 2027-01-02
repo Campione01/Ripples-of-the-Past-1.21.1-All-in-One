@@ -426,7 +426,7 @@ public final class MadeInHeavenTimeLagGameTests {
                 message + ": expected " + expected + ", got " + actual);
     }
 
-    private static ServerPlayer player(GameTestHelper helper, String name, Vec3 relative) {
+    static ServerPlayer player(GameTestHelper helper, String name, Vec3 relative) {
         ServerLevel level = helper.getLevel();
         MinecraftServer server = level.getServer();
         GameProfile profile = new GameProfile(UUID.randomUUID(), name);

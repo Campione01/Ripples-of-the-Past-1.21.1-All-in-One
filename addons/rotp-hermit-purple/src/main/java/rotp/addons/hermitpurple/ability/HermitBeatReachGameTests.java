@@ -27,13 +27,20 @@ import rotp.addons.hermitpurple.HermitHamon;
 import rotp.addons.hermitpurple.HermitPurpleAddon;
 import rotp.addons.hermitpurple.entity.HermitPurpleStandEntity;
 import rotp.addons.hermitpurple.entity.HermitVineProjectileEntity;
+import rotp.core.api.entity.EntityWeaknesses;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.impl.powers.hamon.HamonData;
+import rotp.core.impl.powers.hamon.sunburst.SunburstBody;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState.Course;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -46,6 +53,7 @@ import rotp.core.powersystem.standpower.StandPower;
 public final class HermitBeatReachGameTests {
     private static final short KEY = 94;
     private static final int HEIGHT = 142;
+    private static final int UNDEAD_HEIGHT = 152;
 
     private HermitBeatReachGameTests() {}
 
@@ -132,6 +140,83 @@ public final class HermitBeatReachGameTests {
                     close.run();
                 }))
                 .thenSucceed();
+    }
+
+    /** The vines' own Hamon burns an undead user as the core's moves and breath do, and the breath ends with his body. */
+    @GameTest(template = "empty", templateNamespace = "rotp_hp_lash", timeoutTicks = 160, batch = "hp_undead_user")
+    public static void aVampiresBeatAndBreathBurnHimFromWithin(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO);
+        double x = (origin.getX() & ~15) + 7.5D;
+        double y = origin.getY() + UNDEAD_HEIGHT;
+        double z = (origin.getZ() & ~15) + 3.5D;
+        FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "HPUndeadUser"));
+        player.moveTo(x, y, z, 0.0F, 0.0F);
+        player.setNoGravity(true);
+        level.addNewPlayer(player);
+        StandPower power = PowerClass.STAND.attachGet(player);
+        Zombie[] target = {null};
+        Runnable close = () -> {
+            AbilityInput.keyRelease(KEY, player);
+            if (target[0] != null) {
+                target[0].discard();
+            }
+            if (power.hasPower() && power.isSummoned()) {
+                power.getPowerType().forceUnsummon(player, power);
+            }
+            if (!player.isRemoved()) {
+                level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            }
+        };
+        HermitPurpleStandEntity[] stand = {null};
+        guarded(close, () -> {
+            player.setGameMode(GameType.SURVIVAL);
+            PowerClass.PLAYER_POWER.attachGet(player).setPowerType(ModPlayerPowers.HAMON.get());
+            PowerClass.PLAYER_POWER.attachGet(player).setPowerType(ModPlayerPowers.VAMPIRISM.get());
+            EntityWeaknesses.setSuppression(player, CoreWeaknesses.SUNLIGHT, CoreWeaknesses.FULL);
+            power.setStand(HermitPurpleAddon.HERMIT_PURPLE.get());
+            power.getStandInstance().orElseThrow().addPart(StandPart.ARMS);
+            power.skipProgression();
+            power.setStamina(power.getMaxStamina());
+            helper.assertTrue(HermitPurpleAddon.HERMIT_PURPLE.get().summon(player, power), "Hermit summon failed");
+            stand[0] = HermitPurpleAddon.controller(player);
+            helper.assertTrue(stand[0] != null, "The summon produced no Hermit controller");
+        });
+        helper.startSequence()
+                .thenIdle(stand[0].summonLockTicks + 5)
+                .thenExecute(() -> guarded(close, () -> {
+                    player.setHealth(player.getMaxHealth());
+                    target[0] = zombie(level, x, y, z + 1.5D);
+                    beat(helper, level, player, power, stand[0], target[0]);
+                }))
+                .thenIdle(3)
+                .thenExecute(() -> guarded(close, () -> {
+                    float left = player.getMaxHealth() * (1.0F - SunburstBody.VAMPIRE.moveLoss(Weight.HEAVY));
+                    helper.assertTrue(target[0].getHealth() < target[0].getMaxHealth()
+                            && Math.abs(player.getHealth() - left) < 0.01F,
+                            "A beat costs a vampire a heavy move: " + player.getHealth() + " instead of " + left);
+                    player.setHealth(player.getMaxHealth());
+                    Ability breath = power.getAbility(HermitPurpleAddon.HP_BREATH_NAME);
+                    BufferingState pressed = BufferingState.clickOnly();
+                    AbilityInput.keyPress(KEY, breath, player, null, InputMethod.HOLD, 0.0F, pressed, breath.getAbilityId());
+                    helper.assertTrue(pressed.isActionSuccess, "Setup: hp_breath did not begin");
+                }))
+                .thenIdle(SunburstBody.VAMPIRE.breathTicks() - 2)
+                .thenExecute(() -> guarded(close, () -> helper.assertTrue(
+                        SunburstState.get(player).course() == Course.OPENING && breathes(stand[0]),
+                        "Two ticks before the end: " + SunburstState.get(player).course() + ", breathes " + breathes(stand[0]))))
+                .thenIdle(5)
+                .thenExecute(() -> guarded(close, () -> {
+                    helper.assertTrue(SunburstState.get(player).isLocked() && !breathes(stand[0]),
+                            "Held to the end: " + SunburstState.get(player).course() + ", breathes " + breathes(stand[0]));
+                    LogUtils.getLogger().info("R775_HP_BLOW_PASS {}", "undead_user");
+                    close.run();
+                }))
+                .thenSucceed();
+    }
+
+    private static boolean breathes(HermitPurpleStandEntity stand) {
+        return LivingComponentAction.getComponent(stand).getAction() instanceof HermitBreathAbility.BreathAction;
     }
 
     private static Zombie zombie(ServerLevel level, double x, double y, double z) {

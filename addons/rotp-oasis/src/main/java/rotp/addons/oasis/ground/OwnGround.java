@@ -52,11 +52,12 @@ public final class OwnGround {
         }
         sunken.land = land;
         sunken.down = payload.down();
+        sunken.limit = Sunken.Depth.values()[payload.depth()];
         busy = true;
     }
 
     public static void onHardLand(Player player, HardLandPayload payload) {
-        land = HardLand.of(payload.cells());
+        land = payload.laidBy().map(maker -> HardLand.allButLaidBy(player.level(), maker)).orElseGet(() -> HardLand.of(payload.cells()));
         if (Sunken.find(player) instanceof Sunken sunken) {
             sunken.land = land;
         }
@@ -102,7 +103,7 @@ public final class OwnGround {
 
     /** Whether the player sticks in the ground, where a jump is no jump. */
     public static boolean holdsJump(Player player) {
-        return Sunken.find(player) instanceof Sunken sunken && sunken.depth() > 0;
+        return Sunken.find(player) instanceof Sunken sunken && sunken.sticks();
     }
 
     private static boolean swim(Player player, Wish wish) {
@@ -131,11 +132,19 @@ public final class OwnGround {
     }
 
     private static void wade(Sunken sunken, Wish wish) {
+        double full = sunken.limit.blocks(sunken.body);
+        if (sunken.limit != Sunken.Depth.WAIST) {
+            climbedTicks = outTicks = 0;
+            // Out of the domain nobody climbs; he gets his head up for as long as he holds the key.
+            boolean breathes = wish.up() && sunken.limit == Sunken.Depth.OVER_HEAD;
+            sunken.settle(!sunken.down ? 0 : breathes
+                    ? Math.max(0, sunken.body.getEyeHeight() - OasisSpec.DOMAIN_HEAD_OUT_BLOCKS) : full);
+            return;
+        }
         if (outTicks > 0) {
             outTicks--;
         }
         climbedTicks = wish.up() && sunken.depth() > 0 ? climbedTicks + 1 : Math.max(0, climbedTicks - 1);
-        double full = Sunken.fullDepth(sunken.body);
         if (climbedTicks >= OasisSpec.CLIMB_TICKS) {
             climbedTicks = 0;
             outTicks = OasisSpec.CLIMBED_OUT_TICKS;

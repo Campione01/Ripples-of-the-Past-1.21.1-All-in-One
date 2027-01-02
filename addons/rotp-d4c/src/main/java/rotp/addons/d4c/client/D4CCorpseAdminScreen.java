@@ -19,10 +19,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
+import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CCorpseAdminPayloads;
 import rotp.addons.d4c.D4CCorpseAdminPayloads.Result;
 import rotp.addons.d4c.D4CCorpseAdminPayloads.Row;
@@ -37,8 +36,7 @@ import rotp.core.config.client.screen.PaperKit;
 
 /**
  * The Saint's Corpse registry, a page of the JoJo menu's Settings (MIH-UI design, corpse-admin-ui v3): the parts on
- * the left in the server's order, ten ordinary parts and the complete corpse, each with its quota and, for an operator
- * of level 4, its limit between − and +; the chosen part's instances on the right, a page at a time. Everything shown
+ * the left in the server's order, each with its quota and, for an operator of level 4, its limit between − and +; the chosen part's instances on the right, a page at a time. Everything shown
  * is the server's last answer ({@link D4CCorpseAdminView}).
  */
 public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScreen {
@@ -297,7 +295,7 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
             graphics.renderItem(icon(id), x + 3, y + 3);
             Component name = s == null ? Component.translatable(KEY + "all_parts") : partName(id);
             int textX = x + 24;
-            int controls = s != null && view.mayEdit() && D4CCorpseAdminView.editable(s) ? STEP * 2 + BOX + 4 : 0;
+            int controls = s != null && view.mayEdit() ? STEP * 2 + BOX + 4 : 0;
             int textW = w - 24 - controls - 4;
             PaperKit.text(graphics, font, Component.literal(PaperKit.oneLine(font, name.getString(), textW)), textX,
                     y + 2, PaperKit.INK);
@@ -315,11 +313,8 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         renderScrollBar(graphics, track, true, mx, my);
     }
 
-    /** The limit: a box with − and + for an operator; the bare number, or "no limit of its own", for anyone else. */
+    /** The limit: a box with − and + for an operator; the bare number for anyone else. */
     private void renderLimit(GuiGraphics graphics, Summary s, int right, int y, boolean controls) {
-        if (!D4CCorpseAdminView.editable(s)) {
-            return;
-        }
         int shown = view.shownLimit(s);
         boolean typed = view.typed(s.partId());
         if (!controls) {
@@ -347,16 +342,10 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
     }
 
     private static ItemStack icon(@Nullable ResourceLocation id) {
-        if (id == null) {
-            Item complete = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("rotp_d4c",
-                    "complete_saint_corpse"));
-            return new ItemStack(complete == Items.AIR ? Items.BOOK : complete);
-        }
-        Item item = BuiltInRegistries.ITEM.get(id);
-        return new ItemStack(item);
+        return new ItemStack(id == null ? D4CAddon.SAINT_CORPSE_HEAD.get() : BuiltInRegistries.ITEM.get(id));
     }
 
-    /** "Left Eye" for a part (rotp-d4c's short names), the item's name for the complete corpse. */
+    /** "Left Eye" for a part (rotp-d4c's short names). */
     static Component partName(@Nullable ResourceLocation id) {
         if (id == null) {
             return Component.translatable(KEY + "unknown");
@@ -388,11 +377,9 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         int temporary = 0;
         int reserved = 0;
         for (Summary s : partRows()) {
-            if (D4CCorpseAdminView.editable(s)) {
-                issued += s.issued();
-                temporary += s.temporary();
-                reserved += s.reserved();
-            }
+            issued += s.issued();
+            temporary += s.temporary();
+            reserved += s.reserved();
         }
         Component out = label("issued", issued);
         if (temporary > 0) {
@@ -407,9 +394,7 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
     private static List<Component> partTooltip(Summary s) {
         List<Component> lines = new ArrayList<>();
         lines.add(partName(s.partId()).copy().withStyle(ChatFormatting.BOLD));
-        lines.add(D4CCorpseAdminView.editable(s) ? label("ordinary_cap", s.limit())
-                : Component.translatable(KEY + "ordinary_cap").append(" ")
-                        .append(Component.translatable(KEY + "no_limit")));
+        lines.add(label("ordinary_cap", s.limit()));
         lines.add(label("ordinary_used", s.ordinaryUsed()));
         lines.add(label("issued", s.issued()));
         lines.add(label("reserved", s.reserved()));
@@ -740,7 +725,7 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         }
         Summary s = index == 0 ? null : partRows().get(index - 1);
         int y = listTop() + (index - parts.first()) * PART_ROW;
-        if (s != null && view.mayEdit() && D4CCorpseAdminView.editable(s)) {
+        if (s != null && view.mayEdit()) {
             int right = x + w - 2;
             int plusX = right - STEP;
             int minusX = plusX - 1 - BOX - 1 - STEP;

@@ -326,13 +326,6 @@ public final class UltimatePlayerVisualLayer
 
     private static UltimateLifeformData exactOwnerData(
             AbstractClientPlayer player) {
-        PlayerPower power = PlayerPower.get(player);
-        if (power == null
-                || power.getPowerType()
-                        != UltimateLifeformAddon
-                                .ULTIMATE_LIFEFORM.get()) {
-            return null;
-        }
         return PlayerPower.getPowerData(
                         player,
                         UltimateLifeformAddon

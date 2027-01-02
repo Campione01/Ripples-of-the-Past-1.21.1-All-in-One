@@ -1,5 +1,6 @@
 {
   "item.rotp_bb.blood_bottle": "血瓶",
+  "item.rotp_bb.blood_bottle.hint": "喝下會成為吸血鬼",
   "rotp_bb.ability.vampirism_blood_refill": "補充血液",
   "jojo_ripples.ability.vampirism_blood_refill": "補充血液",
   "action.jojo.vampirism_blood_refill": "補充血液",

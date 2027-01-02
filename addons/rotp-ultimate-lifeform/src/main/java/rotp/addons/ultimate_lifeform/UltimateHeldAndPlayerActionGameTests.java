@@ -40,7 +40,7 @@ import rotp.core.subsystems.target.ActionTarget;
 /**
  * The 1.16 held and player action rules the core's K5-48 asks of a non-Stand power: PillarmanAbsorption
  * .heldAllowsOtherAction (:124-126, inherited by 040 UltimateLifeformAbsorbtion) let the power's other actions through
- * its hold, and the eight 040 actions that implemented IPlayerAction set a continuous player action in their perform,
+ * its hold, and the 040 actions that implemented IPlayerAction set a continuous player action in their perform,
  * during which 1.16 Action.checkConditions (:140-143) refused every action that could not be used in it (all but a
  * Stand's) and the HUD drew them unavailable.
  */
@@ -49,13 +49,10 @@ import rotp.core.subsystems.target.ActionTarget;
 public final class UltimateHeldAndPlayerActionGameTests {
     private static final Set<UltimateLifeformSpec> DONOR_PLAYER_ACTIONS = Set.of(
             UltimateLifeformSpec.HEAVY_PUNCH,
-            UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT,
             UltimateLifeformSpec.BLADE_SLASH,
             UltimateLifeformSpec.BLADE_DASH_ATTACK,
             UltimateLifeformSpec.ERRATIC_BLAZE_KING,
-            UltimateLifeformSpec.ULTIMATE_HAMON_OVERDRIVE,
-            UltimateLifeformSpec.ULTIMATE_HAMON_KICK,
-            UltimateLifeformSpec.HAMON_SHOCK);
+            UltimateLifeformSpec.ULTIMATE_HAMON_OVERDRIVE);
 
     private UltimateHeldAndPlayerActionGameTests() {}
 
@@ -126,7 +123,7 @@ public final class UltimateHeldAndPlayerActionGameTests {
                 }
             }
         }
-        helper.assertTrue(wrong.isEmpty(), "1.16 set a continuous player action in the perform of the eight"
+        helper.assertTrue(wrong.isEmpty(), "1.16 set a continuous player action in the perform of the"
                 + " IPlayerAction moves alone: " + String.join("; ", wrong));
         Ability horn = holder.ability(UltimateLifeformSpec.HORN_ATTACK);
         short punchKey = (short) 32_703;

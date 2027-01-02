@@ -87,7 +87,8 @@ public final class TwohPowerImmunity {
         return previous;
     }
 
-    private static boolean hasPowerImmunity(Entity entity) {
+    /** Whether others' powers pass this player or his Stand by. Server side. */
+    public static boolean hasPowerImmunity(Entity entity) {
         return TwohConfig.enabled() && immunityEnabled.getAsBoolean()
                 && TwohTimeImmunity.holder(entity) instanceof ServerPlayer;
     }

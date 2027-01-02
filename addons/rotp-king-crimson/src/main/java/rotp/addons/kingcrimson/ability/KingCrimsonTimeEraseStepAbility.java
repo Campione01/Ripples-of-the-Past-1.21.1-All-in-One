@@ -50,7 +50,7 @@ public final class KingCrimsonTimeEraseStepAbility extends Ability {
         if (busy) {
             return ConditionCheck.createNegative(Component.translatable("rotp_kingcrimson.message.temporal_state_active"));
         }
-        return StandAbilityStamina.check(context, KingCrimsonTimeEraseStepService.cost(0));
+        return StandAbilityStamina.check(this, context, KingCrimsonTimeEraseStepService.cost(0), false);
     }
 
     @Override

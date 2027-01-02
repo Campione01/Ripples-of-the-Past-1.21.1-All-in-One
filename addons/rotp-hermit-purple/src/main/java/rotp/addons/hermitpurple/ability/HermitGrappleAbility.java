@@ -1,5 +1,6 @@
 package rotp.addons.hermitpurple.ability;
 
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -11,7 +12,6 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
@@ -170,6 +170,19 @@ public final class HermitGrappleAbility
         }
 
         @Override
+        public void onSetPhase(ActionPhase newPhase) {
+            // 1.16 hp_grab, hp_vine and hp_vine_entity: standSound(PERFORM, VINE_TRHOW), with the skin's web; both
+            // are the held throw's and end with it (hp_grap is the block catch)
+            if (level().isClientSide() && newPhase == ActionPhase.PERFORM
+                    && performer instanceof HermitPurpleStandEntity stand) {
+                ClientsideSoundsHelper.playStandActionClip(
+                        HermitPurpleAddon.HP_THROW.get(),
+                        stand, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+                HermitPurpleSkins.playWebClip(stand, this);
+            }
+        }
+
+        @Override
         public void actionPerformStart() {
             if (level().isClientSide()
                     || !(performer
@@ -259,14 +272,6 @@ public final class HermitGrappleAbility
             else if (hamonDamage > 0.0F) {
                 HermitPurpleSkins.playChargedVoice(user, stand);
             }
-            HermitPurpleSkins.playWebSound(stand);
-            // 1.16 hp_grab, hp_vine and hp_vine_entity: standSound(PERFORM,
-            // VINE_TRHOW); hp_grap is the block catch.
-            StandUtil.playStandEntitySound(
-                    stand,
-                    HermitPurpleAddon.HP_THROW.get(),
-                    1.0F,
-                    1.0F);
             if (commandGrab) {
                 // 1.16 StandEntityTask paid the cost after the perform and
                 // ignored the result: a short bar only drops to 0.

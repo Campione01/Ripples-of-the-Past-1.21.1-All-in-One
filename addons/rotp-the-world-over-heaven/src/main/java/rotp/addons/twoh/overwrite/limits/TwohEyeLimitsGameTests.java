@@ -51,14 +51,14 @@ public final class TwohEyeLimitsGameTests {
                         && !rightGrade.enabled("permanent") && fullGrade.enabled("permanent"),
                 "EYE_SPLIT_SEAL: only the right eye grants the timed seal, and the full set grants permanence");
         var alter = TheWorldOverHeavenAddon.id("world_effect_alter");
-        for (var eye : Set.of(left, right)) {
-            var missingEye = new java.util.HashSet<>(CorpsePower.allPartIds());
-            missingEye.remove(eye);
-            helper.assertFalse(TwohCorpseLimits.forParts(alter, missingEye).gates().get("").available(),
-                    "EYE_COMPLETE_TEN: alteration stays locked without " + eye);
+        for (var missing : CorpsePower.PART_IDS) {
+            var ten = new java.util.HashSet<>(CorpsePower.allPartIds());
+            ten.remove(missing);
+            helper.assertFalse(TwohCorpseLimits.forParts(alter, ten).gates().get("").available(),
+                    "Alteration stays locked without " + missing);
         }
         helper.assertTrue(TwohCorpseLimits.forParts(alter, CorpsePower.allPartIds()).gates().get("").available(),
-                "EYE_COMPLETE_TEN: the complete corpse unlocks alteration");
+                "The complete corpse unlocks alteration");
         helper.succeed();
     }
 
@@ -90,6 +90,28 @@ public final class TwohEyeLimitsGameTests {
     }
 
     @GameTest(template = "empty", batch = "twoh_eyes_split")
+    public static void theLegsAreAskedForAsBothOfThem(GameTestHelper helper) {
+        var rule = TwohCorpseLimits.Rule.read(JsonParser.parseString("""
+                {
+                  "base": {"max": 5},
+                  "parts": {"legs": {"max": 25}, "left_leg": {"min": 1}},
+                  "gates": {"far": {"part": "legs"}}
+                }
+                """).getAsJsonObject());
+        helper.assertFalse(rule.usesLegacyEyes(), "The legs are no old word: nothing to warn of");
+        for (var held : List.of(Set.of(CorpsePower.LEFT_LEG), Set.of(CorpsePower.RIGHT_LEG), Set.of(TwohCorpseLimits.LEGS))) {
+            var limits = TwohCorpseLimits.resolve(rule, held, false);
+            helper.assertTrue(limits.number("max", -1) == 5 && !limits.gates().get("far").available(),
+                    "What takes both legs opened with " + held);
+        }
+        helper.assertValueEqual(TwohCorpseLimits.resolve(rule, Set.of(CorpsePower.LEFT_LEG), false).number("min", -1), 1.0,
+                "A single leg has its own step");
+        var both = TwohCorpseLimits.resolve(rule, CorpsePower.BOTH_LEGS, false);
+        helper.assertTrue(both.number("max", -1) == 25 && both.gates().get("far").available(), "Both legs open nothing");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_eyes_split")
     public static void stackedOverlaysAreCheckedAndPartUpgradesApplyInBitOrder(GameTestHelper helper) {
         boolean rejected = false;
         try {
@@ -115,19 +137,19 @@ public final class TwohEyeLimitsGameTests {
         var rule = TwohCorpseLimits.Rule.read(json);
         helper.assertValueEqual(TwohCorpseLimits.resolve(rule, CorpsePower.allPartIds(), false).number("max", -1),
                 (double) CorpsePower.PART_IDS.size(),
-                "Part upgrades of one key must resolve in wire bit order, the right eye last, on every launch");
+                "Part upgrades of one key must resolve in wire bit order, the right leg last, on every launch");
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_eyes_split")
-    public static void corpseWireCarriesTenUpgradesAndIndependentEyeBits(GameTestHelper helper) {
+    public static void corpseWireCarriesElevenUpgradesAndAPairBesideTheTiers(GameTestHelper helper) {
         var id = TheWorldOverHeavenAddon.id("test_eyes");
         var upgrades = new HashMap<ResourceLocation, Map<String, Double>>();
         for (var part : CorpsePower.PART_IDS) upgrades.put(part, Map.of("max", 10D));
         var legacy = new TwohCorpseLimits.Requirement(TwohCorpseLimits.LEGACY_EYES, 0, false);
-        var overlay = new TwohCorpseLimits.Tier(legacy, Map.of("max", 30D));
         var tiers = new ArrayList<TwohCorpseLimits.Tier>();
-        tiers.add(overlay);
+        tiers.add(new TwohCorpseLimits.Tier(legacy, Map.of("max", 30D)));
+        tiers.add(new TwohCorpseLimits.Tier(new TwohCorpseLimits.Requirement(TwohCorpseLimits.LEGS, 0, false), Map.of("max", 40D)));
         for (int count = 1; count <= 9; count++) {
             tiers.add(new TwohCorpseLimits.Tier(new TwohCorpseLimits.Requirement(null, count, false), Map.of()));
         }
@@ -138,7 +160,7 @@ public final class TwohEyeLimitsGameTests {
         try {
             CorpseLimitsPayload.STREAM_CODEC.encode(buffer, expected);
             helper.assertValueEqual(CorpseLimitsPayload.STREAM_CODEC.decode(buffer), expected,
-                    "EYE_WIRE_TEN: ten independent upgrades and the legacy tier round-trip");
+                    "Eleven independent upgrades and both pairs beside nine tiers round-trip");
         } finally {
             buffer.release();
         }
@@ -154,12 +176,12 @@ public final class TwohEyeLimitsGameTests {
         } finally {
             invalid.release();
         }
-        helper.assertTrue(rejected, "EYE_WIRE_TEN: an eleventh upgrade must be rejected");
+        helper.assertTrue(rejected, "A twelfth upgrade must be rejected");
         helper.assertValueEqual(CorpsePowerPayload.maskOf(Set.of(CorpsePower.LEFT_EYE)), 1 << 1, "EYE_MASK_LEFT");
         helper.assertValueEqual(CorpsePowerPayload.maskOf(Set.of(CorpsePower.RIGHT_EYE)), 1 << 9, "EYE_MASK_RIGHT");
         helper.assertValueEqual(CorpsePowerPayload.maskOf(Set.of(TwohCorpseLimits.part("right_arm"))), 1 << 5,
                 "EYE_MASK_ARM");
-        helper.assertValueEqual(CorpsePowerPayload.maskOf(CorpsePower.allPartIds()), 0x3ff, "EYE_MASK_FULL");
+        helper.assertValueEqual(CorpsePowerPayload.maskOf(CorpsePower.allPartIds()), 0x7ff, "EYE_MASK_FULL");
         helper.assertValueEqual(CorpsePowerPayload.maskOf(Set.of(TwohCorpseLimits.LEGACY_EYES)), 0, "EYE_MASK_LEGACY");
         helper.succeed();
     }

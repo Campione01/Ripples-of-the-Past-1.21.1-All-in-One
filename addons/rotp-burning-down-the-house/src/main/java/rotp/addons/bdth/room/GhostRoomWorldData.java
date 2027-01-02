@@ -71,6 +71,27 @@ public final class GhostRoomWorldData extends SavedData {
         return rooms.get(owner);
     }
 
+    /** A player has another id from now on. A room they already had under that one is kept for the former id. */
+    public void playerGoesOnAs(UUID former, UUID player) {
+        Room room = rooms.remove(former);
+        if (room != null) {
+            Room other = rooms.put(player, room);
+            if (other != null) {
+                rooms.put(former, other);
+            }
+        }
+        for (Room each : rooms.values()) {
+            GhostCrackLocation entry = each.entries.remove(former);
+            if (entry != null) {
+                each.entries.put(player, entry);
+            }
+            if (each.guests.remove(former)) {
+                each.guests.add(player);
+            }
+        }
+        setDirty();
+    }
+
     @Nullable
     public Room getRoomWithEntry(UUID player) {
         for (Room room : rooms.values()) {

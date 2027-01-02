@@ -71,7 +71,6 @@
   "item.rotp_spin.spin_master_egg": "回転の達人のスポーンエッグ",
   "entity.rotp_spin.spin_master.horse": "回転の達人の馬",
   "rotp_spin.message.master_spin_given": "「レッスン1。意志があるならやってみろ。」あなたは回転を習得した。",
-  "rotp_spin.message.master_has_other": "「すでに別の道を進んでいるな。回転を教えるわけにはいかない。」",
   "rotp_spin.message.master_status": "レッスン %1$s「%2$s」、鉄球命中 %3$s、筋肉操作 %4$s、黄金命中 %5$s",
   "rotp_spin.message.master_learn_all": "習得可能な技をすべて学ぶ",
   "action.rotp_spin.spin_golden_frame": "黄金長方形",

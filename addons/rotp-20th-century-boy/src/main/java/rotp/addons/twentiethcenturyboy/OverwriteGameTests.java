@@ -20,6 +20,7 @@ import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -38,6 +39,13 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.addons.twentiethcenturyboy.DefenseGameTests.Scene;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
+import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.RewindTransaction;
+import rotp.core.api.history.WholeWorldRequest;
+import rotp.core.api.history.WholeWorldSession;
+import rotp.core.api.history.WorldHistory;
 import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.overwrite.ApplyContext;
 import rotp.core.api.overwrite.OperationSchema;
@@ -109,11 +117,20 @@ public final class OverwriteGameTests {
             Cow witness = cow(s, 2, 0);
             refuse(s, entity(writer, GUARD, "mobile", witness));
             s.check(!locked(writer) && !locked(witness), "A refused self write lent the suit to a stranger");
-            var legs = apply(s, entity(writer, GUARD, "mobile", writer, "legs"), 400);
+            for (String leg : List.of("left_leg", "right_leg")) {
+                var oneLeg = apply(s, entity(writer, GUARD, "mobile", writer, leg), 200);
+                checkSpeed(s, speed, 0.4);
+                oneLeg.undo(s);
+            }
+            var legs = apply(s, entity(writer, GUARD, "mobile", writer, "left_leg", "right_leg"), 400);
             checkSpeed(s, speed, 0.75);
             legs.undo(s);
-            var peak = apply(s, entity(writer, GUARD, "mobile", writer, "legs", "head", "ears", "heart",
-                    "left_arm", "right_arm", "left_eye", "right_eye", "spine", "thorax"), 600);
+            var parts = LivingOverwrite.CORPSE_PARTS;
+            var allButOne = parts.subList(1, parts.size()).toArray(String[]::new);
+            var almost = apply(s, entity(writer, GUARD, "mobile", writer, allButOne), 400);
+            checkSpeed(s, speed, 0.75);
+            almost.undo(s);
+            var peak = apply(s, entity(writer, GUARD, "mobile", writer, parts.toArray(String[]::new)), 600);
             checkSpeed(s, speed, 1);
             peak.undo(s);
             var armor = apply(s, entity(writer, GUARD, "armor", writer), 200);
@@ -430,6 +447,110 @@ public final class OverwriteGameTests {
         });
     }
 
+    /** A rewind gives a player a new body, which joins the world with the writes of now and only then gets those of the mark. */
+    @GameTest(template = "empty", batch = "twenty_overwrite_rewind", timeoutTicks = 150)
+    public static void aRewindLeavesTheWritesOfItsMark(GameTestHelper helper) {
+        Scene s = new Scene(helper, false);
+        equipWriter(s, s.user);
+        PlayerList players = s.level.getServer().getPlayerList();
+        UUID id = s.user.getUUID();
+        WholeWorldSession[] session = new WholeWorldSession[1];
+        double[] speed = new double[1];
+        s.afterwards(() -> {
+            if (session[0] != null) {
+                session[0].close();
+            }
+            ServerPlayer last = players.getPlayer(id);
+            if (last != null) {
+                // the server keeps the Stand of a player who is offline
+                StandPower.get(last).setStand(null);
+                players.remove(last);
+            }
+        });
+        s.at(0, () -> {
+            // only the server's own list of players is rewound
+            ServerPlayer listed = players.respawn(s.user, true, Entity.RemovalReason.CHANGED_DIMENSION);
+            listed.connection.player = listed;
+            speed[0] = listed.getAttributeValue(Attributes.MOVEMENT_SPEED);
+            session[0] = mark(s);
+        });
+        s.at(2, () -> {
+            ServerPlayer player = players.getPlayer(id);
+            apply(s, entity(player, GUARD, "mobile", player), 200);
+            s.check(worn(player) && mobileSpeed(player) == 0.4, "fixture: nothing is written on the player");
+            rewind(s, session[0]);
+        });
+        s.at(4, () -> {
+            ServerPlayer player = players.getPlayer(id);
+            s.check(!GroundLayers.otherWrite(player), "fixture: the rewind left the write");
+            s.check(!worn(player) && mobileSpeed(player) == 0
+                    && Math.abs(player.getAttributeValue(Attributes.MOVEMENT_SPEED) - speed[0]) < 1E-6,
+                    "A suit written after the mark still holds the player at " + player.getAttributeValue(Attributes.MOVEMENT_SPEED));
+            apply(s, entity(player, GUARD, "mobile", player), 200);
+            session[0].close();
+            session[0] = mark(s);
+        });
+        s.at(6, () -> {
+            ServerPlayer player = players.getPlayer(id);
+            apply(s, entity(player, GUARD, "armor", player), 200);
+            s.check(movementLocked(player), "fixture: the second write does not cover the first");
+            rewind(s, session[0]);
+        });
+        s.at(8, () -> {
+            ServerPlayer player = players.getPlayer(id);
+            s.check(worn(player) && !movementLocked(player) && mobileSpeed(player) == 0.4
+                    && Math.abs(player.getAttributeValue(Attributes.MOVEMENT_SPEED) - speed[0] * 0.4) < 1E-6,
+                    "The suit of the mark is not the one the player wears after the rewind, his speed is "
+                            + player.getAttributeValue(Attributes.MOVEMENT_SPEED) + " of " + speed[0]);
+            helper.succeed();
+        });
+    }
+
+    /** King Crimson puts the living body back: it neither joins nor respawns. */
+    @GameTest(template = "empty", batch = "twenty_overwrite_body_put_back", timeoutTicks = 100)
+    public static void aBodyPutBackWearsTheSuitOfThatMoment(GameTestHelper helper) {
+        Scene s = new Scene(helper, false);
+        equipWriter(s, s.user);
+        EntityStateRestore.Snapshot[] then = new EntityStateRestore.Snapshot[1];
+        double[] speed = new double[1];
+        s.at(0, () -> {
+            speed[0] = s.user.getAttributeValue(Attributes.MOVEMENT_SPEED);
+            s.check(!s.user.hasData(WRITES), "fixture: something was written on the player before");
+            then[0] = EntityStateRestore.capture(s.user);
+            apply(s, entity(s.user, GUARD, "mobile", s.user), 200);
+            checkSpeed(s, speed[0], 0.4);
+            EntityStateRestore.restore(s.user, then[0], ProofItems.STAY);
+        });
+        s.at(2, () -> {
+            s.check(!worn(s.user) && mobileSpeed(s.user) == 0
+                    && Math.abs(s.user.getAttributeValue(Attributes.MOVEMENT_SPEED) - speed[0]) < 1E-6,
+                    "A suit written after that moment still holds the player at "
+                            + s.user.getAttributeValue(Attributes.MOVEMENT_SPEED) + " of " + speed[0]);
+            apply(s, entity(s.user, GUARD, "mobile", s.user), 200);
+            then[0] = EntityStateRestore.capture(s.user);
+            apply(s, entity(s.user, GUARD, "armor", s.user), 200);
+            s.check(movementLocked(s.user), "fixture: the second write does not cover the first");
+            EntityStateRestore.restore(s.user, then[0], ProofItems.STAY);
+        });
+        s.at(4, () -> {
+            checkSpeed(s, speed[0], 0.4);
+            helper.succeed();
+        });
+    }
+
+    private static WholeWorldSession mark(Scene s) {
+        var opened = WorldHistory.openWholeWorld(s.level.getServer(), WholeWorldRequest.of(id("gametest_writes"), null));
+        s.check(opened.opened(), "The world's history did not open: " + opened.refusal());
+        return opened.session();
+    }
+
+    private static void rewind(Scene s, WholeWorldSession session) {
+        s.check(WorldHistory.runAtSafePoint(s.level.getServer(), () -> {
+            RewindTransaction rewind = session.prepareRewind(RewindRequest.EVERYTHING);
+            s.check(rewind.run(), "The rewind did not happen: " + rewind.status() + " " + rewind.refusal());
+        }), "The rewind was not taken");
+    }
+
     @GameTest(template = "empty", batch = "twenty_overwrite_zone", timeoutTicks = 100)
     public static void groundConductionZone(GameTestHelper helper) {
         Scene s = new Scene(helper, false);
@@ -466,7 +587,7 @@ public final class OverwriteGameTests {
             s.check(explosion(s, center, witness, false, near, rim, outside).equals(List.of(near, rim, outside)),
                     "The restored field still intercepted an explosion");
             var reflect = apply(s, request(s.user, ZONE, "reflect", field, WriteRequest.Route.WORLD,
-                    Optional.empty(), "head", "spine", "legs"), 2400);
+                    Optional.empty(), "head", "spine", "left_leg"), 2400);
             try {
                 var cover = apply(s, base, 900);
                 try {

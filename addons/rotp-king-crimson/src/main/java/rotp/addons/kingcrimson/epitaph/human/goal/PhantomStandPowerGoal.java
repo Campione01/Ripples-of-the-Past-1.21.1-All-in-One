@@ -66,6 +66,12 @@ public final class PhantomStandPowerGoal extends Goal {
     /** A manga mind strikes only at what it sees now, after a person's reaction (EP3-13); null: no such limit. */
     @Nullable
     private Predicate<LivingEntity> strikesAt;
+    private boolean onlyOut;
+
+    /** It uses the Stand only while that is out, and calls none (PhantomBrain.showsNoMoreThanIsSeen). */
+    public void onlyWithAStandThatIsOut() {
+        onlyOut = true;
+    }
 
     /** Whether its Stand may strike at this foe now, as far as its eyes go (reach aside). */
     public boolean mayStrike(LivingEntity foe) {
@@ -158,7 +164,8 @@ public final class PhantomStandPowerGoal extends Goal {
         }
         waitUntil.values().removeIf(until -> until <= body.tickCount);
         LivingEntity foe = thinker.getTarget();
-        if (foe == null || !foe.isAlive() || foe == body || body.distanceToSqr(foe) > RANGE * RANGE) {
+        if (foe == null || !foe.isAlive() || foe == body || body.distanceToSqr(foe) > RANGE * RANGE
+                || onlyOut && !power.isSummoned()) {
             release();
             return;
         }

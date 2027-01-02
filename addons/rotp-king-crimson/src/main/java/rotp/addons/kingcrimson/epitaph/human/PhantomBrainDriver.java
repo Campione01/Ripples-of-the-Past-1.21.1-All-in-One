@@ -82,12 +82,19 @@ public final class PhantomBrainDriver {
         // On its way it faces where it goes; standing, what it looks at.
         body.setYRot(moving ? mind.getYRot() : mind.getYHeadRot());
         body.setXRot(mind.getXRot());
-        if (mount != null) {
+        if (mount != null || body.pinned()) {
             // His keys are for what he rides, as the keys of a rider are (the owner, 2026-11-11).
             body.zza = 0.0F;
             body.xxa = 0.0F;
             body.setSprinting(false);
             body.setJumping(false);
+            if (mount != null && body.course() != null && body.course().holds(mount)) {
+                // The two went on in the tick of the mount. He looks at the one he fights, else where he rides.
+                float look = mind.getTarget() != null ? mind.getYHeadRot() : body.course().yaw();
+                body.setYRot(look);
+                body.setYHeadRot(look);
+                return;
+            }
             // A minecart, and whatever else does not answer to him, is left to its own tick.
             if (body.steers() && mount instanceof Mob ridden) {
                 ride(body, mind, ridden, moving);

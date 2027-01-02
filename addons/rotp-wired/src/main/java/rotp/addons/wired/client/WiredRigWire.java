@@ -19,12 +19,14 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import rotp.addons.wired.WiredAddon;
 import rotp.addons.wired.WiredData;
 import rotp.addons.wired.WiredHook;
 import rotp.addons.wired.WiredPlatterBlock;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.client.ClientGlobals;
+import rotp.core.client.util.functions.ClientUtil;
 
 /** Draw player-side wires after both endpoints have rendered, independent of entity order. */
 @EventBusSubscriber(modid = WiredAddon.MOD_ID, value = Dist.CLIENT)
@@ -42,6 +44,11 @@ public final class WiredRigWire {
     }
 
     @SubscribeEvent
+    static void unload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) OUTLETS.keySet().removeIf(player -> player.level() == event.getLevel());
+    }
+
+    @SubscribeEvent
     public static void stage(RenderLevelStageEvent event) {
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
             OUTLETS.clear();
@@ -56,18 +63,17 @@ public final class WiredRigWire {
             if (mc.level == null || !ClientGlobals.canSeeStands || ClientRenderCompatibility.isIrisShadowPass()) {
                 return;
             }
-            float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             Vec3 camera = event.getCamera().getPosition();
             PoseStack stack = event.getPoseStack();
             for (LivingEntity entity : WiredData.CLIENT_SURFACES) {
                 if (entity instanceof Mob mob && mob.level() == mc.level && mob.isAlive()) {
                     WiredData data = WiredData.of(mob);
-                    if (data.usingCarriedPlatter()) drawPlatter(mc, mob, data, partial, camera, stack);
+                    if (data.usingCarriedPlatter()) drawPlatter(mc, mob, data, ClientUtil.partialTick(mob), camera, stack);
                 }
             }
             for (AbstractClientPlayer player : mc.level.players()) {
                 if (WiredRigMotion.forPlayer(player) != null && !player.isSpectator()) {
-                    drawPlayer(mc, player, partial, camera, stack);
+                    drawPlayer(mc, player, ClientUtil.partialTick(player), camera, stack);
                 }
             }
         }
@@ -114,7 +120,7 @@ public final class WiredRigWire {
             WiredHook hook = data.hook(slot);
             // Even if the remote entity is not tracked, the local wire enters the water.
             Vec3 end = data.remote(slot) ? data.surface()
-                    : hook == null ? null : WiredRigHookRenderer.eye(hook, partial);
+                    : hook == null ? null : WiredRigHookRenderer.eye(hook, ClientUtil.partialTick(hook));
             if (end == null) {
                 continue;
             }

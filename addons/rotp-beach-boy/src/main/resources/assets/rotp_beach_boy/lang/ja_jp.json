@@ -37,6 +37,7 @@
   "jojo.message.action_condition.beach_boy_reel_or_hook": "先に針を巻き取るか、敵に引っ掛ける必要がある",
   "jojo.message.action_condition.beach_boy_need_hooked": "先に針を引っ掛けておく必要がある",
   "jojo.message.action_condition.beach_boy_need_trap_target": "生物またはブロックに対して使用する",
+  "jojo.message.action_condition.beach_boy_no_room": "インベントリがいっぱいだ",
   "rotp_beach_boy.ability.beach_boy_whip": "ムチ打ち",
   "rotp_beach_boy.ability.beach_boy_slash": "振り下ろし",
   "rotp_beach_boy.ability.beach_boy_rip": "引き裂く",

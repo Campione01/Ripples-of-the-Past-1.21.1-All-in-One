@@ -5,6 +5,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
+import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 
 final class MorphMotionAbilities {
@@ -74,7 +75,7 @@ final class MorphMotionAbilities {
         Vec3 aim = context.direction();
         Vec3 horizontal = new Vec3(aim.x, 0, aim.z).normalize().scale(spec.number("forward", 0.0));
         Vec3 velocity = player.getDeltaMovement().add(horizontal);
-        setCasterVelocity(player, new Vec3(velocity.x, spec.number("up", 1.0), velocity.z));
+        SteeredMotion.replace(player, new Vec3(velocity.x, spec.number("up", 1.0), velocity.z));
         return true;
     }
 
@@ -86,24 +87,26 @@ final class MorphMotionAbilities {
         Vec3 direction = context.form().entityType() == EntityType.CAMEL
                 ? Vec3.directionFromRotation(0, context.player().getYRot()) : context.direction();
         Vec3 velocity = direction.scale(forward).add(0, spec.number("up", 0.0), 0);
-        context.onCancel(() -> stopDash(context, velocity));
+        context.onCancel(() -> stopDash(context));
         dashTick(context, velocity, ticks);
         return true;
     }
 
     private static void dashTick(MorphAbilityContext context, Vec3 velocity, int remaining) {
         if (remaining == 0) {
-            stopDash(context, velocity);
+            stopDash(context);
             return;
         }
-        setCasterVelocity(context.player(), velocity);
+        SteeredMotion.replace(context.player(), velocity);
         context.after(1, () -> dashTick(context, velocity, remaining - 1));
     }
 
-    private static void stopDash(MorphAbilityContext context, Vec3 velocity) {
+    // Not whoever a blow has just thrown: that motion is still to be sent. The dash's own is no longer the one it set, the
+    // server's tick of the player has changed it since.
+    private static void stopDash(MorphAbilityContext context) {
         ServerPlayer player = context.player();
-        if (player.isAlive() && player.level() == context.level() && player.getDeltaMovement().equals(velocity)) {
-            setCasterVelocity(player, Vec3.ZERO);
+        if (player.isAlive() && player.level() == context.level() && !player.hurtMarked) {
+            SteeredMotion.replace(player, Vec3.ZERO);
         }
     }
 
@@ -112,11 +115,5 @@ final class MorphMotionAbilities {
             motion.run();
             target.hurtMarked = true;
         });
-    }
-
-    private static void setCasterVelocity(ServerPlayer player, Vec3 velocity) {
-        player.setDeltaMovement(velocity);
-        player.hasImpulse = true;
-        player.hurtMarked = true;
     }
 }

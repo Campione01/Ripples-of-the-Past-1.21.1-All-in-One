@@ -35,6 +35,7 @@ import rotp.addons.twoh.client.canonfx.real.RealFxItem;
 import rotp.addons.twoh.client.canonfx.real.RealFxShaders;
 import rotp.addons.twoh.client.canonfx.real.RealFxView;
 import rotp.addons.twoh.client.mixin.env.EntityShadowAccess;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 import rotp.addons.twoh.client.overwrite.fx.HeldItemStar;
 import rotp.addons.twoh.client.overwrite.fx.OwFx;
 import rotp.addons.twoh.client.overwrite.fx.Written;
@@ -279,7 +280,7 @@ public final class RealOverwrite implements RealFxItem {
         float radius = Math.min(renderer.twoh$shadowRadius(entity), GroundShadow.MOST_BLOCKS);
         float weight = (float) (1.0 - mc.getEntityRenderDispatcher().distanceToSqr(entity) / GroundShadow.GONE_AT_SQR)
                 * renderer.twoh$shadowStrength();
-        BlockPos at = BlockPos.containing(entity.getPosition(frame.partial()).add(0.0, 1.0E-3, 0.0));
+        BlockPos at = BlockPos.containing(entity.getPosition(FxShapes.drawnTick(entity, frame.partial())).add(0.0, 1.0E-3, 0.0));
         int brightness = frame.level().getMaxLocalRawBrightness(at);
         if (radius <= 0.0F || weight <= 0.0F || brightness <= GroundShadow.DARK) {
             return GroundShadow.NONE;

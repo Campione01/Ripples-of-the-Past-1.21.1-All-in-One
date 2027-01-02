@@ -5,6 +5,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import rotp.addons.oasis.OasisAddon;
+import rotp.addons.oasis.client.BurstEars;
 import rotp.addons.oasis.ground.Heard;
 import rotp.addons.oasis.ground.OwnGround;
 
@@ -24,5 +25,7 @@ public final class OasisNetwork {
         registrar.playToClient(HeardPayload.TYPE, HeardPayload.CODEC, (payload, context) -> Heard.on(context.player(), payload));
         registrar.playToClient(HeldToPayload.TYPE, HeldToPayload.CODEC,
                 (payload, context) -> OwnGround.onHeldTo(context.player(), payload));
+        registrar.playToClient(EarsBurstPayload.TYPE, EarsBurstPayload.CODEC,
+                (payload, context) -> BurstEars.on(context.player(), payload));
     }
 }

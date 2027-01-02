@@ -35,9 +35,15 @@ public final class SoftenGroundAbility extends StandEntityAbility {
     @Override
     protected ConditionCheck checkStandEntityConditions(StandPower power, StandEntity stand) {
         ConditionCheck check = super.checkStandEntityConditions(power, stand);
+        if (!check.isPositive()) {
+            return check;
+        }
         LivingEntity wearer = power.getUser();
-        return check.isPositive() && wearer != null && Sunken.find(wearer) instanceof Sunken sunken && sunken.way() == Sunken.Way.HELD
-                ? ConditionCheck.NEGATIVE : check;
+        if (wearer != null && Sunken.find(wearer) instanceof Sunken sunken && sunken.way() == Sunken.Way.HELD) {
+            return ConditionCheck.NEGATIVE;
+        }
+        return stand instanceof OasisControllerEntity oasis && !oasis.isGroundSoft()
+                ? StandAbilityStamina.check(this, power, OasisSpec.SOFTEN_STAMINA, false) : check;
     }
 
     private static final class Switch extends EntityActionInstance {

@@ -25,10 +25,12 @@ import rotp.addons.twoh.blackhole.BlackHoleAim;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.LivingEntityRenderLayerContext;
 import rotp.core.client.ClientTimeStopHandler;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
  * The charge in the caster's hands, before any hole exists (BLACKHOLE-FX.md 5.1, 5.1b, 5.2, 9): the dot between the
@@ -187,7 +189,7 @@ final class BlackHoleCast {
     private static void toFlying(ClientLevel level, Charge c) {
         Entity caster = level.getEntity(c.casterId);
         Entity stand = c.standId >= 0 ? level.getEntity(c.standId) : null;
-        c.flightFrom = c.lastDot != null ? c.lastDot : fallbackDot(caster, stand, 1.0F);
+        c.flightFrom = c.lastDot != null ? c.lastDot : fallbackDot(caster, stand);
         c.flightTo = target(level, c, caster, stand, 1.0F).centre();
         c.stage = Stage.FLYING;
         c.stageStart = c.clock;
@@ -211,7 +213,8 @@ final class BlackHoleCast {
                 continue;
             }
             c.missingTicks = 0;
-            c.yawDeg = caster.getYRot();
+            // as the hole it becomes: a steered Stand's own
+            c.yawDeg = (stand instanceof StandEntity steered && steered.isManuallyControlled() ? stand : caster).getYRot();
             Entity body = stand != null ? stand : caster;
             c.frozen = ClientTimeStopHandler.isEntityVisuallyFrozen(body);
             c.prevClock = c.clock;
@@ -351,7 +354,7 @@ final class BlackHoleCast {
     }
 
     /** The animation's palms point, from the Stand's body (the caster's when there is no Stand), for frames with no capture. */
-    static Vec3 fallbackDot(@Nullable Entity caster, @Nullable Entity stand, float partial) {
+    static Vec3 fallbackDot(@Nullable Entity caster, @Nullable Entity stand) {
         Entity body = stand != null ? stand : caster;
         if (body == null) {
             return Vec3.ZERO;
@@ -359,7 +362,7 @@ final class BlackHoleCast {
         float yaw = body instanceof LivingEntity living ? living.yBodyRot : body.getYRot();
         double r = Math.toRadians(yaw);
         Vec3 forward = new Vec3(-Math.sin(r), 0.0, Math.cos(r));
-        Vec3 base = body.getPosition(partial);
+        Vec3 base = body.getPosition(ClientUtil.partialTick(body));
         if (stand == null) {
             return base.add(0.0, body.getBbHeight() * 0.62, 0.0).add(forward.scale(0.7));
         }
@@ -375,7 +378,7 @@ final class BlackHoleCast {
         Entity stand = c.standId >= 0 ? level.getEntity(c.standId) : null;
         Vec3 p = switch (c.stage) {
             case CHARGING, CANCELLED -> c.fixedDot != null ? c.fixedDot
-                    : c.palms != null && c.palmsFrame == frame ? c.palms : fallbackDot(caster, stand, partial);
+                    : c.palms != null && c.palmsFrame == frame ? c.palms : fallbackDot(caster, stand);
             case FLYING -> {
                 float k = BlackHoleTimeline.clamp01((c.renderClock(partial) - c.stageStart) / BlackHoleTimeline.BEAM_TICKS);
                 yield c.flightFrom.add(c.flightTo.subtract(c.flightFrom).scale(k));

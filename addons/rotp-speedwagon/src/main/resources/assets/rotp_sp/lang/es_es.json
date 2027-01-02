@@ -31,7 +31,7 @@
   "jojo_ripples.skill.rotp_sp_skill3.controls": "Mantén pulsada la habilidad seleccionada",
   "rotp_sp.chat.message.learnt_sp": "Ahora puedes usar Poder S",
   "rotp_sp.chat.message.new_sp_learner": "%s quiere empezar a aprender el Poder S (interactúa con él para enseñarle el Poder S)",
-  "rotp_sp.chat.message.cant_learn_sp": "tienes un poder incompatible con Poder S",
+  "rotp_sp.chat.message.cant_learn_sp": "Ya tienes Poder S",
   "rotp_sp.hud_layout.element.speedwagon_energy": "Energía de Speedwagon",
   "jojo.message.action_condition.no_energy_speedwagon": "Estoy cansado jefe",
   "jojo.message.action_condition.hat": "¿Donde esta tu Sombrero De Cuchilla?",

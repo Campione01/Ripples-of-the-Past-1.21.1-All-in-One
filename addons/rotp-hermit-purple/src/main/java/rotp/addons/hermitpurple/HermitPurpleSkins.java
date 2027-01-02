@@ -2,9 +2,12 @@ package rotp.addons.hermitpurple;
 
 import java.util.Optional;
 
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 
 import rotp.addons.hermitpurple.entity.HermitPurpleStandEntity;
@@ -79,6 +82,17 @@ public final class HermitPurpleSkins {
                     HermitPurpleAddon.WEB_SLING.get(),
                     1.0F,
                     1.0F);
+        }
+    }
+
+    // Client side: the grapple's web sound, ending with the held throw
+    public static void playWebClip(
+            HermitPurpleStandEntity controller,
+            EntityActionInstance action) {
+        if (isSkin(controller, "spider_man")) {
+            ClientsideSoundsHelper.playStandActionClip(
+                    HermitPurpleAddon.WEB_SLING.get(),
+                    controller, action, ActionPhase.PERFORM, 1.0F, 1.0F);
         }
     }
 

@@ -119,6 +119,10 @@ final class AreaLooks {
         return press != null;
     }
 
+    Place heldPlace() {
+        return press.look().place();
+    }
+
     void release(boolean written) {
         if (press == null) return;
         var over = press;

@@ -24,6 +24,6 @@ public final class FoolChargedHeavyAbility extends StandEntityHeavyPunchChargedA
         if (!check.isPositive() || context.getUser() == null) {
             return check;
         }
-        return ConditionCheck.noMessage(SandUtil.requireSand(context.getUser(), TheFoolConfig.COMMON.costHeavyPunch.get()).isPositive());
+        return ConditionCheck.noMessage(SandUtil.requireSand(context, TheFoolConfig.COMMON.costHeavyPunch.get()).isPositive());
     }
 }

@@ -40,7 +40,7 @@ public final class TwohCorpseMainGameTests {
             }
 
             TwohCorpsePartIdsGameTests.publishHeldParts(holder, TwohCorpsePartIdsGameTests.FULL_CORPSE);
-            helper.assertValueEqual(CorpsePower.parts(holder), 10, "A45 fixture did not acquire the whole corpse");
+            helper.assertValueEqual(CorpsePower.parts(holder), 11, "A45 fixture did not acquire the whole corpse");
             helper.assertValueEqual(OverwriteMarks.capacity(holder), 112, "A45 mark capacity ignored the corpse");
             helper.assertValueEqual(OverwriteStates.perTargetLimit(holder), 18, "A45 write capacity ignored the corpse");
             helper.assertValueEqual(TwohOverwriteCharges.scaledChargeTicks(holder, 60), 24, "A45 charge time ignored the corpse");
@@ -63,7 +63,7 @@ public final class TwohCorpseMainGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohCorpseMain")
-    public static void everyPartUpToTheSixthShortensThePassiveSoulInterval(GameTestHelper helper) {
+    public static void everyPartUpToTheFifthShortensThePassiveSoulInterval(GameTestHelper helper) {
         if (!CorpsePower.hasD4cPublication()) {
             helper.succeed();
             return;
@@ -78,7 +78,7 @@ public final class TwohCorpseMainGameTests {
             TwohConfig.CORPSE_POWER_SCALE.set(TwohConfig.CORPSE_POWER_SCALE.getDefault());
             TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS.set(TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS.getDefault());
             var corpse = List.copyOf(TwohCorpsePartIdsGameTests.FULL_CORPSE);
-            int[] expected = {200, 173, 147, 120, 93, 67, 50, 50};
+            int[] expected = {200, 167, 135, 104, 75, 50, 50, 50};
             for (int parts = 0; parts < expected.length; parts++) {
                 TwohCorpsePartIdsGameTests.publishHeldParts(holder, Set.copyOf(corpse.subList(0, parts)));
                 long before = TwohSoulEnergy.get(holder);

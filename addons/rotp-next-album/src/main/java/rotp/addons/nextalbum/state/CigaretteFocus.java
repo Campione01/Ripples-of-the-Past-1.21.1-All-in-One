@@ -25,8 +25,8 @@ public final class CigaretteFocus {
     public static final int FOCUS_TIER3_TICKS = 6000;
     public static final int MAX_FOCUS_TICKS = 12000;
     public static final int INHALE_FOCUS_PER_TICK = 15;
-    private static final String FOCUS_APPLIED = "RotpNextAlbumFocusApplied";
-    private static final String FOCUS_AMP = "RotpNextAlbumFocusAmp";
+    public static final String FOCUS_APPLIED = "RotpNextAlbumFocusApplied";
+    public static final String FOCUS_AMP = "RotpNextAlbumFocusAmp";
     static final ResourceLocation DURABILITY_MODIFIER =
             NextAlbumIds.id("cigarette_stand_durability");
     static final ResourceLocation PRECISION_MODIFIER =

@@ -1,5 +1,6 @@
 package rotp.addons.d4c;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -26,12 +27,12 @@ import net.minecraft.world.item.ItemStack;
 
 /**
  * Donor Saint Corpse awakening ({@code com.mrlang.rotp_d4c.ah.ao.onItemPickup} + {@code ao.ai}): the first time a
- * holder receives any individual part there is a chance (20% by default) to awaken a random Stand, and the first
- * complete corpse always does. The donor ran {@code /stand random <player>} as the server with feedback suppressed,
+ * holder receives any individual part there is a chance (20% by default) to awaken a random Stand, and the first time
+ * all parts are together always does. The donor ran {@code /stand random <player>} as the server with feedback suppressed,
  * which leaves an existing Stand untouched; this calls the same core path directly.
  *
  * <p>The donor saw only pickups from the ground. Here every route counts (R773 corpse A4): the 20-tick scan of the
- * player's inventory (a chest, a crafting result, an extraction, a /give), a pickup, and absorption. A
+ * player's inventory (a chest, an extraction, a /give), a pickup, and absorption. A
  * part the Corpse Finder put into a Devil's Palm chest ({@code from_finder_system}) is recorded for the finder however
  * it reached him. The record lives in {@link Player#PERSISTED_NBT_TAG}, so dying does not grant a new roll; the donor's
  * root key {@code rotp_d4c_corpse_parts} is still read. Creative players neither roll nor record.</p>
@@ -39,7 +40,8 @@ import net.minecraft.world.item.ItemStack;
 public final class D4CSaintCorpseAwakeningService {
     static final String PICKUP_RECORD = "rotp_d4c_corpse_parts";
     private static final ResourceLocation PART = D4CAddon.id("saint_corpse_part");
-    private static final String COMPLETE_RECORD_ID = "complete_saint_corpse";
+    // The word saved since the whole Corpse was an item: whoever had their Stand by that gets no second one.
+    static final String WHOLE_RECORD_ID = "complete_saint_corpse";
 
     private D4CSaintCorpseAwakeningService() {}
 
@@ -48,6 +50,7 @@ public final class D4CSaintCorpseAwakeningService {
         if (holder.isSpectator() || holder instanceof Player player && player.isCreative()) {
             return;
         }
+        Set<Item> together = new HashSet<>();
         for (ItemStack stack : stacks) {
             Item item = stack.getItem();
             if (D4CSaintCorpse.isPart(item)) {
@@ -57,40 +60,36 @@ public final class D4CSaintCorpseAwakeningService {
                     D4CCorpseFinderService.recordObtainedThroughFinder(player, id);
                 }
                 receive(holder, id, false);
-            }
-            else if (D4CSaintCorpse.isComplete(item)) {
-                receive(holder, COMPLETE_RECORD_ID, true);
-            }
-            else if (D4CSaintCorpse.isEyeBundle(item)) {
-                receive(holder, D4CAddon.SAINT_CORPSE_LEFT_EYE.getId().toString(), false);
-                receive(holder, D4CAddon.SAINT_CORPSE_RIGHT_EYE.getId().toString(), false);
+                together.add(item);
             }
         }
         for (ResourceLocation id : absorbed) {
-            if (D4CSaintCorpse.part(id) != null) {
+            Item part = D4CSaintCorpse.part(id);
+            if (part != null) {
                 receive(holder, id.toString(), false);
+                together.add(part);
             }
         }
+        if (together.size() == D4CSaintCorpse.parts().size()) receive(holder, WHOLE_RECORD_ID, true);
     }
 
-    private static void receive(LivingEntity holder, String id, boolean complete) {
+    private static void receive(LivingEntity holder, String id, boolean whole) {
         if (receivedBefore(holder, id)) {
             return;
         }
-        boolean firstPart = !complete && StandAwakeningRolls.tryFirstRoll(holder, PART) && !previousPart(holder);
+        boolean firstPart = !whole && StandAwakeningRolls.tryFirstRoll(holder, PART) && !previousPart(holder);
         record(holder, id);
-        if (!complete && !firstPart) return;
+        if (!whole && !firstPart) return;
         // A sealed eye or the half-health route may already have succeeded during this same receipt.
         if (!(holder instanceof ServerPlayer) && D4CCorpseAwakenings.hasStand(holder)) {
             return;
         }
-        if (complete || holder.getRandom().nextDouble() < D4CConfig.partAwakenChance()) {
+        if (whole || holder.getRandom().nextDouble() < D4CConfig.partAwakenChance()) {
             if (holder instanceof ServerPlayer player) {
                 awakenRandomStand(player);
             }
             else {
-                D4CCompanionAwakening.awakenRandom(holder,
-                        complete ? D4CAddon.COMPLETE_SAINT_CORPSE.getId() : ResourceLocation.parse(id));
+                D4CCompanionAwakening.awakenRandom(holder, whole ? D4CAddon.id("saint_corpse") : ResourceLocation.parse(id));
             }
         }
     }
@@ -105,7 +104,7 @@ public final class D4CSaintCorpseAwakeningService {
         if (root.isEmpty()) {
             return;
         }
-        // Every receipt, the complete corpse's guarantee too, moves where death keeps it.
+        // Every receipt, the whole corpse's guarantee too, moves where death keeps it.
         CompoundTag persisted = data.getCompound(Player.PERSISTED_NBT_TAG);
         ListTag kept = persisted.getList(PICKUP_RECORD, Tag.TAG_STRING);
         for (int i = 0; i < root.size(); i++) {
@@ -127,7 +126,7 @@ public final class D4CSaintCorpseAwakeningService {
     private static boolean hasPartHistory(CompoundTag data) {
         ListTag list = data.getList(PICKUP_RECORD, Tag.TAG_STRING);
         for (int i = 0; i < list.size(); i++) {
-            if (!COMPLETE_RECORD_ID.equals(list.getString(i))) return true;
+            if (!WHOLE_RECORD_ID.equals(list.getString(i))) return true;
         }
         return false;
     }

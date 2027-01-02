@@ -4,6 +4,7 @@
   "action.bastet.bastet_place_outlet": "콘센트 설치",
   "action.bastet.bastet_remove_outlet": "콘센트 회수",
   "block.bastet.bastet_outlet": "바스테트 여신 콘센트",
+  "bastet.message.no_room": "여기에 설치할 수 없습니다",
   "bastet.ability.bastet_place_outlet": "콘센트 설치",
   "bastet.ability.bastet_remove_outlet": "콘센트 회수"
 }

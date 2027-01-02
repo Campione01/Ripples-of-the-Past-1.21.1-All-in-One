@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import io.netty.buffer.Unpooled;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
@@ -67,6 +68,8 @@ public final class GerRtzTimeStatesGameTests {
     private static final String ON_DISABLE = "jojo.message.action_condition.on_disable";
     private static final String USABLE = "usable";
     private static final String RTZ = GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME;
+    private static final String MARK = GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_MARK_NAME;
+    private static final String NO_MARK = "jojo.message.action_condition.ger_rtz_no_mark";
     /** Stands for every other skill. */
     private static final String PUNCH = "ger_stand_heavy_punch";
     private static final double SAME_PLACE = 1.0E-3D;
@@ -145,29 +148,35 @@ public final class GerRtzTimeStatesGameTests {
         return answer(freshKey(scene, actor.power(), name).conditionCheck);
     }
 
-    static boolean pressReturnToZero(GerMeleeGameTestScene scene, Actor actor) {
-        return pressReturnToZero(scene, actor, false);
-    }
-
     /**
      * As the server takes a press: the slot's check, then the press with what its client sends along.
      *
      * @return whether the slot let it through
      */
-    static boolean pressReturnToZero(GerMeleeGameTestScene scene, Actor actor, boolean variationKey) {
-        return press(actor.user(), freshKey(scene, actor.power(), RTZ), variationKey);
+    static boolean pressReturnToZero(GerMeleeGameTestScene scene, Actor actor) {
+        return press(actor.user(), freshKey(scene, actor.power(), RTZ), false);
     }
 
-    /** The same input for GameTests in modules where this Stand is optional. */
+    /** The variation of the same slot: sets the mark, or is held while one stands. */
+    static boolean pressMark(GerMeleeGameTestScene scene, Actor actor) {
+        return press(actor.user(), freshKey(scene, actor.power(), MARK), true);
+    }
+
+    /**
+     * The same input for GameTests in modules where this Stand is optional.
+     *
+     * @param second false sets the mark, true zeroes
+     */
     public static void pressReturnToZero(GameTestHelper helper, ServerPlayer user, boolean second) {
         StandPower power = StandPower.get(user);
         AbilityInput.keyRelease(RTZ_KEY, user);
         AvailableAbilities moves = power.updateAvailableMoves();
         moves.update(power, power.getMoveset());
-        AbilityConditionCheck key = moves.getContextVariationContainer(power.getAbility(RTZ));
-        helper.assertTrue(key != null && RTZ.equals(key.ability.name()) && GerRtzRewindService.isRunning(user) == second,
-                "Return to Zero is not ready for " + (second ? "the second use" : "the first use"));
-        helper.assertTrue(press(user, key, false), "Return to Zero was refused: " + answer(key.conditionCheck));
+        String move = second ? RTZ : MARK;
+        AbilityConditionCheck key = moves.getContextVariationContainer(power.getAbility(move));
+        helper.assertTrue(key != null && move.equals(key.ability.name()) && GerRtzRewindService.isRunning(user) == second,
+                "Return to Zero is not ready for " + (second ? "the zero" : "the mark"));
+        helper.assertTrue(press(user, key, !second), "Return to Zero was refused: " + answer(key.conditionCheck));
     }
 
     private static boolean press(ServerPlayer user, AbilityConditionCheck key, boolean variationKey) {
@@ -176,7 +185,6 @@ public final class GerRtzTimeStatesGameTests {
             FriendlyByteBuf sent = new FriendlyByteBuf(Unpooled.buffer());
             try {
                 sent.writeBoolean(variationKey);
-                sent.writeBoolean(GoldExperienceRequiemAddon.playerState(user).returnToZeroEndsAt() > 0L);
                 AbilityInput.keyPress(RTZ_KEY, key.ability, user, sent, InputMethod.CLICK, 0,
                         BufferingState.clickCanBuffer(), key.ability.getAbilityId());
             }
@@ -221,9 +229,9 @@ public final class GerRtzTimeStatesGameTests {
     }
 
     /**
-     * Someone else's stop, older than the first use, holds the holder, who presses in it; a later one comes, and he presses
-     * again. Both end, because they hold him (owner Q9) and their stopper is within his four chunks, and he stands where he
-     * stood (a zero leaves its owner's place alone); a stop elsewhere, older than the first use, runs on (G1), and so does a
+     * Someone else's stop holds the holder and gives him a mark (the owner, 2026-12-29); he can set none in it. A later one
+     * comes, and he zeroes. Both end, because they hold him (owner Q9) and their stopper is within his four chunks, and he
+     * stands where he stood (a zero leaves its owner's place alone); a stop elsewhere, older than the mark, runs on (G1), and so does a
      * later one elsewhere whose stopper stands beside him and is exempt from his rewind; the mob stays where the zero put
      * it; the press took its stamina and its cooldown; nobody stays locked. With his Stand away the stop has brought it out
      * (GerInvasion); he calls it back, and his press summons it again, as out of stopped time.
@@ -242,6 +250,7 @@ public final class GerRtzTimeStatesGameTests {
         /** As the zero left them, before the next tick of the Stand's stamina. */
         private float staminaAfter = -1.0F;
         private int cooldownAfter;
+        private Vec3 mobAtTheZero = Vec3.ZERO;
 
         FrozenPressSequence(GameTestHelper helper, String id, boolean standOut) {
             super(helper, id, 160);
@@ -270,19 +279,23 @@ public final class GerRtzTimeStatesGameTests {
         @Override
         boolean step() {
             if (actor == null) {
+                // a stop ends once no user with a time stop holds it
+                stopper = scene.standUser(scene.origin.add(-2.0D, 0.0D, 0.0D), 0, ModStands.THE_WORLD.get(), false);
+                scene.premise(stopper.power().getAbility("time_stop").isAbilityUnlocked(stopper.power()),
+                        "The World's user has its time stop");
+                // before the holder is there, so that it gives no mark and is older than the one the next stop gives
+                ChunkPos chunk = new ChunkPos(BlockPos.containing(scene.origin));
+                stop(FAR_STOP, new ChunkPos(chunk.x + 3 * STOP_CHUNK_RANGE, chunk.z));
                 actor = scene.actor();
                 uses = new GerRtzUses(scene, actor);
                 scene.listen(ZeroingEvent.class, event -> {
                     if (event.getUser() == actor.user()) {
                         staminaAfter = actor.power().getStamina();
                         cooldownAfter = actor.power().getAbilityCooldown(RTZ);
+                        mobAtTheZero = asItIsNow(scene, mob).position();
                     }
                 });
                 mob = scene.cow(scene.origin.add(2.0D, 0.0D, 0.0D));
-                // a stop ends once no user with a time stop holds it
-                stopper = scene.standUser(scene.origin.add(-2.0D, 0.0D, 0.0D), 0, ModStands.THE_WORLD.get(), false);
-                scene.premise(stopper.power().getAbility("time_stop").isAbilityUnlocked(stopper.power()),
-                        "The World's user has its time stop");
                 exemptStopper = scene.standUser(scene.origin.add(-2.0D, 0.0D, 2.0D), 0, ModStands.THE_WORLD.get(),
                         false).user();
                 exemptFrom = actor.user().getUUID();
@@ -305,9 +318,8 @@ public final class GerRtzTimeStatesGameTests {
             if (!frozen) {
                 frozen = true;
                 stop(OLDER_STOP);
-                ChunkPos holderChunk = new ChunkPos(actor.user().blockPosition());
-                stop(FAR_STOP, new ChunkPos(holderChunk.x + 3 * STOP_CHUNK_RANGE, holderChunk.z));
-                scene.premise(stops().shouldFreeze(actor.user()), "the older stop freezes the holder");
+                scene.premise(stops().shouldFreeze(actor.user()) && GerRtzRewindService.isRunning(actor.user()),
+                        "the stop freezes the holder and gives him a mark");
                 return false;
             }
             if (pressedAt == 0) {
@@ -315,6 +327,10 @@ public final class GerRtzTimeStatesGameTests {
                     return false;
                 }
                 pressedAt = tick;
+                long setAt = GoldExperienceRequiemAddon.playerState(actor.user()).returnToZeroSetAt();
+                helper.assertTrue(!pressMark(scene, actor)
+                                && GoldExperienceRequiemAddon.playerState(actor.user()).returnToZeroSetAt() == setAt,
+                        scene.id + ": frozen in the stop, he can set another mark or hold the key that wipes his");
                 scene.premise(GoldExperienceRequiemAddon.activeStand(actor.user()) != null,
                         "the stop that holds the holder has his Requiem out" + (standOut ? "" : " (brought out by it)"));
                 if (!standOut) {
@@ -333,17 +349,16 @@ public final class GerRtzTimeStatesGameTests {
                     scene.id + ": rule G1 leaves a stop elsewhere, older than the first use, running; running "
                             + stops().getInstance(FAR_STOP).isPresent() + ", the holder frozen "
                             + stops().shouldFreeze(actor.user()));
-            helper.assertTrue(samePlace(actor.user().position(), standsAt) && samePlace(mob.position(), markedMob),
-                    scene.id + ": the lockdown keeps them where the rewind leaves them; the holder is at "
-                            + actor.user().position() + ", he stood at " + standsAt + ", the mob is at "
-                            + mob.position() + ", marked at " + markedMob);
+            helper.assertTrue(samePlace(actor.user().position(), standsAt),
+                    scene.id + ": the holder is at " + actor.user().position() + ", he stood at " + standsAt);
             if (GerRtzRewindService.hasActivePresentation(actor.user())) {
                 return false;
             }
-            helper.assertTrue(!locked(mob) && !locked(actor.power().getSummonedStandEntity()),
+            helper.assertTrue(!locked(mob) && !locked(actor.power().getSummonedStandEntity())
+                            && samePlace(mob.position(), markedMob),
                     scene.id + ": the presentation is over, " + (tick - pressedAt) + " ticks after the press, and"
-                            + " left the mob locked " + locked(mob) + ", the Stand locked "
-                            + locked(actor.power().getSummonedStandEntity()));
+                            + " left the mob locked " + locked(mob) + " at " + mob.position() + ", marked at " + markedMob
+                            + ", the Stand locked " + locked(actor.power().getSummonedStandEntity()));
             if (standOut) {
                 verifyAbsoluteMovement();
             }
@@ -416,8 +431,8 @@ public final class GerRtzTimeStatesGameTests {
                             + stops().getInstance(FAR_STOP).isPresent());
             helper.assertTrue(stops().getInstance(EXEMPT_STOP).isPresent(),
                     scene.id + ": the press ended the later stop of somebody who is exempt from it");
-            helper.assertTrue(samePlace(mob.position(), markedMob),
-                    scene.id + ": the rewind puts the frozen mob back, at " + mob.position());
+            helper.assertTrue(samePlace(mobAtTheZero, markedMob),
+                    scene.id + ": the rewind puts the frozen mob back, at " + mobAtTheZero);
             helper.assertTrue(staminaAfter == staminaAtThePress - GerReturnToZeroAbility.STAMINA_COST
                             && cooldownAfter == GerReturnToZeroAbility.COOLDOWN_TICKS,
                     scene.id + ": Q4 keeps its price; stamina " + staminaAtThePress + " became " + staminaAfter
@@ -518,10 +533,10 @@ public final class GerRtzTimeStatesGameTests {
             state.startReturnToZeroDisable(older, mob, 100);
             mob.moveTo(movedTo.x, movedTo.y, movedTo.z);
             state.startReturnToZeroDisable(newer, mob, 5);
-            state.clearReturnToZeroDisable(newer);
+            state.clearReturnToZeroDisable(newer, mob);
             state.enforceReturnToZeroDisable(mob);
             Vec3 heldAt = mob.position();
-            state.clearReturnToZeroDisable(older);
+            state.clearReturnToZeroDisable(older, mob);
             mob.moveTo(markedMob.x, markedMob.y, markedMob.z);
             helper.assertTrue(samePlace(heldAt, movedTo),
                     scene.id + ": the older lockdown pulled the entity back to " + heldAt + " from " + movedTo);
@@ -563,8 +578,9 @@ public final class GerRtzTimeStatesGameTests {
                             + GerRtzRewindService.hasActivePresentation(holderB.user()) + ", A's "
                             + GerRtzRewindService.hasActivePresentation(holderA.user()) + ": "
                             + GerRtzRewindService.lastRefusalForTests());
-            helper.assertTrue(locked(holderA.user()) && locked(mob) && samePlace(mob.position(), markedMob),
-                    scene.id + ": B's zero locks A in turn and leaves the mob where A's put it; A locked "
+            // it is no enemy of B's: his zero takes A's harm from it, and it is where A's zero put it
+            helper.assertTrue(locked(holderA.user()) && !locked(mob) && samePlace(mob.position(), markedMob),
+                    scene.id + ": B's zero locks A in turn and frees the mob where A's put it; A locked "
                             + locked(holderA.user()) + ", the mob locked " + locked(mob) + " at " + mob.position());
             String punch = keyAnswer(scene, holderB, PUNCH);
             helper.assertTrue(!locked(holderB.user()) && !locked(holderB.stand()) && USABLE.equals(punch),
@@ -626,7 +642,8 @@ public final class GerRtzTimeStatesGameTests {
                 helper.assertTrue(last != null && last.disabled() && last.byDisabler(),
                         scene.id + ": the client is told the Disabler holds it: " + last);
                 requireOwnClient(last.disabled(), last.byDisabler(), ON_DISABLE);
-                requireOwnClient(true, false, USABLE);
+                // past the lockdown, on to the next question: there is no mark to go back to
+                requireOwnClient(true, false, NO_MARK);
                 GoldExperienceRequiemAddon.livingState(actor.user())
                         .startReturnToZeroDisable(UUID.randomUUID(), actor.user(), 2);
                 requireRefused("the Disabler on top of a lockdown");

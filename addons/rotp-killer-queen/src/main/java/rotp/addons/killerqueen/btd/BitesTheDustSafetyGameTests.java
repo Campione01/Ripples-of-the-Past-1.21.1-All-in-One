@@ -50,6 +50,7 @@ import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.init.ModItems;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.standarrow.StandArrowEntity;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandPower;
@@ -133,8 +134,9 @@ import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.damagesource.DamageContainer;
-import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -430,6 +432,7 @@ public final class BitesTheDustSafetyGameTests {
                 keptBlock);
         helper.assertTrue(BitesTheDustService.markTime(owner), "The mark was refused.");
         Cow host = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 1);
+        var announcement = BitesTheDustZeroGameTests.watch(helper, owner, host);
         helper.runAfterDelay(2, () -> {
             probe.changedAt = helper.getLevel().getGameTime();
             exempt.getInventory().setItem(0, new ItemStack(Items.COPPER_INGOT, 5));
@@ -448,6 +451,7 @@ public final class BitesTheDustSafetyGameTests {
             helper.runAfterDelay(BitesTheDustService.LODGE_TICKS + 5, () -> {
                 helper.assertTrue(BitesTheDustService.phase(owner) == BitesTheDustService.Phase.HOLD_LODGE,
                         "fixture: not in the hold before the rewind: " + BitesTheDustService.phase(owner));
+                announcement.run();
                 assertHeld(helper, owner, host, true);
                 assertHeld(helper, exempt, free, false);
             });
@@ -1721,6 +1725,7 @@ public final class BitesTheDustSafetyGameTests {
         UUID aUuid = a.getUUID();
         UUID bUuid = b.getUUID();
         Armed armed = arm(helper, "kq-creatures-owner");
+        var announcement = BitesTheDustZeroGameTests.watch(helper, armed.owner(), b);
         UUID ownerUuid = armed.owner().getUUID();
         helper.runAfterDelay(10, () -> {
             Cow host = armed.host();
@@ -1729,6 +1734,7 @@ public final class BitesTheDustSafetyGameTests {
             helper.assertTrue(BitesTheDustService.pendingAgeForTests(server, ownerUuid) < 0,
                     "A creature set it off below the host's share.");
             hit(host, b, 1.2F);
+            announcement.run();
             helper.assertTrue(bUuid.equals(BitesTheDustService.pendingTriggerForTests(server, ownerUuid)),
                     "Two creatures' damage together did not set it off with the one who reached the share: "
                             + BitesTheDustService.pendingTriggerForTests(server, ownerUuid));
@@ -1832,7 +1838,8 @@ public final class BitesTheDustSafetyGameTests {
 
     // test 5 (owner G4 Q1, check 30): another player's attacks on the guard or on the host count, each once even when
     // one blow reaches both; the third in range sets it off, two do not, a creature's below their share (G7) never
-    @GameTest(template = "empty", batch = "btdTriggers", timeoutTicks = 40)
+    // The stay and host-attack tests can occupy both whole-world sessions together.
+    @GameTest(template = "empty", batch = "btdGuardHits", timeoutTicks = 40)
     public static void attacksOnTheGuardOrTheHostCountOnceEachAndTheThirdSetsItOff(GameTestHelper helper) {
         Armed armed = arm(helper, "kq-guard-hits-owner");
         bigHost(armed.host());
@@ -2290,15 +2297,28 @@ public final class BitesTheDustSafetyGameTests {
     public static void everyDetonationRewindsToTheLodgeNodeKilledOrNot(GameTestHelper helper) {
         Armed armed = arm(helper, "kq-loop-owner");
         MinecraftServer server = helper.getLevel().getServer();
-        Vec3 markPlace = armed.owner().position();
+        // Both players stand beyond the template. Give the whole scene its own floor above the other batches.
+        BlockPos feet = armed.host().blockPosition().above(48);
+        for (BlockPos floor : BlockPos.betweenClosed(feet.offset(-4, -1, -1), feet.offset(4, -1, 1))) {
+            setFixtureBlock(helper, floor.immutable(), Blocks.GLASS.defaultBlockState());
+        }
+        armed.host().setPos(Vec3.atBottomCenterOf(feet));
+        Vec3 markPlace = armed.owner().position().add(0.0D, 48.0D, 0.0D);
+        armed.owner().teleportTo(markPlace.x, markPlace.y, markPlace.z);
         ServerPlayer survivor = makeCompatibleMockPlayer(helper, "kq-loop-survivor");
+        List<String> damage = watchDamage(helper, survivor);
         ServerPlayer doomed = makeCompatibleMockPlayer(helper, "kq-loop-doomed");
+        List<UUID> targets = new ArrayList<>();
+        listen(helper, BitesTheDustDetonateEvent.class, event -> {
+            if (event.getOwner() == armed.owner()) targets.add(event.getTarget().getUUID());
+        });
         // after the mark's sample, taken at the end of the arming tick
         helper.runAfterDelay(2, () -> {
         holdHealth(survivor, 200.0D);
-        survivor.setPos(armed.host().position().add(3.0D, 0.0D, 0.0D));
+        Vec3 beside = armed.host().position();
+        survivor.teleportTo(beside.x + 3.0D, beside.y, beside.z);
         holdHealth(doomed, 20.0D);
-        doomed.setPos(armed.host().position().add(-3.0D, 0.0D, 0.0D));
+        doomed.teleportTo(beside.x - 3.0D, beside.y, beside.z);
         Vec3 walked = markPlace.add(5.0D, 0.0D, 0.0D);
         armed.owner().teleportTo(walked.x, walked.y, walked.z);
         BitesTheDustService.triggerForTests(armed.owner(), doomed);
@@ -2308,7 +2328,8 @@ public final class BitesTheDustSafetyGameTests {
                     "The killed player's death was not held.");
             // G7 (D1): the lodge's blast takes its trigger alone
             helper.assertTrue(survivor.isAlive() && survivor.getHealth() == 200.0F,
-                    "The blast took a player beside its trigger: " + survivor.getHealth());
+                    "The player beside the host has " + survivor.getHealth() + " of 200 health. Damage: " + damage);
+            helper.assertTrue(targets.equals(List.of(doomed.getUUID())), "The lodge detonated on " + targets);
             helper.runAfterDelay(BitesTheDustService.DETONATION_HOLD_TICKS + 4, () -> {
                 ServerPlayer owner = server.getPlayerList().getPlayer(armed.owner().getUUID());
                 ServerPlayer survived = server.getPlayerList().getPlayer(survivor.getUUID());
@@ -2334,6 +2355,33 @@ public final class BitesTheDustSafetyGameTests {
             });
         });
         });
+    }
+
+    private static List<String> watchDamage(GameTestHelper helper, ServerPlayer survivor) {
+        List<String> damage = new ArrayList<>();
+        listen(helper, EventPriority.HIGHEST, LivingIncomingDamageEvent.class, event -> {
+            if (event.getEntity() == survivor) {
+                damage.add(hitOnSurvivor(helper, survivor, "incoming", event.getSource(), event.getAmount()));
+            }
+        });
+        listen(helper, EventPriority.LOWEST, LivingDamageEvent.Pre.class, event -> {
+            if (event.getEntity() == survivor) {
+                damage.add(hitOnSurvivor(helper, survivor, "before", event.getSource(), event.getNewDamage()));
+            }
+        });
+        listen(helper, EventPriority.LOWEST, LivingDamageEvent.Post.class, event -> {
+            if (event.getEntity() == survivor) {
+                damage.add(hitOnSurvivor(helper, survivor, "after", event.getSource(), event.getNewDamage()));
+            }
+        });
+        return damage;
+    }
+
+    private static String hitOnSurvivor(GameTestHelper helper, ServerPlayer survivor, String stage, DamageSource source,
+            float amount) {
+        return "tick " + helper.getTick() + " " + stage + " " + amount + " from " + source
+                + " at " + source.getSourcePosition() + ", attacker " + source.getEntity()
+                + ", direct " + source.getDirectEntity() + ", survivor at " + survivor.position();
     }
 
     // test 9 (phase B): what the loop did (the blast's held death, a blow's injury) comes due again after the rewind, at
@@ -2695,8 +2743,10 @@ public final class BitesTheDustSafetyGameTests {
             stand.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(host);
             owner.setHealth(owner.getMaxHealth() * 0.2F);
             payloads(caught);
+            var announcement = BitesTheDustZeroGameTests.watch(helper, owner, owner);
             helper.assertTrue(BitesTheDustService.resetDay(owner) == BitesTheDustService.ResetResult.SUCCESS,
                     "The press was refused: " + BitesTheDustService.checkPress(owner));
+            announcement.run();
             helper.assertTrue(husk.getHealth() == huskHealth && caught.getHealth() == caught.getMaxHealth(),
                     "The press's blast hurt someone at the press.");
             assertNativeWalk(helper, caught, false);
@@ -3844,7 +3894,7 @@ public final class BitesTheDustSafetyGameTests {
         });
     }
 
-    // test 3 (phase A part): the press's settled blast is what strike leaves, armour, Resistance and a totem counted
+    // test 3 (phase A part): the press's settled blast is what strike leaves; armour, Resistance, Resolve, a totem counted
     @GameTest(template = "empty", batch = "btdSettle", timeoutTicks = 20)
     public static void theSettledBlastIsWhatTheBlastLeaves(GameTestHelper helper) {
         ServerPlayer owner = makeCompatibleMockPlayer(helper, "kq-settle-owner");
@@ -3854,12 +3904,17 @@ public final class BitesTheDustSafetyGameTests {
         armoured.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
         armoured.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 600, 1));
         armoured.setAbsorptionAmount(4.0F);
-        BitesTheDustBlast.Settled settled = BitesTheDustBlast.settle(armoured, owner);
-        BitesTheDustBlast.strike(armoured, owner);
-        helper.assertTrue(settled != null && !settled.dies()
-                        && Math.abs(settled.healthAfter() - armoured.getHealth()) < 1.0E-3F,
-                "The settled health " + (settled != null ? settled.healthAfter() : -1)
-                        + " is not what the blast left: " + armoured.getHealth());
+        ServerPlayer resolved = freshKillerQueen(helper, "kq-settle-resolved");
+        holdHealth(resolved, 200.0D);
+        resolved.addEffect(new MobEffectInstance(ModStatusEffects.RESOLVE, 600, 0));
+        for (ServerPlayer survivor : List.of(armoured, resolved)) {
+            BitesTheDustBlast.Settled settled = BitesTheDustBlast.settle(survivor, owner);
+            BitesTheDustBlast.strike(survivor, owner);
+            helper.assertTrue(settled != null && !settled.dies()
+                            && Math.abs(settled.healthAfter() - survivor.getHealth()) < 1.0E-3F,
+                    survivor.getScoreboardName() + ": the settled health " + (settled != null ? settled.healthAfter() : -1)
+                            + " is not what the blast left: " + survivor.getHealth());
+        }
         ServerPlayer plain = makeCompatibleMockPlayer(helper, "kq-settle-plain");
         holdHealth(plain, 20.0D);
         BitesTheDustBlast.Settled dead = BitesTheDustBlast.settle(plain, owner);
@@ -3869,7 +3924,7 @@ public final class BitesTheDustSafetyGameTests {
         helper.assertTrue(dead != null && dead.dies() && saved != null && !saved.dies() && saved.totemUsed()
                         && BitesTheDustBlast.settle(creative, owner) == null,
                 "A plain death, a totem or a Creative player was settled wrong.");
-        for (ServerPlayer player : List.of(owner, armoured, plain, creative)) {
+        for (ServerPlayer player : List.of(owner, armoured, resolved, plain, creative)) {
             disconnect(player, "BTD settle test");
         }
         helper.succeed();
@@ -4340,8 +4395,7 @@ public final class BitesTheDustSafetyGameTests {
         return anchor;
     }
 
-    @GameTest(template = "empty", batch = "btdRefusedRewindDeath", timeoutTicks = 180)
-    public static void aRefusedRewindLeavesTheLoopsDeadAndTheirDropsAlone(GameTestHelper helper) {
+    static void aRefusedRewindLeavesTheLoopsDeadAndTheirDropsAlone(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         MinecraftServer server = level.getServer();
         ServerPlayer victim = makeCompatibleMockPlayer(helper, "kq-refused-dead");
@@ -6016,7 +6070,7 @@ public final class BitesTheDustSafetyGameTests {
         }
     }
 
-    private static <T extends Event> void listen(GameTestHelper helper, Class<T> type, Consumer<T> listener) {
+    static <T extends Event> void listen(GameTestHelper helper, Class<T> type, Consumer<T> listener) {
         listen(helper, EventPriority.NORMAL, type, listener);
     }
 
@@ -6026,7 +6080,7 @@ public final class BitesTheDustSafetyGameTests {
         onTestFinished(helper, () -> NeoForge.EVENT_BUS.unregister(listener));
     }
 
-    private static void onTestFinished(GameTestHelper helper, Runnable cleanup) {
+    static void onTestFinished(GameTestHelper helper, Runnable cleanup) {
         helper.testInfo.addListener(new GameTestListener() {
             @Override
             public void testStructureLoaded(GameTestInfo info) {}
@@ -6078,7 +6132,7 @@ public final class BitesTheDustSafetyGameTests {
         return player;
     }
 
-    private static ServerPlayer freshKillerQueen(GameTestHelper helper, String name) {
+    static ServerPlayer freshKillerQueen(GameTestHelper helper, String name) {
         ServerPlayer player = makeCompatibleMockPlayer(helper, name);
         setKillerQueen(helper, player, "BTD owner");
         return player;
@@ -6140,7 +6194,7 @@ public final class BitesTheDustSafetyGameTests {
     }
 
     // No natural regeneration (food below 18, no saturation) and no starvation in the checks' few ticks
-    private static void holdHealth(ServerPlayer player, double maxHealth) {
+    static void holdHealth(ServerPlayer player, double maxHealth) {
         exposeToTheBlast(player);
         player.getAttribute(Attributes.MAX_HEALTH).setBaseValue(maxHealth);
         player.setHealth(player.getMaxHealth());
@@ -6154,7 +6208,7 @@ public final class BitesTheDustSafetyGameTests {
         }
     }
 
-    private static ServerPlayer makeCompatibleMockPlayer(GameTestHelper helper, String name) {
+    static ServerPlayer makeCompatibleMockPlayer(GameTestHelper helper, String name) {
         return makeCompatibleMockPlayer(helper, UUID.randomUUID(), name);
     }
 

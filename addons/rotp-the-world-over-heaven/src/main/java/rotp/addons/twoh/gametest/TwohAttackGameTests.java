@@ -375,7 +375,7 @@ public final class TwohAttackGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohAttackScaledDarkTornado")
-    public static void darkTornadoBurstReachesTheTenPartFogRadius(GameTestHelper helper) {
+    public static void darkTornadoBurstReachesTheWholeCorpsesFogRadius(GameTestHelper helper) {
         var caster = new TwohMockPlayer(helper);
         BlockPos anchor = helper.absolutePos(BlockPos.ZERO);
         var chunk = new ChunkPos(anchor);
@@ -396,8 +396,8 @@ public final class TwohAttackGameTests {
                 TwohConfig.CORPSE_POWER_SCALE.set(1.0);
                 TwohCorpsePartIdsGameTests.publishHeldParts(caster, TwohCorpsePartIdsGameTests.FULL_CORPSE);
                 var bonus = TwohCorpsePower.of(caster);
-                helper.assertTrue(bonus.parts() == 10 && bonus.darkFogRadius() == 5.0,
-                        "Ten parts should give a five-block fog at scale one");
+                helper.assertTrue(bonus.parts() == 11 && Math.abs(bonus.darkFogRadius() - 5.0) < 0.01,
+                        "The whole corpse should give a five-block fog at scale one: " + bonus.darkFogRadius());
                 caught.setPos(stand.position().add(4, 0, 0));
                 outside.setPos(stand.position().add(6, 0, 0));
                 caster.lookAt(Anchor.EYES, caught.getBoundingBox().getCenter());
@@ -417,7 +417,7 @@ public final class TwohAttackGameTests {
                 }
                 helper.assertTrue(action.getPhase() == ActionPhase.RECOVERY && caught.getDeltaMovement().y > 0.1
                                 && caught.hasEffect(MobEffects.POISON) && caught.hasEffect(MobEffects.BLINDNESS),
-                        "Ten-part Dark Tornado failed to launch, poison and blind the four-block target");
+                        "Dark Tornado with the whole corpse failed to launch, poison and blind the four-block target");
                 helper.assertTrue(!outside.hasEffect(MobEffects.POISON) && !outside.hasEffect(MobEffects.BLINDNESS)
                                 && outside.getDeltaMovement().y <= 0.1,
                         "Dark Tornado burst reached beyond the five-block fog");

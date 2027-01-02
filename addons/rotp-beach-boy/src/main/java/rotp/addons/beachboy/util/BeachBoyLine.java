@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 import rotp.addons.beachboy.BeachBoyAddon;
 import rotp.addons.beachboy.entity.BeachBoyHookEntity;
 import rotp.addons.beachboy.entity.BeachBoyStandEntity;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
@@ -119,8 +120,9 @@ public final class BeachBoyLine {
         return (float) BeachBoyLinePath.polylineLength(getPath(1.0F));
     }
 
+    /** Whether a hit on the line reaches the hooked creature now; not while a stop of time holds the user. */
     public boolean isThornsEnabled() {
-        return hook.isLineThornsEnabled();
+        return hook.isLineThornsEnabled() && !(getOwner() instanceof LivingEntity user && StoppedTime.holds(user));
     }
 
     public float getThornsMultiplier() {

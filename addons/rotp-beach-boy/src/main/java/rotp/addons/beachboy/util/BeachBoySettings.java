@@ -28,13 +28,14 @@ public final class BeachBoySettings {
         public static final Codec<State> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.BOOL.optionalFieldOf("PathLine", false).forGetter(s -> s.pathLine),
                 Codec.BOOL.optionalFieldOf("CrushDamage", true).forGetter(s -> s.crushDamage),
-                Codec.BOOL.optionalFieldOf("SoundSense", true).forGetter(s -> s.soundSense),
+                Codec.BOOL.optionalFieldOf("SoundSense", false).forGetter(s -> s.soundSense),
                 Codec.FLOAT.optionalFieldOf("MaxLength", BeachBoyLine.DEFAULT_LENGTH).forGetter(s -> s.maxLength))
                 .apply(instance, State::new));
 
         boolean pathLine;
         boolean crushDamage = true;
-        boolean soundSense = true;
+        // 1.16 had it on from the start, before its switch was unlocked.
+        boolean soundSense;
         float maxLength = BeachBoyLine.DEFAULT_LENGTH;
 
         public State() {}
@@ -96,7 +97,7 @@ public final class BeachBoySettings {
             return state.soundSense;
         }
         BeachBoyStandEntity stand = BeachBoyStandUtil.getStand(power);
-        return stand == null || stand.isSoundSenseEnabled();
+        return stand != null && stand.isSoundSenseEnabled();
     }
 
     public static float getMaxLength(@Nullable StandPower power) {

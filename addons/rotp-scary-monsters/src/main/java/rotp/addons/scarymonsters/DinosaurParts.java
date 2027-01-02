@@ -83,8 +83,10 @@ public record DinosaurParts(Body head, Body torso, Body tail) {
 
     @SubscribeEvent
     public static void expire(PlayerTickEvent.Pre event) {
-        if (event.getEntity() instanceof ServerPlayer player && player.hasData(ScaryMonstersAddon.MORPH_OVERLAYS)
-                && player.getData(ScaryMonstersAddon.MORPH_OVERLAYS).hasExpired(player.server.overworld().getGameTime())) {
+        // A rewind puts back the saved parts and writes; the view of them is not saved and still shows those of now.
+        if (event.getEntity() instanceof ServerPlayer player && (player.hasData(ScaryMonstersAddon.MORPH_OVERLAYS)
+                && player.getData(ScaryMonstersAddon.MORPH_OVERLAYS).hasExpired(player.server.overworld().getGameTime())
+                || !rendered(player).equals(effective(player)))) {
             refresh(player);
         }
     }

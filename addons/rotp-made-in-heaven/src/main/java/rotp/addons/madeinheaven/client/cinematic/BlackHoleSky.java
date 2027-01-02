@@ -37,6 +37,10 @@ public final class BlackHoleSky {
         }
     }
 
+    static boolean ready() {
+        return UniverseSkyPass.ready(program);
+    }
+
     static boolean draw(Matrix4fc view, Matrix4fc projection, UniverseSkyPass.Mask mask, Vector3fc holeDirection,
             float hole, float seconds) {
         return UniverseSkyPass.draw(program, view, projection, mask, holeDirection, seconds,

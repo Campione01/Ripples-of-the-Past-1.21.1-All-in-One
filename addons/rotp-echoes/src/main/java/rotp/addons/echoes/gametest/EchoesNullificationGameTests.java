@@ -56,6 +56,9 @@ import rotp.addons.echoes.state.GravityMarkSavedData;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.timestop.StoppedTime;
+import rotp.core.gametest.GameTestTimeStops;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.subsystems.powerimmunity.PowerAbilityGuards;
 
@@ -94,6 +97,147 @@ public final class EchoesNullificationGameTests {
         });
     }
 
+    // Two casters' sounds on one player: what one of them takes back, or what runs out, ends its own loop alone.
+    @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot",
+            timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS, batch = "rotpEchoesSharedLoop")
+    public static void anEndingGrantLeavesTheOtherCastersLoop(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            sharedLoopBody(h);
+            h.succeed();
+        });
+    }
+
+    // Owner, 2026-12-31: a sound waits while a stop of time holds whoever it is on, or its user, and goes on with the time it had
+    // left. Out of the server's tick it hurt a body frozen on a twentieth of its ticks every tick.
+    @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot",
+            timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS, batch = "rotpEchoesStillSounds")
+    public static void soundsWaitInStoppedTime(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            stillSoundsBody(h);
+            h.succeed();
+        });
+    }
+
+    private static void stillSoundsBody(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos cell = helper.absolutePos(new BlockPos(1, 12, 1));
+        ServerPlayer caster = connectedPlayer(level, "EchoesStill", Vec3.atBottomCenterOf(cell.offset(2, 0, 0)));
+        Pig onMark = pig(helper, Vec3.atBottomCenterOf(cell));
+        Pig listener = pig(helper, Vec3.atBottomCenterOf(cell.offset(0, 0, 2)));
+        GameTestTimeStops.Held stop = null;
+        try {
+            level.setBlock(cell.below(), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(cell, EchoesBlocks.SOUND_MARK.get().defaultBlockState()
+                    .setValue(EchoesSoundMarkBlock.FACING, Direction.UP), 3);
+            ((EchoesSoundMarkBlockEntity) level.getBlockEntity(cell)).set(caster.getUUID(), OWN_SOUND, level.getGameTime());
+            EchoesSoundService.select(caster, OWN_SOUND);
+            helper.assertTrue(EchoesSoundService.give(caster, listener), "Fixture: the sound was not given");
+            onMark.tickCount = 20;
+            listener.tickCount = 20;
+
+            caster.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 200));
+            stop = GameTestTimeStops.hold(helper, caster.chunkPosition(), 3, 200);
+            helper.assertTrue(StoppedTime.movesIn(caster) && StoppedTime.holds(onMark) && StoppedTime.holds(listener),
+                    "Fixture: the stop holds the wrong ones");
+            tickSounds(level, 700);
+            helper.assertTrue(isUnhurt(onMark) && isUnhurt(listener) && EchoesSoundService.hasGiven(caster, listener),
+                    "Sounds went on on the frozen: on the mark " + onMark.getHealth() + ", given " + listener.getHealth()
+                            + ", still given " + EchoesSoundService.hasGiven(caster, listener));
+
+            caster.removeEffect(ModStatusEffects.TIME_STOP);
+            onMark.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 200));
+            helper.assertTrue(StoppedTime.holds(caster) && StoppedTime.movesIn(onMark), "Fixture: the stop did not turn about");
+            tickSounds(level, 1);
+            helper.assertTrue(isUnhurt(onMark), "A frozen user's mark hurt whoever moves: " + onMark.getHealth());
+
+            stop.release();
+            tickSounds(level, 1);
+            helper.assertTrue(onMark.getHealth() == onMark.getMaxHealth() - 2.0F
+                            && listener.getHealth() == listener.getMaxHealth() - 2.0F,
+                    "Sounds did not go on as time resumed: on the mark " + onMark.getHealth() + ", given " + listener.getHealth());
+        }
+        finally {
+            if (stop != null) {
+                stop.release();
+            }
+            EchoesSoundService.cancelAllGives(caster);
+            onMark.discard();
+            listener.discard();
+            level.setBlock(cell, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(cell.below(), Blocks.AIR.defaultBlockState(), 3);
+            if (!caster.hasDisconnected()) {
+                caster.connection.disconnect(Component.literal("Echoes stopped time GameTest complete"));
+            }
+        }
+    }
+
+    private static void tickSounds(ServerLevel level, int ticks) {
+        for (int tick = 0; tick < ticks; tick++) {
+            EchoesSoundService.tick(level.getServer());
+        }
+    }
+
+    private static boolean isUnhurt(LivingEntity body) {
+        return body.getHealth() == body.getMaxHealth();
+    }
+
+    private static void sharedLoopBody(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 centre = helper.absoluteVec(new Vec3(1.5D, 12.0D, 1.5D));
+        ServerPlayer first = connectedPlayer(level, "EchoesFirst", centre.add(-3.0D, 0.0D, 0.0D));
+        ServerPlayer second = connectedPlayer(level, "EchoesSecond", centre.add(3.0D, 0.0D, 0.0D));
+        ServerPlayer target = connectedPlayer(level, "EchoesBoth", centre);
+        // the sound's harm over many ticks is not this test's
+        target.setGameMode(GameType.CREATIVE);
+        try {
+            EchoesSoundService.select(first, OWN_SOUND);
+            EchoesSoundService.select(second, FOREIGN_SOUND);
+            giveAndTick(helper, first, target);
+            giveAndTick(helper, second, target);
+            helper.assertTrue(FOREIGN_SOUND.toString().equals(lastSoundLoop(target)),
+                    "Fixture: the second caster's loop must be the one heard");
+
+            EchoesSoundService.cancelAllGives(first);
+            String after = lastSoundLoop(target);
+            helper.assertTrue(after == null, "An ending grant without the loop must leave it alone, sent: " + after);
+
+            EchoesSoundService.cancelAllGives(second);
+            helper.assertTrue("".equals(lastSoundLoop(target)), "The last grant's end must stop the loop");
+            giveAndTick(helper, second, target);
+            giveAndTick(helper, first, target);
+            EchoesSoundService.cancelGive(first, target);
+            helper.assertTrue(FOREIGN_SOUND.toString().equals(lastSoundLoop(target)),
+                    "The surviving grant's loop must come back");
+
+            // the first one's 600 ticks run out while the second's, given again later, goes on
+            EchoesSoundService.cancelAllGives(second);
+            giveAndTick(helper, first, target);
+            giveAndTick(helper, second, target);
+            lastSoundLoop(target);
+            for (int tick = 0; tick < 598; tick++) {
+                EchoesSoundService.tick(level.getServer());
+            }
+            helper.assertTrue(!EchoesSoundService.hasGiven(first, target) && EchoesSoundService.hasGiven(second, target),
+                    "Fixture: the first grant alone must have run out");
+            String expired = lastSoundLoop(target);
+            helper.assertTrue(expired == null, "A grant running out must leave the other's loop alone, sent: " + expired);
+        }
+        finally {
+            EchoesSoundService.cancelAllGives(first);
+            EchoesSoundService.cancelAllGives(second);
+            for (ServerPlayer player : List.of(target, first, second)) {
+                if (!player.hasDisconnected()) {
+                    player.connection.disconnect(Component.literal("Echoes shared loop GameTest complete"));
+                }
+            }
+        }
+    }
+
+    private static void giveAndTick(GameTestHelper helper, ServerPlayer caster, ServerPlayer target) {
+        helper.assertTrue(EchoesSoundService.give(caster, target), "Fixture: the sound was not given");
+        EchoesSoundService.tick(helper.getLevel().getServer());
+    }
+
     // R773 UC-D39: a give asks the core's power immunity before it adds anything. An effect nobody asked the core about is
     // refused by its guard and logged, so a protected target must be refused by the answer and leave no grant behind.
     @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot",
@@ -112,6 +256,7 @@ public final class EchoesNullificationGameTests {
         Pig shielded = pig(helper, centre);
         Pig open = pig(helper, centre.add(3.0D, 0.0D, 0.0D));
         int[] commits = {0};
+        boolean[] openIsProof = {false};
         try (var registration = PowerEffectImmunity.register(GIVE_IMMUNITY, 100, new PowerEffectImmunity.Provider() {
             @Override
             public PowerEffectImmunity.Mode mode() {
@@ -120,7 +265,7 @@ public final class EchoesNullificationGameTests {
 
             @Override
             public boolean protects(Entity entity) {
-                return entity == shielded;
+                return entity == shielded || entity == open && openIsProof[0];
             }
 
             @Override
@@ -154,8 +299,20 @@ public final class EchoesNullificationGameTests {
             helper.assertTrue(given[1] && EchoesSoundService.hasGiven(caster, open)
                             && open.hasEffect(EchoesMobEffects.SOUND_HAUNT),
                     "Control: a target the core does not protect still takes the sound");
+
+            // R778: a sound that is on somebody already does nothing while they are proof, and nobody pays for that.
+            open.tickCount = 20;
+            EchoesSoundService.tick(level.getServer());
+            float wounded = open.getHealth();
+            helper.assertTrue(wounded < open.getMaxHealth(), "Control: the running sound does no harm");
+            openIsProof[0] = true;
+            PowerEffectImmunity.protect(GIVE_IMMUNITY, open);
+            EchoesSoundService.tick(level.getServer());
+            helper.assertTrue(open.getHealth() == wounded && commits[0] == 1,
+                    "The running sound still hurts whoever has become proof: " + open.getHealth() + ", asked " + commits[0]);
         }
         finally {
+            PowerEffectImmunity.unprotect(GIVE_IMMUNITY, open);
             PowerEffectImmunity.unprotect(GIVE_IMMUNITY, shielded);
             EchoesSoundService.cancelAllGives(caster);
             shielded.discard();

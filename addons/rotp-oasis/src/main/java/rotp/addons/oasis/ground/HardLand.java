@@ -1,6 +1,10 @@
 package rotp.addons.oasis.ground;
 
+import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Predicate;
+
+import javax.annotation.Nullable;
 
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -10,8 +14,10 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.event.EventHooks;
+import rotp.addons.oasis.network.HardLandPayload;
 import rotp.core.api.world.FinishedChunks;
 
 /**
@@ -28,10 +34,30 @@ public final class HardLand implements Predicate<BlockPos> {
     private LongSet cells = new LongOpenHashSet();
     private final Long2LongOpenHashMap askedAt = new Long2LongOpenHashMap();
     private int changes;
+    /** For laid blocks: all else is hard, and no columns are asked for. */
+    @Nullable private Level laidIn;
+    @Nullable private UUID laidBy;
 
     @Override
     public boolean test(BlockPos pos) {
-        return !cells.isEmpty() && cells.contains(cell(pos.getX(), pos.getZ()));
+        return laidBy != null ? !SoftBlocks.isLaidBy(laidIn, pos, laidBy)
+                : !cells.isEmpty() && cells.contains(cell(pos.getX(), pos.getZ()));
+    }
+
+    /** On both sides: all land but the liquefied blocks this player has laid. */
+    static HardLand allButLaidBy(Level level, UUID maker) {
+        HardLand land = new HardLand();
+        land.laidIn = level;
+        land.laidBy = maker;
+        return land;
+    }
+
+    boolean isAllButLaid() {
+        return laidBy != null;
+    }
+
+    HardLandPayload payload() {
+        return new HardLandPayload(cells.toLongArray(), Optional.ofNullable(laidBy));
     }
 
     public LongSet cells() {
@@ -60,17 +86,28 @@ public final class HardLand implements Predicate<BlockPos> {
 
     /** Server: asks for the columns round the wearer whose answer is missing or old. */
     void ask(ServerPlayer wearer) {
+        ask(wearer, wearer.blockPosition(), REACH_CELLS, Integer.MAX_VALUE);
+    }
+
+    /**
+     * Server: as {@link #ask(ServerPlayer)}, round a place.
+     *
+     * @param feet the cell above the ground there
+     * @param atMost how many columns are asked for in this call
+     */
+    void ask(ServerPlayer wearer, BlockPos feet, int reachCells, int atMost) {
         ServerLevel level = wearer.serverLevel();
         long now = level.getGameTime();
-        BlockPos feet = wearer.blockPosition();
         boolean changed = false;
-        for (int dx = -REACH_CELLS; dx <= REACH_CELLS; dx++) {
-            for (int dz = -REACH_CELLS; dz <= REACH_CELLS; dz++) {
+        int left = atMost;
+        for (int dx = -reachCells; dx <= reachCells; dx++) {
+            for (int dz = -reachCells; dz <= reachCells && left > 0; dz++) {
                 BlockPos at = feet.offset(dx * CELL_BLOCKS, 0, dz * CELL_BLOCKS);
                 long cell = cell(at.getX(), at.getZ());
                 if (askedAt.containsKey(cell) && now - askedAt.get(cell) < ASKED_AGAIN_TICKS || !FinishedChunks.isReady(level, at)) {
                     continue;
                 }
+                left--;
                 askedAt.put(cell, now);
                 changed |= mayChange(wearer, level, ground(level, at)) ? cells.remove(cell) : cells.add(cell);
             }

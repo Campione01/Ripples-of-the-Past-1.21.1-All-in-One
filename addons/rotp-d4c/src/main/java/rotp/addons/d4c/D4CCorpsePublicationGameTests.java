@@ -100,7 +100,7 @@ public final class D4CCorpsePublicationGameTests {
             assertHeld(helper, holder, type);
 
             registry.resetForTest();
-            holder.getInventory().setItem(0, D4CCorpseUniquenessGameTests.issueComplete(helper, registry, holder));
+            D4CCorpseTestPlayers.giveWhole(holder, 0);
             scanAt(holder, 200);
             assertHeld(helper, holder, type, D4CSaintCorpse.parts().toArray(Item[]::new));
             Set<?> allParts = (Set<?>) holder.getExistingDataOrNull(type);
@@ -111,7 +111,7 @@ public final class D4CCorpsePublicationGameTests {
             catch (UnsupportedOperationException expected) {
                 // The attachment is a read-only publication.
             }
-            holder.getInventory().setItem(0, ItemStack.EMPTY);
+            holder.getInventory().clearContent();
             scanAt(holder, 220);
             scanAt(holder, 240);
             assertHeld(helper, holder, type);

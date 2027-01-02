@@ -9,13 +9,11 @@ import java.util.function.Consumer;
 
 import net.minecraft.commands.arguments.EntityAnchorArgument.Anchor;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.InteractionHand;
@@ -37,7 +35,6 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingUseTotemEvent;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.api.stand.BlinkLanding;
@@ -58,8 +55,6 @@ import rotp.core.subsystems.target.ActionTarget;
 public final class TwohLightningClusterGameTests {
     private static final int READY = 24;
     private static final String LIGHTNING = "lightning_strike";
-    private static final ResourceLocation WHOLE_CORPSE =
-            ResourceLocation.fromNamespaceAndPath("rotp_d4c", "complete_saint_corpse");
 
     private TwohLightningClusterGameTests() {}
 
@@ -155,7 +150,7 @@ public final class TwohLightningClusterGameTests {
 
     @GameTest(template = "empty", batch = "twohA50ScaledLightning", timeoutTicks = 100)
     public static void a50MaximumClusterSnapshotsArmamentAndCorpseTable(GameTestHelper helper) {
-        if (!BuiltInRegistries.ITEM.containsKey(WHOLE_CORPSE)) {
+        if (!CorpsePower.hasD4cPublication()) {
             helper.succeed();
             return;
         }
@@ -193,11 +188,14 @@ public final class TwohLightningClusterGameTests {
             s.pressLightning();
         });
         helper.runAtTickTime(READY + 60, () -> {
-            s.assertCluster(center, 13.0, 48, true);
+            s.assertCluster(center, 13.011750694, 48, true);
             helper.assertTrue(expired[0] && !trueAfterExpiry.isEmpty() && trueAfterExpiry.stream().allMatch(Boolean::booleanValue),
                     "A50 a late cluster bolt lost the cast-time Armament state");
-            helper.assertValueEqual(lateWitness.getHealth(), 100.0F - 35.0F * trueAfterExpiry.size(),
-                    "A50 true cluster restored corpse damage after cancellation and clamping");
+            // (8 + 0.5 x 10.011750694 x 4) x 1.25 a bolt
+            float expected = 100.0F - 35.029377F * trueAfterExpiry.size();
+            helper.assertTrue(Math.abs(lateWitness.getHealth() - expected) < 1.0E-3F,
+                    "A50 true cluster restored corpse damage after cancellation and clamping: " + lateWitness.getHealth()
+                            + ", expected " + expected);
             helper.succeed();
         });
     }
@@ -248,7 +246,7 @@ public final class TwohLightningClusterGameTests {
     @GameTest(template = "empty", batch = "twohA50LethalBolt")
     public static void a50ArmamentBoltAtDeadTargetKeepsVerticalImpactAndProtectsPet(GameTestHelper helper) {
         var s = new Scene(helper);
-        if (BuiltInRegistries.ITEM.containsKey(WHOLE_CORPSE)) {
+        if (CorpsePower.hasD4cPublication()) {
             s.giveWholeCorpse();
         }
         Vec3 impact = s.origin.add(7, 0, 0);
@@ -344,15 +342,8 @@ public final class TwohLightningClusterGameTests {
         }
 
         private void giveWholeCorpse() {
-            owner.getInventory().setItem(0, new ItemStack(BuiltInRegistries.ITEM.get(WHOLE_CORPSE)));
-            int previousTick = owner.tickCount;
-            owner.tickCount = 20;
-            try {
-                NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(owner));
-            } finally {
-                owner.tickCount = previousTick;
-            }
-            helper.assertValueEqual(CorpsePower.parts(owner), 10, "A50 complete D4C corpse supplied ten parts");
+            TwohMockPlayer.carry(owner, 0, CorpsePower.PART_IDS);
+            helper.assertValueEqual(CorpsePower.parts(owner), 11, "A50 the whole D4C corpse supplied eleven parts");
         }
 
         private void aimAt(Vec3 point, LivingEntity target) {

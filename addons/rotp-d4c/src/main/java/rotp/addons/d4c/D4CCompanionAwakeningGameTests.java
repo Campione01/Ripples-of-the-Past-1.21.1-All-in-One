@@ -110,7 +110,7 @@ public final class D4CCompanionAwakeningGameTests {
                 exclusion.set(false);
                 helper.assertTrue(D4CCompanionAwakening.fallbackPool(scene.wolf).equals(available),
                         "Disabling disc exclusion did not restore the original fallback pool");
-                D4CCompanionAwakening.awakenRandom(scene.wolf, D4CAddon.COMPLETE_SAINT_CORPSE.getId());
+                D4CCompanionAwakening.awakenRandom(scene.wolf, D4CAddon.id("saint_corpse"));
                 helper.assertTrue(D4CCorpseAwakenings.hasStand(scene.wolf),
                         "Disabling disc exclusion did not restore the companion pool");
             }

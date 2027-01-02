@@ -12,6 +12,7 @@ import rotp.addons.tusk.ability.TuskNailBarrageAbility;
 import rotp.addons.tusk.effect.InfiniteSpinEffect;
 import rotp.addons.tusk.time.TuskTimeStop;
 import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.subsystems.target.ActionTarget;
 
 final class TuskNailAssaultController {
@@ -107,6 +108,7 @@ final class TuskNailAssaultController {
                     int duration = previousSlow.isInfiniteDuration() ? -1 : previousSlow.getDuration() - elapsed;
                     target.addEffect(new MobEffectInstance(previousSlow.getEffect(), duration,
                             previousSlow.getAmplifier(), previousSlow.isAmbient(), previousSlow.isVisible(), previousSlow.showIcon()));
+                    PassiveEffects.settle(target, MobEffects.MOVEMENT_SLOWDOWN);
                 }
             }
         }

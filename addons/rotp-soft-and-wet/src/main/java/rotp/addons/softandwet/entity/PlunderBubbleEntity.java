@@ -56,6 +56,7 @@ import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.EntityStandVisibility;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 public final class PlunderBubbleEntity extends Projectile implements EntityStandVisibility {
     private static final EntityDataAccessor<Integer> KIND = SynchedEntityData.defineId(
@@ -287,9 +288,10 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
         return isCarrying() && target.getUUID().equals(targetId);
     }
 
-    public void captureSound(Holder<SoundEvent> sound, SoundSource source, float volume, float pitch) {
+    public void captureSound(Holder<SoundEvent> sound, SoundSource source, float volume, float pitch,
+                             boolean standHearersOnly) {
         if (isCarrying() && getPlunderKind() == PlunderKind.SOUND) {
-            contents.capture(sound, source, volume, pitch);
+            contents.capture(sound, source, volume, pitch, standHearersOnly);
         }
     }
 
@@ -330,7 +332,8 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
             motion = flightTicks < PLUNDER_SPREAD_DRIFT_TICKS ? getDeltaMovement().normalize()
                     .scale(PLUNDER_SPREAD_SPEED * Math.pow(PLUNDER_SPREAD_DRAG, flightTicks + 1)) : Vec3.ZERO;
         } else {
-            Vec3 blended = getDeltaMovement().normalize().lerp(owner.getLookAngle(), PLUNDER_STEERING).normalize();
+            Vec3 blended = getDeltaMovement().normalize()
+                    .lerp(ActionTargetRange.standLooker(owner).getLookAngle(), PLUNDER_STEERING).normalize();
             motion = blended.scale(getPlunderKind().speed());
         }
         flightTicks++;

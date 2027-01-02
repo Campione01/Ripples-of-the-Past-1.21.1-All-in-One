@@ -53,13 +53,26 @@ public abstract class ChargedOasisAbility extends StandEntityAbility {
         if (!(stand instanceof OasisControllerEntity oasis) || wearer == null || OasisAddon.controller(wearer) != oasis) {
             return ConditionCheck.NEGATIVE;
         }
+        if (isPressedToEnd(oasis)) {
+            return ConditionCheck.POSITIVE;
+        }
         check = checkWearer(oasis, wearer);
-        return check.isPositive() ? StandAbilityStamina.check(power, stamina) : check;
+        return check.isPositive() ? StandAbilityStamina.check(this, power, stamina, false) : check;
     }
 
     /** What the move asks of the place its wearer is in; asked at the press and as it goes off. */
     protected ConditionCheck checkWearer(OasisControllerEntity stand, LivingEntity wearer) {
         return ConditionCheck.POSITIVE;
+    }
+
+    /** Whether what the move has opened is there still, so that a press ends it and is free. */
+    protected boolean isPressedToEnd(OasisControllerEntity stand) {
+        return false;
+    }
+
+    /** Whether the cooldown begins as the move goes off; else whoever ends it has it begin. */
+    protected boolean coolsDownAsItGoesOff() {
+        return true;
     }
 
     /** The held key of such a move and what it does as it goes off. */
@@ -88,7 +101,9 @@ public abstract class ChargedOasisAbility extends StandEntityAbility {
                 forceStop();
                 return;
             }
-            move.setCooldownOnUse(power);
+            if (move.coolsDownAsItGoesOff()) {
+                move.setCooldownOnUse(power);
+            }
             goOff(stand, wearer);
         }
 

@@ -37,6 +37,7 @@ import rotp.addons.spin.SpinAddon;
 import rotp.addons.spin.breaker.BallBreakerAddon;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.power.SpinData;
+import rotp.core.api.entity.PlayerDataCarryOver;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -52,7 +53,9 @@ public final class SpinTuskCompat {
     private SpinTuskCompat() {}
 
     public static void register(IEventBus bus) {
-        if (ModList.get().isLoaded(MOD_ID)) bus.addListener(SpinTuskCompat::setup);
+        if (!ModList.get().isLoaded(MOD_ID)) return;
+        bus.addListener(SpinTuskCompat::setup);
+        PlayerDataCarryOver.register(INFUSION);
     }
 
     private static void setup(FMLCommonSetupEvent event) {

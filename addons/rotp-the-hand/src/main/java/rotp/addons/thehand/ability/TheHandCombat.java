@@ -6,6 +6,7 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.RoadRollerEntity;
@@ -465,7 +466,7 @@ public final class TheHandCombat {
         Entity attracted = target;
         // 1.16: the held item is pulled out only after a full recovery.
         if (recoveryCompleted && StandManualInput.isShiftHeld(user)) {
-            Entity disarmed = disarmOne(user.level(), target);
+            Entity disarmed = disarmOne(user, target);
             if (disarmed != null) {
                 attracted = disarmed;
             }
@@ -505,7 +506,8 @@ public final class TheHandCombat {
         attracted.teleportTo(result.x, result.y, result.z);
     }
 
-    private static Entity disarmOne(Level level, Entity target) {
+    private static Entity disarmOne(LivingEntity user, Entity target) {
+        Level level = user.level();
         ItemStack dropped = ItemStack.EMPTY;
         if (target instanceof LivingEntity living) {
             InteractionHand hand = !living.getMainHandItem().isEmpty()
@@ -513,7 +515,8 @@ public final class TheHandCombat {
                     : !living.getOffhandItem().isEmpty()
                             ? InteractionHand.OFF_HAND
                             : null;
-            if (hand != null) {
+            if (hand != null && !PowerEffectImmunity.isImmune(
+                    living, user, PowerEffectImmunity.Kind.INVENTORY)) {
                 ItemStack held = living.getItemInHand(hand);
                 dropped = held.copyWithCount(1);
                 held.shrink(1);

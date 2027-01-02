@@ -1,10 +1,15 @@
 package rotp.addons.whitealbum.ability;
 
+import javax.annotation.Nullable;
+
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+
+import net.minecraft.world.entity.LivingEntity;
 
 /**
  * 1.16 wa_block (FrozenBlock) was a plain held StandAction, not a Stand
@@ -19,6 +24,14 @@ public final class WhiteAlbumGuardAbility
             AbilityType<?> abilityType, AbilityId abilityId) {
         super(abilityType, abilityId);
         createActionObj = WhiteAlbumGuard::new;
+    }
+
+    /** None: a worn suit has no arms that come without it. */
+    @Nullable
+    @Override
+    public AutoSummonMode armsForm(
+            StandPower standPower, LivingEntity user) {
+        return null;
     }
 
     public static final class WhiteAlbumGuard

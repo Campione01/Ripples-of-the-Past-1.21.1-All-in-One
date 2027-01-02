@@ -20,6 +20,7 @@ import rotp.addons.inasilentway.SoundBank;
 import rotp.addons.inasilentway.SoundKind;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.stand.StandSlots;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -127,7 +128,7 @@ final class ConstructAbility extends StandEntityAbility {
         // A distant unloaded chunk must not hide a valid surface directly in front of the user.
         for (int reach = (int) Math.ceil(range); reach > 0; reach--) {
             AABB bounds = new AABB(start, end);
-            if (level.hasChunksAt(BlockPos.containing(bounds.minX, bounds.minY, bounds.minZ),
+            if (FinishedChunks.areReady(level, BlockPos.containing(bounds.minX, bounds.minY, bounds.minZ),
                     BlockPos.containing(bounds.maxX, bounds.maxY, bounds.maxZ))) {
                 break;
             }

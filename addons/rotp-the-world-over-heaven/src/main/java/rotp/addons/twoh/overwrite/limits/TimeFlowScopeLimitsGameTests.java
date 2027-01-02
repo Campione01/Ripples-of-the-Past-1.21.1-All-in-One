@@ -27,7 +27,7 @@ public final class TimeFlowScopeLimitsGameTests {
         var caster = new TwohMockPlayer(helper);
         if (!ModList.get().isLoaded("rotp_d4c")) {
             var peak = TimeFlowScopeLimits.query(caster);
-            helper.assertTrue(peak.absorbedParts() == 10 && peak.maxAreaRadiusChunks() == 24
+            helper.assertTrue(peak.absorbedParts() == 11 && peak.maxAreaRadiusChunks() == 24
                     && peak.universeAllowed() && peak.dimensionAllowed(), "No D4C uses the effective peak scope");
             helper.succeed();
             return;
@@ -37,7 +37,7 @@ public final class TimeFlowScopeLimitsGameTests {
         var held = corpseAttachment("held_saint_corpse");
         caster.setData(held, CorpsePower.allPartIds());
         var inserted = new LinkedHashSet<ResourceLocation>();
-        int[] expected = {1, 2, 3, 4, 6, 8, 12, 16, 24, 24};
+        int[] expected = {1, 2, 3, 4, 6, 8, 12, 16, 24, 24, 24};
         for (int count = 0; count < expected.length; count++) {
             var tier = TimeFlowScopeLimits.query(caster);
             helper.assertTrue(tier.absorbedParts() == count && tier.maxAreaRadiusChunks() == expected[count]
@@ -47,13 +47,13 @@ public final class TimeFlowScopeLimitsGameTests {
             caster.setData(absorbed, Set.copyOf(inserted));
         }
         var peak = TimeFlowScopeLimits.query(caster);
-        helper.assertTrue(peak.absorbedParts() == 10 && peak.maxAreaRadiusChunks() == 24
+        helper.assertTrue(peak.absorbedParts() == 11 && peak.maxAreaRadiusChunks() == 24
                 && peak.dimensionAllowed() && peak.universeAllowed(),
-                "Both absorbed eyes and the other eight parts unlock dimension and universe scope");
+                "All eleven absorbed parts unlock dimension and universe scope");
         inserted.remove(CorpsePower.LEFT_EYE);
         caster.setData(absorbed, Set.copyOf(inserted));
         var afterExtraction = TimeFlowScopeLimits.query(caster);
-        helper.assertTrue(afterExtraction.absorbedParts() == 9 && afterExtraction.maxAreaRadiusChunks() == 24
+        helper.assertTrue(afterExtraction.absorbedParts() == 10 &&afterExtraction.maxAreaRadiusChunks() == 24
                         && !afterExtraction.dimensionAllowed() && !afterExtraction.universeAllowed(),
                 "Holding the extracted left eye cannot preserve full scope");
         helper.succeed();
@@ -61,20 +61,20 @@ public final class TimeFlowScopeLimitsGameTests {
 
     @GameTest(template = "empty", batch = BATCH)
     public static void timeFlowScopeUsesConfigAndRejectsBrokenTables(GameTestHelper helper) {
-        var nine = TimeFlowScopeLimits.forParts(9, TimeFlowScopeLimits.DEFAULT_AREA_RADII);
         var ten = TimeFlowScopeLimits.forParts(10, TimeFlowScopeLimits.DEFAULT_AREA_RADII);
-        helper.assertTrue(nine.maxAreaRadiusChunks() == 24 && !nine.dimensionAllowed() && !nine.universeAllowed()
-                        && ten.maxAreaRadiusChunks() == 24 && ten.dimensionAllowed() && ten.universeAllowed(),
-                "EYE_SCOPE_TEN: both dimension scopes require the tenth part");
+        var eleven = TimeFlowScopeLimits.forParts(11, TimeFlowScopeLimits.DEFAULT_AREA_RADII);
+        helper.assertTrue(ten.maxAreaRadiusChunks() == 24 && !ten.dimensionAllowed() && !ten.universeAllowed()
+                        && eleven.maxAreaRadiusChunks() == 24 && eleven.dimensionAllowed() && eleven.universeAllowed(),
+                "Both dimension scopes require the eleventh part");
         var legacy = List.of(2, 4, 6, 8, 12, 16, 24, 32, 48);
         helper.assertTrue(TimeFlowScopeLimits.forParts(0, legacy).maxAreaRadiusChunks() == 2
                         && TimeFlowScopeLimits.forParts(9, legacy).maxAreaRadiusChunks() == 48
-                        && TimeFlowScopeLimits.forParts(10, legacy).maxAreaRadiusChunks() == 48,
+                        && TimeFlowScopeLimits.forParts(11, legacy).maxAreaRadiusChunks() == 48,
                 "EYES_TIME_FLOW_LEGACY_TABLE_REUSES_FINAL_RADIUS");
         var current = List.of(2, 4, 6, 8, 12, 16, 24, 32, 48, 64);
         helper.assertTrue(TimeFlowScopeLimits.forParts(8, current).maxAreaRadiusChunks() == 48
                         && TimeFlowScopeLimits.forParts(9, current).maxAreaRadiusChunks() == 64
-                        && TimeFlowScopeLimits.forParts(10, current).maxAreaRadiusChunks() == 64,
+                        && TimeFlowScopeLimits.forParts(11, current).maxAreaRadiusChunks() == 64,
                 "EYES_TIME_FLOW_CURRENT_TABLE_USES_NINTH_TIER_RADIUS");
         helper.assertTrue(TimeFlowScopeLimits.forParts(4, List.of(1)).maxAreaRadiusChunks() == 6
                         && TimeFlowScopeLimits.forParts(1, List.of(3, 2, 4, 6, 8, 9, 10, 11, 12))
@@ -96,7 +96,7 @@ public final class TimeFlowScopeLimitsGameTests {
             TwohConfig.TIME_FLOW_AREA_RADIUS_BY_CORPSE_PARTS.set(legacy);
             TwohConfig.CORPSE_UNLOCKS.set(false);
             var peak = TimeFlowScopeLimits.query(caster);
-            helper.assertTrue(peak.absorbedParts() == 10 && peak.maxAreaRadiusChunks() == 48
+            helper.assertTrue(peak.absorbedParts() == 11 && peak.maxAreaRadiusChunks() == 48
                             && peak.dimensionAllowed() && peak.universeAllowed(),
                     "EYES_TIME_FLOW_UNRESTRICTED_USES_EFFECTIVE_FULL_COUNT_AND_CONFIGURED_CAP");
         } finally {

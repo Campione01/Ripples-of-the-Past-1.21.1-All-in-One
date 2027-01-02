@@ -12,6 +12,7 @@ import rotp.addons.yellowtemperance.disguise.DisguiseRetaliationService;
 import rotp.addons.yellowtemperance.disguise.DisguiseScaleService;
 import rotp.addons.yellowtemperance.disguise.YellowTemperanceDisguiseState;
 import rotp.addons.yellowtemperance.effect.ErosionService;
+import rotp.addons.yellowtemperance.effect.YellowTemperanceProtection;
 import rotp.addons.yellowtemperance.entity.YellowTemperanceControllerEntity;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.chat.ClickEvent;
@@ -106,26 +107,17 @@ public final class YellowTemperanceGameEvents {
                     living, state.withProtection(amplifier >= 0));
             // Its own rule: with no food the Protection is gone, and only a Stand out brings it back.
             if (amplifier < 0) {
-                living.removeEffect(YellowTemperanceAddon.PROTECTION);
+                YellowTemperanceProtection.end(living);
             }
         }
         if (living.tickCount % 2 != 0) {
             return;
         }
         if (amplifier >= 0) {
-            living.addEffect(
-                    new MobEffectInstance(
-                            YellowTemperanceAddon.PROTECTION,
-                            3,
-                            amplifier,
-                            false,
-                            false,
-                            true),
-                    living);
+            YellowTemperanceProtection.give(living, YellowTemperanceProtection.HUNGER, amplifier, 3);
         }
         else {
-            living.removeEffect(
-                    YellowTemperanceAddon.PROTECTION);
+            YellowTemperanceProtection.end(living);
         }
     }
 
@@ -151,15 +143,14 @@ public final class YellowTemperanceGameEvents {
             event.setCanceled(true);
             return;
         }
-        MobEffectInstance protection =
-                target.getEffect(YellowTemperanceAddon.PROTECTION);
-        if (protection != null
+        int protection = YellowTemperanceProtection.amplifier(target);
+        if (protection != YellowTemperanceProtection.NONE
                 && !isProtectionExcluded(event.getSource())) {
             float reduction = Math.min(
                     YellowTemperanceConfig
                             .PROTECTION_MAX_REDUCTION
                             .get().floatValue(),
-                    protection.getAmplifier()
+                    protection
                             * YellowTemperanceConfig
                                     .PROTECTION_REDUCTION_PER_LEVEL
                                     .get().floatValue());

@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "cheaptrickaddon:cheap_trick", "required": false },
+    { "id": "survivor:survivor", "required": false },
+    { "id": "rotp_sugarmountain:sugar_mountain", "required": false }
+  ]
+}

@@ -15,4 +15,7 @@ dependencies {
     compileOnly project(':rotp-anubis')
     compileOnly project(':rotp-killer-queen')
     compileOnly project(':rotp-king-crimson')
+    compileOnly project(':rotp-mandom')
+    compileOnly project(':rotp-scary-monsters')
+    compileOnly project(':rotp-ultimate-lifeform')
 }

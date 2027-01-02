@@ -27,6 +27,11 @@ public final class CreamStarterStandType extends EntityStandType {
         standLeapEnabled = false;
     }
 
+    @Override
+    public boolean handsOverItsTool() {
+        return true;
+    }
+
     // 1.16 GameplayHandler gave the Cream Starter on the first player tick
     // the Stand was out; every summon (an action's auto-summon too) adds the
     // Stand here, so the sprayer need not wait for the periodic reconcile.

@@ -536,6 +536,30 @@ public final class UniverseSavedData extends SavedData implements UniverseView {
         return items;
     }
 
+    /**
+     * A player has another id from now on: if the former one is among the dead they are, with the drops held for it. What waits
+     * for the new one was meant for a body of an earlier time under that name, which nobody has any more.
+     */
+    void deadGoesOnAs(UUID former, UUID player) {
+        boolean emptyingWaited = pendingInventoryResets.remove(player) != null;
+        boolean arrivalWaited = criticalPendingArrival.remove(player);
+        if (emptyingWaited || arrivalWaited) {
+            setDirty();
+        }
+        ListTag held = takeHeldItems(former);
+        if (held != null) {
+            holdItems(player, held);
+        }
+        if (deadPending.remove(former)) {
+            deadPending.add(player);
+            setDirty();
+        }
+        if (rebirthPending.remove(former)) {
+            rebirthPending.add(player);
+            setDirty();
+        }
+    }
+
     boolean holdsItems(UUID player) {
         return heldItems.containsKey(player);
     }

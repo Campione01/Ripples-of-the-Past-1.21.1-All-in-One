@@ -11,6 +11,7 @@ import rotp.addons.tusk.entity.NailAirBladeEntity;
 import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.time.TuskTimeStop;
 import rotp.addons.tusk.util.NailAirSlashMotion;
+import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -59,14 +60,28 @@ public final class TuskNailAirSlashAbility extends EntityActionAbility {
 
     @Override
     public ConditionCheck checkSpecificConditions(Power<?> power) {
+        return checkSlash(power, true);
+    }
+
+    private static ConditionCheck checkSlash(Power<?> power, boolean firstTick) {
         LivingEntity user = power.getUser();
         TuskState state = TuskAddon.state(user);
-        return ConditionCheck.noMessage(state != null && state.getAct() < TuskAddon.ACT_4
-                && power instanceof StandPower stand && stand.isSummoned() && user.isAlive()
-                && !user.isUsingItem() && (stand.isStaminaInfinite() || stand.getStamina() >= STAMINA_PER_TICK)
-                && !TuskTimeStop.frozen(user) && NailAirSlashMotion.arm(user, state) != null
-                && !state.isChangingAct() && !state.isCharging() && !state.isShockwaving()
-                && !state.isNailLeaping() && !state.holes().active());
+        if (state == null || state.getAct() >= TuskAddon.ACT_4
+                || !(power instanceof StandPower stand) || !stand.isSummoned() || !user.isAlive()
+                || user.isUsingItem() || TuskTimeStop.frozen(user) || NailAirSlashMotion.arm(user, state) == null
+                || state.isChangingAct() || state.isCharging() || state.isShockwaving()
+                || state.isNailLeaping() || state.holes().active()) {
+            return ConditionCheck.NEGATIVE;
+        }
+        if (stand.isStaminaInfinite()) {
+            return ConditionCheck.POSITIVE;
+        }
+        // Resolve and an ongoing slash keep their original two-point threshold.
+        if (!firstTick || ResolveModeEffect.getResolveEffectLvl(user) >= 0) {
+            return ConditionCheck.noMessage(stand.getStamina() >= STAMINA_PER_TICK);
+        }
+        return stand.getStamina() >= stand.getStaminaCostShare(STAMINA_PER_TICK)
+                ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("not_enough_stamina");
     }
 
     @Override
@@ -105,7 +120,7 @@ public final class TuskNailAirSlashAbility extends EntityActionAbility {
                 return;
             }
             StandPower power = StandPower.get(user);
-            if (power == null || !((TuskNailAirSlashAbility) ability).checkSpecificConditions(power).isPositive()
+            if (power == null || !checkSlash(power, getPhaseTick() < 1).isPositive()
                     || !power.consumeStamina(STAMINA_PER_TICK, true)) {
                 startRecovery();
                 return;

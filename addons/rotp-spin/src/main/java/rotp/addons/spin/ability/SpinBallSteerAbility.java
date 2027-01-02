@@ -1,5 +1,7 @@
 package rotp.addons.spin.ability;
 
+import javax.annotation.Nullable;
+
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
@@ -36,9 +38,22 @@ public final class SpinBallSteerAbility extends SpinActionAbility {
         if (user == null || user.isSpectator()) {
             return ConditionCheck.NEGATIVE;
         }
+        SteelBallEntity ball = target(user);
+        if (ball == null) {
+            return ConditionCheck.createNegative("rotp_spin.no_ball_in_flight");
+        }
+        return hasEnergy(user, cost(ball)) ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("no_energy_spin");
+    }
+
+    @Nullable
+    private static SteelBallEntity target(LivingEntity user) {
         double range = SpinConfig.STEER_SEARCH_RANGE.get();
-        return SteelBallEntity.findSteerable(user, range) != null || SteelBallEntity.findRecallable(user, range) != null
-                ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("rotp_spin.no_ball_in_flight");
+        SteelBallEntity flight = SteelBallEntity.findSteerable(user, range);
+        return flight != null ? flight : SteelBallEntity.findRecallable(user, range);
+    }
+
+    private static double cost(SteelBallEntity ball) {
+        return SpinConfig.STEER_ENERGY_PER_TICK.get() + (ball.canBeRecalled() ? SpinConfig.BALL_SPIN_COST.get() : 0);
     }
 
     public static final class SteerAction extends EntityActionInstance {
@@ -52,22 +67,18 @@ public final class SpinBallSteerAbility extends SpinActionAbility {
                 return;
             }
             LivingEntity user = getPowerUser();
-            if (user == null || !spend(user, SpinConfig.STEER_ENERGY_PER_TICK.get())) {
+            SteelBallEntity ball = user != null ? target(user) : null;
+            if (ball == null || !spend(user, cost(ball))) {
                 forceStop();
                 syncPhaseChanges();
                 return;
             }
-            double range = SpinConfig.STEER_SEARCH_RANGE.get();
-            SteelBallEntity flight = SteelBallEntity.findSteerable(user, range);
-            if (flight != null) {
-                Vec3 aim = user.getEyePosition().add(user.getLookAngle().scale(SpinConfig.STEER_AIM_DISTANCE.get()));
-                flight.steerTowards(aim);
+            if (ball.canBeRecalled()) {
+                ball.respinAndReturn();
             }
             else {
-                SteelBallEntity dropped = SteelBallEntity.findRecallable(user, range);
-                if (dropped != null && spend(user, SpinConfig.BALL_SPIN_COST.get())) {
-                    dropped.respinAndReturn();
-                }
+                Vec3 aim = user.getEyePosition().add(user.getLookAngle().scale(SpinConfig.STEER_AIM_DISTANCE.get()));
+                ball.steerTowards(aim);
             }
         }
 

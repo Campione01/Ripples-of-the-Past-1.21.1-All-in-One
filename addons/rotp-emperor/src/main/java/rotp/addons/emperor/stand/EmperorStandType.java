@@ -34,6 +34,11 @@ public final class EmperorStandType extends EntityStandType {
     }
 
     @Override
+    public boolean handsOverItsTool() {
+        return true;
+    }
+
+    @Override
     public boolean onTrySummon(
             LivingEntity user, StandPower standPower) {
         if (!(user instanceof Player player)) {

@@ -71,7 +71,6 @@
   "item.rotp_spin.spin_master_egg": "Œuf d'apparition de Maître de la Rotation",
   "entity.rotp_spin.spin_master.horse": "Cheval du Maître de la Rotation",
   "rotp_spin.message.master_spin_given": "« Leçon un. Quand on veut, on peut. » Tu as appris la Rotation.",
-  "rotp_spin.message.master_has_other": "« Tu suis déjà une autre voie. Je ne peux pas t'enseigner la Rotation. »",
   "rotp_spin.message.master_status": "Leçon %1$s « %2$s », touches de boule d'acier %3$s, Contrôles musculaires %4$s, touches d'or %5$s",
   "rotp_spin.message.master_learn_all": "Apprendre toutes les techniques éligibles",
   "action.rotp_spin.spin_golden_frame": "Rectangle d'Or",

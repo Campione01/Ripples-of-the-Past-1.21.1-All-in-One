@@ -1,6 +1,7 @@
 package rotp.addons.kingcrimson;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
+import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipView;
 
 /** The module's own client settings (CLIENT, rotp_kingcrimson-client.toml); 1.16 had none. */
 public final class KingCrimsonClientConfig {
@@ -18,7 +19,7 @@ public final class KingCrimsonClientConfig {
                 .define("timeEraseCameraShake", true);
         EPITAPH_CLIP_OPACITY = builder
                 .comment("Manga form: how opaque Epitaph's foreseen clip is over your screen, in percent.")
-                .defineInRange("epitaphClipOpacity", 35, 10, 100);
+                .defineInRange("epitaphClipOpacity", EpitaphClipView.DEFAULT_OPACITY, EpitaphClipView.MIN_OPACITY, EpitaphClipView.MAX_OPACITY);
         SPEC = builder.build();
     }
 
@@ -29,6 +30,6 @@ public final class KingCrimsonClientConfig {
     }
 
     public static int epitaphClipOpacity() {
-        return SPEC.isLoaded() ? EPITAPH_CLIP_OPACITY.get() : 35;
+        return SPEC.isLoaded() ? EPITAPH_CLIP_OPACITY.get() : EpitaphClipView.DEFAULT_OPACITY;
     }
 }

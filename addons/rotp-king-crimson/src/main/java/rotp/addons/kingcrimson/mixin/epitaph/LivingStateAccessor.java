@@ -97,6 +97,9 @@ public interface LivingStateAccessor {
     @Invoker("isAlwaysExperienceDropper")
     boolean kingCrimson$alwaysDropsExperience();
 
+    @Accessor("jumping")
+    boolean kingCrimson$jumping();
+
     @Invoker("getRiddenSpeed")
     float kingCrimson$riddenSpeed(net.minecraft.world.entity.player.Player rider);
 

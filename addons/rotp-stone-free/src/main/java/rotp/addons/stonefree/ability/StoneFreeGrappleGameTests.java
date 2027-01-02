@@ -1314,7 +1314,7 @@ public final class StoneFreeGrappleGameTests {
 
     // 1.16 stone_free_grapple_entity kept no pressed target: the Stand threw along its user's look (straight up here)
     // from its grapple place, standOffsetFromUser(-0.5, 0.25), where the press has just put it.
-    private static Vec3 holdGrappleFromItsPlace(GameTestHelper helper, Fixture fixture) {
+    static Vec3 holdGrappleFromItsPlace(GameTestHelper helper, Fixture fixture) {
         hold(helper, fixture, StoneFreeAddon.GRAPPLE_ENTITY_NAME);
         fixture.stand.updatePosition(fixture.owner);
         return fixture.stand.position();
@@ -1330,7 +1330,7 @@ public final class StoneFreeGrappleGameTests {
         AbilityInput.keyRelease(StoneFreeActionFixture.GRAPPLE_KEY, fixture.owner);
     }
 
-    private static void press(GameTestHelper helper, Fixture fixture, String abilityName, InputMethod input) {
+    static void press(GameTestHelper helper, Fixture fixture, String abilityName, InputMethod input) {
         StoneFreeActionFixture.assertTicksEntities(helper, fixture);
         var ability = fixture.power.getAbility(abilityName);
         helper.assertTrue(ability instanceof StoneFreeStringAbility

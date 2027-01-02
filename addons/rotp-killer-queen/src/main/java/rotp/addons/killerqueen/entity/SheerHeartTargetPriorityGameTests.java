@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -28,6 +29,8 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.killerqueen.KillerQueenGameTests;
@@ -344,6 +347,44 @@ public final class SheerHeartTargetPriorityGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "sha_silence", timeoutTicks = 300)
+    public static void theBombCallsOnlyAsItSwells(GameTestHelper helper) {
+        Fixture fixture = Fixture.create(helper, "sha-silence");
+        SheerHeartAttackEntity sheer = fixture.sheer;
+        fixture.owner.setGameMode(GameType.CREATIVE);
+        int[] calls = { 0 };
+        int[] waited = { 0 };
+        Consumer<PlayLevelSoundEvent.AtPosition> heard = event -> {
+            if (event.getLevel() == fixture.level && event.getSound() != null
+                    && event.getSound().value() == KillerQueenAddon.SHEER_HEART.get()
+                    && event.getPosition().distanceToSqr(sheer.position()) < 1.0D) {
+                calls[0]++;
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(heard);
+        fixture.afterwards = () -> NeoForge.EVENT_BUS.unregister(heard);
+        helper.onEachTick(() -> {
+            if (fixture.finished) {
+                return;
+            }
+            if (++waited[0] <= 60) {
+                // Vanilla draws a random moment for an ambient call; this makes one due every tick.
+                sheer.ambientSoundTime = 1000;
+                helper.assertTrue(calls[0] == 0, "The bomb called out with nobody to hunt");
+                if (waited[0] == 60) {
+                    // A player stands in the middle of a block; 2.5 would be the third, out of swelling range.
+                    fixture.player("sha-silence-prey", 0.0D, 2.0D).setGameMode(GameType.SURVIVAL);
+                }
+                return;
+            }
+            if (sheer.swellTicks() >= 5) {
+                helper.assertTrue(calls[0] == 1, "The swelling bomb must call once, not " + calls[0] + " times");
+                fixture.cleanup();
+                helper.succeed();
+            }
+        });
+    }
+
     private static void next(int[] phase, int[] held, int[] waited) {
         phase[0]++;
         held[0] = 0;
@@ -360,6 +401,7 @@ public final class SheerHeartTargetPriorityGameTests {
         private ServerPlayer owner;
         private StandEntity stand;
         private SheerHeartAttackEntity sheer;
+        private Runnable afterwards = () -> {};
         private boolean finished;
 
         private Fixture(GameTestHelper helper) {
@@ -513,6 +555,7 @@ public final class SheerHeartTargetPriorityGameTests {
                 return;
             }
             finished = true;
+            afterwards.run();
             if (sheer != null) {
                 sheer.discard();
             }

@@ -1,6 +1,7 @@
 package rotp.addons.stickyfingers.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import rotp.core.client.ui.HudEntityDepth;
 import rotp.core.client.ui.hud_layout.HudBox;
 import rotp.core.client.ui.hud_layout.HudLayout;
 import rotp.core.client.ui.hud_layout.Placement;
@@ -76,7 +77,8 @@ public final class StickyFingersCarriedPartHud implements LayeredDraw.Layer {
                 int slotX = offHand == HumanoidArm.LEFT ? halfWidth - 91 - 14 : halfWidth + 91 + 15;
                 int slotY = screenHeight - 9;
                 // 1.16 drew the slot's model at partial tick 1.0
-                renderEntity(graphics, slotX - 3, slotY - 1, carried, 1.0F);
+                DetachedBodyPartEntity part = carried;
+                HudEntityDepth.draw(graphics, () -> renderEntity(graphics, slotX - 3, slotY - 1, part, 1.0F));
                 return;
             }
             drawFrame(graphics, halfWidth, frameY, offHand == HumanoidArm.LEFT);

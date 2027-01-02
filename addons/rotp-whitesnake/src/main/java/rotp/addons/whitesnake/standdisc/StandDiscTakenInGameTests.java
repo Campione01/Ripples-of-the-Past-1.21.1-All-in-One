@@ -21,16 +21,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 
 import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.addons.whitesnake.disc.StandDiscAuthorityData;
-import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandUniquenessApi;
-import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
+import rotp.core.gametest.GameTestStandUsers;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
@@ -109,10 +107,7 @@ public final class StandDiscTakenInGameTests {
         List<ServerPlayer> players = new ArrayList<>();
         StandType star = ModStands.STAR_PLATINUM.get();
         MinecraftServer server = helper.getLevel().getServer();
-        ModConfigSpec.ConfigValue<MultiplayerMode> mode = JojoModConfig.COMMON_SPEC.getValues()
-                .get(List.of("Stand settings", "Stand uniqueness", "multiplayerMode"));
-        MultiplayerMode before = mode.get();
-        try {
+        try (var counted = GameTestStandUsers.playersCounted()) {
             ServerPlayer grown = join(helper, players, "ws-disc-grown", null);
             power(grown).setStand(star);
             power(grown).getCurTypeData().setResolveLevel(power(grown), GROWN_RESOLVE_LEVEL);
@@ -132,7 +127,6 @@ public final class StandDiscTakenInGameTests {
 
             ServerPlayer stranger = join(helper, players, "ws-disc-stranger", null);
             takeOut(helper, owner, stranger);
-            mode.set(MultiplayerMode.ALWAYS);
             helper.assertTrue(StandUniquenessApi.canPlayerGain(stranger, star.getId()),
                     "Fixture: somebody else holds the test Stand");
             StandDiscAuthorityData binding = new StandDiscAuthorityData(owner.getUUID(), UUID.randomUUID(),
@@ -147,7 +141,6 @@ public final class StandDiscTakenInGameTests {
             helper.succeed();
         }
         finally {
-            mode.set(before);
             leave(helper, players);
         }
     }

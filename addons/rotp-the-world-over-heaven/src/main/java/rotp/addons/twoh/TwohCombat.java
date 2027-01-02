@@ -14,6 +14,7 @@ import org.joml.Vector3d;
 
 import rotp.addons.twoh.fx.WindPressureFxOptions;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility.StandEntityBarrage;
@@ -29,8 +30,9 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.util.functions.DamageUtil;
 
-import net.minecraft.core.registries.Registries;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -85,12 +87,18 @@ public final class TwohCombat {
     private static final Map<ServerPlayer, State> USERS = new WeakHashMap<>();
     private static MeleeSettings meleeSettings = new MeleeSettings(() -> true, () -> true);
 
-    private record Ground(ResourceKey<Level> dimension, Vec3 position) {}
+    private record Ground(ResourceKey<Level> dimension, Vec3 position) {
+        boolean supported(ServerPlayer player) {
+            return dimension == player.level().dimension() && StandingPlaces.canStand(player.level(), player,
+                    player.getDimensions(player.getPose()), position, position.y);
+        }
+    }
 
     record MeleeSettings(BooleanSupplier windPressure, BooleanSupplier meleePoison) {}
 
     private static final class State {
         @Nullable Ground safeGround;
+        @Nullable Ground previousGround;
         long nextRescue;
     }
 
@@ -381,6 +389,11 @@ public final class TwohCombat {
         if (player.tickCount % TwohTuning.SAFE_GROUND_INTERVAL == 0 && player.onGround() && !player.isOnFire()
                 && !player.isInWater() && player.level().getBlockState(player.blockPosition().below())
                         .isFaceSturdy(player.level(), player.blockPosition().below(), Direction.UP)) {
+            // Standing on the same block for another second must not displace the last way back.
+            if (state.safeGround != null && !BlockPos.containing(state.safeGround.position).equals(player.blockPosition())
+                    && state.safeGround.supported(player)) {
+                state.previousGround = state.safeGround;
+            }
             state.safeGround = new Ground(player.level().dimension(), player.position());
         }
     }
@@ -396,7 +409,8 @@ public final class TwohCombat {
             return;
         }
         boolean voidDamage = event.getSource().is(DamageTypes.FELL_OUT_OF_WORLD);
-        boolean lethalFall = event.getSource().is(DamageTypes.FALL) && event.getNewDamage() >= player.getHealth();
+        boolean lethalFall = event.getSource().is(DamageTypes.FALL)
+                && event.getNewDamage() >= player.getHealth() + player.getAbsorptionAmount();
         if ((!voidDamage && !lethalFall) || !tryRescue(player)) {
             return;
         }
@@ -410,10 +424,12 @@ public final class TwohCombat {
                 || now < state.nextRescue) {
             return false;
         }
-        Vec3 pos = state.safeGround.position;
-        if (!player.level().noCollision(player, player.getBoundingBox().move(pos.subtract(player.position())))) {
-            return false;
+        Ground ground = state.safeGround;
+        if (!ground.supported(player)) {
+            ground = state.previousGround;
+            if (ground == null || !ground.supported(player)) return false;
         }
+        Vec3 pos = ground.position;
         state.nextRescue = now + TwohTuning.FALL_RESCUE_COOLDOWN;
         player.teleportTo(pos.x, pos.y, pos.z);
         player.resetFallDistance();

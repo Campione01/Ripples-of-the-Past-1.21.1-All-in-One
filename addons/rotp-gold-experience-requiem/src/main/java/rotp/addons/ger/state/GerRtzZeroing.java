@@ -1,8 +1,12 @@
 package rotp.addons.ger.state;
 
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+
+import javax.annotation.Nullable;
 
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.RewindTransaction;
@@ -14,12 +18,15 @@ import rotp.core.api.time.TimeImmunities;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.timestop.TimeStopState;
 import com.mojang.logging.LogUtils;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.ability.GerReturnToZeroAbility;
+import rotp.addons.ger.network.GerRtzPayloads.GhostPose;
 import rotp.addons.ger.state.GerRtzPresentations.PendingEndSound;
 import rotp.addons.ger.state.GerRtzTimeStops.ReachedTimes;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -30,25 +37,44 @@ import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 /**
- * The second use, in one go at the end of its tick. Others are asked first and take back what they keep records of
- * ({@link ZeroingStartEvent}); then the core's session puts back whoever does not stay ({@link GerRtzWhoStays}). Whatever
- * comes of it, Return to Zero is out afterwards; stamina and cooldown are taken only for a zero that happened.
+ * The zero, in one go at the end of the tick of its press. Others are asked first and take back what they keep records of
+ * ({@link ZeroingStartEvent}); then the core's session puts back whoever does not stay ({@link GerRtzWhoStays}). Its user stays
+ * where they are, unless somebody else's rewind has carried them out of the square or their death has called the zero
+ * ({@link GerRtzDeathZero}): then they stand where they stood at the mark. A zero that happened uses up its mark and takes stamina and cooldown; one that did not takes nothing, moves nobody and
+ * leaves the mark.
  */
 final class GerRtzZeroing {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private GerRtzZeroing() {}
 
-    static void run(ServerLevel level, GerRtzMark mark, GerReturnToZeroAbility skill) {
+    /** @param atDeath whether it is their death that calls it: then they too go back to where they stood at the mark */
+    static void run(ServerLevel level, GerRtzMark mark, GerReturnToZeroAbility skill, boolean atDeath) {
         GerRtzHistory history = GerRtzHistory.of(level.getServer());
         if (history.marks.get(mark.owner()) != mark) {
             GerRtzRewindService.didNothing("it went out in the tick of the press");
             return;
         }
+        Whereabouts outside = null;
         try {
             ServerPlayer user = GerRtzRewindService.userOf(level, mark);
             if (user != null) {
-                zero(history, level, user, mark, skill);
+                // The owner, R773: it takes a stop or an erase only of one within Requiem's four chunks, and it counts them
+                // where they stand as the key is pressed, before anything moves anyone.
+                GerReach.Point reach = GerReach.Point.of(GerReach.reference(user));
+                boolean isThere = true;
+                boolean goesBack = atDeath || mark.isUserCarriedOut();
+                if (goesBack) {
+                    // before the others are asked, for some of them answer only a user who is in the level
+                    outside = Whereabouts.of(user);
+                    isThere = put(user, level, mark.userPlace());
+                }
+                if (isThere) {
+                    zero(history, level, user, reach, mark, skill, goesBack);
+                }
+                else {
+                    GerRtzRewindService.failed(user, "they could not come back into the level of the mark");
+                }
             }
         }
         catch (RuntimeException exception) {
@@ -59,24 +85,59 @@ final class GerRtzZeroing {
             }
         }
         finally {
-            GerRtzRewindService.end(level.getServer(), mark);
+            if (mark.isUsedUp()) {
+                GerRtzRewindService.end(level.getServer(), mark);
+            }
+            else if (outside != null) {
+                outside.putBack(mark.ownerIn(level));
+            }
         }
     }
 
+    /** Where a user whom somebody else's rewind has carried out was as they pressed: a zero that does not happen moves nobody. */
+    private record Whereabouts(ServerLevel level, GhostPose pose, float fallDistance, @Nullable Entity mount) {
+        static Whereabouts of(ServerPlayer user) {
+            return new Whereabouts(user.serverLevel(), GhostPose.of(user), user.fallDistance, user.getVehicle());
+        }
+
+        void putBack(@Nullable ServerPlayer user) {
+            if (user == null) {
+                return;
+            }
+            put(user, level, pose);
+            user.fallDistance = fallDistance;
+            if (mount != null && mount.isAlive()) {
+                user.startRiding(mount, true);
+            }
+        }
+    }
+
+    /** @return whether they are in that level now */
+    private static boolean put(ServerPlayer user, ServerLevel level, GhostPose place) {
+        user.teleportTo(level, place.position().x, place.position().y, place.position().z, Set.of(),
+                place.yRot(), place.xRot());
+        user.setDeltaMovement(Vec3.ZERO);
+        user.resetFallDistance();
+        // a stop of time that holds them would pull them back to where it has pinned them
+        TimeStopState.repinOrReleaseOnServer(user);
+        return user.level() == level;
+    }
+
+    /** @param reach where Requiem was as the key was pressed */
     private static void zero(
             GerRtzHistory history,
             ServerLevel level,
             ServerPlayer presser,
+            GerReach.Point reach,
             GerRtzMark mark,
-            GerReturnToZeroAbility skill) {
+            GerReturnToZeroAbility skill,
+            boolean userGoesBack) {
         long point = mark.rewindPoint();
         TimeImmunities.Rewinder rewinder = GerRtzRewindService.rewinder(mark.owner());
         Set<UUID> erasing = GerRtzKingCrimson.captureActiveTimeEraseUsers(level);
-        // The owner, R773: it takes a stop or an erase only of one within Requiem's four chunks, and it counts them
-        // where they stand as the key is pressed, before the rewind moves anyone.
         ReachedTimes reached = GerRtzTimeStops.reachedTimes(
                 level,
-                GerReach.Point.of(GerReach.reference(presser)),
+                reach,
                 erasing,
                 timed -> timed != presser && TimeImmunities.exemptFromRewind(timed, point, rewinder));
         Set<UUID> held = whomTheShowHolds(level, presser, mark, point, rewinder);
@@ -95,13 +156,12 @@ final class GerRtzZeroing {
         }
         if (!goesOn) {
             GerRtzRewindService.didNothing("somebody or something here cannot be zeroed");
-            GerRtzRewindService.end(level.getServer(), mark);
             ZeroingEvent.post(owner, level, region, false);
             return;
         }
 
         boolean dayTimeGoesBack = dayTimeGoesBack(level, owner, mark);
-        GerRtzReturnForm sides = new GerRtzReturnForm(level, owner, mark);
+        GerRtzReturnForm sides = new GerRtzReturnForm(owner, mark);
         RewindTransaction rewind;
         try {
             rewind = mark.session().prepareRewind(RewindRequest.by(mark.owner())
@@ -120,6 +180,7 @@ final class GerRtzZeroing {
             GerRtzRewindService.failed(owner, "the core refuses it: " + rewind.refusal());
             return;
         }
+        Map<UUID, List<GhostPose>> ways = mark.waysBack(level, owner);
         boolean[] done = new boolean[1];
         // what the rewind puts back itself is no hit for a Requiem to answer
         GerHitAnswerService.applyingOwnEffects(() -> done[0] = rewind.run());
@@ -128,6 +189,7 @@ final class GerRtzZeroing {
             GerRtzRewindService.failed(user, "the rewind failed and is " + rewind.status());
             return;
         }
+        mark.useUp();
 
         // Rule G1 (A2-EVENTS): the core ends the stops and the erase add-on
         // the erases that began after the mark inside its region (D6).
@@ -149,6 +211,15 @@ final class GerRtzZeroing {
             GerRtzTimeStops.terminateTimeStopsHolding(level, user, reached.stops());
         });
         afterwards(() -> GerHitAnswerService.applyingOwnEffects(() -> sides.restoreFriends(user, rewind.request())));
+        if (userGoesBack) {
+            // another Requiem's show may still lead them: as it ends it puts them at its own goal
+            afterwards(() -> {
+                GoldExperienceRequiemAddon.livingState(user).clearReturnToZeroDisablesExcept(another -> false, user);
+                if (!user.position().equals(mark.userPlace().position())) {
+                    put(user, level, mark.userPlace());
+                }
+            });
+        }
         afterwards(() -> RewindAppliedEvent.post(
                 user,
                 level,
@@ -157,16 +228,35 @@ final class GerRtzZeroing {
                 GerRtzRewindService.RETURN_TO_ZERO_SOURCE,
                 excluded,
                 reached.farStoppers()));
+        GerRtzBeginning.Eraser eraser = mark.beginning() != null ? mark.beginning().eraser() : null;
+        if (eraser != null) {
+            // Their erase began in the tick of the mark, which for King Crimson is not after it: it is asked for the tick before.
+            afterwards(() -> GerRtzKingCrimson.endErasesBegunAfter(new RewindAppliedEvent(
+                    user, level, point - 1L, region, GerRtzRewindService.RETURN_TO_ZERO_SOURCE, excluded,
+                    reached.farStoppers())));
+            afterwards(() -> putWhereTheyStoodBefore(level, mark, eraser, rewind.request().untouched()));
+        }
         StandPower power = StandPower.get(user);
         if (power != null) {
             power.consumeStamina(GerReturnToZeroAbility.STAMINA_COST);
             skill.setCooldownOnUse(power);
         }
         afterwards(() -> show(
-                history, level, user, mark, held, GerRtzKingCrimson.anyTimeEraseEnded(level, erasing)));
+                history, level, user, mark, held, ways, GerRtzKingCrimson.anyTimeEraseEnded(level, erasing)));
         // whoever hears of a zero finds it over
         GerRtzRewindService.end(level.getServer(), mark);
         afterwards(() -> ZeroingEvent.post(user, level, region, false));
+    }
+
+    /** The core's sample is of the end of the tick, when a step through erased time was over already. */
+    private static void putWhereTheyStoodBefore(
+            ServerLevel level, GerRtzMark mark, GerRtzBeginning.Eraser eraser, Set<UUID> untouched) {
+        Vec3 stood = eraser.stood();
+        if (!untouched.contains(eraser.id()) && mark.contains(BlockPos.containing(stood))
+                && level.getEntity(eraser.id()) instanceof LivingEntity body && body.isAlive() && !body.isPassenger()
+                && !body.position().equals(stood)) {
+            body.teleportTo(stood.x, stood.y, stood.z);
+        }
     }
 
     /** The zero has happened and stays so: one step that fails now is logged, and the others go on. */
@@ -179,18 +269,18 @@ final class GerRtzZeroing {
         }
     }
 
-    // ---- the show, as long as what it undid
+    // ---- the show, as long as the way back
 
-    /** Every living being in its chunks at the press but the user's own power and whoever is exempt. */
+    /**
+     * The user's opponents in its chunks at the press but whoever is exempt. Friends and creatures that are no enemies stay
+     * free (R778).
+     */
     private static Set<UUID> whomTheShowHolds(
             ServerLevel level, ServerPlayer user, GerRtzMark mark, long point, TimeImmunities.Rewinder rewinder) {
         Set<UUID> held = new HashSet<>();
         for (Entity entity : level.getAllEntities()) {
-            // The owner, 2026-11-08: never the user's own power.
-            if (entity instanceof LivingEntity
-                    && entity != user
-                    && !(entity instanceof StandEntity stand
-                            && stand.getUser() == user)
+            if (entity instanceof LivingEntity living
+                    && GerSides.isOpponent(user, living)
                     && mark.contains(entity.blockPosition())
                     && !GerRtzWhoStays.keepsLandedVisual(entity.getType())
                     && !TimeImmunities.exemptFromRewind(entity, point, rewinder)) {
@@ -206,15 +296,17 @@ final class GerRtzZeroing {
             ServerPlayer user,
             GerRtzMark mark,
             Set<UUID> held,
+            Map<UUID, List<GhostPose>> ways,
             boolean timeEraseReturned) {
         // Rule G1 (T3-15): an erase the event left running began before the
         // mark and goes on, but the lockdown would end its held action.
         Set<UUID> erasingAfterRewind = GerRtzKingCrimson.captureActiveTimeEraseUsers(level);
         int elapsed = (int) Math.max(1L, level.getGameTime() - mark.tick());
+        int walkTicks = Math.min(elapsed, GerRtzPath.WHOLE_WAY_TICKS);
         int keepTicks = Math.max(
                 1,
-                elapsed
-                        - GerRtzRewindService.VFX_FADE_IN_TICKS
+                walkTicks
+                        - GerRtzRewindService.VFX_EXPAND_TICKS
                         - GerRtzRewindService.VFX_FADE_OUT_TICKS);
         GerRtzPresentations.beginPresentation(
                 history,
@@ -223,6 +315,8 @@ final class GerRtzZeroing {
                 GoldExperienceRequiemAddon.activeStand(user),
                 mark,
                 held,
+                ways,
+                walkTicks,
                 keepTicks,
                 timeEraseReturned
                         ? GerRtzRewindService.VFX_MODE_TIME_ERASE

@@ -27,6 +27,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.chocolatedisco.hazard.HazardDrop;
 import rotp.addons.chocolatedisco.hazard.HazardOverwrites;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
@@ -267,9 +268,22 @@ public final class DiscoGrid extends StandEffectInstance {
         }
     }
 
+    /** The key is let go. The squares swept over in between stay silent: each would add 1.3 s of the same sound. */
+    void releaseSelection() {
+        if (acceptsInput()) playKeySound();
+    }
+
     private void press() {
+        light();
+        playKeySound();
+    }
+
+    private void light() {
         setSelecting(true);
         data.pressTime = level.getGameTime();
+    }
+
+    private void playKeySound() {
         level.playSound(null, getStandUser().blockPosition(), ChocolateDiscoAddon.SLOT.get(),
                 SoundSource.PLAYERS, 0.8F, 1);
     }
@@ -284,7 +298,8 @@ public final class DiscoGrid extends StandEffectInstance {
         if (sight.target() == null || !select(sight.target().blockPosition())) {
             if (sight.ground() != null) select(BlockPos.containing(sight.ground()));
         }
-        if (first || selectedCell() != old) press();
+        if (first) press();
+        else if (selectedCell() != old) light();
     }
 
     void aimEntity() {
@@ -531,7 +546,7 @@ public final class DiscoGrid extends StandEffectInstance {
         BlockPos max = BlockPos.containing(box.maxX, box.maxY, box.maxZ);
         return level.isInWorldBounds(min) && level.isInWorldBounds(max)
                 && level.getWorldBorder().isWithinBounds(min) && level.getWorldBorder().isWithinBounds(max)
-                && level.hasChunksAt(min, max) && level.noBlockCollision(object, box);
+                && FinishedChunks.areReadyForCollision(level, min, max) && level.noBlockCollision(object, box);
     }
 
     void flash(int from, int to) {

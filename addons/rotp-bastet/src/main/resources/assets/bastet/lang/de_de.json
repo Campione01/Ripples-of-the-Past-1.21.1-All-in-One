@@ -4,6 +4,7 @@
   "action.bastet.bastet_place_outlet": "Steckdose platzieren",
   "action.bastet.bastet_remove_outlet": "Steckdose entfernen",
   "block.bastet.bastet_outlet": "Bastet-Steckdose",
+  "bastet.message.no_room": "Kann hier nicht platziert werden",
   "bastet.ability.bastet_place_outlet": "Steckdose platzieren",
   "bastet.ability.bastet_remove_outlet": "Steckdose entfernen"
 }

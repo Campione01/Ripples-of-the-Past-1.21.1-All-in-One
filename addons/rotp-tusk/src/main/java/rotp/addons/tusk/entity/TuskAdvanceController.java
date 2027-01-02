@@ -19,6 +19,7 @@ import rotp.addons.tusk.util.TuskMultipartTargets;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
@@ -235,6 +236,7 @@ final class TuskAdvanceController {
             int duration = previousSlow.isInfiniteDuration() ? -1 : previousSlow.getDuration() - grabTicks;
             target.addEffect(new MobEffectInstance(previousSlow.getEffect(), duration, previousSlow.getAmplifier(),
                     previousSlow.isAmbient(), previousSlow.isVisible(), previousSlow.showIcon()));
+            PassiveEffects.settle(target, MobEffects.MOVEMENT_SLOWDOWN);
         }
     }
 }

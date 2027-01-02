@@ -62,6 +62,12 @@ public sealed interface RecordedOp {
     record Spawn(ActorKey actor, ActorKey child, EntityType<?> type, CompoundTag data, boolean free) implements RecordedOp {}
 
     /**
+     * The actor goes on as another creature, spawned just before and still to be followed by its own removal. Its saved
+     * data holds neither its Stand nor what is upon it: those go over from body to body.
+     */
+    record Turned(ActorKey actor, ActorKey into) implements RecordedOp {}
+
+    /**
      * A Stand was summoned in the room. It cannot be made from saved data (that holds neither its kind nor its user): its
      * body is summoned by the power of the body of its user, under the id its phantom has.
      */
@@ -174,9 +180,9 @@ public sealed interface RecordedOp {
     /** The actor mounted a vehicle, or left its seat when vehicle is nobody. */
     record Mount(ActorKey actor, ActorKey vehicle) implements RecordedOp {}
 
-    /** A sound at a position, or on an entity when one is named. */
+    /** A sound at a position, or on an entity when one is named; standHearersOnly is one for Stand users alone, at a position. */
     record Sound(ActorKey actor, ActorKey except, ActorKey on, double x, double y, double z, Holder<SoundEvent> sound,
-            SoundSource source, float volume, float pitch, long seed) implements RecordedOp {}
+            SoundSource source, float volume, float pitch, long seed, boolean standHearersOnly) implements RecordedOp {}
 
     record Particles(ActorKey actor, ActorKey onlyTo, ParticleOptions particle, boolean longDistance, double x, double y,
             double z, int count, double xSpread, double ySpread, double zSpread, double speed) implements RecordedOp {}

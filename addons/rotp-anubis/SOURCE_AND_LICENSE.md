@@ -2,8 +2,8 @@
 
 ## Public release
 
-- Module: `rotp-anubis`, mod id `rotp_anubis`, version `0.1.0`.
-- Origin: this project's own add-on, written by Campione01 for NeoForge 1.21.1 (work dated 2026-12-27 to 2026-12-28); it is not a port of a 1.16.5 add-on.
+- Module: `rotp-anubis`, mod id `rotp_anubis`, version `0.1.1`.
+- Origin: this project's own add-on, written by Campione01 for NeoForge 1.21.1 (work dated 2026-12-27 to 2027-01-01); it is not a port of a 1.16.5 add-on.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The record below is the one kept with the module; local file-system paths in it were reduced to file names, and links into the private workspace to their titles.
 

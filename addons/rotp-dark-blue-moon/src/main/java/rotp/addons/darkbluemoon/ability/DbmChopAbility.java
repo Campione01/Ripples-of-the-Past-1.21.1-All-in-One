@@ -11,6 +11,7 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.JojoModUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.damagesource.DamageSource;
@@ -64,7 +65,7 @@ public class DbmChopAbility extends DbmStandAction {
                 * StandUserSize.stand(user).moveSizeScale();
         double knockback = DarkBlueMoonConfig.getDouble(inWater
                 ? DarkBlueMoonConfig.CHOP_WATER_KNOCKBACK : DarkBlueMoonConfig.CHOP_LAND_KNOCKBACK);
-        Vec3 look = user.getLookAngle();
+        Vec3 look = ActionTargetRange.standLooker(stand, user).getLookAngle();
         Vec3 start = stand.position().add(0.0, stand.getBbHeight() * 0.5, 0.0);
         boolean hitAny = false;
 

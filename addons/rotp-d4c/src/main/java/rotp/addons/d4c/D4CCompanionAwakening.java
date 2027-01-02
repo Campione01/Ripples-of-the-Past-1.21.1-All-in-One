@@ -24,8 +24,8 @@ import net.neoforged.fml.ModList;
 /** Companion custody supplies the authenticated items and body parts, never the owner's inventory. */
 final class D4CCompanionAwakening {
     static final ResourceLocation TWOH = ResourceLocation.parse("rotp_twoh:the_world_over_heaven");
-    // The corpse is a natural awakening item. Use the core's item rule even on servers that exempt commands.
-    private static final MobStandSource SOURCE = MobStandSource.ARROW;
+    // No Arrow: what has appeared by nature is out of an Arrow's draw only.
+    private static final MobStandSource SOURCE = MobStandSource.STAND_ABILITY;
 
     private D4CCompanionAwakening() {}
 
@@ -36,8 +36,7 @@ final class D4CCompanionAwakening {
         // Recheck the health threshold on later scans, even after a failed first-receipt roll.
         if (!D4CCorpseAwakenings.hasStand(npc) && D4CCorpseAwakenings.underHalf(npc)) {
             boolean arm = absorbed.contains(D4CAddon.SAINT_CORPSE_LEFT_ARM.getId())
-                    || stacks.stream().anyMatch(stack -> stack.is(D4CAddon.SAINT_CORPSE_LEFT_ARM.get())
-                            || stack.is(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+                    || stacks.stream().anyMatch(stack -> stack.is(D4CAddon.SAINT_CORPSE_LEFT_ARM.get()));
             D4CCorpseAwakenings.atHalfHealth(npc, arm, absorbed.contains(D4CAddon.SAINT_CORPSE_HEART.getId()));
         }
         D4CSaintCorpseAwakeningService.onReceived(npc, stacks, absorbed);
@@ -87,7 +86,7 @@ final class D4CCompanionAwakening {
 
     static List<StandType> fallbackPool(LivingEntity npc) {
         // Without Stand-bearing Creatures the core has no generic mob picker. Use its enabled Arrow
-        // candidates, weights, exclusions and player-held rule without creating a surrogate player.
+        // candidates, weights, exclusions and uniqueness rule without creating a surrogate player.
         return StandUtil.standsForPlayerArrow()
                 .filter(stand -> !StandUniquenessApi.isOnExcludedDisc(npc.getServer(), stand.getId()))
                 .filter(stand -> allows(npc, stand.getId()) && weight(stand) > 0.0D).toList();

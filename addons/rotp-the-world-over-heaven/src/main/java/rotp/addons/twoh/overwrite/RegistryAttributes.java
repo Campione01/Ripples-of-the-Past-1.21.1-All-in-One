@@ -60,13 +60,25 @@ public final class RegistryAttributes {
     public static AttributeInstance baseline(AttributeInstance instance) {
         var probe = new AttributeInstance(instance.getAttribute(), ignored -> {});
         probe.replaceFrom(instance);
+        removeWritten(probe);
+        return probe;
+    }
+
+    /** Takes what overwrites wrote off every attribute of this being. */
+    static void removeWritten(LivingEntity target) {
+        for (var id : ids()) {
+            var instance = instance(target, id);
+            if (instance != null) removeWritten(instance);
+        }
+    }
+
+    private static void removeWritten(AttributeInstance instance) {
         for (var modifier : instance.getModifiers()) {
             if (modifier.id().getNamespace().equals(TheWorldOverHeavenAddon.MOD_ID)
                     && modifier.id().getPath().startsWith(MODIFIER_PREFIX)) {
-                probe.removeModifier(modifier.id());
+                instance.removeModifier(modifier.id());
             }
         }
-        return probe;
     }
 
     /** The id of a modifier that an overwrite record puts on an attribute. */

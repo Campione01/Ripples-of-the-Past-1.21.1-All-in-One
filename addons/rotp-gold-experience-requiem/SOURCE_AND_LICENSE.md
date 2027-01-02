@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-gold-experience-requiem`, mod id `geraddon`, version `1.0.0-port.5-candidate.37`.
+- Module: `rotp-gold-experience-requiem`, mod id `geraddon`, version `1.0.0-port.5-candidate.39`.
 - Original 1.16.5 add-on: see the record below (original authors: Inza).
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-28); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2027-01-01); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -31,6 +31,26 @@ the GER geometry, skeleton motion, and active Stand texture. Duplicate
 evidence directories are byte-identical copies and do not create additional
 modules.
 
+From the add-on's version 1.2.3 (Inza, GNU GPL v3): the size of the Stand's
+body, 0.7 x 2.1 blocks (`init/InitEntities`), that in creative one item is
+enough for the triple Life Shot (`action/lifeshot/ShotPattern`), that the
+Beetle Arrow comes back whenever the evolution is broken off
+(`action/evolution/EvolutionAttempt`), the lengths of Life Shot and Disabler,
+which take effect as the key goes down (`init/GerActions`), that a Life Shot's
+item takes shape at the beam's end instead of being the creature at once, and
+lies there if the chosen lifeform cannot come of it
+(`action/lifeshot/LifeformSpawner`), and that a loop death is told to those who
+see its victim, also when they come in the middle
+(`action/undiepunch/UndieManager`), and that Return to Zero is two moves without
+a limit of time (`action/returntozero`, `rewind/MarkBook`) and that a stop of time
+nearby gives a mark by itself (`mixin/TimeStopMixin`).
+
+Also from 1.2.3, for a Return to Zero that ended a King Crimson Time Erase: the
+cosmos (`shaders/program/rtz_cosmic_sky.fsh`, here
+`shaders/include/rtz_cosmos.glsl`; names prefixed, brought from GLSL 1.20 to
+3.30, the golden modes left out, ray and envelope passed as arguments) and the
+bad signal (`shaders/program/rtz_bad_signal.fsh`, line for line).
+
 ### Port scope
 
 This module preserves the ten legacy action registry IDs, one Stand, sixteen
@@ -47,30 +67,57 @@ and public action state. No unrelated action or leap class is injected.
 
 ### Return to Zero
 
-Return to Zero is player-reachable from the special wheel before Disabler. Its
-Shift variation sets the mark. The donor values remain 160 cooldown ticks, 200
-stamina, and an eight-chunk mark radius; there is no additional donor resolve
-gate.
+Return to Zero is two moves again, as the donor has it (the owner, 2026-12-29):
+its variation sets the mark, the move itself zeroes. The mark notes the square of
+chunks around its user, six chunks each way from the user's own (13 by 13; the
+donor has eight), at the level's full height. It costs nothing and has no limit of
+time. While one stands, letting go of the variation sets a new one in its place,
+and holding it for 20 ticks wipes the mark. It goes without changing anything when
+its user leaves the square or the level, dies, logs out or loses Requiem, when
+another Requiem's Disabler meets the square, and when it is the oldest and all
+marks together hold more than half of what the core allows such sessions
+(128 MiB of 256 by default); then its user is told. Somebody else's rewind does
+not end it. A user whom such a rewind has put outside the square, or into another
+level, has not left it: they may zero from there, and only then the zero puts them
+back too, where they stood at the mark.
 
-The server stores one transient, owner-scoped mark with day time, player
-inventories (the ender chest and what lies on the cursor or in a menu
-included), what each player's Stand holds, selected slots, player and Stand
-transforms, the core's copy (`WorldCopies`) of every other being and thing,
-relationships, and periodic pose frames; the core's journal of the marked
-chunks holds the blocks. The history is bounded to 200,000 block operations,
-1,200 entity frames sampled every ten ticks, 256 transported ghost entities,
-and 120 ghost points per entity.
+As somebody stops time, every holder within eight chunks of them who has no mark
+gets one by itself (the donor's `TimeStopMixin`), whoever stops it and whatever
+stop it is. The owner added King Crimson's erases and steps to it, and every
+rewind of somebody else (2026-12-29): the core tells of one as it is set off
+(`RewindStartEvent`), so the mark is of the moment before it. Another Requiem's
+zero and Made in Heaven's reset give none.
+What the mark comes for counts as begun after it, although the core takes its
+sample at the end of that tick: a zero ends the stop or the erase as it ends any
+begun since, and whoever erased or stepped stands where they stood before. What a
+zero may end stays as it was, a stop or an erase within four chunks and never an
+absolute stop. No mark can be set while its user is frozen.
 
-Execution first stages the entire plan, including dimension and loaded-target
-checks. A block or being that cannot come back is left as it is and the rest
-goes on. Only then does one guarded commit apply blocks, entities, players,
-Stands, relationships, and day time. What everything was right before is
-captured before mutation and put back if any commit step fails. Preflight
-failure consumes no mark,
-stamina, or cooldown. Commit failure restores the exact previous stamina and
-does not set cooldown or consume the mark. Successful completion alone
-consumes the mark, sets cooldown, applies the scoped time-stop interaction
-below, and starts the synchronized presentation.
+The zero happens at the end of the tick of its press and asks for 200 stamina.
+The core's session over the square (`WorldHistory.openWholeWorld`) holds blocks,
+beings, things and the players who were in it; the module adds the day time, the
+user's own condition, who died or changed on which side, and the way each living
+being has gone (`GerRtzPath`: 256 of them, players first, at most 400 places
+each).
+
+The zero is all or nothing. Others are asked first (`ZeroingStartEvent`), and
+one who cannot be zeroed cancels it; then the core prepares the whole rewind and
+runs it in one piece. Only a zero that happened takes the 200 stamina and sets
+the 160 ticks of cooldown, and only it uses up the mark.
+
+The world is back at once. In the show that follows the user's opponents (hostile
+creatures, other players and their Stands) are led back along the way they came:
+at its own speed for a mark up to 200 ticks old, the whole way in 200 ticks for an
+older one, without its loops. Who has not moved, rides or is ridden stands at
+their goal. Everybody else is free. Walls, lava and falls on the way do no harm,
+blows count. Whatever ends it puts them at their goal first: its time, another
+press of the user, which costs nothing and does nothing in the first 20 ticks (ours),
+a logout, the unloading of their chunk; only the dead stay where they fall. A led player looks round freely while others
+see them facing as they did then. Upstream plays the way back without a limit
+(`rewind/RewindPlayback`); 200 ticks are ours. The end sound comes 200 ticks after
+the zero of a mark older than that, unless the show was ended early. The running sound comes once, from the Stand, for
+those who can hear Stands, and stops with the show (the owner, 2026-12-29, as in
+the add-on's 1.2.3).
 
 #### GER and time stop gameplay extrapolation
 
@@ -118,31 +165,25 @@ awareness updates, audio/effect cleanup, and lifecycle hooks therefore remain
 on the normal core path. King Crimson Time Erase capture, termination, and RTZ
 presentation-mode selection are unchanged.
 
-What a successful press restores follows the project owner's rule of
-2026-11-08. The initiator keeps his place; his inventory rewinds, his health
-and absorption go back up to the mark's, and his fire is put out. Of the
-effects he gained since the mark the harmful ones are taken off and the others
-stay, Resolve's among them; those he had at the mark stay as they are (the
-coordinator, R772.1). His own Stand stays as it is. A living
-entity of his side (any that is not his enemy) keeps its place and its seat,
-loads the marked NBT otherwise, and has its health and absorption raised to
-the mark's; one that died since the mark is recreated. His enemy (a hostile
-creature, or one that has him or one of his own as its target) goes back to
-its marked place and loads the marked NBT, but keeps its present health and
-absorption, its harmful effects and its fire; one that died since the mark
-stays dead, and a living one has its AI paused for 10 ticks through the core's
-`MobAiPause`. Another player goes back to his marked place with his marked
-inventory and keeps his health and effects; what a player who lies dead inside
-the area carried at the mark lies at his marked place, as a respawn would empty
-the bag. A living entity that vanished or turned into another one since comes
-back as it was, unless it vanished as an enemy; one that only left with its
-chunk or on a player's shoulder is not recreated; missing non-living entities
-are. An entity of the mark that is in another dimension is brought back, one of
-his side restored where it is. Entities that came into the world since the mark
-are removed inside the marked area; one that was elsewhere at the mark stays.
+Whom a zero takes back follows the owner's rule of 2026-12-24
+(`GerRtzWhoStays`, `GerRtzReturnForm`). The user, their Stand and every creature
+that is not hostile stay where they are and keep what they gained since the
+mark; only harm is taken off: harmful effects, fire, frost and what other
+Stands have done to them, and health, absorption, air, food and experience go
+back up to what they were if they are lower now. A friendly creature that died
+since comes back. A hostile creature (`GerSides`) goes back to its place and its
+form at the mark, but keeps the harm it has taken: the lower health and
+absorption, the worse effects, fire, frost and air. One that died since stays
+dead, and a living one has its AI paused for 10 ticks through the core's
+`MobAiPause`. Other players are treated as hostile creatures are, since nobody
+can tell a team-mate: place, bag and powers go back, the harm stays; a player who
+lies dead is left as they are. Things always go back. A hostile creature or a
+thing that was born or made in the square since is gone, and one that only came
+in later goes back to where it crossed the border. Items proof against Stands
+stay with whoever has them.
 The day time goes back to the mark's when the level's time runs at its normal
-rate or slower, or when a player who is ahead of the initiator in his own time
-(Made in Heaven's user) stands inside the marked area.
+rate or slower, or when a player who is ahead of the user in their own time
+(Made in Heaven's user) stands inside the square.
 
 ### Owner rules of 2026-11-08
 
@@ -198,14 +239,35 @@ kept). In the core's mode without cooldowns Return to Zero counts in the
 fatigue as an ordinary skill: a press reaches `setCooldownOnUse`, which records
 the use.
 
-The core's journal of the marked chunks (`WorldHistory.openRangedMark`) knows
-every block that changed, whatever changed it. The module's own records, taken
-at the public NeoForge events (break, entity place and multi-place, fluid
-placement, tool modification, farmland trample, explosion detonation, piston
-pre, crop grow pre, neighbor notify, and player right-click block), stand in
-only where the core opened no journal.
+The core's session over the square knows every block that changed, whatever
+changed it. The module keeps no records of blocks of its own.
 
 ### Visual provenance
+
+#### Life Shot's beam, from version 1.2.3
+
+The beam is worked over from RotP Gold Experience Requiem 1.2.3 by Inza (GNU GPL v3): its shader
+`assets/geraddon/shaders/program/life_shot.fsh`, and the timing, sizes and lights of
+`LifeShotRenderer`, `LifeShotMesh` and `LifeShotBeam` in `com.inza.geraddon.client.render`. The column, its
+colours, the running pulse, the veins, the streaks and flecks and the way it goes out are kept with their
+numbers. Changed for this port: near the eye its squares are drawn up to four times finer and its darkest amber
+is lighter; the lights at both ends keep their square chips, with a glow round each, small sparks between them and
+soft light behind; an eye inside the beam sees it; it is written for GLSL 1.50 and drawn through the core's Stand queue. The files are
+`shaders/core/life_shot.*`, `shaders/core/life_shot_light.*` and `client/GerBeamLight.java`.
+
+#### The Disabler's ball and guard, from version 1.2.3
+
+They too are worked over from version 1.2.3 (GNU GPL v3): the shader
+`assets/geraddon/shaders/program/disabler_collapse.fsh`, and `vfx/disabler/DisablerScreenCollapseClientState`,
+`vfx/disabler/DisablerShell` and `entity/DisablerPose` of `com.inza.geraddon`. Kept are the round crisp ball by the
+camera's own rays and the depth the picture was drawn with, its flowing black lines with their numbers, its double black
+edge, and the Stand that comes forward for 24 ticks. Changed for this port: a golden ring alone for the first 0.05
+seconds, which turns into the black shell on its way outwards; a clear silver grey within, with soft light on edges in
+place of white outlines; two darker shells off the middle; no lines over the middle; a rest of gold once colour is back;
+the Stand stands farther out, in a pose of our own. The files are `shaders/post/disabler_collapse.json`,
+`shaders/program/disabler_collapse.*`, `animations/ger_disabler.animation.json`, `client/GerDisablerPostEffect.java`,
+`client/GerDisablerShow.java` and `entity/GerDisablerGuard.java`. They take the place of the files and the two spheres of
+version 1.0.0.
 
 #### New GER model (anime and manga builds)
 
@@ -301,15 +363,15 @@ resource paths, and rejected foreign hashes are recorded in
 `migration/manifests/resolved-control-surface.json`.
 
 Life Shot beams and Disabler/evolution fields are synchronized exact-owner
-entities. Their renderers use `StandVisualContext.world`,
-`AlphaMultiBufferSource`, and the core Stand translucent material.
+entities. What they show goes by `StandVisualContext.world`; the beam's plain
+strips use `AlphaMultiBufferSource` and the core's emissive Stand material.
 
 Disabler and RTZ each use a separate core `AddonPostEffect` lifecycle. RTZ
 normal mode supplies the donor gold aura, golden fog, five bounded particle
 storms, loop/fade/end audio, and invisible ghost history. TIME_ERASE mode
-activates the donor cosmic and bad-signal look through the legal
-`geraddon:shaders/post/rtz_bad_signal.json` four-pass PostChain and renders the
-bounded ghost history after particles. Client settings can select NORMAL,
+draws the cosmos and the bad signal of version 1.2.3 (see above), the signal
+through the legal `geraddon:shaders/post/rtz_bad_signal.json` PostChain, and
+renders the bounded ghost history after particles. Client settings can select NORMAL,
 TIME_ERASE, or OFF for each server presentation type.
 
 The server captures the public King Crimson Time Erase state before the
@@ -318,10 +380,9 @@ start payload. A silent client diagnostic snapshot exposes a monotonic
 presentation sequence and mode-specific render submission receipts for
 runtime validation without changing the presentation.
 
-The RTZ program resources were moved out of the archive and transformed only
-as required by the 1.21.1 PostChain contract: obsolete camera varyings and
-unlinked uniforms were removed, donor stages were linked through two generated
-program JSON files, and the result blits back to the Minecraft main target.
+Of the donor's RTZ shader resources only the bad signal's PostChain is still in
+use, transformed as the 1.21.1 PostChain contract requires; the result blits
+back to the Minecraft main target.
 The Disabler chain remains active and independent. Only the forbidden
 core-namespace Gold Experience animation override remains inert under
 `assets/geraddon/legacy_archive`.

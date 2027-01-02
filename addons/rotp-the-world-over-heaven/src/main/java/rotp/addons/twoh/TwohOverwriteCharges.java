@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
@@ -187,7 +188,9 @@ final class TwohOverwriteCharges {
                 entry.external())).toList();
         beginOnHimself(player, stand, chargeEntry(order, total, subject),
                 TwohSelfOverwrites.act(order.definition(), quick), (speaker, charge) ->
-                        writeOrders(speaker, writes, true, false, charge.required()).stream().anyMatch(TwohOverwriteWrites::written));
+                        writeOrders(speaker, writes, true, false, charge.required()).stream()
+                                .anyMatch(result -> written(result)
+                                        || order.positionInput() != null && result.code() == ResultCode.RUNNING));
     }
 
     /**
@@ -434,7 +437,7 @@ final class TwohOverwriteCharges {
 
     static OverwriteFxPayload picture(ServerPlayer player, Charge charge, FxKind kind) {
         boolean starts = kind == FxKind.CHARGE_START;
-        return picture(player, charge.entries(), kind, List.of(), starts ? charge.required() : 0,
+        return picture(player, charge.entries(), null, kind, List.of(), starts ? charge.required() : 0,
                 starts ? charge.startedAt() : 0, charge.spoken() == null ? OverwriteFxPayload.Pose.NONE : OverwriteFxPayload.Pose.WORLD);
     }
 
@@ -460,7 +463,13 @@ final class TwohOverwriteCharges {
 
     static void broadcast(ServerPlayer player, List<Entry> entries, List<OverwriteFxPayload.OperationFx> operations,
             Set<ServerPlayer> viewers, OverwriteFxPayload.Pose pose) {
-        broadcast(player, viewers, picture(player, entries, FxKind.SUCCESS, operations, 0, 0, pose));
+        broadcast(player, viewers, picture(player, entries, null, FxKind.SUCCESS, operations, 0, 0, pose));
+    }
+
+    /** {@code became}: what the entry's target was turned into; null where it is still itself. */
+    static void broadcast(ServerPlayer player, Entry entry, @Nullable TargetDescriptor became,
+            List<OverwriteFxPayload.OperationFx> operations, Set<ServerPlayer> viewers, OverwriteFxPayload.Pose pose) {
+        broadcast(player, viewers, picture(player, List.of(entry), became, FxKind.SUCCESS, operations, 0, 0, pose));
     }
 
     static void broadcast(ServerPlayer player, Set<ServerPlayer> viewers, OverwriteFxPayload payload) {
@@ -470,12 +479,12 @@ final class TwohOverwriteCharges {
         TwohWriteFx.send(viewers, payload);
     }
 
-    private static OverwriteFxPayload picture(ServerPlayer player, List<Entry> entries, FxKind kind,
+    private static OverwriteFxPayload picture(ServerPlayer player, List<Entry> entries, @Nullable TargetDescriptor became, FxKind kind,
             List<OverwriteFxPayload.OperationFx> operations, int ticks, long startedAt, OverwriteFxPayload.Pose pose) {
         var definition = entries.getFirst().order().definition();
+        var targets = Stream.concat(entries.stream().map(entry -> shown(player, entry)), Stream.ofNullable(became)).toList();
         return new OverwriteFxPayload(kind, definition == null ? "world" : definition.group(), player.getId(),
-                entries.stream().map(entry -> shown(player, entry)).toList(), 1.0, null, false, Vec3.ZERO, operations, ticks,
-                startedAt, pose);
+                targets, 1.0, null, false, Vec3.ZERO, operations, ticks, startedAt, pose);
     }
 
     /** The target as the picture names it: of a cell where on its holder it is, not its row on his page. */
@@ -497,6 +506,7 @@ final class TwohOverwriteCharges {
             if (data.charge == charge && canGoOn(player, charge)) finishSpoken(player, data, charge);
         });
         if (!waits) cancel(player, ResultCode.CANCELLED);
+        else AreaOverwrites.announce(player);
     }
 
     /** His Stand is with him, unless he began alone, and nothing holds them still; and he is still the one he began to write on. */

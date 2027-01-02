@@ -62,6 +62,12 @@ public final class BeachBoyStandUtil {
         return stack != null && !stack.isEmpty() && stack.is(BeachBoyAddon.BEACH_BOY_ROD.get());
     }
 
+    /** Whether the summoned rod finds a slot, or lies in one already. */
+    public static boolean hasRoomForRod(Player player) {
+        return player.getInventory().getFreeSlot() >= 0
+                || player.getInventory().contains(BeachBoyStandUtil::isRodItem);
+    }
+
     public static void removeAllRods(Player player) {
         for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
             if (isRodItem(player.getInventory().getItem(i))) {
@@ -91,8 +97,15 @@ public final class BeachBoyStandUtil {
         return stand != null && stand.isManuallyControlled();
     }
 
-    public static boolean isSoundSenseEnabled(@Nullable StandPower power) {
-        return BeachBoySettings.isSoundSense(power);
+    /**
+     * Whether the user senses by sound now, on either side: with the rod in hand while the sense is switched on, and
+     * always through a steered hook, whose view is black but for what the sense shows.
+     */
+    public static boolean isSensingSound(@Nullable LivingEntity user) {
+        StandPower power = user != null ? StandPower.get(user) : null;
+        BeachBoyStandEntity stand = getStand(power);
+        return stand != null && (stand.isManuallyControlled()
+                || BeachBoySettings.isSoundSense(power) && isHoldingRod(user));
     }
 
     public static boolean isCrushDamageEnabled(@Nullable StandPower power) {

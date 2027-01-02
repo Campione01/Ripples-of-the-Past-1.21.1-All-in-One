@@ -20,12 +20,15 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 
 import rotp.addons.greenday.GreenDayAddon;
 import rotp.addons.greenday.entity.ShootingArmEntity;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
@@ -35,6 +38,7 @@ public final class GreenDayShootArmAbility
     public static final int COOLDOWN_TICKS = 60;
     public static final float SPEED = 1.5F;
     public static final float INACCURACY = 0.3F;
+    private static final double STEERED_AIM_BLOCKS = 64.0D;
     public static final int WINDUP_TICKS = 4;
     public static final int PERFORM_TICKS = 1;
     public static final int RECOVERY_TICKS = 6;
@@ -68,9 +72,7 @@ public final class GreenDayShootArmAbility
                 : null;
         if (!right
                 && owner != null
-                && (StandManualInput.isShiftHeld(owner)
-                        || owner.hasEffect(
-                                GreenDayAddon.LEFT_ARMLESS))) {
+                && StandManualInput.isShiftHeld(owner)) {
             return abilities.getContextVariationOrDisable(
                     name(), "shot_right_arm");
         }
@@ -96,13 +98,22 @@ public final class GreenDayShootArmAbility
                 || owner.hasEffect(
                         right
                                 ? GreenDayAddon.RIGHT_ARMLESS
-                                : GreenDayAddon.LEFT_ARMLESS)) {
+                                : GreenDayAddon.LEFT_ARMLESS)
+                        && !canRecall(owner)) {
             return ConditionCheck.createNegative(
                     right
                             ? "right_arm_already_shot"
                             : "left_arm_already_shot");
         }
         return parent;
+    }
+
+    // 1.16 gave an arm back only on touch, so one stuck on a high wall was lost. An arm in a chunk that is not loaded
+    // is out of reach; the client may not know where the arm is and leaves the answer to the server.
+    private boolean canRecall(LivingEntity owner) {
+        return owner instanceof Player player
+                && (player.level().isClientSide()
+                        || ShootingArmEntity.of(player, right) != null);
     }
 
     @Override
@@ -134,6 +145,14 @@ public final class GreenDayShootArmAbility
             InputMethod inputMethod,
             float clickHoldResolveTime,
             BufferingState bufferingState) {
+        if (user instanceof Player player && !level.isClientSide()) {
+            ShootingArmEntity arm = ShootingArmEntity.of(player, right);
+            if (arm != null) {
+                // No action starts, so nothing is paid and no cooldown runs.
+                arm.recall(player);
+                return null;
+            }
+        }
         if (!level.isClientSide()
                 && StandUtil.getSummonedStand(user) == null) {
             return setOrBufferAction(
@@ -231,7 +250,14 @@ public final class GreenDayShootArmAbility
             Vec3 start = owner.getEyePosition()
                     .add(0.0D, -0.3D, 0.0D);
             arm.setPos(start.x, start.y, start.z);
-            arm.shootFromRotation(owner, SPEED, INACCURACY);
+            if (ActionTargetRange.standLooker(owner) instanceof StandEntity steered) {
+                // the user's own arm leaves their shoulder all the same, for what they see through the Stand
+                Vec3 way = StandPrecisionRay.steeredCrosshairPoint(steered, STEERED_AIM_BLOCKS).subtract(start);
+                arm.shoot(way.x, way.y, way.z, SPEED, INACCURACY);
+            }
+            else {
+                arm.shootFromRotation(owner, SPEED, INACCURACY);
+            }
             serverLevel.addFreshEntity(arm);
         }
     }

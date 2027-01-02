@@ -15,12 +15,15 @@ import javax.annotation.Nullable;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
@@ -38,11 +41,15 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.ZombifiedPiglin;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.ThrownEnderpearl;
@@ -65,6 +72,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.ServerPayloadContext;
+import net.neoforged.neoforge.network.payload.SyncAttachmentsPayload;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
 import rotp.addons.kingcrimson.epitaph.EpitaphEnd;
@@ -81,21 +89,43 @@ import rotp.addons.kingcrimson.epitaph.window.WindowSnapshot;
 import rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor;
 import rotp.core.api.control.PlayerOperation;
 import rotp.core.api.control.PlayerOperationPolicies;
+import rotp.core.api.entity.EntityWeaknesses;
+import rotp.core.api.entity.PlayerForms;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.history.AreaHistory;
+import rotp.core.api.history.AreaLabel;
+import rotp.core.api.history.AreaRefusal;
+import rotp.core.api.history.AreaRules;
+import rotp.core.api.history.AreaShape;
+import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.gametest.GameTestChunkSending;
+import rotp.core.gametest.GameTestStandUsers;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
+import rotp.core.impl.stands.goldexperience.GEStuckObjectsState;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.impl.powers.pillarman.PillarmanData;
+import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.init.power.ModStands;
+import rotp.core.mechanics.CoreWeaknesses;
+import rotp.core.network.s2c.TrGEStuckObjectsPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
 
 /**
  * Epitaph aimed at a player with the pull-back switched on (EPITAPH-ARCH 3.5, 5.4): for the phantom phase everybody
@@ -471,6 +501,119 @@ public final class KingCrimsonEpitaphWindowGameTests {
             fixture.rule(EpitaphPredictions.isForcedWalking(enemy), "pulled back, the player is not walked");
             session.end(EpitaphEnd.CANCELLED);
             fixture.finish("The pull-back puts a player back exactly as he was at the press");
+        }));
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_window_body")
+    public static void aPlayerAndTheirWatcherAreToldWhatThePullBackRestored(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-watch", 4, 24, 8, true);
+        window(fixture);
+        ServerPlayer watcher = fixture.user;
+        GameTestChunkSending.markSentAround(watcher);
+        ServerPlayer enemy = fixture.witness("kc-ep-body", 12.5D, 2.5D);
+        fixture.base.tickAsConnection(enemy);
+        PlayerForms.Form cow = new PlayerForms.Form(KingCrimsonAddon.id("fixture_form"), EntityType.COW, true, false);
+        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
+            GEStuckObjectsState.get(enemy).setStuckKnives(3);
+            helper.assertTrue(PlayerForms.set(enemy, cow), "Setup: the player took no form");
+            EpitaphSession session = open(fixture, enemy);
+            GEStuckObjectsState.get(enemy).setStuckKnives(0);
+            PlayerForms.clear(enemy, cow.source());
+            helper.assertTrue(PlayerForms.form(enemy).isEmpty() && GEStuckObjectsState.get(enemy).getStuckKnives() == 0,
+                    "Setup: the player kept the form or the knives in the window");
+            GameTestChunkSending.assertTracks(helper, watcher, enemy, "the player under the crosshair");
+            var before = Map.of(enemy, KingCrimsonEraseFixture.listener(enemy).sentCount(),
+                    watcher, KingCrimsonEraseFixture.listener(watcher).sentCount());
+            close(fixture, session, enemy);
+            helper.assertTrue(PlayerForms.form(enemy).filter(cow::equals).isPresent()
+                    && GEStuckObjectsState.get(enemy).getStuckKnives() == 3, "The pull-back did not restore the form and knives");
+            before.forEach((viewer, since) -> {
+                var sent = KingCrimsonEpitaphFixture.flat(KingCrimsonEraseFixture.listener(viewer).sentSince(since));
+                String who = viewer == enemy ? "the player's own client" : "the watcher";
+                fixture.rule(sent.stream().anyMatch(packet -> packet instanceof ClientboundCustomPayloadPacket custom
+                        && custom.payload().equals(new TrGEStuckObjectsPacket(enemy.getId(), 3))),
+                        who + " was not told of the three knives");
+                fixture.rule(sent.stream().anyMatch(packet -> packet instanceof ClientboundCustomPayloadPacket custom
+                        && custom.payload() instanceof SyncAttachmentsPayload sync
+                        && sync.target() instanceof SyncAttachmentsPayload.EntityTarget body && body.entity() == enemy.getId()
+                        && sync.types().contains(ModDataAttachmentTypes.PLAYER_FORM.get())),
+                        who + " was not told of the restored form");
+                fixture.rule(sent.stream().noneMatch(packet -> packet instanceof ClientboundAddEntityPacket added
+                        && (added.getId() == enemy.getId() || added.getId() == viewer.getId())),
+                        who + " was sent a player body again");
+            });
+            session.end(EpitaphEnd.CANCELLED);
+            fixture.finish("The player and the watcher are told what came back on the player's body");
+        }));
+    }
+
+    // A power's health is saved with him: what he became in the window goes off him with it
+    @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_window_health")
+    public static void aPowerGainedInTheWindowLeavesNoHealthBehind(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-health", 4, 24, 8);
+        window(fixture);
+        ServerPlayer enemy = player(fixture, "kc-ep-health-him", 12.5D, 2.5D);
+        enemy.setHealth(14.0F);
+        EpitaphSession[] running = new EpitaphSession[1];
+        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> running[0] = open(fixture, enemy)));
+        helper.runAfterDelay(PRESS_AT + 3, () -> fixture.guarded(() -> {
+            PlayerPower power = PowerClass.PLAYER_POWER.attachGet(enemy);
+            power.givePower(ModPlayerPowers.PILLAR_MAN.get());
+            PlayerPower.getPowerData(enemy, ModPlayerPowers.PILLAR_MAN).orElseThrow()
+                    .setEvolutionStage(PillarmanData.MAX_STAGE_LEVEL, enemy);
+            power.tick();
+            enemy.setHealth(75.0F);
+        }));
+        helper.runAfterDelay(PRESS_AT + 8, () -> fixture.guarded(() -> {
+            EpitaphSession session = running[0];
+            helper.assertTrue(session.window() != null && enemy.getMaxHealth() == 80.0F && enemy.getHealth() > 20.0F,
+                    "Setup: the window is closed already, or the Pillar Man has " + enemy.getHealth() + " of " + enemy.getMaxHealth());
+            close(fixture, session, enemy);
+            fixture.rule(enemy.getMaxHealth() == 20.0F && enemy.getHealth() == 14.0F
+                    && !PlayerPower.get(enemy).holds(ModPlayerPowers.PILLAR_MAN.get()), "pulled back, the human of the press has "
+                            + enemy.getHealth() + " of " + enemy.getMaxHealth() + " health (14 of 20 at the press) and holds "
+                            + PlayerPower.get(enemy).heldTypes());
+            fixture.rule(enemy.getAttributeValue(Attributes.ATTACK_DAMAGE) == enemy.getAttributeBaseValue(Attributes.ATTACK_DAMAGE),
+                    "pulled back, the human of the press strikes with " + enemy.getAttributeValue(Attributes.ATTACK_DAMAGE));
+            session.end(EpitaphEnd.CANCELLED);
+            fixture.finish("A power gained in the window leaves no health behind");
+        }));
+    }
+
+    // A vampire bursts of his own Hamon: from the moment his body is locked only that burst can kill him, and it does.
+    @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_window_burst")
+    public static void aBurstThatBeganInTheWindowEndsWithIt(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-burst", 4, 24, 8);
+        window(fixture);
+        ServerPlayer enemy = player(fixture, "kc-ep-burst-him", 12.5D, 2.5D);
+        EpitaphSession[] running = new EpitaphSession[1];
+        helper.runAfterDelay(PRESS_AT - 3, () -> fixture.guarded(() -> {
+            PlayerPower power = PowerClass.PLAYER_POWER.attachGet(enemy);
+            power.setPowerType(ModPlayerPowers.HAMON.get());
+            power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+            EntityWeaknesses.setSuppression(enemy, CoreWeaknesses.SUNLIGHT, CoreWeaknesses.FULL);
+            enemy.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 600));
+            enemy.setHealth(14.0F);
+        }));
+        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> running[0] = open(fixture, enemy)));
+        helper.runAfterDelay(PRESS_AT + 3, () -> fixture.guarded(() -> {
+            enemy.setHealth(1.0F);
+            helper.assertTrue(UndeadHamonBurn.move(enemy, UndeadHamonBurn.Weight.HEAVY, UndeadHamonBurn.Limb.MAIN_ARM)
+                    && SunburstState.get(enemy).isLocked(), "Setup: his own Hamon does not burst the vampire");
+        }));
+        helper.runAfterDelay(PRESS_AT + 8, () -> fixture.guarded(() -> {
+            helper.assertTrue(running[0].window() != null && enemy.isAlive() && SunburstState.get(enemy).isLocked(),
+                    "Setup: the window is closed already, or the burst is over");
+            close(fixture, running[0], enemy);
+            fixture.rule(!SunburstState.isBurntOpen(enemy), "after the pull-back the body of the vampire is still "
+                    + SunburstState.get(enemy).course());
+            fixture.rule(enemy.getHealth() >= 14.0F && enemy.hasEffect(ModStatusEffects.STUN), "after the pull-back the vampire has "
+                    + enemy.getHealth() + " health (14 at the press) and " + enemy.getActiveEffects() + " (a stun at the press)");
+        }));
+        helper.runAfterDelay(PRESS_AT + 8 + SunburstState.LOCKED_TICKS, () -> fixture.guarded(() -> {
+            fixture.rule(enemy.isAlive(), "the vampire who was pulled back died of the burst that began in the window");
+            running[0].end(EpitaphEnd.CANCELLED);
+            fixture.finish("A burst that began in the window ends with the pull-back");
         }));
     }
 
@@ -1008,6 +1151,202 @@ public final class KingCrimsonEpitaphWindowGameTests {
             }
             session.end(EpitaphEnd.CANCELLED);
             fixture.finish("A mob killed in the window is back, and its loot is gone");
+        }));
+    }
+
+    // Another mod turns one who takes part, and lightning one whom a participant has struck. A note of the place taken
+    // meanwhile knows them by the new bodies only, and has to hear that each goes on as what it was.
+    @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_window_turned_noted")
+    public static void whoIsTurnedInTheWindowIsThereOnceAndAsItWas(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-turn", 4, 24, 8);
+        window(fixture);
+        MinecraftServer server = fixture.level.getServer();
+        ServerPlayer enemy = player(fixture, "kc-ep-turn-him", 8.5D, 2.5D);
+        Zombie hunter = fixture.sturdy(fixture.hunter(EntityType.ZOMBIE, 5.4D, 2.5D));
+        Pig struck = fixture.sturdy(fixture.mob(EntityType.PIG, 9.5D, 3.5D));
+        struck.setNoAi(true);
+        AreaLabel label = new AreaLabel(UUID.randomUUID(), KingCrimsonAddon.id("gametest_epitaph_window"), null, new CompoundTag());
+        fixture.base.onClose(() -> AreaHistory.forgetNote(server, label.id()));
+        EpitaphSession[] running = new EpitaphSession[1];
+        Entity[] turned = new Entity[2];
+        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
+            running[0] = open(fixture, enemy);
+            helper.assertTrue(running[0].window().of(hunter) != null && running[0].window().of(struck) == null, "Setup: the zombie that"
+                    + " hunts the user is no part of the window, or the pig is");
+        }));
+        helper.runAfterDelay(PRESS_AT + 2, () -> fixture.guarded(() -> {
+            enemy.connection.handleInteract(ServerboundInteractPacket.createAttackPacket(struck, false));
+            helper.assertTrue(struck.getHealth() < struck.getMaxHealth(), "Setup: the pig is not struck");
+            // twice: the husk is gone by nobody's hand, and what it became stands for it
+            turned[0] = fixture.base.track(hunter.convertTo(EntityType.HUSK, true).convertTo(EntityType.DROWNED, true));
+            struck.thunderHit(fixture.level, EntityType.LIGHTNING_BOLT.create(fixture.level));
+            turned[1] = fixture.level.getEntitiesOfClass(ZombifiedPiglin.class, arena(fixture)).stream().findFirst().orElse(null);
+            helper.assertTrue(hunter.isRemoved() && struck.isRemoved() && turned[1] != null, "Setup: they are not turned");
+            fixture.base.track(turned[1]);
+        }));
+        helper.runAfterDelay(PRESS_AT + 4, () -> fixture.guarded(() -> {
+            AreaRefusal refusal = AreaHistory.note(fixture.level, new AreaShape(fixture.absolute(7, 2, 2), 4, 3, 1), label);
+            helper.assertTrue(refusal == AreaRefusal.NONE, "Setup: the place is not noted: " + refusal);
+            EpitaphSession session = running[0];
+            close(fixture, session, enemy);
+            Entity zombie = fixture.level.getEntity(hunter.getUUID());
+            Entity pig = fixture.level.getEntity(struck.getUUID());
+            fixture.rule(zombie != null && zombie.getType() == EntityType.ZOMBIE && zombie.isAlive() && turned[0].isRemoved(),
+                    "the zombie that was turned in the window is there as " + zombie + ", and what it became is "
+                            + (turned[0].isRemoved() ? "gone" : "there"));
+            fixture.rule(pig != null && pig.getType() == EntityType.PIG && pig.isAlive() && turned[1].isRemoved(),
+                    "the pig that was struck and then turned in the window is there as " + pig + ", and what it became is "
+                            + (turned[1].isRemoved() ? "gone" : "there"));
+            Map<EntityType<?>, Integer> beside = AreaHistory.planNote(server, label.id(), AreaRules.NONE).counts().creaturesReturned();
+            fixture.rule(beside.isEmpty(), "the place as it was noted in the window would bring " + beside + " beside those who are back");
+            session.end(EpitaphEnd.CANCELLED);
+            for (Entity back : new Entity[] { zombie, pig }) {
+                if (back != null) {
+                    back.remove(Entity.RemovalReason.KILLED);
+                }
+            }
+            Map<EntityType<?>, Integer> comes = AreaHistory.planNote(server, label.id(), AreaRules.NONE).counts().creaturesReturned();
+            fixture.rule(comes.equals(Map.of(EntityType.DROWNED, 1, EntityType.ZOMBIFIED_PIGLIN, 1)), "once the two are dead, the place as"
+                    + " it was noted in the window would bring " + comes);
+            fixture.finish("Who is turned in the window is there once and as it was");
+        }));
+    }
+
+    // What the world keeps beside its creatures changes as they walk, are met, die, turn and come: it goes back with them, and
+    // nobody is left out of the pull-back for it.
+    @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_window_creature_stands")
+    public static void whatTheWorldKnowsOfCreaturesStandsGoesBackWithThem(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-books", 4, 24, 8);
+        window(fixture);
+        MinecraftServer server = fixture.level.getServer();
+        fixture.base.onClose(GameTestStandUsers.counted(server)::close);
+        ServerPlayer enemy = player(fixture, "kc-ep-books-him", 8.5D, 2.5D);
+        Zombie hunter = fixture.sturdy(fixture.hunter(EntityType.ZOMBIE, 5.4D, 2.5D));
+        Cow walks = fixture.sturdy(fixture.mob(EntityType.COW, 9.5D, 1.5D));
+        Cow dies = fixture.mob(EntityType.COW, 9.5D, 3.5D);
+        Pig turns = fixture.sturdy(fixture.mob(EntityType.PIG, 9.5D, 2.5D));
+        List<Mob> creatures = List.of(walks, dies, turns);
+        List<StandType> stands = List.of(ModStands.CRAZY_DIAMOND.get(), ModStands.HIEROPHANT_GREEN.get(), ModStands.MAGICIANS_RED.get());
+        StandType ofTheBorn = ModStands.SILVER_CHARIOT.get();
+        ResourceLocation metOutside = ModStands.THE_WORLD.getId();
+        for (int i = 0; i < creatures.size(); i++) {
+            creatures.get(i).setNoAi(true);
+            PowerClass.STAND.attachGet(creatures.get(i)).setStand(stands.get(i));
+        }
+        dies.setHealth(1.0F);
+        Set<ResourceLocation> listed = AppearedStands.listed(server);
+        fixture.base.onClose(() -> AppearedStands.listed(server).stream().filter(stand -> !listed.contains(stand))
+                .forEach(stand -> AppearedStands.takeOff(server, stand)));
+        AreaLabel label = new AreaLabel(UUID.randomUUID(), KingCrimsonAddon.id("gametest_epitaph_window"), null, new CompoundTag());
+        fixture.base.onClose(() -> AreaHistory.forgetNote(server, label.id()));
+        EpitaphSession[] running = new EpitaphSession[1];
+        WindowJournal[] window = new WindowJournal[1];
+        Cow[] born = new Cow[1];
+        Map<UUID, BlockPos> places = new HashMap<>();
+        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
+            AreaRefusal refusal = AreaHistory.note(fixture.level, new AreaShape(fixture.absolute(9, 2, 3), 3, 3, 1), label);
+            helper.assertTrue(refusal == AreaRefusal.NONE, "Setup: the place is not noted: " + refusal);
+            creatures.forEach(creature -> places.put(creature.getUUID(), creature.blockPosition()));
+            running[0] = open(fixture, enemy);
+            window[0] = running[0].window();
+            helper.assertTrue(window[0].of(hunter) != null && !listed.contains(stands.get(0).getId()) && !listed.contains(metOutside),
+                    "Setup: the zombie that hunts the user is no part of the window, or a Stand has appeared already");
+        }));
+        helper.runAfterDelay(PRESS_AT + 2, () -> fixture.guarded(() -> {
+            enemy.connection.handleInteract(ServerboundInteractPacket.createAttackPacket(walks, false));
+            enemy.connection.handleInteract(ServerboundInteractPacket.createAttackPacket(turns, false));
+            // by its own tick, over a chunk border
+            walks.setNoAi(false);
+            walks.setDeltaMovement(20.0D, 0.0D, 0.0D);
+            WindowJournal.bracket(enemy, () -> {
+                AppearedStands.hasAppeared(walks, stands.get(0).getId());
+                turns.thunderHit(fixture.level, EntityType.LIGHTNING_BOLT.create(fixture.level));
+                born[0] = fixture.mob(EntityType.COW, 11.5D, 2.5D);
+                PowerClass.STAND.attachGet(born[0]).setStand(ofTheBorn);
+            }).run();
+            WindowJournal.bracket(hunter, () -> {
+                hunter.doHurtTarget(dies);
+            }).run();
+            AppearedStands.add(server, metOutside);
+            helper.assertTrue(dies.isDeadOrDying() && turns.isRemoved(), "Setup: one does not die, or one is not turned");
+        }));
+        helper.runAfterDelay(PRESS_AT + 27, () -> fixture.guarded(() -> {
+            fixture.level.getEntitiesOfClass(ZombifiedPiglin.class, arena(fixture)).forEach(fixture.base::track);
+            helper.assertTrue(running[0].window() != null && dies.isRemoved()
+                    && walks.chunkPosition().x != SectionPos.blockToSectionCoord(places.get(walks.getUUID()).getX()),
+                    "Setup: the window is closed, the one that dies is not gone, or the one that walks is in its chunk still");
+            for (Entity participant : List.of(enemy, hunter)) {
+                fixture.rule(!window[0].of(participant).isHole(), participant.getScoreboardName() + " is not pulled back: "
+                        + window[0].of(participant).why());
+            }
+            close(fixture, running[0], enemy);
+        }));
+        // at the end of its tick the core settles whose Stand each is
+        helper.runAfterDelay(PRESS_AT + 29, () -> fixture.guarded(() -> {
+            var record = CreatureStandRegistry.get(server);
+            for (int i = 0; i < creatures.size(); i++) {
+                UUID id = creatures.get(i).getUUID();
+                StandType stand = stands.get(i);
+                Entity back = fixture.level.getEntity(id);
+                if (back != null) {
+                    fixture.base.track(back);
+                }
+                var row = record.row(id);
+                fixture.rule(back instanceof Mob creature && creature.isAlive() && StandPower.get(creature).getPowerType() == stand,
+                        stand.getId() + " is not with the one who had it, who is there as " + back);
+                fixture.rule(row != null && row.stands().equals(Set.of(stand.getId())) && row.lastSeen().equals(places.get(id)),
+                        "of " + stand.getId() + " and who had it at " + places.get(id) + " the record says " + row);
+                fixture.rule(record.rows().values().stream().filter(one -> one.stands().contains(stand.getId())).count() == 1,
+                        stand.getId() + " is recorded more than once: " + record.rows());
+            }
+            fixture.rule(born[0].isRemoved() && StandUniquenessApi.canMobGain(server, ofTheBorn.getId(), StandUniquenessApi.MobStandSource.SPAWN),
+                    "the one that came in the window is there, or its Stand is kept for it: " + record.rows());
+            fixture.rule(!AppearedStands.isListed(server, stands.get(0).getId()) && AppearedStands.isListed(server, metOutside),
+                    "of the Stands met in the window and outside of it the world lists " + AppearedStands.listed(server));
+            running[0].end(EpitaphEnd.CANCELLED);
+            // merely out of sight, for all a note knows: whoever died in the window is not taken for dead any more
+            Entity hidden = fixture.level.getEntity(dies.getUUID());
+            if (hidden != null) {
+                hidden.discard();
+            }
+            var comes = AreaHistory.planNote(server, label.id(), AreaRules.NONE).counts().creaturesReturned();
+            fixture.rule(comes.isEmpty(), "the noted place still takes one for dead that is back: " + comes);
+            fixture.finish("What the world knows of creatures' Stands goes back with them");
+        }));
+    }
+
+    // Lightning turns a creature of the window into another being, and nobody of the window acts as it does
+    @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_window_turned")
+    public static void whoIsTurnedInTheWindowIsBackAndWhatHeBecameIsGone(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-turned", 4, 24, 8);
+        window(fixture);
+        ServerPlayer enemy = player(fixture, "kc-ep-turned-him", 12.5D, 2.5D);
+        Pig pig = fixture.hunter(EntityType.PIG, 7.5D, 6.5D);
+        pig.setNoAi(true);
+        EpitaphSession[] running = new EpitaphSession[1];
+        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
+            running[0] = open(fixture, enemy);
+            helper.assertTrue(running[0].window().of(pig) != null, "Setup: the pig has no part in the window");
+        }));
+        helper.runAfterDelay(PRESS_AT + 2, () -> fixture.guarded(() -> {
+            pig.thunderHit(fixture.level, EntityType.LIGHTNING_BOLT.create(fixture.level));
+            var turned = fixture.level.getEntitiesOfClass(ZombifiedPiglin.class, arena(fixture), Entity::isAlive);
+            turned.forEach(fixture.base::track);
+            helper.assertTrue(pig.isRemoved() && turned.size() == 1, "Setup: the lightning made " + turned + " of the pig");
+        }));
+        helper.runAfterDelay(PRESS_AT + 8, () -> fixture.guarded(() -> {
+            EpitaphSession session = running[0];
+            helper.assertTrue(session.window() != null, "Setup: the window is closed already");
+            close(fixture, session, enemy);
+            Entity back = fixture.level.getEntity(pig.getUUID());
+            if (back != null) {
+                fixture.base.track(back);
+            }
+            var left = fixture.level.getEntitiesOfClass(ZombifiedPiglin.class, arena(fixture), Entity::isAlive);
+            fixture.rule(back instanceof Pig && session.binder().of(back) != null && left.isEmpty(), "a pig was turned by lightning in the"
+                    + " window: after the pull-back there are the pig " + back + " and what it became " + left);
+            session.end(EpitaphEnd.CANCELLED);
+            fixture.finish("Who is turned in the window is back, and what he became is gone");
         }));
     }
 

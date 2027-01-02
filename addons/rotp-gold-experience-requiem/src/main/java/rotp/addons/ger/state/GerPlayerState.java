@@ -73,6 +73,8 @@ public final class GerPlayerState
     /** Known to the server alone, from the moment Gold Experience is gone until a repeated evolution ends. */
     @Nullable private transient GerEvolutionEntrance repeatEntrance;
     private ItemStack evolutionArrow = ItemStack.EMPTY;
+    /** The user's hand that the arrow above came out of. */
+    private InteractionHand evolutionArrowHand = InteractionHand.MAIN_HAND;
     private ItemStack embeddedArrow = ItemStack.EMPTY;
     private boolean hasEvolved;
     /** Arrows put into or taken out of the Stand: Return to Zero gives back the inventory, not the Stand. */
@@ -85,10 +87,13 @@ public final class GerPlayerState
     @Nullable private ResourceLocation syncedRequiemLook;
     private boolean flightGranted;
     /** Told to their own client alone, and never saved: the open session is the truth. */
-    private long returnToZeroEndsAt;
+    private long returnToZeroSetAt;
     @Nullable private ChunkPos returnToZeroCenter;
     @Nullable private ResourceKey<Level> returnToZeroLevel;
     private boolean returnToZeroPresentationActive;
+    public static final long NOT_HELD = -1L;
+    /** On the user's own client alone, for the sign in the slot. */
+    private long markHeldSince = NOT_HELD;
 
     public boolean isEvolving() {
         return evolutionRemaining > 0;
@@ -220,8 +225,13 @@ public final class GerPlayerState
         return Optional.ofNullable(syncedRequiemLook);
     }
 
-    public void keepEvolutionArrow(ItemStack arrow) {
+    public void keepEvolutionArrow(ItemStack arrow, InteractionHand from) {
         evolutionArrow = arrow.copy();
+        evolutionArrowHand = from;
+    }
+
+    public InteractionHand evolutionArrowHand() {
+        return evolutionArrowHand;
     }
 
     public ItemStack takeEvolutionArrow() {
@@ -256,40 +266,49 @@ public final class GerPlayerState
         this.flightGranted = flightGranted;
     }
 
-    /** The game time at which the player's running Return to Zero goes out by itself; 0 while none runs. */
-    public long returnToZeroEndsAt() {
-        return returnToZeroEndsAt;
+    /** The game time at which the player's mark was set; 0 while none stands. */
+    public long returnToZeroSetAt() {
+        return returnToZeroSetAt;
     }
 
-    /** The chunk it was begun in; null while none runs. */
+    /** The chunk it was set in; null while none stands. */
     @Nullable
     public ChunkPos returnToZeroCenter() {
         return returnToZeroCenter;
     }
 
-    /** Null while none runs. */
+    /** Null while none stands. */
     @Nullable
     public ResourceKey<Level> returnToZeroLevel() {
         return returnToZeroLevel;
     }
 
     /**
-     * @param endsAt 0 with both nulls for none
+     * @param setAt 0 with both nulls for none
      * @return whether that is news
      */
     public boolean setReturnToZero(
-            long endsAt,
+            long setAt,
             @Nullable ChunkPos center,
             @Nullable ResourceKey<Level> level) {
-        if (returnToZeroEndsAt == endsAt
+        if (returnToZeroSetAt == setAt
                 && Objects.equals(returnToZeroCenter, center)
                 && Objects.equals(returnToZeroLevel, level)) {
             return false;
         }
-        returnToZeroEndsAt = endsAt;
+        returnToZeroSetAt = setAt;
         returnToZeroCenter = center;
         returnToZeroLevel = level;
         return true;
+    }
+
+    /** The game time since which the user holds the key that wipes their mark, else {@link #NOT_HELD}. Client only. */
+    public long markHeldSince() {
+        return markHeldSince;
+    }
+
+    public void setMarkHeldSince(long gameTime) {
+        markHeldSince = gameTime;
     }
 
     public boolean returnToZeroPresentationActive() {
@@ -311,6 +330,7 @@ public final class GerPlayerState
         repeatEntrance = null;
         evolutionHand = null;
         evolutionArrow = other.evolutionArrow.copy();
+        evolutionArrowHand = other.evolutionArrowHand;
         embeddedArrow = other.embeddedArrow.copy();
         hasEvolved = other.hasEvolved;
         embeddedArrowMoves = other.embeddedArrowMoves;
@@ -330,6 +350,7 @@ public final class GerPlayerState
         tag.putLong("EvolutionStart", evolutionStartGameTime);
         if (!evolutionArrow.isEmpty()) {
             tag.put("EvolutionArrow", evolutionArrow.save(provider));
+            tag.putBoolean("EvolutionArrowOffHand", evolutionArrowHand == InteractionHand.OFF_HAND);
         }
         if (hasEmbeddedArrow()) {
             tag.put("EmbeddedArrow", embeddedArrow.save(provider));
@@ -356,6 +377,8 @@ public final class GerPlayerState
         evolutionHand = null;
         evolutionArrow = ItemStack.parseOptional(
                 provider, tag.getCompound("EvolutionArrow"));
+        evolutionArrowHand = tag.getBoolean("EvolutionArrowOffHand")
+                ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
         embeddedArrow = ItemStack.parseOptional(provider, tag.getCompound("EmbeddedArrow"));
         hasEvolved = tag.getBoolean("HasEvolved");
         fromR774 = !tag.contains("HasEvolved");

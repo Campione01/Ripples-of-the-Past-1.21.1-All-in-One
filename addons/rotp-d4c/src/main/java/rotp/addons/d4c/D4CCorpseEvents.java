@@ -2,7 +2,6 @@ package rotp.addons.d4c;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -18,6 +17,7 @@ import javax.annotation.Nullable;
 import rotp.addons.d4c.D4CCorpseRegistry.HolderKind;
 import rotp.addons.d4c.D4CCorpseRegistry.State;
 import rotp.addons.d4c.D4CCorpseRegistry.Verdict;
+import rotp.addons.d4c.entity.D4CMinionAiMode;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
@@ -58,6 +58,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import rotp.core.api.entity.HostIdChangedEvent;
 
 /**
  * Where the Saint Corpse registry sees the world (R773 corpse design, sections 1, 2 and 5): a scan of each player every
@@ -89,9 +90,7 @@ public final class D4CCorpseEvents {
             } else if (entity instanceof LivingEntity npc) {
                 endInterruptedTrain(npc, registry);
                 D4CNpcCustody.reconcileSpring(npc, registry);
-            } else if (entity instanceof ItemEntity drop && registry.recalled(drop.getItem())
-                    && registry.settleReceipt(drop.getItem(), HolderKind.ITEM_ENTITY, drop.getUUID(), null,
-                            level, drop.blockPosition(), null, 0)) {
+            } else if (entity instanceof ItemEntity drop && registry.recalled(drop.getItem())) {
                 drop.discard();
             }
         }
@@ -102,13 +101,6 @@ public final class D4CCorpseEvents {
         var user = D4CLoveTrainManga.runningUser(holder);
         if (user == null && holder instanceof ServerPlayer player) user = player;
         if (user != null) D4CPhase2BService.endMangaLoveTrain(user, null);
-        if (!(holder instanceof ServerPlayer)) {
-            for (var parent : registry.instances(D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
-                if (parent.state() == State.REMAINDER && holder.getUUID().equals(parent.holder())) {
-                    registry.distribute(parent.token(), null, (ServerLevel) holder.level(), holder.blockPosition(), null, 0);
-                }
-            }
-        }
     }
 
     /** Reconciles carried and stored parts before publishing the player's effective part set. */
@@ -118,7 +110,6 @@ public final class D4CCorpseEvents {
 
     private static void scan(ServerPlayer player, boolean notifyAbsorbedChanges) {
         D4CCorpseRegistry registry = D4CCorpseRegistry.get(player.server);
-        registry.deliverRemainders(player);
         if (player.isAlive()) deliverCorpseReturns(player);
         applyPendingRemovals(player, registry, notifyAbsorbedChanges);
         boolean enforced = D4CCorpseRegistry.enforced(player.server);
@@ -174,8 +165,7 @@ public final class D4CCorpseEvents {
             ItemStack raw = ender.getItem(i);
             if (!D4CSaintCorpse.isCorpse(raw)) continue;
             if (registry.recalled(raw)) {
-                if (registry.settleReceipt(raw, HolderKind.ENDER_CHEST, player.getUUID(), player, player.serverLevel(),
-                        player.blockPosition(), null, 0)) ender.setItem(i, ItemStack.EMPTY);
+                ender.setItem(i, ItemStack.EMPTY);
                 continue;
             }
             UUID token = raw.get(D4CSaintCorpse.TOKEN.get());
@@ -214,8 +204,7 @@ public final class D4CCorpseEvents {
             if (kept != stack) {
                 player.getInventory().setItem(slot, kept);
             }
-            // A kept receipt waits for its recorded holder to be checked. It counts as no part.
-            else if (D4CSaintCorpse.isCorpse(stack) && !(enforced && registry.recalled(stack))) {
+            else if (D4CSaintCorpse.isCorpse(stack)) {
                 received.add(stack);
             }
         }
@@ -240,12 +229,12 @@ public final class D4CCorpseEvents {
                 held.add(id);
             }
         }
-        carried.forEach(stack -> includeHeld(held, stack));
+        carried.forEach(stack -> held.add(D4CSaintCorpse.id(stack.getItem())));
         var registry = D4CCorpseRegistry.get(player.server);
         boolean enforced = D4CCorpseRegistry.enforced(player.server);
         ItemStack cursor = player.containerMenu.getCarried();
         if (D4CSaintCorpse.isPart(cursor.getItem()) && (!enforced || registry.activeStack(cursor))) {
-            includeHeld(held, cursor);
+            held.add(D4CSaintCorpse.id(cursor.getItem()));
         }
         Set<ResourceLocation> previous = player.getExistingDataOrNull(D4CSaintCorpse.HELD);
         if (held.isEmpty()) {
@@ -258,25 +247,13 @@ public final class D4CCorpseEvents {
         }
     }
 
-    private static void includeHeld(Set<ResourceLocation> held, ItemStack stack) {
-        if (D4CCorpseRegistry.isWrapper(stack.getItem())) {
-            D4CCorpseRegistry.wrappedKinds(stack.getItem()).forEach(part -> held.add(D4CSaintCorpse.id(part)));
-        }
-        else {
-            held.add(D4CSaintCorpse.id(stack.getItem()));
-        }
-    }
-
     // A corpse stack in the player's hands: real, adopted, or turned into a replica (returned in its place).
     private static ItemStack look(ServerPlayer player, D4CCorpseRegistry registry, boolean enforced, ItemStack stack,
             Set<UUID> seen) {
         if (!enforced || !D4CSaintCorpse.isCorpse(stack)) {
             return stack;
         }
-        if (registry.recalled(stack)) {
-            return registry.settleReceipt(stack, HolderKind.PLAYER, player.getUUID(), player, player.serverLevel(),
-                    player.blockPosition(), null, 0) ? ItemStack.EMPTY : stack;
-        }
+        if (registry.recalled(stack)) return ItemStack.EMPTY;
         UUID token = stack.get(D4CSaintCorpse.TOKEN.get());
         Verdict verdict = token != null && seen.contains(token)
                 ? Verdict.REPLICA
@@ -298,16 +275,12 @@ public final class D4CCorpseEvents {
     }
 
     private static void noteDeparted(ServerPlayer player, D4CCorpseRegistry registry, Set<UUID> seen) {
-        for (Item part : D4CSaintCorpse.parts()) noteDeparted(player, registry, seen, part);
-        noteDeparted(player, registry, seen, D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        noteDeparted(player, registry, seen, D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-    }
-
-    private static void noteDeparted(ServerPlayer player, D4CCorpseRegistry registry, Set<UUID> seen, Item part) {
-        for (D4CCorpseRegistry.Entry entry : registry.instances(part)) {
-            if (entry.state() == State.STACK && entry.holderKind() == HolderKind.PLAYER
-                    && player.getUUID().equals(entry.holder()) && !seen.contains(entry.token())) {
-                registry.leftHolder(entry, player);
+        for (Item part : D4CSaintCorpse.parts()) {
+            for (D4CCorpseRegistry.Entry entry : registry.instances(part)) {
+                if (entry.state() == State.STACK && entry.holderKind() == HolderKind.PLAYER
+                        && player.getUUID().equals(entry.holder()) && !seen.contains(entry.token())) {
+                    registry.leftHolder(entry, player);
+                }
             }
         }
     }
@@ -396,14 +369,7 @@ public final class D4CCorpseEvents {
         }
         var registry = D4CCorpseRegistry.get(level.getServer());
         if (registry.recalled(stack)) {
-            if (registry.settleReceipt(stack, HolderKind.ITEM_ENTITY, item.getUUID(), null, level, item.blockPosition(),
-                    null, 0)) {
-                event.setCanceled(true);
-            } else {
-                // The receipt still answers for its children. It must outlast the wait like an original.
-                item.setUnlimitedLifetime();
-                item.setInvulnerable(true);
-            }
+            event.setCanceled(true);
             return;
         }
         ask(item);
@@ -496,8 +462,7 @@ public final class D4CCorpseEvents {
         if (!(place.level() instanceof ServerLevel level) || !D4CSaintCorpse.isCorpse(stack)) return true;
         var registry = D4CCorpseRegistry.get(level.getServer());
         if (registry.recalled(stack)) {
-            if (registry.settleReceipt(stack, HolderKind.ITEM_ENTITY, place.getUUID(), null, level, place.blockPosition(),
-                    null, 0)) put.accept(ItemStack.EMPTY);
+            put.accept(ItemStack.EMPTY);
             return true;
         }
         Verdict verdict = registry.sight(stack, HolderKind.ITEM_ENTITY, place.getUUID(), level, place.blockPosition());
@@ -562,6 +527,11 @@ public final class D4CCorpseEvents {
     // ------------------------------------------------------------------ logout, death
 
     @SubscribeEvent
+    public static void onHostIdChanged(HostIdChangedEvent event) {
+        D4CCorpseRegistry.get(event.getHost().server).playerGoesOnAs(event.getFormerId(), event.getHost().getUUID());
+    }
+
+    @SubscribeEvent
     public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             D4CCorpseSlots.returnLegacyItems(player);
@@ -580,6 +550,24 @@ public final class D4CCorpseEvents {
             D4CSaintCorpse.syncAbsorbedParts(player);
             D4CCorpseAttributes.apply(player, D4CCorpseAttributes.parts(player));
         }
+    }
+
+    /**
+     * Whoever leaves the End by its portal for the first time gets a new body without having died, and the game takes along
+     * only what outlives a death. All of D4C's stays theirs, above all what their Love Train runs with.
+     */
+    @SubscribeEvent
+    public static void onClone(PlayerEvent.Clone event) {
+        CompoundTag old = event.getOriginal().getPersistentData();
+        CompoundTag data = event.getEntity().getPersistentData();
+        // Where saves from before have the minions' mode, not even a death takes it along.
+        if (old.contains(D4CMinionAiMode.OWNER_KEY)) D4CMinionAiMode.store(data, D4CMinionAiMode.stored(old));
+        if (event.isWasDeath()) return;
+        for (String key : old.getAllKeys()) {
+            if (key.startsWith(D4CAddon.MOD_ID) || key.equals(D4CCorpseFinderService.FINDER_TAG)) data.put(key, old.get(key).copy());
+        }
+        // the client has a new body too, and has not been told of this one
+        data.remove(D4CLoveTrainManga.SENT_STAGE);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -817,7 +805,7 @@ public final class D4CCorpseEvents {
 
     // ------------------------------------------------------------------ replicas
 
-    /** An inert replica of a part or of the complete corpse: same look, labelled, no effects, in no tag. */
+    /** An inert replica of a part: same look, labelled, no effects, in no tag. */
     public static ItemStack replicaOf(ItemStack original) {
         ItemStack replica = new ItemStack(D4CAddon.SAINT_CORPSE_REPLICA.get());
         replica.set(D4CSaintCorpse.REPLICA_OF.get(), D4CSaintCorpse.id(original.getItem()));
@@ -851,31 +839,28 @@ public final class D4CCorpseEvents {
         }
     }
 
-    /** Absorbs every represented part into the player and returns what is left in hand. */
+    /** Absorbs the part into the player and returns what is left in hand. */
     public static ItemStack absorb(ServerPlayer player, ItemStack stack) {
         if (!D4CSaintCorpse.isCorpse(stack)) {
             return stack;
         }
         boolean enforced = D4CCorpseRegistry.enforced(player.server);
         var registry = D4CCorpseRegistry.get(player.server);
-        // The next scan settles a recalled stack. A receipt may still have to stay.
+        // The next scan takes a recalled stack away.
         if (registry.recalled(stack)) return stack;
         if (enforced && registry.sight(stack, HolderKind.PLAYER, player.getUUID(), player.serverLevel(),
                 player.blockPosition()) == Verdict.REPLICA) {
             tellReplica(player, stack);
             return replicaOf(stack);
         }
-        List<Item> into = partsIn(stack);
+        Item part = stack.getItem();
         var seal = stack.get(D4CSaintCorpse.SEALED_STAND.get());
-        if (seal != null && !D4CSaintCorpse.isEye(stack.getItem())) return stack;
+        if (seal != null && !D4CSaintCorpse.isEye(part)) return stack;
         boolean dissolving = seal != null && (!seal.isValid() || D4CCorpseAwakenings.hasStand(player));
-        Set<ResourceLocation> absorbed = D4CSaintCorpse.absorbed(player);
-        for (Item part : into) {
-            if (absorbed.contains(D4CSaintCorpse.id(part))) {
-                player.displayClientMessage(Component.translatable("message.rotp_d4c.corpse.already_absorbed",
-                        part.getDescription()), true);
-                return stack;
-            }
+        if (D4CSaintCorpse.hasAbsorbed(player, part)) {
+            player.displayClientMessage(Component.translatable("message.rotp_d4c.corpse.already_absorbed",
+                    part.getDescription()), true);
+            return stack;
         }
         if (enforced || registry.activeStack(stack)) {
             if (!registry.absorbStack(player, stack)) return stack;
@@ -883,7 +868,7 @@ public final class D4CCorpseEvents {
                 || !D4CCorpseAwakenings.acceptSeal(player, player, stack))) {
             return stack;
         }
-        finishAbsorption(player, List.of(stack), into, dissolving);
+        finishAbsorption(player, List.of(stack), dissolving);
         return stack;
     }
 
@@ -901,26 +886,18 @@ public final class D4CCorpseEvents {
         }
         if (missing.isEmpty()) return true;
 
-        // A spare loose eye must not rule out the bundle that supplies both eyes.
-        var places = D4CWholeCorpse.places(player);
-        places.removeIf(place -> !D4CSaintCorpse.isCorpse(place.stack()));
-        places.sort(Comparator.comparingInt(place -> -partsIn(place.stack()).size()));
         Map<D4CWholeCorpse.Place, Runnable> transfers = new LinkedHashMap<>();
-        List<Item> into = new ArrayList<>();
-        for (var place : places) {
-            var parts = partsIn(place.stack());
-            if (!missing.containsAll(parts)) continue;
+        for (var place : D4CWholeCorpse.places(player)) {
+            if (!missing.contains(place.stack().getItem())) continue;
             Runnable take = registry.prepareUnsealedAbsorption(player, place.stack());
             if (take == null) continue;
             transfers.put(place, take);
-            into.addAll(parts);
-            missing.removeAll(parts);
-            if (missing.isEmpty()) break;
+            missing.remove(place.stack().getItem());
         }
         if (!missing.isEmpty()) return false;
 
         transfers.values().forEach(Runnable::run);
-        finishAbsorption(player, transfers.keySet().stream().map(D4CWholeCorpse.Place::stack).toList(), into, true);
+        finishAbsorption(player, transfers.keySet().stream().map(D4CWholeCorpse.Place::stack).toList(), true);
         for (var place : transfers.keySet()) {
             if (place.stack().isEmpty()) place.empty().run();
         }
@@ -928,12 +905,8 @@ public final class D4CCorpseEvents {
         return D4CSaintCorpse.absorbedAll(player);
     }
 
-    private static List<Item> partsIn(ItemStack stack) {
-        return D4CCorpseRegistry.isWrapper(stack.getItem())
-                ? D4CCorpseRegistry.wrappedKinds(stack.getItem()) : List.of(stack.getItem());
-    }
-
-    private static void finishAbsorption(ServerPlayer player, List<ItemStack> stacks, List<Item> into, boolean silent) {
+    private static void finishAbsorption(ServerPlayer player, List<ItemStack> stacks, boolean silent) {
+        List<Item> into = stacks.stream().map(ItemStack::getItem).toList();
         Set<ResourceLocation> absorbed = new LinkedHashSet<>(D4CSaintCorpse.absorbed(player));
         for (Item part : into) {
             absorbed.add(D4CSaintCorpse.id(part));

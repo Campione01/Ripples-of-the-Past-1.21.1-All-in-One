@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import org.joml.Vector3f;
 
 import rotp.addons.darkbluemoon.DarkBlueMoonAddon;
+import rotp.addons.darkbluemoon.DarkBlueMoonGameEvents;
 import rotp.addons.darkbluemoon.util.DbmWater;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -12,7 +13,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
@@ -182,11 +182,6 @@ public class DarkBlueMoonEntity extends StandEntity {
         }
         LivingEntity user = getUser();
         boolean inWater = user != null && user.isAlive() && DbmWater.isInWater(user);
-        if (inWater) {
-            addEffect(new MobEffectInstance(DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_STAND, 40, 0, false, false, true));
-        }
-        else {
-            removeEffect(DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_STAND);
-        }
+        DarkBlueMoonGameEvents.boost(this, DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_STAND, inWater);
     }
 }

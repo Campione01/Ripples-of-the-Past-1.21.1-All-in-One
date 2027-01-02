@@ -6,6 +6,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -16,6 +17,7 @@ import net.minecraft.world.entity.Mob;
 import rotp.addons.stand_bearing_creatures.entity.tactic.FriendlyStandSupport.Kind;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.mixin.statuseffect.LivingEntityMobEffectStuffAccessor;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.util.functions.StatusEffectUtil;
 
 final class FriendlySupportEffects {
@@ -67,8 +69,9 @@ final class FriendlySupportEffects {
                         10, target.getBbWidth() * 0.5D, target.getBbHeight() * 0.4D, target.getBbWidth() * 0.5D, 0);
                 level.sendParticles(ParticleTypes.CHERRY_LEAVES, target.getX(), target.getY(0.5D), target.getZ(),
                         3, target.getBbWidth() * 0.3D, target.getBbHeight() * 0.3D, target.getBbWidth() * 0.3D, 0);
-                level.playSound(null, target.getX(), target.getY(), target.getZ(),
-                        ModSoundEvents.GOLD_EXPERIENCE_HEAL.get(), target.getSoundSource(), 1, 1);
+                StandUtil.playSoundToStandHearers(level, null, target.position(),
+                        BuiltInRegistries.SOUND_EVENT.wrapAsHolder(ModSoundEvents.GOLD_EXPERIENCE_HEAL.get()),
+                        target.getSoundSource(), 1, 1);
             }
             case CREAM_STARTER -> {
                 target.heal(combat ? 4 : 6);

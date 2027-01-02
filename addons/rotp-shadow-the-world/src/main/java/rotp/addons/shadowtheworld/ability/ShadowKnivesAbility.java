@@ -19,6 +19,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
@@ -220,6 +221,7 @@ public final class ShadowKnivesAbility
                 ServerLevel level,
                 LivingEntity user,
                 Pattern pattern) {
+            LivingEntity looker = ActionTargetRange.standLooker(user);
             for (int index = 0;
                     index < pattern.count;
                     index++) {
@@ -236,10 +238,11 @@ public final class ShadowKnivesAbility
                 float pitchOffset = pattern == Pattern.SINGLE
                         ? 0.0F
                         : (index / 3 - 1) * 3.0F;
+                knife.setPos(looker.getX(), looker.getEyeY() - 0.1F, looker.getZ());
                 knife.shootFromRotation(
-                        user,
-                        user.getXRot() + pitchOffset,
-                        user.getYRot() + yawOffset,
+                        looker,
+                        looker.getXRot() + pitchOffset,
+                        looker.getYRot() + yawOffset,
                         0.0F,
                         pattern.velocity,
                         pattern.inaccuracy
@@ -256,11 +259,12 @@ public final class ShadowKnivesAbility
                 Pattern pattern) {
             StandUserSize.Snapshot size = StandUserSize.stand(user);
             double radius = 6.0D * size.moveSizeScale();
-            LivingEntity target = findTarget(user);
+            LivingEntity looker = ActionTargetRange.standLooker(user);
+            LivingEntity target = findTarget(user, looker);
             Vec3 center = target != null
                     ? ShadowAbilitySupport.targetCenter(target)
-                    : user.position().add(
-                            user.getLookAngle().scale(
+                    : looker.position().add(
+                            looker.getLookAngle().scale(
                                     10.0D * size.rangeScale()));
             for (int index = 0;
                     index < pattern.count;
@@ -295,16 +299,16 @@ public final class ShadowKnivesAbility
         }
 
         private static LivingEntity findTarget(
-                LivingEntity user) {
-            Vec3 look = user.getLookAngle().normalize();
-            Vec3 eye = user.getEyePosition();
+                LivingEntity user, LivingEntity looker) {
+            Vec3 look = looker.getLookAngle().normalize();
+            Vec3 eye = looker.getEyePosition();
             double threshold =
                     Math.cos(Math.toRadians(12.5D));
             return user.level().getEntitiesOfClass(
                             LivingEntity.class,
                             new AABB(eye, eye).inflate(15.0D
                                     * StandUserSize.stand(user).rangeScale()),
-                            target -> target != user
+                            target -> target != user && target != looker
                                     && target.isAlive()
                                     && !target.isAlliedTo(user))
                     .stream()
@@ -315,7 +319,7 @@ public final class ShadowKnivesAbility
                                             .normalize())
                             >= threshold)
                     .min(Comparator.comparingDouble(
-                            target -> target.distanceToSqr(user)))
+                            target -> target.distanceToSqr(looker)))
                     .orElse(null);
         }
     }

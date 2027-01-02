@@ -1,111 +1,79 @@
 #version 150
+// The bad signal of RotP-GoldExperienceRequiem 1.2.3 by Inza (GPL-3.0), line for line.
 
 uniform sampler2D DiffuseSampler;
 uniform vec2 OutSize;
-uniform float Time;
+uniform float ElapsedTicks;
 uniform float Intensity;
 
 in vec2 texCoord;
 out vec4 fragColor;
 
-float saturate(float value) {
-    return clamp(value, 0.0, 1.0);
-}
-
-float hash12(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
-
-vec2 hash22(vec2 p) {
-    float n = hash12(p);
-    return vec2(n, hash12(p + n + 23.17));
-}
-
-vec2 clampPx(vec2 fragPx) {
-    return clamp(fragPx, vec2(0.0), max(OutSize - vec2(1.0), vec2(0.0)));
-}
-
-vec3 scenePx(vec2 fragPx) {
-    vec2 uv = clampPx(fragPx) / OutSize;
+vec3 scenePx(vec2 p) {
+    vec2 uv = clamp(p, vec2(0.5), OutSize - vec2(0.5)) / OutSize;
     return texture(DiffuseSampler, uv).rgb;
 }
 
-vec2 rectangleGlitchOffsetPx(vec2 fragPx, float time, float intensity) {
-    vec2 anchorCellPx = vec2(180.0, 100.0);
-    vec2 rectSizePx = vec2(280.0, 25.0);
-    float strengthPx = OutSize.y * mix(0.015, 0.05, intensity);
-    vec2 anchorId = floor(fragPx / anchorCellPx);
+float commonWhite(vec3 c) {
+    return min(c.r, min(c.g, c.b));
+}
 
-    vec2 bestOffset = vec2(0.0);
-    float bestPriority = -1.0;
-
-    for (int oy = -1; oy <= 1; oy++) {
-        for (int ox = -1; ox <= 1; ox++) {
-            vec2 cell = anchorId + vec2(float(ox), float(oy));
-            vec2 cellOrigin = cell * anchorCellPx;
-
-            vec2 randInCell = vec2(
-                hash12(cell + vec2(1.3, 5.7)),
-                hash12(cell + vec2(8.9, 2.4))
-            );
-
-            vec2 topLeft = cellOrigin + randInCell * anchorCellPx;
-
-            float period = mix(0.35, 1.25, hash12(cell + vec2(4.1, 7.2)));
-            float duration = mix(0.08, 0.12, hash12(cell + vec2(6.6, 9.3)));
-            float phaseOffset = hash12(cell + vec2(11.4, 3.5)) * period;
-
-            float localTime = time + phaseOffset;
-            float cycleIndex = floor(localTime / period);
-            float cyclePhase = mod(localTime, period);
-
-            float activeWindow = 1.0 - step(duration, cyclePhase);
-            float cycleRnd = hash12(cell + vec2(cycleIndex * 13.7, cycleIndex * 5.1));
-            float cycleEnabled = step(mix(0.985, 0.93, intensity), cycleRnd);
-            float glitchActive = activeWindow * cycleEnabled;
-
-            float inside =
-                step(topLeft.x, fragPx.x) *
-                step(topLeft.y, fragPx.y) *
-                step(fragPx.x, topLeft.x + rectSizePx.x) *
-                step(fragPx.y, topLeft.y + rectSizePx.y);
-
-            float hit = glitchActive * inside;
-            vec2 dirRnd = hash22(cell + cycleIndex * 3.71) * 2.0 - 1.0;
-            vec2 dir = sign(dirRnd);
-            float priority = hash12(cell + vec2(cycleIndex * 17.3, cycleIndex * 2.9));
-
-            if (hit > 0.5 && priority > bestPriority) {
-                bestPriority = priority;
-                bestOffset = dir * strengthPx;
-            }
-        }
-    }
-
-    return bestOffset;
+// Separate narrow details from broad colour surfaces. A point which
+// lies between its neighbours is an edge, not a glint or a fine line.
+// Keep the glints in place, like a white star or a highlight on an eye.
+vec3 fineDetail(vec2 p, vec3 rgb, vec2 side) {
+    vec3 a = scenePx(p + side);
+    vec3 b = scenePx(p - side);
+    vec3 detail = rgb - clamp(rgb, min(a, b), max(a, b));
+    float white = smoothstep(0.003, 0.038, commonWhite(detail));
+    float bright = smoothstep(0.08, 0.39, commonWhite(rgb));
+    float sparkle = smoothstep(0.018, 0.095, dot(detail, vec3(0.32, 0.49, 0.19)));
+    return detail * mix(0.76, 1.0, max(white, bright * sparkle));
 }
 
 void main() {
-    float intensity = saturate(Intensity);
-    float time = Time;
-    vec2 fragCoord = texCoord * OutSize;
-    vec2 centerDir = normalize((fragCoord - 0.5 * OutSize) + vec2(0.0001));
-    float rgbShiftPx = (10.0 + 3.0 * sin(time * 1.8)) * mix(0.35, 1.0, intensity);
+    vec2 pixel = texCoord * OutSize;
+    vec2 radius = (pixel - 0.5 * OutSize) / (0.5 * OutSize.y);
+    float radialDistance = length(radius);
+    float intensity = clamp(Intensity, 0.0, 1.0);
+    float scale = clamp(OutSize.y / 790.0, 0.70, 1.65);
 
-    vec2 samplePxR = fragCoord + centerDir * rgbShiftPx;
-    vec2 samplePxG = fragCoord;
-    vec2 samplePxB = fragCoord - centerDir * rgbShiftPx;
+    // One short kick per rewind. A soft wave sweeps outwards, modulating
+    // the red/cyan offset only: no rectangles and no cuts in the geometry.
+    float kick = 1.0 - smoothstep(0.35, 3.1, abs(ElapsedTicks - 6.0));
+    float waveEdge = radialDistance - 0.21 * (ElapsedTicks - 3.0);
+    float wave = 1.0 - smoothstep(0.00, 0.22, abs(waveEdge));
+    float beat = sin(0.34 * ElapsedTicks);
+    float outside = smoothstep(0.10, 0.40, radialDistance);
+    float shiftPx = 7.6 + 0.55 * beat + 4.6 * kick + 1.4 * wave;
 
-    samplePxR += rectangleGlitchOffsetPx(samplePxR, time + 0.00, intensity);
-    samplePxG += rectangleGlitchOffsetPx(samplePxG, time + 0.03, intensity);
-    samplePxB += rectangleGlitchOffsetPx(samplePxB, time + 0.06, intensity);
+    // Direction follows the viewport. Fade to zero at the crosshair.
+    vec2 direction = vec2(1.0, 0.16 + 0.12 * beat) + 0.43 * radius;
+    direction /= max(length(direction), 0.45);
+    vec2 offset = direction * (shiftPx * intensity * outside * scale);
+    vec2 side = vec2(-direction.y, direction.x) * 5.0 * scale;
 
-    vec3 col;
-    col.r = scenePx(samplePxR).r;
-    col.g = scenePx(samplePxG).g;
-    col.b = scenePx(samplePxB).b;
+    vec2 redAt = pixel + offset;
+    vec2 cyanAt = pixel - offset * 0.80;
+    vec3 center = scenePx(pixel);
+    vec3 red = scenePx(redAt);
+    vec3 cyan = scenePx(cyanAt);
+    // A silhouette has the same contrast across two sampling radii.
+    // A fine interior pattern (eyes, stripes) tends to cancel instead.
+    vec3 nearContrast = red - cyan;
+    vec3 farContrast = scenePx(pixel + 2.0 * offset) - scenePx(pixel - 1.6 * offset);
+    float edge = smoothstep(0.045, 0.30, dot(nearContrast, farContrast));
+    vec3 detail = fineDetail(pixel, center, side);
+    red -= fineDetail(redAt, red, side);
+    cyan -= fineDetail(cyanAt, cyan, side);
 
-    fragColor = vec4(col, 1.0);
+    // Preserve the green detail of the original, and return unshifted
+    // highlights only once. Dark edges stay crisp even at full strength.
+    vec3 split = vec3(red.r, mix(center.g - detail.g, cyan.g, 0.68), cyan.b);
+    vec3 change = split + detail - center;
+    change -= vec3(0.23 * dot(change, vec3(0.30, 0.59, 0.11)));
+    float protect = smoothstep(0.65, 0.86, commonWhite(center));
+    float amount = (0.58 + 0.35 * intensity + 0.07 * kick) * (1.0 - protect);
+    amount *= mix(0.43 + 0.13 * kick, 1.0, edge);
+    fragColor = vec4(center + change * amount, 1.0);
 }

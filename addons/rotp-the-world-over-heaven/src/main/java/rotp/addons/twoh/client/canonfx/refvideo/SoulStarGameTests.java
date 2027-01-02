@@ -121,7 +121,7 @@ public final class SoulStarGameTests {
             double b = dot(local, u) * 16.0;
             if (Math.abs(a - Math.rint(a)) < 1e-6 || Math.abs(b - Math.rint(b)) < 1e-6) {
                 answer = -1;
-            } else if (d.texels().containsKey(MarkCracks.pack((int) Math.floor(a), (int) Math.floor(b)))) {
+            } else if (d.texels().containsKey(Texels.pack((int) Math.floor(a), (int) Math.floor(b)))) {
                 return 1;
             }
         }

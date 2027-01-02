@@ -29,6 +29,7 @@ import net.neoforged.neoforge.event.EventHooks;
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
@@ -89,7 +90,7 @@ final class MetalReversion {
         AABB sweep = new AABB(from, to);
         BlockPos min = BlockPos.containing(sweep.minX, sweep.minY, sweep.minZ).below();
         BlockPos max = BlockPos.containing(sweep.maxX, sweep.maxY, sweep.maxZ);
-        if (!level.hasChunksAt(min, max)) {
+        if (!FinishedChunks.areReadyForCollision(level, min, max)) {
             return false;
         }
         List<BlockPos> cut = new ArrayList<>();
@@ -99,7 +100,9 @@ final class MetalReversion {
                 continue;
             }
             float hardness = state.getDestroySpeed(level, pos);
+            // Breaking it asks its neighbours.
             if (hardness < 0 || hardness > 3 || state.hasBlockEntity() || !level.getWorldBorder().isWithinBounds(pos)
+                    || !FinishedChunks.isReadyWithNeighbours(level, pos)
                     || !(state.is(Tags.Blocks.GLASS_BLOCKS) || state.is(Tags.Blocks.GLASS_PANES)
                     || state.is(BlockTags.WOODEN_DOORS)) || !JojoModUtil.canEntityDestroy(level, pos, state, user)) {
                 return false;
@@ -128,7 +131,8 @@ final class MetalReversion {
 
     private static boolean unobstructed(ServerLevel level, BalloonEntity balloon, Vec3 from, Vec3 to) {
         AABB sweep = new AABB(from, to);
-        return level.hasChunksAt(BlockPos.containing(sweep.minX, sweep.minY, sweep.minZ),
+        return sweep.maxY >= level.getMinBuildHeight() && sweep.minY < level.getMaxBuildHeight()
+                && FinishedChunks.areReady(level, BlockPos.containing(sweep.minX, sweep.minY, sweep.minZ),
                         BlockPos.containing(sweep.maxX, sweep.maxY, sweep.maxZ))
                 && level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, balloon))
                         .getType() == HitResult.Type.MISS;

@@ -10,7 +10,6 @@ import net.minecraft.commands.arguments.EntityAnchorArgument.Anchor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
@@ -44,8 +43,6 @@ import rotp.core.powersystem.standpower.StandUtil;
 public class TwohGrabBlinkAbility extends StandEntityGrabAbility {
     private static final int GRIP_TICKS = 4;
     private static final double MAX_GRIP_FLOOR_LIFT = 0.5;
-    private static final ResourceLocation LEGS =
-            ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_legs");
     private static Supplier<Settings> settings = () -> Settings.DEFAULTS;
 
     public record Settings(double grabBlinkRange, int grabBlinkOutTicks, int grabBlinkBackTicks,
@@ -79,7 +76,7 @@ public class TwohGrabBlinkAbility extends StandEntityGrabAbility {
     }
 
     static double range(LivingEntity user, Settings values) {
-        return TwohConfig.value(TwohConfig.CORPSE_EMPOWERMENT) && CorpsePower.partIds(user).contains(LEGS)
+        return TwohConfig.value(TwohConfig.CORPSE_EMPOWERMENT) && CorpsePower.partIds(user).containsAll(CorpsePower.BOTH_LEGS)
                 ? values.grabBlinkLegsRange() : values.grabBlinkRange();
     }
 
@@ -139,7 +136,7 @@ public class TwohGrabBlinkAbility extends StandEntityGrabAbility {
         }
         BlockPos min = BlockPos.containing(box.minX, box.minY, box.minZ);
         BlockPos max = BlockPos.containing(box.maxX - 1.0E-7, box.maxY - 1.0E-7, box.maxZ - 1.0E-7);
-        if (!FinishedChunks.areReady(level, min, max) || !level.noCollision(entity, box)
+        if (!FinishedChunks.areReadyForCollision(level, min, max) || !level.noCollision(entity, box)
                 || BlinkLanding.refusesLanding(level, entity, position)) {
             return false;
         }
@@ -155,7 +152,7 @@ public class TwohGrabBlinkAbility extends StandEntityGrabAbility {
         Level level = target.level();
         AABB box = target.getBoundingBox().move(position.subtract(target.position()));
         AABB raised = box.move(0, MAX_GRIP_FLOOR_LIFT, 0);
-        if (!level.hasChunksAt(BlockPos.containing(box.minX, box.minY, box.minZ),
+        if (!FinishedChunks.areReadyForCollision(level, BlockPos.containing(box.minX, box.minY, box.minZ),
                     BlockPos.containing(box.maxX - 1.0E-7, raised.maxY - 1.0E-7, box.maxZ - 1.0E-7))
                 || !level.getBlockCollisions(target, box).iterator().hasNext()
                 || level.getBlockCollisions(target, raised).iterator().hasNext()) {

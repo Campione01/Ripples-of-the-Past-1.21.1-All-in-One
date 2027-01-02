@@ -153,6 +153,7 @@ public final class FlightChunkSkipGameTests {
                 helper.assertTrue(flight.player.position().equals(anchor) && flight.player.getDeltaMovement().equals(Vec3.ZERO)
                         && flight.player.isFallFlying(), "Setup: there is no anchored coasting glider");
                 StandPower power = StandPower.get(flight.player);
+                power.tick(); // nothing booked before is left
                 power.setStamina(power.getMaxStamina() * 0.5F);
                 float before = power.getStamina();
                 float expected = flight.player.getSpeed() * 5.0F;
@@ -160,7 +161,11 @@ public final class FlightChunkSkipGameTests {
                         "Setup: the glider has no finite stamina charge");
                 TimeAccelerationService.ownerTick(flight.player, climb.phase());
                 boolean thought = TimeFlowFields.activeThoughtTrigger(flight.scene.server) == null;
-                boolean charged = Math.abs(before - power.getStamina() - expected) < 0.01F;
+                helper.assertTrue(power.getStamina() == before,
+                        "The movement was taken before the bar's own tick: " + before + " -> " + power.getStamina());
+                float gain = power.getStaminaTickGain();
+                power.tick();
+                boolean charged = Math.abs(before + gain - power.getStamina() - expected) < 0.01F;
                 helper.assertTrue(thought && charged, "A coasting glider lost its displacement: thought clear="
                         + thought + ", one stamina charge=" + charged);
                 helper.succeed();

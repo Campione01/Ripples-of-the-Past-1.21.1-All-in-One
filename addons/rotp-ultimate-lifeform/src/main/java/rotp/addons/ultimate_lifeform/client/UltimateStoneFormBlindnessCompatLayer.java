@@ -33,9 +33,7 @@ public final class UltimateStoneFormBlindnessCompatLayer
 
         PlayerPower power = PlayerPower.get(minecraft.player);
         if (power == null
-                || power.getPowerType()
-                        != UltimateLifeformAddon
-                                .ULTIMATE_LIFEFORM.get()) {
+                || !power.holds(UltimateLifeformAddon.ULTIMATE_LIFEFORM)) {
             return;
         }
 

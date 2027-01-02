@@ -18,6 +18,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
@@ -38,13 +39,18 @@ public final class GerUndieClientState {
 
     private GerUndieClientState() {}
 
-    public static void setState(int entityId, byte phase) {
-        DYING.add(entityId);
+    public static void setState(int entityId, byte phase, int deathTicks) {
+        boolean firstHeardOf = DYING.add(entityId);
         if (phase == GerUndiePayloads.PULLING) {
             PULLING.add(entityId);
         }
         holdDeathScreenBack();
         Minecraft minecraft = Minecraft.getInstance();
+        if (firstHeardOf && minecraft.level != null
+                && minecraft.level.getEntity(entityId)
+                        instanceof LivingEntity living) {
+            living.deathTime = deathTicks;
+        }
         if (minecraft.player != null
                 && minecraft.player.getId() == entityId
                 && GerUndieInput.coversScreen(
@@ -135,6 +141,20 @@ public final class GerUndieClientState {
         else if (living.deathTime >= PULL_START_DEATH_TIME) {
             // Wait here for the server's pullback instead of dying out.
             living.deathTime = PULL_START_DEATH_TIME - 1;
+        }
+    }
+
+    /** Whoever is out of sight is not told of the revival, and is told anew on coming back. The own player always is. */
+    @SubscribeEvent
+    public static void onEntityLeave(EntityLeaveLevelEvent event) {
+        if (!event.getLevel().isClientSide()) {
+            return;
+        }
+        int entityId = event.getEntity().getId();
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || player.getId() != entityId) {
+            DYING.remove(entityId);
+            PULLING.remove(entityId);
         }
     }
 

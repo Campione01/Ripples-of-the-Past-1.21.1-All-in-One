@@ -23,6 +23,8 @@ public final class YellowTemperancePunchAbility
     public YellowTemperancePunchAbility(
             AbilityType<?> abilityType, AbilityId abilityId) {
         super(abilityType, abilityId, YellowPunchAction::new);
+        // a Stand worn on the body has no arms that come without it: no arms' mode
+        standArmsForm(AutoSummonMode.DISABLED);
         // 1.16 yellow_temperance_punch was swingHand() without withUserPunch:
         // performing it reset the user's attack strength.
         setResetsAttackStrengthOnPerform();

@@ -62,14 +62,19 @@ public final class TuskEvents {
     @SubscribeEvent
     public static void restoreOpenSpace(ServerTickEvent.Post event) {
         for (ServerLevel level : event.getServer().getAllLevels()) {
-            TuskOpenSpaceLeaseData.get(level).tick(level);
+            var left = TuskOpenSpaceLeaseData.saved(level);
+            if (left != null) {
+                left.tick(level);
+            }
         }
     }
 
     @SubscribeEvent
     public static void rewindOpenSpace(RewindAppliedEvent event) {
-        TuskOpenSpaceLeaseData.get(event.getLevel())
-                .rewound(event.getLevel(), event.getRewindPoint(), event.getRegion());
+        var left = TuskOpenSpaceLeaseData.saved(event.getLevel());
+        if (left != null) {
+            left.rewound(event.getLevel(), event.getRewindPoint(), event.getRegion());
+        }
     }
 
     @SubscribeEvent

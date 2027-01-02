@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.impl.powers.hamon.abilities.HamonOverdriveBarrageAbility;
@@ -54,17 +55,12 @@ import rotp.addons.rhcp.state.RhcpState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -114,6 +110,7 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class RhcpService {
+    static final int PASSENGER_SEARCH_RADIUS_BLOCKS = 4;
     private static final double MELEE_RANGE = 5.0D;
     private static final double CARRIED_TARGET_MAX_DISTANCE_SQR = 4.0D;
     // 1.16 RHCPRecharge: sources count within 3 blocks of RHCP's box;
@@ -438,9 +435,14 @@ public final class RhcpService {
         if (carried != null) {
             carried.noPhysics = carriedWasNoPhysics;
             if (exitSpot != null) {
-                Vec3 exit = exitSpot.add(1.0D, 0.0D, 0.0D);
+                Vec3 preferred = exitSpot.add(1.0D, 0.0D, 0.0D);
+                Vec3 landing = passengerLanding(carried, preferred);
+                Vec3 exit = landing != null ? landing : preferred;
                 carried.teleportTo(exit.x, exit.y, exit.z);
                 carried.setDeltaMovement(Vec3.ZERO);
+                if (landing != null) {
+                    carried.resetFallDistance();
+                }
             }
         }
         state.leaveConductor();
@@ -457,6 +459,14 @@ public final class RhcpService {
         }
         playStandSound(player, stand, RhcpAddon.RHCP_ENTERING.get(), 0.8F);
         sync(player);
+    }
+
+    // The offset from a westward exit points back into the conductor. The passenger also needs its own headroom.
+    @Nullable
+    static Vec3 passengerLanding(LivingEntity passenger, Vec3 near) {
+        int radius = PASSENGER_SEARCH_RADIUS_BLOCKS;
+        return StandingPlaces.find(passenger.level(), passenger, passenger.getDimensions(passenger.getPose()),
+                near, passenger.getY(), radius, radius, radius);
     }
 
     // 1.16 RHCPGettingIntoTheMechanism (TargetRequirement.BLOCK, no
@@ -1181,23 +1191,11 @@ public final class RhcpService {
                                 && ability.stopsOnHeavyAttack(action));
     }
 
-    // 1.16 RHCPDodge.onStandAttacked: a Stand, or a living holding
-    // integrated_stand (RHCPDodge.hasIntegratedStand), looked up by id.
+    // 1.16 RHCPDodge.onStandAttacked: a Stand, or a living that is one with
+    // its Stand (RHCPDodge.hasIntegratedStand, the core's question now).
     public static boolean isStandAttacker(LivingEntity attacker) {
         return attacker instanceof StandEntity
-                || BuiltInRegistries.MOB_EFFECT.getHolder(INTEGRATED_STAND)
-                        .map(attacker::hasEffect).orElse(false);
-    }
-
-    private static final ResourceKey<MobEffect> INTEGRATED_STAND =
-            ResourceKey.create(Registries.MOB_EFFECT,
-                    ResourceLocation.fromNamespaceAndPath(
-                            "jojo_ripples", "integrated_stand"));
-
-    // 1.16 RHCPDodge.hasIntegratedStand(LivingEntity), same id lookup.
-    private static boolean hasIntegratedStand(LivingEntity living) {
-        return BuiltInRegistries.MOB_EFFECT.getHolder(INTEGRATED_STAND)
-                .map(living::hasEffect).orElse(false);
+                || DamageUtil.hasIntegratedStand(attacker);
     }
 
     // 1.16 GameplayEventHandler: a Stand's barrage, or for a living without
@@ -1389,7 +1387,7 @@ public final class RhcpService {
     @Nullable
     private static LivingEntity integratedStandOwner(Projectile projectile) {
         return projectile.getOwner() instanceof LivingEntity owner
-                && hasIntegratedStand(owner) ? owner : null;
+                && DamageUtil.hasIntegratedStand(owner) ? owner : null;
     }
 
     // 1.16: another team, no team, or a team with friendly fire.

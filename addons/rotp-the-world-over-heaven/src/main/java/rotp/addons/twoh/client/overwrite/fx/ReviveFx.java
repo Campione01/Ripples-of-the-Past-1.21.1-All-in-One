@@ -20,7 +20,7 @@ import net.minecraft.world.phys.Vec3;
 /**
  * The revive's own part beside core's soul descent (owner, 2026-12-17): the body's soul comes down onto it
  * (SoulDescent, begun by ReviveService; its look by ReviveDescentStyle), and once the body has landed it has the flare of
- * every write ({@link OwFx#flare}; until then nobody sees it), and the drops that still lay where it died fly back to its
+ * every write ({@link OwFx#revived}; until then nobody sees it), and the drops that still lay where it died fly back to its
  * chest along arcs, as glowing squares, when the payload names them; until then each waits as a glint where it lay.
  * The payload names the dead record, not the new body: the body is the living entity that joins the level within
  * 8 blocks of the caster in the second after the release, or the player who is coming down there.
@@ -133,7 +133,7 @@ final class ReviveFx {
             if (dropsSetOut(now - r.start, body != null, r.sawDescent, descending)) {
                 r.dropsFrom = now;
                 if (body != null) {
-                    OwFx.flare(body);
+                    OwFx.revived(body);
                 }
             }
         }
@@ -160,7 +160,7 @@ final class ReviveFx {
         else if (!SoulDescent.isDescending(r.player)) {
             r.flared = true;
             if (!r.player.isRemoved()) {
-                OwFx.flare(r.player);
+                OwFx.revived(r.player);
             }
         }
     }

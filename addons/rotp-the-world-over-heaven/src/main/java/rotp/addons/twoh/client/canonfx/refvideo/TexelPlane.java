@@ -16,7 +16,7 @@ import rotp.addons.twoh.client.canonfx.FxDraw;
 /**
  * Texels of 1/16 block on a plane turned to the viewer (the classic reference-video effects): texel (i, j) covers
  * [i, i + 1) x [j, j + 1) sixteenths right and up of the plane's origin. Each row's run of one colour is one quad, so a
- * crack of a hundred texels is a few dozen quads, and every edge is a pixel edge.
+ * bolt of a hundred texels is a few dozen quads, and every edge is a pixel edge.
  */
 @OnlyIn(Dist.CLIENT)
 public final class TexelPlane {
@@ -46,8 +46,8 @@ public final class TexelPlane {
         // rows (j) then columns (i), so equal neighbours in a row merge into one run; i biased so it sorts signed
         long[] order = new long[keys.length];
         for (int k = 0; k < keys.length; k++) {
-            int i = MarkCracks.unpackI(keys[k]);
-            int j = MarkCracks.unpackJ(keys[k]);
+            int i = Texels.unpackI(keys[k]);
+            int j = Texels.unpackJ(keys[k]);
             order[k] = (long) j << 32 | (i + 0x80000000L);
         }
         Arrays.sort(order);
@@ -56,12 +56,12 @@ public final class TexelPlane {
         while (k < order.length) {
             int j = (int) (order[k] >> 32);
             int i0 = (int) ((order[k] & 0xFFFFFFFFL) - 0x80000000L);
-            int colour = texels.get(MarkCracks.pack(i0, j));
+            int colour = texels.get(Texels.pack(i0, j));
             int i1 = i0;
             int n = k + 1;
             while (n < order.length && (int) (order[n] >> 32) == j
                     && (int) ((order[n] & 0xFFFFFFFFL) - 0x80000000L) == i1 + 1
-                    && texels.get(MarkCracks.pack(i1 + 1, j)) == colour) {
+                    && texels.get(Texels.pack(i1 + 1, j)) == colour) {
                 i1++;
                 n++;
             }

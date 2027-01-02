@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.BiFunction;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.creature.HandAnswers;
 import rotp.core.api.world.StructureSpreadSettings;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModItems;
@@ -30,6 +31,7 @@ import rotp.addons.speedwagon.entity.HenchmanEntity;
 import rotp.addons.speedwagon.entity.InstructorEntity;
 import rotp.addons.speedwagon.power.SpeedwagonPowerType;
 import rotp.addons.speedwagon.power.SpeedwagonSkill;
+import rotp.addons.speedwagon.power.SpeedwagonTeaching;
 import rotp.addons.speedwagon.worldgen.InstructorsHouseStructure;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -198,6 +200,8 @@ public final class SpeedwagonAddon {
                 SpeedwagonModEvents::registerAttributes);
         modEventBus.addListener(
                 SpeedwagonModEvents::buildCreativeTab);
+        HandAnswers.register(
+                id("teaching"), SpeedwagonTeaching::answersClick);
         modContainer.registerConfig(
                 ModConfig.Type.COMMON, SpeedwagonConfig.SPEC);
         StructureSpreadSettings.register(

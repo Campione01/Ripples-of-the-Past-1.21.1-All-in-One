@@ -36,7 +36,7 @@ public final class D4CPartsAtDeathTestFixtures {
 
     private D4CPartsAtDeathTestFixtures() {}
 
-    private enum Place { BODY, BAG, CURSORS, CRAFTING_SQUARES, EYE_BUNDLE, FINISHED_CORPSE }
+    private enum Place { BODY, BAG, CURSORS, CRAFTING_SQUARES, EYES, WHOLE_CORPSE }
 
     /** They die, leave on the death screen, come back dead and respawn: every part is still theirs, in one place. */
     public static void stay(GameTestHelper helper, String place, Consumer<LivingEntity> giveStand) {
@@ -75,9 +75,7 @@ public final class D4CPartsAtDeathTestFixtures {
                                 + ", in the registry " + entries.stream().map(entry -> entry.state() + " "
                                         + entry.holderKind() + " " + entry.pendingConfirmation()).toList());
             });
-            helper.assertTrue(where != Place.FINISHED_CORPSE || D4CSaintCorpse.parts().stream()
-                            .allMatch(part -> D4CSaintCorpse.hasPart(respawned, D4CSaintCorpse.id(part))),
-                    "the finished corpse is not whole any more");
+            helper.assertTrue(where != Place.WHOLE_CORPSE || D4CSaintCorpse.hasWhole(respawned), "the corpse is not whole any more");
         });
     }
 
@@ -137,7 +135,7 @@ public final class D4CPartsAtDeathTestFixtures {
 
     private static Map<UUID, Item> put(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player, Place where) {
         Item heart = D4CAddon.SAINT_CORPSE_HEART.get();
-        Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+        Item leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
         Map<UUID, Item> had = new LinkedHashMap<>();
         var table = new CraftingMenu(1, player.getInventory());
         switch (where) {
@@ -147,19 +145,20 @@ public final class D4CPartsAtDeathTestFixtures {
                 helper.assertTrue(D4CCorpseEvents.absorb(player, stack).isEmpty(), "setup: the heart was not taken in");
             }
             case BAG -> player.getInventory().setItem(BAG_SLOT, issued(helper, registry, player, heart));
-            case EYE_BUNDLE -> player.getInventory().setItem(BAG_SLOT,
-                    issued(helper, registry, player, D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get()));
-            case FINISHED_CORPSE -> player.getInventory().setItem(BAG_SLOT,
-                    issued(helper, registry, player, D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+            case EYES -> {
+                player.getInventory().setItem(BAG_SLOT, issued(helper, registry, player, D4CAddon.SAINT_CORPSE_LEFT_EYE.get()));
+                player.getInventory().setItem(BAG_SLOT + 1, issued(helper, registry, player, D4CAddon.SAINT_CORPSE_RIGHT_EYE.get()));
+            }
+            case WHOLE_CORPSE -> D4CCorpseTestPlayers.issueWhole(helper, registry, player, BAG_SLOT);
             case CURSORS -> {
                 player.containerMenu = table;
                 table.setCarried(issued(helper, registry, player, heart));
-                player.inventoryMenu.setCarried(issued(helper, registry, player, legs));
+                player.inventoryMenu.setCarried(issued(helper, registry, player, leg));
             }
             case CRAFTING_SQUARES -> {
                 player.containerMenu = table;
                 ItemStack first = issued(helper, registry, player, heart);
-                ItemStack second = issued(helper, registry, player, legs);
+                ItemStack second = issued(helper, registry, player, leg);
                 // seen in the bag before they are laid out, as when a hand does it
                 player.getInventory().setItem(BAG_SLOT, first);
                 player.getInventory().setItem(BAG_SLOT + 1, second);
@@ -179,8 +178,12 @@ public final class D4CPartsAtDeathTestFixtures {
                     .forEach(slot -> note(had, slot.getItem()));
         }
         D4CCorpseEvents.scan(player);
-        helper.assertTrue(had.size() == (where == Place.CURSORS || where == Place.CRAFTING_SQUARES ? 2 : 1),
-                "setup: not in place: " + had);
+        int expected = switch (where) {
+            case BODY, BAG -> 1;
+            case CURSORS, CRAFTING_SQUARES, EYES -> 2;
+            case WHOLE_CORPSE -> D4CSaintCorpse.parts().size();
+        };
+        helper.assertTrue(had.size() == expected, "setup: not in place: " + had);
         return had;
     }
 

@@ -70,6 +70,15 @@ final class CasingCompensationData extends SavedData {
         }
     }
 
+    /** A player has another id from now on: what is owed to the former one is owed to them. */
+    void creditGoesOnTo(UUID former, UUID player) {
+        long owed = ledger.owed(former);
+        if (owed > 0L) {
+            credit(player, ledger.consume(former, owed));
+            setDirty();
+        }
+    }
+
     void deliver(ServerPlayer player) {
         UUID playerId = player.getUUID();
         long owed = ledger.owed(playerId);

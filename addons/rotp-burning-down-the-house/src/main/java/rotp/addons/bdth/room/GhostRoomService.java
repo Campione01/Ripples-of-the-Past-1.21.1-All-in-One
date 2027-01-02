@@ -12,6 +12,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -20,6 +21,7 @@ import rotp.addons.bdth.data.GhostCrackLocation;
 import rotp.addons.bdth.data.GhostUserData;
 import rotp.addons.bdth.entity.GhostCrackEntity;
 import rotp.addons.bdth.ghost.GhostUtil;
+import rotp.core.api.world.StandingPlaces;
 
 /**
  * Entering and leaving the ghost room. Permission is asked when the squeeze starts and again when it ends, against the
@@ -215,21 +217,38 @@ public final class GhostRoomService {
             exit = room.getExit();
         }
         ServerLevel destination = exit != null ? server.getLevel(exit.dimension()) : null;
-        Direction facing = Direction.SOUTH;
         if (destination != null) {
-            Vec3 pos = exit.exitPos();
-            player.teleportTo(destination, pos.x, pos.y, pos.z, exit.exitYaw(), 0.0F);
-            facing = exit.normal();
+            GhostCrackLocation target = exit;
+            GhostRoomPreparation.prepareReturn(player, destination, target.exitPos(),
+                    () -> GhostUtil.isInGhostRoom(player),
+                    () -> {
+                        Vec3 pos = returnPlace(destination, player, target.exitPos());
+                        player.teleportTo(destination, pos.x, pos.y, pos.z, target.exitYaw(), 0.0F);
+                        finishExit(player, target.normal(), withExpandEffect);
+                        return player.level() == destination;
+                    }, () -> {
+                        if (withExpandEffect && GhostTransitions.isLive(player) && GhostUtil.isInGhostRoom(player)) {
+                            GhostTransitions.sendSquash(player, target.normal(), GhostTransitions.EXPAND_TICKS, false);
+                        }
+                    });
+            return;
         }
-        else {
-            ServerLevel overworld = server.overworld();
-            BlockPos spawn = overworld.getSharedSpawnPos();
-            player.teleportTo(overworld, spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
-        }
+        ServerLevel overworld = server.overworld();
+        BlockPos spawn = overworld.getSharedSpawnPos();
+        player.teleportTo(overworld, spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
+        finishExit(player, Direction.SOUTH, withExpandEffect);
+    }
+
+    private static void finishExit(ServerPlayer player, Direction facing, boolean withExpandEffect) {
         settle(player);
         if (withExpandEffect && !GhostUtil.isInGhostRoom(player)) {
             GhostTransitions.sendSquash(player, facing, GhostTransitions.EXPAND_TICKS, false);
         }
+    }
+
+    static Vec3 returnPlace(ServerLevel destination, LivingEntity body, Vec3 saved) {
+        Vec3 place = StandingPlaces.find(destination, body, body.getDimensions(body.getPose()), saved, saved.y, 1, 1, 1);
+        return place != null ? place : saved;
     }
 
     private static void returnToOwnRoom(ServerPlayer player, GhostRoomWorldData.Room room) {

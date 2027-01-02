@@ -25,6 +25,7 @@ import rotp.addons.tusk.client.TuskSceneIndex;
 import rotp.addons.tusk.client.execution.ExecutionVisuals;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.state.TuskState;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.standpower.StandPower;
 
 @EventBusSubscriber(modid = TuskAddon.MOD_ID, value = Dist.CLIENT)
@@ -77,7 +78,6 @@ public final class GoldenSpinEffects {
         if (mc.level == null || mc.player == null) {
             return;
         }
-        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Vec3 camera = event.getCamera().getPosition();
         MultiBufferSource.BufferSource buffers = WorldRenderBuffers.ordered(mc.renderBuffers().bufferSource());
         PoseStack stack = event.getPoseStack();
@@ -89,6 +89,7 @@ public final class GoldenSpinEffects {
                     || player.position().distanceToSqr(camera) > 16384.0) {
                 continue;
             }
+            float partial = ClientUtil.partialTick(player);
             Vec3 at = player.getPosition(partial).add(0.0, 0.95, 0.0);
             ExecutionVisuals.AuraAnchor anchor = ExecutionVisuals.auraAnchor(player, partial);
             if (anchor != null) {
@@ -103,6 +104,7 @@ public final class GoldenSpinEffects {
         for (TuskEntity stand : TuskSceneIndex.stands()) {
             if (TuskSceneIndex.live(stand) && stand.isAlive() && !stand.isInvisibleTo(mc.player)
                     && hasStandAura(stand) && stand.position().distanceToSqr(camera) < 16384.0) {
+                float partial = ClientUtil.partialTick(stand);
                 drawn |= aura(stack, buffers,
                         stand.getPosition(partial).subtract(camera).add(0.0, stand.getBbHeight() * 0.55, 0.0),
                         stand.tickCount + partial, 1.65F);

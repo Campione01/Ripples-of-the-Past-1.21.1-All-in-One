@@ -10,7 +10,6 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
@@ -19,8 +18,9 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import rotp.addons.twoh.worldrules.TwohWorldRuleHooks;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.api.entity.LivingRevivalBlockers;
-import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 
@@ -59,7 +59,7 @@ public final class HealingHarm {
             loss = pastStand(stand, source, loss);
             if (stand.requiresUser() && stand.getUser() != null) body = stand.getUser();
         }
-        loss = pastResolve(body, source, loss);
+        loss = LateDefences.pastResolve(body, source, loss);
         if (loss > 0) body.heal(loss);
     }
 
@@ -95,9 +95,9 @@ public final class HealingHarm {
     }
 
     private static float pastResistance(LivingEntity body, DamageSource source, float amount) {
-        var resistance = body.getEffect(MobEffects.DAMAGE_RESISTANCE);
-        return resistance == null || source.is(DamageTypeTags.BYPASSES_RESISTANCE) ? amount
-                : Math.max(0, amount * (25 - (resistance.getAmplifier() + 1) * 5) / 25F);
+        int resistance = NativeGifts.resistanceLevel(body);
+        return resistance == 0 || source.is(DamageTypeTags.BYPASSES_RESISTANCE) ? amount
+                : Math.max(0, amount * (25 - resistance * 5) / 25F);
     }
 
     /** What a Stand passes on to its user when it does not guard. */
@@ -108,11 +108,5 @@ public final class HealingHarm {
         }
         return !stand.canBlockDamage(source) || DefencePiercing.piercesMitigation(source) ? amount
                 : amount * (1 - StandStatFormulas.getPhysicalResistance(stand.getDurability(), stand.getAttackDamage(), 0, amount));
-    }
-
-    private static float pastResolve(LivingEntity body, DamageSource source, float amount) {
-        StandPower power = StandPower.get(body);
-        return power == null || DefencePiercing.piercesMitigation(source) ? amount
-                : amount * (1 - power.resolveCounter.getResolveDmgReduction(power, body));
     }
 }

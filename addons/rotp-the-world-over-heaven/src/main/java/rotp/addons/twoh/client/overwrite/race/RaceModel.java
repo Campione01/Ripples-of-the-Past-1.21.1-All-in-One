@@ -12,7 +12,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * The race and training overwrites (ADDENDUM-57) as the Truth Page reads them: the server's details of one target
- * (rotp_twoh:overwrite_race_details, race-details-3), its quotes and charge (overwrite_race_status), and the edits the
+ * (rotp_twoh:overwrite_race_details, race-details-4), its quotes and charge (overwrite_race_status), and the edits the
  * page sends (overwrite_race_request). Only the hooks adapter reads the payload records; everything here is this
  * client's own shape, named as the server's race payload names its fields.
  */
@@ -100,11 +100,11 @@ public final class RaceModel {
     }
 
     /**
-     * A change of race: the race now (null for a human), the one wanted (null for a human), how it starts, and whether it
-     * lasts though he writes it in his own Dark Dimension.
+     * A change of race: a power it holds now (null for a human), the one wanted (null for a human), how it starts, whether
+     * it lasts though he writes it in his own Dark Dimension, and whether only that power goes and nothing comes.
      */
     public record Swap(@Nullable ResourceLocation expected, @Nullable ResourceLocation destination, boolean fullVampire,
-            int pillarStage, int mode, boolean permanent) implements Edit {}
+            int pillarStage, int mode, boolean permanent, boolean alone) implements Edit {}
 
     /** One of its weaknesses taken away to a grade (the core's C13); {@code permanent} as for {@link Swap}. */
     public record Suppress(ResourceLocation weakness, ResourceLocation grade, boolean permanent) implements Edit {}
@@ -132,28 +132,25 @@ public final class RaceModel {
     /** An occupied Stand slot: its core slot number, the Stand, its experience, resolve and moves. */
     public record StandSlot(int slot, ResourceLocation power, int xp, @Nullable Resolve resolve, List<Skill> skills) {}
 
-    /** TargetData: everything the page shows of one target. */
-    public record Details(ResourceLocation current, List<ResourceLocation> destinations, List<Archive> archives,
-            List<Weakness> weaknesses, List<Edit> restores, Map<Field, Double> training, List<StandSlot> stands) {
-        public static final Details EMPTY = new Details(HUMAN, List.of(), List.of(), List.of(), List.of(), Map.of(),
-                List.of());
+    /**
+     * TargetData: everything the page shows of one target. {@code current} is its main power, {@code held} every one it
+     * holds in the order it got them, {@code trainings} the values of those that have any, {@code along} what goes with one
+     * it holds or comes with another.
+     */
+    public record Details(ResourceLocation current, List<ResourceLocation> held, List<ResourceLocation> destinations,
+            List<Archive> archives, List<Weakness> weaknesses, List<Edit> restores,
+            Map<ResourceLocation, Map<Field, Double>> trainings, Map<ResourceLocation, List<ResourceLocation>> along,
+            List<StandSlot> stands) {
+        public static final Details EMPTY = new Details(HUMAN, List.of(), List.of(), List.of(), List.of(), List.of(),
+                Map.of(), Map.of(), List.of());
 
-        /** The training operation of the race now, by the fields it reports; null when it has none to write. */
-        @Nullable
-        public Operation trainingOperation() {
-            if (training.containsKey(Field.STRENGTH)) {
-                return Operation.HAMON;
-            }
-            if (training.containsKey(Field.LESSON)) {
-                return Operation.SPIN;
-            }
-            if (training.containsKey(Field.FULL_POWER)) {
-                return Operation.VAMPIRE;
-            }
-            if (training.containsKey(Field.STAGE)) {
-                return Operation.PILLARMAN_STAGE;
-            }
-            return null;
+        /** The powers with a training, in the order it got them. */
+        public List<ResourceLocation> trained() {
+            return held.stream().filter(trainings::containsKey).toList();
+        }
+
+        public Map<Field, Double> training(ResourceLocation power) {
+            return trainings.getOrDefault(power, Map.of());
         }
 
         public boolean archived(ResourceLocation power) {
@@ -169,17 +166,35 @@ public final class RaceModel {
         }
     }
 
+    /** The operation that writes a training, by the fields it reports; null when there is none to write. */
+    @Nullable
+    public static Operation trainingOperation(Map<Field, Double> training) {
+        if (training.containsKey(Field.STRENGTH)) {
+            return Operation.HAMON;
+        }
+        if (training.containsKey(Field.LESSON)) {
+            return Operation.SPIN;
+        }
+        if (training.containsKey(Field.FULL_POWER)) {
+            return Operation.VAMPIRE;
+        }
+        if (training.containsKey(Field.STAGE)) {
+            return Operation.PILLARMAN_STAGE;
+        }
+        return null;
+    }
+
     /**
-     * The training order for the race now from the values chosen; null when nothing would change. A Pillar Man's stage
-     * carries its mode from stage 3 up; a mode alone is its own operation.
+     * The training order for one power it holds from the values chosen; null when nothing would change. A Pillar Man's
+     * stage carries its mode from stage 3 up; a mode alone is its own operation.
      */
     @Nullable
-    public static Train trainingOrder(Details details, Map<Field, Double> chosen) {
-        Operation op = details.trainingOperation();
+    public static Train trainingOrder(Details details, ResourceLocation power, Map<Field, Double> chosen) {
+        Map<Field, Double> now = details.training(power);
+        Operation op = trainingOperation(now);
         if (op == null) {
             return null;
         }
-        Map<Field, Double> now = details.training();
         if (op == Operation.PILLARMAN_STAGE) {
             double stage = chosen.getOrDefault(Field.STAGE, now.getOrDefault(Field.STAGE, 1.0));
             double mode = chosen.getOrDefault(Field.MODE, now.getOrDefault(Field.MODE, 0.0));
@@ -191,9 +206,9 @@ public final class RaceModel {
                 if (stage >= 3) {
                     values.put(Field.MODE, mode);
                 }
-                return new Train(Operation.PILLARMAN_STAGE, details.current(), 0, "", values);
+                return new Train(Operation.PILLARMAN_STAGE, power, 0, "", values);
             }
-            return modeChanged && stage >= 3 ? new Train(Operation.PILLARMAN_MODE, details.current(), 0, "",
+            return modeChanged && stage >= 3 ? new Train(Operation.PILLARMAN_MODE, power, 0, "",
                     Map.of(Field.MODE, mode)) : null;
         }
         Map<Field, Double> values = new EnumMap<>(Field.class);
@@ -204,7 +219,7 @@ public final class RaceModel {
             changed |= v != was;
             values.put(f, v);
         }
-        return changed ? new Train(op, details.current(), 0, "", values) : null;
+        return changed ? new Train(op, power, 0, "", values) : null;
     }
 
     /** A Stand order on a slot: the slot's Stand and number, the move's training key for a move's training. */
@@ -226,6 +241,11 @@ public final class RaceModel {
         boolean moded = ULTIMATE.equals(destination) || pillar && stage >= 3;
         return new Swap(HUMAN.equals(details.current()) ? null : details.current(),
                 HUMAN.equals(destination) ? null : destination, vampire && fullVampire, stage,
-                moded ? Math.max(0, Math.min(3, mode)) : 0, permanent);
+                moded ? Math.max(0, Math.min(3, mode)) : 0, permanent, false);
+    }
+
+    /** Takes one power it holds and leaves the others. */
+    public static Swap taking(ResourceLocation power, boolean permanent) {
+        return new Swap(power, null, false, 1, 0, permanent, true);
     }
 }

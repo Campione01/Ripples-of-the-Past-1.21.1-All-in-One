@@ -16,6 +16,9 @@ import rotp.addons.anubis.grip.Grip;
 import rotp.addons.anubis.grip.GripView;
 import rotp.addons.anubis.grip.Grips;
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
@@ -97,6 +100,7 @@ final class HamonBond implements BladeBond, BladeInfusion {
         HamonData hamon = PlayerPower.getPowerData(holder, ModPlayerPowers.HAMON).orElseThrow();
         if (!hamon.consumeEnergy(INFUSION_ENERGY, holder)) return false;
         hamon.syncOnUpdate(holder);
+        UndeadHamonBurn.move(holder, Weight.ofEnergy(INFUSION_ENERGY), Limb.MAIN_ARM);
         return true;
     }
 
@@ -138,6 +142,7 @@ final class HamonBond implements BladeBond, BladeInfusion {
         } else if (HamonAbilityHelpers.hamonHurt(struck, player, throughVines ? VINE_DAMAGE : BLADE_DAMAGE)) {
             hamon.consumeEnergy(ENERGY, player);
             hamon.syncOnUpdate(player);
+            UndeadHamonBurn.carriedBy(player, Limb.MAIN_ARM);
             if (!throughVines) wielder.grip().state(HamonBlow.class, HamonBlow::new).tick = struck.level().getGameTime();
         }
     }

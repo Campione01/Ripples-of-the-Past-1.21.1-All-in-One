@@ -23,7 +23,7 @@ public final class CheapTrickNetwork {
     private CheapTrickNetwork() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("2");
+        PayloadRegistrar registrar = event.registrar("3");
         registrar.playToClient(CarrierPacket.TYPE, CarrierPacket.CODEC, (packet, context) -> ClientState.receive(packet));
         registrar.playToServer(LookPacket.TYPE, LookPacket.CODEC, (packet, context) -> {
             if (context.player() instanceof ServerPlayer player) {
@@ -45,7 +45,7 @@ public final class CheapTrickNetwork {
         }
     }
 
-    /** Who carries it, and the look they picked (empty: the default). */
+    /** Who carries it (null: nobody), and the look they or the last one picked (empty: the default). */
     public record CarrierPacket(@Nullable UUID carrier, Optional<ResourceLocation> look) implements CustomPacketPayload {
         public static final Type<CarrierPacket> TYPE = new Type<>(CheapTrickAddon.id("main"));
         public static final StreamCodec<FriendlyByteBuf, CarrierPacket> CODEC = StreamCodec.of(
@@ -54,11 +54,10 @@ public final class CheapTrickNetwork {
                     buffer.writeBoolean(id != null);
                     if (id != null) {
                         buffer.writeUUID(id);
-                        LookPacket.LOOK.encode(buffer, packet.look());
                     }
+                    LookPacket.LOOK.encode(buffer, packet.look());
                 },
-                buffer -> buffer.readBoolean() ? new CarrierPacket(buffer.readUUID(), LookPacket.LOOK.decode(buffer))
-                        : new CarrierPacket(null, Optional.empty()));
+                buffer -> new CarrierPacket(buffer.readBoolean() ? buffer.readUUID() : null, LookPacket.LOOK.decode(buffer)));
 
         @Override
         public Type<CarrierPacket> type() {

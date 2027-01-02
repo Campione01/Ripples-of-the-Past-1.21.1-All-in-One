@@ -4,11 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
@@ -18,6 +20,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -27,10 +30,12 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
@@ -38,15 +43,22 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoRegistries;
+import rotp.core.gametest.GameTestChunkSending;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.standpower.StandPower;
 
 @GameTestHolder(RokakakaAddon.MOD_ID)
@@ -134,6 +146,67 @@ public final class RewindGameTests {
         });
     }
 
+    // King Crimson's pull-back goes by EntityStateRestore and posts no RewindAppliedEvent.
+    @GameTest(template = "empty", batch = "rok_body_put_back")
+    public static void aBodyPutBackToBeforeItsFirstStoneWalksFreely(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        ServerPlayer player = scene.pair(true, 1);
+        for (LivingEntity target : List.of(scene.wolf, player)) {
+            target.removeData(RokakakaState.STATE);
+            double speed = target.getAttributeValue(Attributes.MOVEMENT_SPEED);
+            EntityStateRestore.Snapshot before = EntityStateRestore.capture(target);
+            RokakakaState.get(target).zoneSeverities[2] = 2;
+            RokakakaState.sync(target);
+            helper.assertTrue(target.getAttributeValue(Attributes.MOVEMENT_SPEED) < speed,
+                    "Fixture: the leg of stone must slow " + target);
+            EntityStateRestore.restore(target, before, ProofItems.STAY);
+            helper.assertTrue(RokakakaState.peek(target) == null, target + " put back still has its stone");
+            helper.assertTrue(target.getAttributeValue(Attributes.MOVEMENT_SPEED) == speed,
+                    target + " put back to before its first stone walks at " + target.getAttributeValue(Attributes.MOVEMENT_SPEED)
+                            + " instead of " + speed);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "rok_body_put_back_lesser")
+    public static void aBodyPutBackToALesserStoneWalksAndLooksAsThen(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        ServerPlayer player = scene.pair(true, 1);
+        helper.runAfterDelay(2, () -> {
+            scene.level.getChunkSource().move(player);
+            GameTestChunkSending.markSentAround(player);
+            scene.level.getChunkSource().move(player);
+            GameTestChunkSending.assertTracks(helper, player, scene.wolf, "the wolf");
+            for (LivingEntity target : List.of(scene.wolf, player)) {
+                for (byte then : new byte[] { 1, 0 }) {
+                    RokakakaState.get(target).zoneSeverities[2] = then;
+                    RokakakaState.sync(target);
+                    double speed = target.getAttributeValue(Attributes.MOVEMENT_SPEED);
+                    EntityStateRestore.Snapshot before = EntityStateRestore.capture(target);
+                    scene.sent.clear();
+                    // the head of a player has no attribute, so it is a matter of looks alone
+                    RokakakaState.get(target).zoneSeverities[2] = 2;
+                    RokakakaState.get(target).zoneSeverities[4] = 2;
+                    RokakakaState.sync(target);
+                    helper.assertTrue(target.getAttributeValue(Attributes.MOVEMENT_SPEED) < speed
+                            && scene.told(target).equals(List.of("2 2")), "Fixture: the leg and head of stone of " + target);
+
+                    EntityStateRestore.restore(target, before, ProofItems.STAY);
+                    scene.sent.clear();
+                    for (int tick = 0; tick < 3; tick++) {
+                        if (target == player) EventHooks.firePlayerTickPost(player);
+                        else EventHooks.fireEntityTickPost(target);
+                    }
+                    helper.assertValueEqual(target.getAttributeValue(Attributes.MOVEMENT_SPEED), speed,
+                            "The speed of " + target + " put back to a leg of stage " + then);
+                    helper.assertValueEqual(scene.told(target), List.of(then + " 0"),
+                            "The stages of leg and head told of " + target);
+                }
+            }
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = "rok_mandom_fusion", timeoutTicks = 210)
     public static void mandomRewindReconcilesFusionBonus(GameTestHelper helper) {
         Scene scene = new Scene(helper);
@@ -147,6 +220,55 @@ public final class RewindGameTests {
                     "Mandom must remove the later fusion, its bonus and the sacrifice record");
             helper.succeed();
         });
+    }
+
+    // Of two hosts that only this test server loads together: the mask of Aja makes a Pillar Man the Ultimate Lifeform.
+    @GameTest(template = "empty", batch = "rok_mandom_ultimate", timeoutTicks = 210)
+    public static void mandomRewindLeavesNothingOfALaterUltimateLifeform(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        ServerPlayer user = scene.player(scene.feet, false);
+        var ultimate = PlayerPowerType.fromId(ResourceLocation.parse("rotp_ul:ultimate_lifeform"));
+        var mask = BuiltInRegistries.ITEM.get(ResourceLocation.parse("rotp_ul:stone_mask_ul_with_stone"));
+        helper.assertTrue(ultimate != null && mask != Items.AIR, "Fixture: the Ultimate Lifeform or its mask is missing");
+        PlayerPower power = PowerClass.PLAYER_POWER.attachGet(user);
+        power.givePower(ModPlayerPowers.PILLAR_MAN.get());
+        power.tick();
+        List<Double> pillarMan = body(user);
+        // the mask works in full daylight alone, which weakens a Pillar Man
+        long dayTime = scene.level.getDayTime();
+        scene.level.setDayTime(18000);
+        scene.cleanup.add(() -> scene.level.setDayTime(dayTime));
+        scene.mandom(user, () -> {
+            helper.assertTrue(body(user).equals(pillarMan), "Fixture: the Pillar Man has changed by himself: " + body(user));
+            scene.level.setDayTime(6000);
+            helper.runAfterDelay(2, () -> {
+                user.setItemSlot(EquipmentSlot.HEAD, new ItemStack(mask));
+                EventHooks.firePlayerTickPost(user);
+                helper.assertTrue(PlayerPower.get(user).heldTypes().contains(ultimate)
+                                && !PlayerPower.get(user).holds(ModPlayerPowers.PILLAR_MAN.get()),
+                        "Fixture: the mask made no Ultimate Lifeform, " + PlayerPower.get(user).heldTypes() + ", day "
+                                + scene.level.isDay() + ", sky " + scene.level.canSeeSky(user.blockPosition()));
+                // the mask's stun and the sun's weakness lie over its strength and speed
+                for (var attribute : List.of(Attributes.ATTACK_DAMAGE, Attributes.MOVEMENT_SPEED)) {
+                    helper.assertTrue(user.getAttribute(attribute).getModifiers().stream()
+                                    .anyMatch(modifier -> modifier.id().getNamespace().equals("rotp_ul")),
+                            "Fixture: it has no " + attribute.getRegisteredName() + " of its own");
+                }
+                scene.level.setDayTime(18000);
+            });
+        }, () -> helper.runAfterDelay(2, () -> {
+            helper.assertTrue(PlayerPower.get(user).heldTypes().equals(List.of(ModPlayerPowers.PILLAR_MAN.get()))
+                            && user.getItemBySlot(EquipmentSlot.HEAD).isEmpty(),
+                    "Mandom must give the Pillar Man of six seconds ago back: " + PlayerPower.get(user).heldTypes());
+            helper.assertTrue(body(user).equals(pillarMan), "The Pillar Man of six seconds ago is " + body(user)
+                    + " instead of " + pillarMan);
+            helper.succeed();
+        }));
+    }
+
+    private static List<Double> body(ServerPlayer player) {
+        return Stream.of(Attributes.ATTACK_DAMAGE, Attributes.MOVEMENT_SPEED, Attributes.MAX_HEALTH)
+                .map(player::getAttributeValue).toList();
     }
 
     // Whoever returns the square to zero stays as they are; every other player in it goes back.
@@ -201,6 +323,7 @@ public final class RewindGameTests {
         final ServerLevel level;
         final BlockPos feet;
         final List<Runnable> cleanup = new ArrayList<>();
+        private final List<RokakakaStateSyncPayload> sent = new ArrayList<>();
         Wolf wolf;
         private WholeWorldSession session;
         private long rewoundAt = -1;
@@ -228,8 +351,8 @@ public final class RewindGameTests {
             cleanup.add(channel::finishAndReleaseAll);
             seed.connection = new ServerGamePacketListenerImpl(server, connection, seed,
                     CommonListenerCookie.createInitial(profile, false)) {
-                @Override public void send(Packet<?> packet) {}
-                @Override public void send(Packet<?> packet, PacketSendListener listener) {}
+                @Override public void send(Packet<?> packet) { record(packet); }
+                @Override public void send(Packet<?> packet, PacketSendListener listener) { record(packet); }
             };
             seed.setPos(Vec3.atBottomCenterOf(pos));
             level.addNewPlayer(seed);
@@ -245,6 +368,19 @@ public final class RewindGameTests {
             player.teleportTo(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
             player.setNoGravity(true);
             return player;
+        }
+
+        private void record(Packet<?> packet) {
+            if (packet instanceof ClientboundCustomPayloadPacket custom
+                    && custom.payload() instanceof RokakakaStateSyncPayload payload) sent.add(payload);
+        }
+
+        /** The stages of left leg and head in every packet about the body since the last look. */
+        private List<String> told(LivingEntity body) {
+            List<String> stages = sent.stream().filter(payload -> payload.entityId() == body.getId())
+                    .map(payload -> payload.zoneSeverities()[2] + " " + payload.zoneSeverities()[4]).toList();
+            sent.clear();
+            return stages;
         }
 
         ServerPlayer current(ServerPlayer old) {

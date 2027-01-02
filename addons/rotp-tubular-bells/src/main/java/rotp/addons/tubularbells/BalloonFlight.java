@@ -21,6 +21,7 @@ import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import rotp.core.api.world.FinishedChunks;
 
 /** Fly directly until obstructed. Only then search loaded cells for a route around the obstruction. */
 final class BalloonFlight {
@@ -146,7 +147,7 @@ final class BalloonFlight {
         BlockPos max = BlockPos.containing(swept.maxX, swept.maxY, swept.maxZ);
         if (!level.isInWorldBounds(min) || !level.isInWorldBounds(max)
                 || !level.getWorldBorder().isWithinBounds(min) || !level.getWorldBorder().isWithinBounds(max)
-                || !level.hasChunksAt(min, max)) {
+                || !FinishedChunks.areReadyForCollision(level, min, max)) {
             return false;
         }
         CollisionContext context = CollisionContext.of(balloon);

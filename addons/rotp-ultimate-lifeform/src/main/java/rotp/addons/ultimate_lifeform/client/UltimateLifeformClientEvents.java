@@ -3,7 +3,9 @@ package rotp.addons.ultimate_lifeform.client;
 import java.util.OptionalInt;
 
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.client.ModEntityTypeRenderers;
+import rotp.core.client.entityrender.entities.NoopEntityRenderer;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.render.armor.StoneMaskArmorClientExtensions;
 import rotp.core.item.StoneMaskItem;
@@ -112,16 +114,8 @@ public final class UltimateLifeformClientEvents {
                 UltimateLifeformAddon.ULTIMATE_PHANTOM.get(),
                 UltimatePhantomRenderer::new);
         event.registerEntityRenderer(
-                UltimateLifeformAddon
-                        .ULTIMATE_TURQUOISE_BLUE_OVERDRIVE.get(),
-                UltimateAreaEffectRenderer::new);
-        event.registerEntityRenderer(
-                UltimateLifeformAddon
-                        .ULTIMATE_SENDO_HAMON_OVERDRIVE.get(),
-                UltimateAreaEffectRenderer::new);
-        event.registerEntityRenderer(
-                UltimateLifeformAddon.HAMON_BLOCK_CHARGE.get(),
-                UltimateAreaEffectRenderer::new);
+                UltimateLifeformAddon.OLD_HAMON_BLOCK_CHARGE.get(),
+                NoopEntityRenderer::new);
     }
 
     @SubscribeEvent
@@ -190,13 +184,10 @@ public final class UltimateLifeformClientEvents {
                 UltimateLifeformAddon.HAMON_AURA_PURPLE.get(),
                 UltimateParticle.Provider::new);
         event.registerSpriteSet(
-                UltimateLifeformAddon.RAINBOW_SENDO.get(),
-                UltimateParticle.Provider::new);
-        event.registerSpriteSet(
                 UltimateLifeformAddon.RAINBOW_SPARK.get(),
                 sprites -> {
-                    // The entity offset spark of a charged projectile
-                    // picks its sprite from this saved set.
+                    // The core's sparks that follow an entity, its Sendo ring
+                    // and its ripple pick their sprite from this saved set.
                     CustomParticlesHelper.saveSpriteSet(
                             UltimateLifeformAddon.RAINBOW_SPARK.get(),
                             sprites);
@@ -210,10 +201,6 @@ public final class UltimateLifeformClientEvents {
                             sprites);
                     return new UltimateParticle.Provider(sprites);
                 });
-        event.registerSpriteSet(
-                UltimateLifeformAddon
-                        .HAMON_BREATH_AURA_RAINBOW.get(),
-                UltimateParticle.Provider::new);
     }
 
     @SubscribeEvent
@@ -237,7 +224,8 @@ public final class UltimateLifeformClientEvents {
                     }
                     boolean active = switch (ability.spec()) {
                         case STONE_FORM -> data.isStoneForm();
-                        case NIGHT_VISION -> data.isNightVision();
+                        case NIGHT_VISION -> NativeGifts.isNightVisionOn(
+                                query.power().getUser());
                         case WALL_CLIMBING ->
                                 data.isWallClimbing();
                         default -> false;

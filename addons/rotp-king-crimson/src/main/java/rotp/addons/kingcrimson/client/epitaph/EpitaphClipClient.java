@@ -104,6 +104,9 @@ public final class EpitaphClipClient {
             stop();
             return;
         }
+        if (minecraft.isPaused()) {
+            return;
+        }
         Eye eye = futureEye(1.0F);
         if (eye != null) {
             running.lastEye = eye;
@@ -180,6 +183,13 @@ public final class EpitaphClipClient {
     public static float overlayAlpha(float partialTick) {
         Clip running = clip;
         return playing() ? EpitaphClipView.overlayAlpha(KingCrimsonClientConfig.epitaphClipOpacity(), shownAt(running, partialTick),
+                running.length) : 0.0F;
+    }
+
+    /** The strength of the halo around the clip's phantoms now. */
+    static float haloStrength(float partialTick) {
+        Clip running = clip;
+        return playing() ? EpitaphClipView.haloStrength(KingCrimsonClientConfig.epitaphClipOpacity(), shownAt(running, partialTick),
                 running.length) : 0.0F;
     }
 

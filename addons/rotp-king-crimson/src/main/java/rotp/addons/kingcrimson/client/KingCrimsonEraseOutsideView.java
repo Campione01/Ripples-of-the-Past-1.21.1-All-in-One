@@ -112,7 +112,7 @@ public final class KingCrimsonEraseOutsideView {
             return false;
         }
         if (DOOR.letsIn(particle.getPos())) {
-            particle.setColor(0.5F, 0.0F, 0.0F);
+            KingCrimsonAfterimageRenderer.redden(particle);
             return true;
         }
         return false;

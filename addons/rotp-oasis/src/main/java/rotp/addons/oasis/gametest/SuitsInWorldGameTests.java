@@ -12,6 +12,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.oasis.OasisAddon;
 import rotp.addons.oasis.entity.OasisControllerEntity;
 import rotp.addons.oasis.entity.SuitsInWorld;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 
 /** The suits a world knows of: nobody missing, nobody left, each by itself. */
 @GameTestHolder(MOD_ID)
@@ -65,6 +67,19 @@ public final class SuitsInWorldGameTests {
         });
         s.at(9, () -> {
             s.check(are(here.now(), s.user.stand()) && s.user.stand() != worn[0], "Put on again it is not known");
+            helper.succeed();
+        });
+    }
+
+    /** In the core's arms' mode a click would put the suit on for one blow, and take the wearer's own hands away with nothing in their place. */
+    @GameTest(template = "empty", batch = "oasis_suits_arms", timeoutTicks = 200)
+    public static void noArmsComeWithoutTheSuit(GameTestHelper helper) {
+        OasisScene s = new OasisScene(helper);
+        s.at(0, () -> {
+            List<String> arms = s.user.power().getMoveset().abilities.values().stream()
+                    .filter(move -> move instanceof StandEntityAbility own && own.armsForm(s.user.power(), s.user.player) != null)
+                    .map(Ability::name).toList();
+            s.check(arms.isEmpty(), "By the arms alone: " + arms);
             helper.succeed();
         });
     }

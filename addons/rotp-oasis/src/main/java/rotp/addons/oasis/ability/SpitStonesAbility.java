@@ -43,7 +43,7 @@ public final class SpitStonesAbility extends StandEntityAbility {
         }
         LivingEntity wearer = power.getUser();
         return wearer != null && SoftGround.underFoot(wearer.level(), wearer, pos -> false) != null
-                ? StandAbilityStamina.check(power, OasisSpec.SPIT_STAMINA) : ConditionCheck.NEGATIVE;
+                ? StandAbilityStamina.check(this, power, OasisSpec.SPIT_STAMINA, false) : ConditionCheck.NEGATIVE;
     }
 
     private static final class Spit extends EntityActionInstance {

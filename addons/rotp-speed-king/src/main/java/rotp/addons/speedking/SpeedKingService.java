@@ -17,6 +17,7 @@ import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.util.functions.DamageUtil;
 
@@ -269,15 +270,19 @@ public final class SpeedKingService {
         ServerLevel level = player.serverLevel();
         SpeedKingState state = SpeedKingAddon.state(player);
         Vec3 userPos = player.position();
-        Vec3 look = player.getLookAngle();
+        // steered from afar it grabs from where it is, the same way on along its own look
+        boolean steered = stand.isManuallyControlled();
+        Vec3 look = ActionTargetRange.standLooker(stand, player).getLookAngle();
         Vec3 standPos = stand.position();
         StandUserSize.Snapshot size = StandUserSize.of(stand);
 
         if (tick < 8) {
             moveStandTowards(
                     stand,
-                    userPos.add(look.scale(3.5D * size.reachScale()))
-                            .add(0.0D, 1.0D * size.reachScale(), 0.0D),
+                    steered
+                            ? standPos.add(look.scale(3.5D / 8.0D * size.reachScale()))
+                            : userPos.add(look.scale(3.5D * size.reachScale()))
+                                    .add(0.0D, 1.0D * size.reachScale(), 0.0D),
                     1.2D);
             if (tick == 7 && state.grabbedTargetId() < 0) {
                 double width = 2.0D * size.moveSizeScale();
@@ -308,11 +313,13 @@ public final class SpeedKingService {
         LivingEntity target = entity instanceof LivingEntity living
                 && living.isAlive() ? living : null;
         if (tick < 59) {
-            moveStandTowards(
-                    stand,
-                    userPos.add(look.scale(1.2D * size.reachScale()))
-                            .add(0.0D, 0.5D * size.reachScale(), 0.0D),
-                    0.6D);
+            if (!steered) {
+                moveStandTowards(
+                        stand,
+                        userPos.add(look.scale(1.2D * size.reachScale()))
+                                .add(0.0D, 0.5D * size.reachScale(), 0.0D),
+                        0.6D);
+            }
             if (target == null) {
                 emitGrabParticles(level, stand.position(), null, tick, 4);
                 return;

@@ -7,6 +7,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.InteractionHand;
@@ -30,6 +31,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 @GameTestHolder(RokakakaAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -153,6 +155,36 @@ public final class WallEyesFusionGameTests {
             NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(back));
             test.assertTrue(!scene.data.refunds.containsKey(id) && FusionScene.count(back) == 1,
                     "A pending refund must be paid once on login");
+        }
+        test.succeed();
+    }
+
+    // A world that is played alone is loaded by its host under another name; a game test server has no host of its own.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void aRefundWaitsForTheHostUnderAnotherName(GameTestHelper test) {
+        try (var scene = new FusionScene(test)) {
+            var before = scene.player(0, 2);
+            var named = FusionScene.stack(1);
+            named.set(DataComponents.CUSTOM_NAME, Component.literal("Named"));
+            var items = new ListTag();
+            items.add(named.save(before.registryAccess()));
+            var wolf = scene.wolf(before, 1);
+            scene.queue(before, wolf);
+            scene.flush();
+            before.getInventory().clearContent();
+            var world = before.saveWithoutId(new CompoundTag());
+            NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(before));
+            before.discard();
+            wolf.kill();
+            scene.data.refundItems.put(before.getUUID(), items);
+            test.assertTrue(scene.data.refunds.getOrDefault(before.getUUID(), 0) == 1, "Missing offline refund");
+
+            var host = scene.player(0, 0);
+            StandUniqueness.hostGoesOn(host, world);
+            NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(host));
+            test.assertTrue(FusionScene.count(host) == 2 && !scene.data.refunds.containsKey(before.getUUID())
+                            && !scene.data.refundItems.containsKey(before.getUUID()),
+                    "The refunds still wait for the name the host had before: they have " + FusionScene.count(host));
         }
         test.succeed();
     }

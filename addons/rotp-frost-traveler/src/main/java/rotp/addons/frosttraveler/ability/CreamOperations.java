@@ -17,6 +17,7 @@ import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands.crazydiamond.CrazyDEyeOfEnderInsideEntity;
 import rotp.core.api.stand.StandStaminaCostFactors;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -644,7 +645,8 @@ public final class CreamOperations {
     private static boolean loaded(Level level, AABB box) {
         BlockPos min = BlockPos.containing(box.minX, box.minY, box.minZ);
         BlockPos max = BlockPos.containing(box.maxX, box.maxY, box.maxZ);
-        return level.isInWorldBounds(min) && level.isInWorldBounds(max) && level.hasChunksAt(min, max);
+        return level.isInWorldBounds(min) && level.isInWorldBounds(max)
+                && FinishedChunks.areReadyForCollision(level, min, max);
     }
 
     private static Impairment findImpairment(Player player) {

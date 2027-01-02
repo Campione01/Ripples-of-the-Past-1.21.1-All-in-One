@@ -1,5 +1,6 @@
 package rotp.addons.twoh;
 
+import java.util.Collection;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -7,6 +8,7 @@ import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
@@ -21,8 +23,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -81,6 +86,18 @@ public final class TwohMockPlayer extends ServerPlayer implements GameTestListen
         var publication = (AttachmentType<Set<ResourceLocation>>) Objects.requireNonNull(
                 NeoForgeRegistries.ATTACHMENT_TYPES.get(id), "This test needs D4C");
         body.setData(publication, Set.copyOf(CorpsePower.PART_IDS.subList(0, count)));
+    }
+
+    /** Puts D4C's items of these parts into the bag, one a slot from this slot on, and lets D4C count them. */
+    public static void carry(ServerPlayer player, int firstSlot, Collection<ResourceLocation> parts) {
+        int slot = firstSlot;
+        for (var part : parts) {
+            player.getInventory().setItem(slot++, new ItemStack(BuiltInRegistries.ITEM.getOptional(part).orElseThrow()));
+        }
+        int tick = player.tickCount;
+        player.tickCount = 20;
+        NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
+        player.tickCount = tick;
     }
 
     private void close() {

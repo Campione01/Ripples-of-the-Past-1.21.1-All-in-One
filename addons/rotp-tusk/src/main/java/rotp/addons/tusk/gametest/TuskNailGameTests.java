@@ -9,6 +9,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -16,6 +18,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.TuskConfig;
 import rotp.addons.tusk.ability.Act2Nails;
@@ -26,11 +29,13 @@ import rotp.addons.tusk.network.TuskStatePayload;
 import rotp.addons.tusk.state.TuskState;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.Interplay;
+import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -566,6 +571,33 @@ public final class TuskNailGameTests {
         helper.assertTrue(checked != null && checked.ability == fixture.power().getAbility(name),
                 baseName + " must resolve to " + name + " for ACT index " + TuskAddon.act(fixture.owner)
                         + ", got " + (checked == null ? "unavailable" : checked.ability.name()));
+    }
+
+    /** Its user does it, and it asks for the Stand: the key calls that in the same press (the core's StandCalledByPress). */
+    @GameTest(template = "empty", batch = "tusk_called_by_key", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void nailModeCallsTheStandInOnePress(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = summon(helper, "TuskCalled", TuskAddon.ACT_4, TuskAddon.ACT_4);
+            var state = TuskAddon.state(fixture.owner);
+            TuskAddon.TUSK.get().forceUnsummon(fixture.owner, fixture.power());
+            helper.assertTrue(!fixture.power().isSummoned() && !state.isNailMode(), "Setup: Tusk is not away");
+            var move = fixture.power().getAbility("tusk_nail_mode");
+            fixture.power().recomputeAvailableMoves();
+            var wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), fixture.level.registryAccess());
+            try {
+                ServerboundCustomPayloadPacket.STREAM_CODEC.encode(wire, new ServerboundCustomPayloadPacket(
+                        ClAbilityInputPacket.keyPress(INPUT_KEY, 1, fixture.owner, move, InputEventType.PRESS_CLICK, 0)));
+                NetworkRegistry.handleModdedPayload(fixture.owner.connection, ServerboundCustomPayloadPacket.STREAM_CODEC.decode(wire));
+            } finally {
+                wire.release();
+            }
+            helper.assertTrue(fixture.power().isSummoned() && fixture.stand().isAddedToLevel(), "The key did not call Tusk");
+            for (int tick = 0; tick < 5 && !state.isNailMode(); tick++) {
+                tickUserAction(fixture);
+            }
+            helper.assertTrue(state.isNailMode(), "The key called Tusk and did nothing else");
+            helper.succeed();
+        });
     }
 
     static List<? extends NailEntity> nails(TuskFixture fixture) {

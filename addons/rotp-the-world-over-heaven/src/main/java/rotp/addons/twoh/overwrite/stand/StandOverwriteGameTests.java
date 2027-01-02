@@ -9,7 +9,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -25,6 +24,7 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.EventPriority;
@@ -34,6 +34,7 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohMockPlayer;
@@ -79,8 +80,6 @@ import rotp.core.util.functions.DamageUtil;
 public final class StandOverwriteGameTests {
     private static final String BATCH = "twohWave4Stand";
     private static final String C7_BATCH = "twoh_c7_stand_zeroing";
-    private static final Set<ResourceLocation> FULL_CORPSE = Set.of("ears", "left_eye", "head", "heart", "left_arm",
-            "right_arm", "legs", "thorax", "spine", "right_eye").stream().map(TwohCorpseLimits::part).collect(Collectors.toUnmodifiableSet());
     private static final ResourceLocation FIXTURE = TheWorldOverHeavenAddon.id("stand_overwrite_gametest");
     private static final Set<UUID> C7_ZEROERS = new HashSet<>();
     private static UUID vetoExtractFor;
@@ -270,6 +269,47 @@ public final class StandOverwriteGameTests {
                     && !StandUniquenessApi.release(scene.level.getServer(), victim.getUUID(),
                             TheWorldOverHeavenAddon.MOD_ID + ":" + row.id()),
                     "Successful restore retained its record or reservation");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void whatIsWrittenOnAStandGoesOnWithAUserThatTurns(GameTestHelper helper) {
+        try (var scene = new Scene(helper)) {
+            ServerPlayer author = scene.author();
+            var written = (Mob) scene.mob(2);
+            StandPower power = scene.give(written, ModStands.THE_WORLD.get());
+            power.setResolveLevel(1);
+            var target = StandOverwrites.target(written, ModStands.THE_WORLD.getId());
+            helper.assertTrue(StandOverwrites.apply(author, target, Operation.STAND_AWAKENING, 4, 0, 1, Optional.empty(), full(Operation.STAND_AWAKENING))
+                    && StandOverwrites.apply(author, target, Operation.SEAL_ALL, 0, 0, 1, Optional.empty(), full(Operation.SEAL_ALL)),
+                    "Could not raise and seal the fixture Stand");
+            var bereft = (Mob) scene.mob(3);
+            scene.give(bereft, ModStands.STAR_PLATINUM.get());
+            helper.assertTrue(StandOverwrites.apply(author, StandOverwrites.target(bereft, ModStands.STAR_PLATINUM.getId()),
+                    Operation.STAND_ERASE, 0, 0, 1, Optional.empty(), full(Operation.STAND_ERASE)), "Could not erase the fixture Stand");
+
+            // As another mod may do it: by the game's own method, without the event.
+            Mob now = written.convertTo(EntityType.ZOMBIFIED_PIGLIN, true);
+            scene.mobs.add(now);
+            Mob nowBereft = bereft.convertTo(EntityType.ZOMBIFIED_PIGLIN, true);
+            scene.mobs.add(nowBereft);
+            helper.assertTrue(StandOverwrites.records(written).isEmpty() && StandOverwrites.records(bereft).isEmpty(),
+                    "The old bodies kept rows");
+            onlyRow(helper, now, Operation.SEAL_ALL);
+            var raised = onlyRow(helper, now, Operation.STAND_AWAKENING);
+            var erased = onlyRow(helper, nowBereft, Operation.STAND_ERASE);
+            helper.assertValueEqual(StandOverwrites.authored(author).size(), 3, "The rows on the author's list");
+            var registries = scene.level.registryAccess();
+            var reloaded = StandOverwriteRecords.load(StandOverwriteRecords.get(scene.level.getServer())
+                    .save(new CompoundTag(), registries), registries);
+            helper.assertTrue(reloaded.forUser(now.getUUID()).size() == 2 && reloaded.forUser(nowBereft.getUUID()).size() == 1,
+                    "The rows did not go along into the saved file");
+
+            helper.assertTrue(StandOverwrites.restore(author, raised.id()) && StandPower.get(now).getResolveLevel() == 1,
+                    "The undo did not reach the raised Stand: " + StandPower.get(now).getResolveLevel());
+            helper.assertTrue(StandOverwrites.restore(author, erased.id())
+                    && StandPower.get(nowBereft).getPowerType() == ModStands.STAR_PLATINUM.get(), "The erased Stand did not come back");
         }
         helper.succeed();
     }
@@ -916,7 +956,7 @@ public final class StandOverwriteGameTests {
     }
 
     private static Limits full(Operation op) {
-        return TwohCorpseLimits.forParts(op.id(), FULL_CORPSE);
+        return TwohCorpseLimits.forParts(op.id(), CorpsePower.allPartIds());
     }
 
     private static StandOverwrites.Row onlyRow(GameTestHelper helper, LivingEntity user, Operation operation) {

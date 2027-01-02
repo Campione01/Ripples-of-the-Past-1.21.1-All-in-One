@@ -6,6 +6,7 @@ import java.util.WeakHashMap;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -89,6 +90,12 @@ public final class SpinTechniqueEffects {
     private static boolean isRedirected(LivingEntity source) {
         Long end = REDIRECTS.get(source);
         return end != null && source.level().getGameTime() < end;
+    }
+
+    /** What {@link #onDamage} will leave of a blow, told before it lands; server only. */
+    public static float pastTechniques(LivingEntity body, DamageSource source, float amount) {
+        if (source.getEntity() instanceof LivingEntity attacker && attacker != body && isRedirected(attacker)) return 0.0F;
+        return SpinTechniques.isSkinTightened(body) ? amount * TIGHTENED_SKIN_DAMAGE : amount;
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)

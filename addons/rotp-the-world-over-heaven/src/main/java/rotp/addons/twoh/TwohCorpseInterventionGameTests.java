@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -14,8 +15,10 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -29,12 +32,15 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.twoh.net.OverwriteFxPayload;
 import rotp.addons.twoh.net.OverwriteWire.FxKind;
 import rotp.addons.twoh.net.OverwriteWire.TargetMode;
@@ -60,6 +66,8 @@ public final class TwohCorpseInterventionGameTests {
     private static final List<ResourceLocation> HANDOVER_PARTS = List.of(CorpsePower.RIGHT_EYE, CorpsePower.LEFT_EYE,
             CorpsePower.PART_IDS.get(0), CorpsePower.PART_IDS.get(2), CorpsePower.PART_IDS.get(4), CorpsePower.PART_IDS.get(5));
     private static final String BATCH = "twohCorpseInterventions";
+    private static final String NOT_YET = "gui.rotp_twoh.external.unavailable";
+    private static final String CHANGED_HANDS = "message.rotp_twoh.corpse.custody_changed";
 
     private TwohCorpseInterventionGameTests() {}
 
@@ -224,7 +232,11 @@ public final class TwohCorpseInterventionGameTests {
             helper.assertTrue(inventory.getItem(firstSlot).isEmpty() && inventory.getItem(secondSlot).isEmpty()
                     && CorpsePower.absorbedParts(writer) == 2, "Rearrangement did not absorb both selected originals");
             inventory.setItem(firstSlot, new ItemStack(Items.DIRT));
-            helper.assertFalse(OverwriteStates.restore(writer, firstRecord.id()), "Restore overwrote an occupied slot");
+            online.sent().clear();
+            helper.assertTrue(!OverwriteStates.restore(writer, firstRecord.id()) && told(online).isEmpty(),
+                    "An operator's undo that cannot be done told the writer " + told(online));
+            helper.assertFalse(OverwriteStates.restore(writer, writer, firstRecord.id()), "Restore overwrote an occupied slot");
+            helper.assertValueEqual(told(online), List.of(NOT_YET), "What the writer is told, who still has the part");
             helper.assertTrue(inventory.getItem(firstSlot).is(Items.DIRT) && CorpsePower.absorbedParts(writer) == 2,
                     "A refused restore changed inventory or absorbed parts");
             inventory.setItem(firstSlot, ItemStack.EMPTY);
@@ -355,7 +367,7 @@ public final class TwohCorpseInterventionGameTests {
             var npc = fixture.carrier(helper, EntityType.ZOMBIE, HEART);
             UUID token = corpseToken(npc.getMainHandItem());
             var heart = MethodHandles.publicLookup().findStatic(Class.forName("rotp.addons.d4c.D4CCorpseService"),
-                    "hasHeartOrComplete", MethodType.methodType(boolean.class, LivingEntity.class));
+                    "hasHeart", MethodType.methodType(boolean.class, LivingEntity.class));
             helper.assertTrue((boolean) IssuedCorpse.invoke(heart, npc), "The held heart conferred no passive");
             refused(helper, writer, npc, SUPPRESS, 30, Code.CORPSE_PART_REQUIRED);
             fixture.carry(helper, List.of(CorpsePower.RIGHT_EYE));
@@ -431,6 +443,142 @@ public final class TwohCorpseInterventionGameTests {
             refused(helper, writer, npc, UNSLOT, 90, Code.ALREADY_EXISTS);
         }
         helper.succeed();
+    }
+
+    // Legs and eyes were pairs once, and what was written on one of them stands in the saves of that time.
+    @GameTest(template = "empty", batch = BATCH)
+    public static void theWriteOnAPartOfAnOlderVersionLeavesTheList(GameTestHelper helper) throws ReflectiveOperationException {
+        if (!ModList.get().isLoaded("rotp_d4c")) {
+            helper.succeed();
+            return;
+        }
+        try (var online = new TwohD4CCorpseGameTests.OnlinePlayer(helper);
+                var fixture = new IssuedCorpse(online.player)) {
+            var writer = online.player;
+            PowerClass.STAND.attachGet(writer).setStand(TheWorldOverHeavenAddon.TWOH.get());
+            fixture.carry(helper, CorpsePower.PART_IDS);
+            for (String gone : List.of("saint_corpse_legs", "saint_corpse_eyes")) {
+                var part = gone.endsWith("legs") ? CorpsePower.LEFT_LEG : CorpsePower.LEFT_EYE;
+                helper.assertTrue(CorpseInterventions.apply(writer, writer, REARRANGE, part.toString(), 50), "Could not move " + part);
+                var old = ofOlderVersion(writer, written(helper, writer, REARRANGE, part.toString()), gone);
+                online.sent().clear();
+                helper.assertTrue(OverwriteStates.restore(writer, writer, old.id()) && OverwriteStates.records(writer).isEmpty()
+                                && OverwriteStates.authored(writer).isEmpty(), "The write on " + gone + " stays for good");
+                helper.assertTrue(told(online).isEmpty() && CorpsePower.absorbedParts(writer) == (gone.endsWith("legs") ? 1 : 2),
+                        "Told " + told(online) + ", parts in the body: " + CorpsePower.absorbedParts(writer));
+            }
+        }
+        try (var online = new TwohD4CCorpseGameTests.OnlinePlayer(helper);
+                var fixture = new IssuedCorpse(online.player)) {
+            var writer = online.player;
+            PowerClass.STAND.attachGet(writer).setStand(TheWorldOverHeavenAddon.TWOH.get());
+            fixture.carry(helper, HANDOVER_PARTS);
+            var npc = fixture.carrier(helper, EntityType.ZOMBIE, HEART);
+            UUID token = corpseToken(npc.getMainHandItem());
+            var old = ofOlderVersion(npc, seized(helper, writer, npc), "saint_corpse_legs");
+            TwohOverwriteRuntime.restoreOwn(writer, TwohOverwriteView.authoredStateId(old.id()));
+            helper.assertTrue(OverwriteStates.records(npc).isEmpty() && OverwriteStates.authored(writer).isEmpty()
+                    && carried(writer, token) == 1, "The seizure of an old part stays for good, or took another part back");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void anUndoThatCannotBeDoneSaysWhy(GameTestHelper helper) throws ReflectiveOperationException {
+        if (!ModList.get().isLoaded("rotp_d4c")) {
+            helper.succeed();
+            return;
+        }
+        var level = helper.getLevel();
+        try (var online = new TwohD4CCorpseGameTests.OnlinePlayer(helper);
+                var fixture = new IssuedCorpse(online.player)) {
+            var writer = online.player;
+            var inventory = writer.getInventory();
+            PowerClass.STAND.attachGet(writer).setStand(TheWorldOverHeavenAddon.TWOH.get());
+            fixture.carry(helper, HANDOVER_PARTS);
+
+            var npc = fixture.carrier(helper, EntityType.ZOMBIE, HEART);
+            var seizure = seized(helper, writer, npc);
+            npc.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIRT));
+            refusedUndo(helper, online, npc, seizure, NOT_YET, "its hand is full");
+            npc.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            var heart = inventory.removeItemNoUpdate(fixture.slot(HEART));
+            inventory.setItem(30, heart);
+            refusedUndo(helper, online, npc, seizure, NOT_YET, "the part lies in another slot");
+            inventory.setItem(30, ItemStack.EMPTY);
+            var other = new TwohMockPlayer(helper);
+            other.getInventory().setItem(0, heart);
+            IssuedCorpse.invoke(fixture.reconcile, other);
+            refusedUndo(helper, online, npc, seizure, CHANGED_HANDS, "another player has the part");
+            other.getInventory().clearContent();
+
+            var spine = CorpsePower.PART_IDS.get(8);
+            var second = fixture.carrier(helper, EntityType.HUSK, spine);
+            var absorbed = seized(helper, writer, second);
+            int slot = fixture.slot(spine);
+            var absorb = MethodHandles.publicLookup().findStatic(Class.forName("rotp.addons.d4c.D4CCorpseEvents"),
+                    "absorb", MethodType.methodType(ItemStack.class, ServerPlayer.class, ItemStack.class));
+            helper.assertTrue(((ItemStack) IssuedCorpse.invoke(absorb, writer, inventory.getItem(slot))).isEmpty(), "Not absorbed");
+            inventory.setItem(slot, ItemStack.EMPTY);
+            refusedUndo(helper, online, second, absorbed, NOT_YET, "the part is in the writer's body");
+
+            var third = fixture.carrier(helper, EntityType.ZOMBIE, CorpsePower.LEFT_LEG);
+            var takeIn = MethodHandles.publicLookup().findStatic(Class.forName("rotp.addons.d4c.D4CNpcCustody"),
+                    "absorb", MethodType.methodType(boolean.class, LivingEntity.class, ItemStack.class));
+            helper.assertTrue((boolean) IssuedCorpse.invoke(takeIn, third, third.getMainHandItem())
+                    && CorpseInterventions.apply(writer, third, UNSLOT, "", 90), "Force unslot failed");
+            var unslotted = npcRecord(helper, writer, third, UNSLOT, 90);
+            helper.assertTrue((boolean) IssuedCorpse.invoke(takeIn, third, third.getMainHandItem()), "Not absorbed again");
+            refusedUndo(helper, online, third, unslotted, NOT_YET, "the creature has taken the part in again");
+
+            var drop = fixture.drop(helper, fixture.part(helper, CorpsePower.PART_IDS.get(7)), new Vec3(8, 3, 0));
+            Vec3 anchor = drop.position();
+            helper.assertTrue(CorpseInterventions.apply(writer, writer, PULL, "", 60), "Corpse Resonance did not apply");
+            var pull = written(helper, writer, PULL, "");
+            drop.setPos(anchor.add(-2, 0, 0));
+            level.setBlockAndUpdate(BlockPos.containing(anchor), Blocks.STONE.defaultBlockState());
+            online.sent().clear();
+            boolean restored = OverwriteStates.restore(writer, writer, pull.id());
+            level.setBlockAndUpdate(BlockPos.containing(anchor), Blocks.AIR.defaultBlockState());
+            helper.assertTrue(!restored && told(online).equals(List.of(NOT_YET)), "A blocked old spot: " + restored + ", " + told(online));
+            helper.assertTrue(OverwriteStates.restore(writer, writer, pull.id()) && drop.position().equals(anchor),
+                    "The free spot did not get its part back");
+        }
+        helper.succeed();
+    }
+
+    /** From his list, as he presses it. The row has to stay, and one line says why. */
+    private static void refusedUndo(GameTestHelper helper, TwohD4CCorpseGameTests.OnlinePlayer online, LivingEntity target,
+            OverwriteStates.StateRecord record, String reason, String because) {
+        online.sent().clear();
+        TwohOverwriteRuntime.restoreOwn(online.player, TwohOverwriteView.authoredStateId(record.id()));
+        helper.assertTrue(OverwriteStates.find(target, record.id()) != null, "Undone although " + because);
+        helper.assertValueEqual(told(online), List.of(reason), "What he is told when " + because);
+    }
+
+    private static List<String> told(TwohD4CCorpseGameTests.OnlinePlayer online) {
+        return online.sent().stream().filter(ClientboundSystemChatPacket.class::isInstance)
+                .map(packet -> ((ClientboundSystemChatPacket) packet).content().getContents())
+                .filter(TranslatableContents.class::isInstance).map(words -> ((TranslatableContents) words).getKey())
+                .filter(key -> key.startsWith("message.rotp_twoh.corpse.") || key.startsWith("gui.rotp_twoh.external.")).toList();
+    }
+
+    private static OverwriteStates.StateRecord seized(GameTestHelper helper, ServerPlayer writer, Mob npc) {
+        TwohErosion.apply(writer, npc, null);
+        helper.assertTrue(CorpseInterventions.apply(writer, npc, HANDOVER, "", 80), "Eroded handover failed");
+        return npcRecord(helper, writer, npc, HANDOVER, 80);
+    }
+
+    /** The record as a save of that time has it: on a part that is not there any more. */
+    @SuppressWarnings("unchecked")
+    private static OverwriteStates.StateRecord ofOlderVersion(LivingEntity target, OverwriteStates.StateRecord now, String part) {
+        var old = new OverwriteStates.StateRecord(now.id(), now.author(), now.authorName(), now.operation(), now.handler(),
+                "rotp_d4c:" + part, now.magnitude(), now.target(), now.createdGameTime(), now.soulsPaid(), now.hostile(),
+                now.modifiers(), now.expiresGameTime(), now.effectValue(), now.realm(), now.corpseData());
+        var records = (AttachmentType<List<OverwriteStates.StateRecord>>) NeoForgeRegistries.ATTACHMENT_TYPES
+                .get(TheWorldOverHeavenAddon.id("overwrites"));
+        target.setData(records, List.of(old));
+        return old;
     }
 
     private static int carried(ServerPlayer writer, UUID token) {

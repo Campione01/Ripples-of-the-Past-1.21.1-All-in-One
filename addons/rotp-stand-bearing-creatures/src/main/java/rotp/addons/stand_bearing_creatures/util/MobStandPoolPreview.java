@@ -32,9 +32,11 @@ public final class MobStandPoolPreview {
      * Why a Stand is not drawn, in the order the pool leaves Stands out. ON_DISC: a Stand disc in this world holds it and
      * the core's excludeDiscStands is on. DEFEATED: a player killed a creature holding it and killedStandWeightMultiplier
      * is 0. PLAYER_HELD: a player holds it and the core's uniqueness rule 1 keeps it from creatures (a spawn's roll).
+     * APPEARED: nature has given it already and does not do so twice (NaturalStands), or a creature has it now.
      */
     public enum Reason {
-        NOT_ALLOWED, PLAYERS_ONLY, BANNED, EVOLUTION_ONLY, ADDONS_OFF, BLOCKED, NO_WEIGHT, ON_DISC, DEFEATED, PLAYER_HELD;
+        NOT_ALLOWED, PLAYERS_ONLY, BANNED, EVOLUTION_ONLY, ADDONS_OFF, BLOCKED, NO_WEIGHT, ON_DISC, DEFEATED, PLAYER_HELD,
+        APPEARED;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -123,8 +125,11 @@ public final class MobStandPoolPreview {
         if (!(MobStandTiers.weight(stand) > 0.0D)) {
             return Reason.DEFEATED;
         }
-        // the pool's last filter (MobPowerUtil.randomStandPool), as a creature's spawn reads it
-        return server != null && StandUniquenessApi.filterForMob(server, List.of(stand), MobStandSource.SPAWN).isEmpty()
-                ? Reason.PLAYER_HELD : null;
+        // the pool's last two filters (MobPowerUtil.randomStandPool), as a creature's spawn reads them
+        boolean held = server != null && !StandUniquenessApi.canMobGain(server, id, MobStandSource.SPAWN);
+        if (held && StandUniquenessApi.isHeldByAPlayer(server, id)) {
+            return Reason.PLAYER_HELD;
+        }
+        return held || NaturalStands.isHeldBack(server, null, id, MobStandSource.SPAWN) ? Reason.APPEARED : null;
     }
 }

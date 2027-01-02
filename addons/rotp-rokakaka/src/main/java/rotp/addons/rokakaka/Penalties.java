@@ -78,6 +78,7 @@ final class Penalties {
         if (state == null || entity.level().isClientSide()) return;
         StoneImmunity.cleanse(entity, state);
         StoneAttributes.apply(entity, state);
+        state.unapplied = false;
         if (state.effective(6) == 0) {
             state.heartMoving = false;
             state.heartTicks = 0;
@@ -206,6 +207,7 @@ final class Penalties {
             if (state.rockDiseaseOnlineTicks % 40 == 0) terminalDamage(player);
         }
         if (changed) RokakakaState.sync(player);
+        else if (state.unapplied) RokakakaState.snapshot(player);
         else if (state.effective(0) != state.effective(1)) StoneAttributes.applyHands(player, state);
         if (player.isAlive()) heart(player, state);
     }
@@ -231,6 +233,7 @@ final class Penalties {
             }
             // A transferred temporary limb runs on the mob's loaded ticks, as a player's runs on online ticks.
             if (temporaryLimb(state)) RokakakaState.sync(living);
+            else if (state.unapplied) RokakakaState.snapshot(living);
             if (living.isAlive()) heart(living, state);
         }
     }

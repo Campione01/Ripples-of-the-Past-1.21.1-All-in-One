@@ -13,6 +13,7 @@ import rotp.core.client.ui.hud_power.BarMotion;
 import rotp.core.client.ui.hud_power.BarReadout;
 import rotp.core.client.ui.hud_power.BarSprites;
 import rotp.core.client.ui.hud_power.Bars;
+import rotp.core.client.ui.hud_power.HeldEnergy;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.powersystem.playerpower.PlayerPower;
 
@@ -39,6 +40,7 @@ public final class SpeedwagonEnergyHud
         implements LayeredDraw.Layer {
     public static final String ID = "rotp_sp:speedwagon_energy";
     private static final BarLook LOOK = new BarLook(BarSprites.Kind.SPIN);
+    private static final int CLASSIC_COLOR = 0xFFFFFF;
     /** The widest number for the most energy. */
     static final Component NUMBER_SAMPLE = Component.literal("0000/0000");
     // what the energy did over the last ticks: the number of a full, still bar fades out
@@ -80,7 +82,16 @@ public final class SpeedwagonEnergyHud
 
     static boolean shown() {
         Minecraft minecraft = Minecraft.getInstance();
-        return !minecraft.options.hideGui && data(minecraft) != null;
+        return !minecraft.options.hideGui && chosenData(minecraft) != null;
+    }
+
+    /** The small bar for while another held power is the chosen one; white in the classic look as the big one. */
+    static HeldEnergy held() {
+        return new HeldEnergy(SpeedwagonAddon.SPEEDWAGON, BarSprites.Kind.SPIN, BarSprites.ROUND_SPEEDWAGON,
+                null, null, CLASSIC_COLOR,
+                player -> PlayerPower.getPowerData(player, SpeedwagonAddon.SPEEDWAGON)
+                        .map(SpeedwagonData::getEnergy).orElse(0.0F),
+                player -> SpeedwagonData.MAX_ENERGY);
     }
 
     static void preview(GuiGraphics graphics) {
@@ -95,7 +106,7 @@ public final class SpeedwagonEnergyHud
         if (minecraft.options.hideGui) {
             return;
         }
-        SpeedwagonData data = data(minecraft);
+        SpeedwagonData data = chosenData(minecraft);
         if (data == null) {
             return;
         }
@@ -134,8 +145,15 @@ public final class SpeedwagonEnergyHud
         HudBox bar = classicBox();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        Bars.renderHorizontalBar(graphics.pose(), bar.x(), bar.y(), share, 0xFFFFFF, 1.0F);
+        Bars.renderHorizontalBar(graphics.pose(), bar.x(), bar.y(), share, CLASSIC_COLOR, 1.0F);
         RenderSystem.disableBlend();
+    }
+
+    // the powers' big bars share one place: the chosen power's stands there
+    private static SpeedwagonData chosenData(Minecraft minecraft) {
+        SpeedwagonData data = data(minecraft);
+        return data != null && PlayerPower.get(minecraft.player).getPowerType()
+                == SpeedwagonAddon.SPEEDWAGON.get() ? data : null;
     }
 
     private static SpeedwagonData data(Minecraft minecraft) {

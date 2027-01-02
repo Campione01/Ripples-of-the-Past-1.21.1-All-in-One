@@ -1,17 +1,18 @@
 package rotp.addons.d4c;
 
-import rotp.core.network.s2c.TrSetStandEntityPacket;
+import javax.annotation.Nullable;
+
 import rotp.core.powersystem.MovesetBuilder;
-import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.JojoModUtil;
 
+import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class D4CStandType extends EntityStandType {
     public D4CStandType(
@@ -39,32 +40,9 @@ public final class D4CStandType extends EntityStandType {
     }
 
     @Override
-    public void finalizeStandSummonFromAction(
-            LivingEntity user,
-            StandPower power,
-            StandEntity stand,
-            boolean addToWorld) {
-        if (user.level().isClientSide()
-                || !user.hasEffect(D4CAddon.LOVE_TRAIN)
-                || stand.isAddedToLevel()) {
-            super.finalizeStandSummonFromAction(
-                    user, power, stand, addToWorld);
-            return;
-        }
-        if (!addToWorld) {
-            forceUnsummon(user, power);
-            return;
-        }
-
-        user.level().addFreshEntity(stand);
-        stand.playSound(
-                D4CAddon.D4C_LOVE_TRAIN_SUMMON.get(),
-                1.0F,
-                1.0F);
-        PacketDistributor.sendToPlayersTrackingEntityAndSelf(
-                user,
-                new TrSetStandEntityPacket(
-                        user.getId(), stand.getId()));
-        triggerFullSummonAdvancement(user, stand);
+    public Holder<SoundEvent> getSummonSound(@Nullable LivingEntity user) {
+        return user != null && user.hasEffect(D4CAddon.LOVE_TRAIN)
+                ? D4CAddon.D4C_LOVE_TRAIN_SUMMON
+                : super.getSummonSound(user);
     }
 }

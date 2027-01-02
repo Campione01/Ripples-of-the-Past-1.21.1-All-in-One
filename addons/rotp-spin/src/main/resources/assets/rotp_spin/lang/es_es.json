@@ -71,7 +71,6 @@
   "item.rotp_spin.spin_master_egg": "Huevo generador de Maestro de Rotación",
   "entity.rotp_spin.spin_master.horse": "Caballo del Maestro de Rotación",
   "rotp_spin.message.master_spin_given": "\"Lección uno. Si hay voluntad, hazlo.\" Has aprendido la Rotación.",
-  "rotp_spin.message.master_has_other": "\"Ya sigues otro camino. No puedo enseñarte la Rotación.\"",
   "rotp_spin.message.master_status": "Lección %1$s \"%2$s\", impactos de bola %3$s, Controles musculares %4$s, impactos dorados %5$s",
   "rotp_spin.message.master_learn_all": "Aprender todas las técnicas disponibles",
   "action.rotp_spin.spin_golden_frame": "Rectángulo Dorado",

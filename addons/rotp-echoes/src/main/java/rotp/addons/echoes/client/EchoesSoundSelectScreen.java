@@ -84,6 +84,7 @@ public final class EchoesSoundSelectScreen extends Screen {
 
     private final List<Button> filterButtons = new ArrayList<>();
     private final EchoesSoundIndex index;
+    private int knownChanges = EchoesSoundClient.changesFromServer();
     private HamonTheme theme = HamonThemes.neutral();
     private EchoesSoundLayout layout = EchoesSoundLayout.of(0, 0, 0);
     private List<Row> rows = List.of();
@@ -173,6 +174,15 @@ public final class EchoesSoundSelectScreen extends Screen {
                 })
                 .bounds(layout.filterX(), layout.clearY(), layout.filterWidth(), EchoesSoundLayout.CONTROL).build());
         refresh();
+    }
+
+    @Override
+    public void tick() {
+        if (knownChanges != EchoesSoundClient.changesFromServer()) {
+            knownChanges = EchoesSoundClient.changesFromServer();
+            index.renamedAny();
+            refresh();
+        }
     }
 
     private void refresh() {

@@ -59,7 +59,7 @@ public final class KingCrimsonBloodThrowAbility extends Ability {
 
     @Override
     public ConditionCheck checkSpecificConditions(Power<?> context) {
-        ConditionCheck stamina = StandAbilityStamina.check(context, KingCrimsonConfig.bloodThrowStamina());
+        ConditionCheck stamina = StandAbilityStamina.check(this, context, KingCrimsonConfig.bloodThrowStamina(), false);
         if (!stamina.isPositive()) {
             return stamina;
         }

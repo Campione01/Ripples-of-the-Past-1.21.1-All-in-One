@@ -43,6 +43,7 @@ import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import javax.annotation.Nullable;
 import rotp.addons.twoh.CorpsePower;
@@ -119,6 +120,8 @@ public final class LivingOverwriteHandlers {
     public static void register(IEventBus gameBus) {
         BodyScaleOverwrite.register();
         OverwriteStates.registerEvents(gameBus);
+        gameBus.addListener(ServerStoppedEvent.class, event ->
+                LEASES.keySet().removeIf(target -> target.getServer() == event.getServer()));
         // Before the journals, which note what a write is about to change.
         gameBus.addListener(EventPriority.HIGHEST, HostileWrites::beforeWrite);
         gameBus.addListener(LivingOverwriteHandlers::onTick);
@@ -838,6 +841,14 @@ public final class LivingOverwriteHandlers {
         }
     }
 
+    /** Takes the hold of every write off this body, whether its record is still there or not. Those that are attach again. */
+    static void letGo(LivingEntity target) {
+        RegistryAttributes.removeWritten(target);
+        BodyScaleOverwrite.detach(target);
+        releaseLeases(target);
+        CreatureBonds.invalidate(target);
+    }
+
     static void clampHealth(LivingEntity target) {
         if (target.isAlive() && target.getHealth() > target.getMaxHealth()) {
             target.setHealth(Math.max(1.0F, target.getMaxHealth()));
@@ -1143,10 +1154,14 @@ public final class LivingOverwriteHandlers {
     }
 
     private static void onTick(EntityTickEvent.Pre event) {
+        if (!(event.getEntity() instanceof LivingEntity) && !OverwriteStates.records(event.getEntity()).isEmpty()) {
+            OverwriteStates.followPutBack(event.getEntity());
+        }
         if (!(event.getEntity() instanceof LivingEntity target) || !(target.level() instanceof ServerLevel)
                 || !target.isAlive()) {
             return;
         }
+        OverwriteStates.followPutBack(target);
         // Key commands and auto-summoning abilities already refuse. Keep direct slot summons from leaving a Stand out.
         boolean written = !OverwriteStates.records(target).isEmpty();
         if (StandNegation.recallLocked(target) || written && forbids(target, "stand")) {

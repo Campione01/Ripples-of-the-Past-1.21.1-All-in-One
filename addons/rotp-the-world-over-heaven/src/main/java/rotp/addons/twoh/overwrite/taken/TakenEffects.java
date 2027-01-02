@@ -15,6 +15,7 @@ import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 
 /** The effects one blow gave, and those it covered or took away. */
 public final class TakenEffects {
@@ -184,6 +185,8 @@ public final class TakenEffects {
 
     private static boolean bringBack(ServerPlayer player, Holder<MobEffect> effect, @Nullable Earlier earlier, long clock) {
         var left = earlier == null || player.hasEffect(effect) ? null : earlier.left(clock);
-        return left != null && player.addEffect(left);
+        if (left == null || !player.addEffect(left)) return false;
+        PassiveEffects.settle(player, effect);
+        return true;
     }
 }

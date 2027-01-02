@@ -3,6 +3,7 @@ package rotp.addons.killerqueen.client.btd;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
@@ -10,6 +11,7 @@ import org.joml.Vector3f;
 
 import rotp.core.api.client.render.EntityPostRenderContext;
 import rotp.core.api.client.render.StandAuraFx;
+import rotp.core.client.util.functions.ClientUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import rotp.addons.killerqueen.KillerQueenAddon;
@@ -28,6 +30,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /**
  * Bites the Dust's looks in the world on this client (DESIGN-btd.md 4.1, 4.3, 4.4, 3.10, 3.18): the tiny Killer Queen
@@ -36,6 +41,7 @@ import net.neoforged.api.distmarker.OnlyIn;
  * pass only, so they look the same under any shader pack (4.7).
  */
 @OnlyIn(Dist.CLIENT)
+@EventBusSubscriber(modid = KillerQueenAddon.MOD_ID, value = Dist.CLIENT)
 public final class BtdWorldFx {
     /** The press's rim on the user and his Stand (P2). */
     public static final int PRESS_AURA = 0xC040FF;
@@ -85,6 +91,11 @@ public final class BtdWorldFx {
     private static int nextPreviewId = -7730000;
 
     private BtdWorldFx() {}
+
+    @SubscribeEvent
+    static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) PREVIEW_GUARDS.removeIf(preview -> preview.guard().level() == event.getLevel());
+    }
 
     // ---- the payloads, through the sink ----
 
@@ -156,7 +167,7 @@ public final class BtdWorldFx {
         long now = BtdLook.ticks();
         TINY.removeIf(flight -> now - flight.start > flight.ticks);
         for (TinyFlight flight : TINY) {
-            Vec3 at = tinyPosition(level, flight, 0.0F);
+            Vec3 at = tinyPosition(level, flight, BtdLook.now(0.0F) - flight.start, end -> 0.0F);
             if (at != null && level.random.nextInt(2) == 0) {
                 level.addParticle(VIOLET_FLAME, at.x, at.y + 0.1D, at.z, 0.0D, 0.01D, 0.0D);
             }
@@ -289,25 +300,27 @@ public final class BtdWorldFx {
 
     // ---- the tiny Killer Queen ----
 
-    /** Where the tiny Killer Queen is, or null if its ends are out of view or the flight is over. */
+    /**
+     * Where the tiny Killer Queen is, or null if its ends are out of view or the flight is over.
+     *
+     * @param tickOf the partial tick by which each of its two ends stands where it is; stopped time may hold only one of them
+     */
     @Nullable
-    private static Vec3 tinyPosition(ClientLevel level, TinyFlight flight, float partialTick) {
+    private static Vec3 tinyPosition(ClientLevel level, TinyFlight flight, float age, Function<Entity, Float> tickOf) {
         Entity from = level.getEntity(flight.fromId);
         Entity to = level.getEntity(flight.toId);
-        if (from == null || to == null) {
+        if (from == null || to == null || age < 0.0F || age > flight.ticks) {
             return null;
         }
-        float age = BtdLook.now(partialTick) - flight.start;
-        if (age < 0.0F || age > flight.ticks) {
-            return null;
-        }
+        float fromTick = tickOf.apply(from);
+        float toTick = tickOf.apply(to);
         if (flight.kind == TinyKind.TRIGGER) {
             // G7: from inside the host's chest it works its way out toward the one who set it off (the body hides it
             // until it breaks through), slowly and then faster, then leaps into his eye
-            Vec3 chest = from.getPosition(partialTick).add(0.0D, from.getBbHeight() * 0.6D, 0.0D);
-            Vec3 toward = to.getEyePosition(partialTick).subtract(chest).multiply(1.0D, 0.0D, 1.0D);
+            Vec3 chest = from.getPosition(fromTick).add(0.0D, from.getBbHeight() * 0.6D, 0.0D);
+            Vec3 toward = to.getEyePosition(toTick).subtract(chest).multiply(1.0D, 0.0D, 1.0D);
             if (toward.lengthSqr() < 1.0E-6D) {
-                toward = from.getViewVector(partialTick).multiply(1.0D, 0.0D, 1.0D);
+                toward = from.getViewVector(fromTick).multiply(1.0D, 0.0D, 1.0D);
             }
             Vec3 out = chest.add(toward.lengthSqr() < 1.0E-6D ? Vec3.ZERO
                     : toward.normalize().scale(from.getBbWidth() * 0.5D + 0.25D));
@@ -316,10 +329,10 @@ public final class BtdWorldFx {
                 return chest.lerp(out, t * t);
             }
             float u = (age - TRIGGER_EMERGE_TICKS) / Math.max(flight.ticks - TRIGGER_EMERGE_TICKS, 1);
-            return arc(out, to.getEyePosition(partialTick), u, 0.8D);
+            return arc(out, to.getEyePosition(toTick), u, 0.8D);
         }
-        Vec3 start = from.getPosition(partialTick).add(0.0D, from.getBbHeight() * 0.6D, 0.0D);
-        Vec3 end = to.getPosition(partialTick).add(0.0D, to.getBbHeight() * 0.6D, 0.0D);
+        Vec3 start = from.getPosition(fromTick).add(0.0D, from.getBbHeight() * 0.6D, 0.0D);
+        Vec3 end = to.getPosition(toTick).add(0.0D, to.getBbHeight() * 0.6D, 0.0D);
         return arc(start, end, age / flight.ticks, 0.5D);
     }
 
@@ -355,12 +368,13 @@ public final class BtdWorldFx {
                 return;
             }
             float partialTick = context.partialTick();
-            Vec3 at = tinyPosition(level, flight, partialTick);
+            float age = BtdLook.now(partialTick) - flight.start;
+            Vec3 at = tinyPosition(level, flight, age, ClientUtil::partialTick);
             if (at == null) {
                 continue;
             }
-            Vec3 ahead = tinyPosition(level, flight, Math.min(partialTick + 0.5F, 1.0F));
-            float age = BtdLook.now(partialTick) - flight.start;
+            Vec3 ahead = tinyPosition(level, flight, BtdLook.now(Math.min(partialTick + 0.5F, 1.0F)) - flight.start,
+                    end -> Math.min(ClientUtil.partialTick(end) + 0.5F, 1.0F));
             Vec3 motion = ahead != null ? ahead.subtract(at) : Vec3.ZERO;
             float yaw = motion.horizontalDistanceSqr() > 1.0E-6D
                     ? (float) (Mth.atan2(motion.z, motion.x) * Mth.RAD_TO_DEG) - 90.0F

@@ -1172,6 +1172,8 @@ public final class KingCrimsonCreatureEraseGameTests {
             helper.assertTrue(mob != null, "Setup: no " + type);
             Vec3 at = helper.absoluteVec(new Vec3(x, 2.0D, z));
             mob.moveTo(at.x, at.y, at.z, -90.0F, 0.0F);
+            // Off the ground it plans no way to its target and asks again only a second later; until then it strolls about.
+            mob.setOnGround(true);
             mob.setPersistenceRequired();
             if (mob.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) {
                 mob.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));

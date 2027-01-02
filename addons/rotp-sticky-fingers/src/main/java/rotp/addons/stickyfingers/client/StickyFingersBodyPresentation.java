@@ -20,6 +20,7 @@ import rotp.addons.stickyfingers.network.DetachedBodyControlPayload;
 import rotp.addons.stickyfingers.state.DetachedBodyPartMasks;
 import rotp.addons.stickyfingers.state.DetachedPartType;
 import rotp.addons.stickyfingers.state.ZipperCombatData;
+import rotp.core.client.util.functions.ClientUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -549,8 +550,7 @@ public final class StickyFingersBodyPresentation {
             return;
         }
         float headPitch = Mth.lerp(
-                Minecraft.getInstance().getTimer()
-                        .getGameTimeDeltaPartialTick(false),
+                ClientUtil.partialTick(entity),
                 entity.xRotO,
                 entity.getXRot());
         model.head.y = model.young

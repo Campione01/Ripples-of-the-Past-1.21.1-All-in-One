@@ -5,10 +5,15 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 
-import rotp.core.api.creature.LifeformBudgets;
+import javax.annotation.Nullable;
+
+import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandStaminaCostFactors;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
+import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -22,6 +27,8 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
@@ -32,6 +39,7 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
 
+import rotp.addons.ger.GerSpecials;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.damage.GerDamageTypes;
 import rotp.addons.ger.damage.GerUnavoidableDamage;
@@ -39,14 +47,17 @@ import rotp.addons.ger.entity.GerBeamEntity;
 import rotp.addons.ger.entity.GerStandEntity;
 import rotp.addons.ger.state.GerStandProof;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -60,6 +71,7 @@ public final class GerLifeShotAbility extends StandEntityAbility {
     public static final float LEGACY_STAMINA_COST = 100.0F;
     public static final int VISUAL_LIFETIME_TICKS = 16;
     public static final float MULTI_SPREAD_DEGREES = 5.0F;
+    private static final double BORDER_MARGIN_BLOCKS = 0.01D;
 
     private final int shotCount;
 
@@ -71,10 +83,9 @@ public final class GerLifeShotAbility extends StandEntityAbility {
         this.shotCount = Math.max(1, shotCount);
         if (this.shotCount > 1) {
             setDefaultPhaseLength(ActionPhase.BUTTON_CHARGE, 20);
-        } else {
-            setDefaultPhaseLength(ActionPhase.WINDUP, 10);
         }
-        setDefaultPhaseLength(ActionPhase.PERFORM, 1);
+        // The beam leaves on the first tick, the arm stays up for the rest.
+        setDefaultPhaseLength(ActionPhase.PERFORM, 10);
         setDefaultPhaseLength(ActionPhase.RECOVERY, 5);
         partsRequired(StandPart.ARMS);
         cooldown(LEGACY_COOLDOWN_TICKS);
@@ -111,16 +122,12 @@ public final class GerLifeShotAbility extends StandEntityAbility {
         if (user == null || power == null) {
             return ConditionCheck.NEGATIVE;
         }
-        ConditionCheck shotInputs = checkShotInputs(user);
-        if (!shotInputs.isPositive()) {
-            return shotInputs;
-        }
-        return GoldExperienceCreateLifeformAbility.creationCondition(user, null);
+        return checkShotInputs(user);
     }
 
     // 1.16 tickHeldAction and stopHeldAction(true) re-ran checkConditions:
     // a charge that loses its offhand material stops with the message.
-    // Cooldown and stamina stay press/fire checks, as in 1.16.
+    // The cooldown stays a press/fire check, as in 1.16.
     @Override
     protected ConditionCheck checkHeldSpecificConditions(
             EntityActionInstance action, Power<?> context) {
@@ -136,22 +143,27 @@ public final class GerLifeShotAbility extends StandEntityAbility {
         return checkShotInputs(user);
     }
 
-    // What the shot needs when pressed, while charging and on release.
+    // What the shot needs when pressed, while charging, on release and as it
+    // is fired. The 1.16 add-on asked for no stamina before 1.2.3: a short bar
+    // was emptied and nothing shot.
     private ConditionCheck checkShotInputs(LivingEntity user) {
         if (GoldExperienceRequiemAddon.activeStand(user) == null) {
             return ConditionCheck.NEGATIVE;
         }
         ItemStack offhand = user.getOffhandItem();
-        if (offhand.isEmpty() || offhand.getCount() < shotCount || GerStandProof.keepsStack(offhand)) {
+        // In creative nothing is used up, so one will do for every shot (the add-on's 1.2.3).
+        int needed = user instanceof Player player && player.getAbilities().instabuild ? 1 : shotCount;
+        if (offhand.isEmpty() || offhand.getCount() < needed || GerStandProof.keepsStack(offhand)) {
             return ConditionCheck.createNegative(
                     "life_shot_material");
         }
-        if (!GoldExperienceCreateLifeformAbility
-                .hasSelectedLifeform(user)) {
-            return ConditionCheck.createNegative(
-                    "choose_lifeform");
-        }
-        return ConditionCheck.POSITIVE;
+        // Weighed as it is paid: aging makes this skill dearer, which StandAbilityStamina.check cannot know.
+        StandPower power = StandPower.get(user);
+        float cost = power.getStaminaCostShare(
+                StandStaminaCostFactors.apply(this, power, LEGACY_STAMINA_COST, false));
+        return power.isStaminaInfinite() || power.getStamina() >= cost
+                || ResolveModeEffect.getResolveEffectLvl(user) >= 0
+                ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("not_enough_stamina");
     }
 
     public static final class LifeShotAction
@@ -204,34 +216,28 @@ public final class GerLifeShotAbility extends StandEntityAbility {
                 return;
             }
             StandPower power = StandPower.get(owner);
-            ItemStack material = owner.getOffhandItem();
-            int shots = config.shotCount();
-            if (material.isEmpty() || material.getCount() < shots || GerStandProof.keepsStack(material)) {
+            // The material or the stamina can be gone since the press.
+            ConditionCheck shotInputs = config.checkShotInputs(owner);
+            if (!shotInputs.isPositive()) {
+                refuse(config, power, owner, shotInputs);
                 return;
             }
+            // As in 1.16: with no lifeform chosen, or none that can be made now,
+            // the beam still hurts. The item of one that cannot be made lies at its end.
             EntitySubtype<?> kind = GoldExperienceLifeformState.get(owner)
                     .selectedLifeformSubtype(serverLevel).orElse(null);
-            if (kind == null) {
+            if (!StandAbilityStamina.consumeOrMessage(
+                    ability,
+                    power,
+                    owner,
+                    LEGACY_STAMINA_COST)) {
                 return;
             }
-            LifeformBudgets.Refusal refusal = LifeformBudgets.refusal(power, LifeformPoints.of(kind, serverLevel));
-            if (refusal != null) {
-                ConditionCheck.sendActionFailedMessage(config,
-                        ConditionCheck.createNegative(refusal.message(kind.getDescription())), owner);
-                return;
-            }
+            int shots = config.shotCount();
             if (shots > 1) {
                 config.setCooldownOnUse(power);
             }
-            // 1.16 LifeShot.standPerform: the only stamina check; a short
-            // bar empties and the shot is not fired, without a message.
-            if (!StandAbilityStamina.consume(
-                    ability,
-                    power,
-                    LEGACY_STAMINA_COST,
-                    false)) {
-                return;
-            }
+            ItemStack material = owner.getOffhandItem();
             ItemStack sourceItem = material.copy();
             sourceItem.setCount(1);
             if (!owner.getAbilities().instabuild) {
@@ -243,34 +249,54 @@ public final class GerLifeShotAbility extends StandEntityAbility {
                     GoldExperienceRequiemAddon.LIFE_SHOT_SOUND,
                     1.0F,
                     1.0F);
+            ConditionCheck lifeless = ConditionCheck.POSITIVE;
             for (int index = 0; index < shots; index++) {
-                Vec3 direction = owner.getLookAngle().normalize();
+                Vec3 direction = ActionTargetRange.standLooker(stand, owner).getLookAngle().normalize();
                 if (shots > 1) {
                     direction = applyRandomRotation(
                             direction,
                             serverLevel.getRandom());
                 }
-                fire(serverLevel,
+                ConditionCheck life = fire(serverLevel,
                         owner,
                         stand,
                         direction,
                         kind,
                         sourceItem.copy());
+                if (lifeless.isPositive()) {
+                    lifeless = life;
+                }
+            }
+            if (!lifeless.isPositive()) {
+                ConditionCheck.sendActionFailedMessage(config, lifeless, owner);
             }
         }
 
-        private void fire(
+        // Nothing is shot, so the cooldown a single shot's press has set goes too.
+        private static void refuse(
+                GerLifeShotAbility config,
+                StandPower power,
+                ServerPlayer owner,
+                ConditionCheck why) {
+            ConditionCheck.sendActionFailedMessage(config, why, owner);
+            if (config.shotCount() <= 1) {
+                power.restoreAbilityCooldown(config.name(), 0);
+            }
+        }
+
+        /** @return why the chosen lifeform does not come of it, positive if it does or none is chosen */
+        private ConditionCheck fire(
                 ServerLevel level,
                 ServerPlayer owner,
                 GerStandEntity stand,
                 Vec3 direction,
-                EntitySubtype<?> kind,
+                @Nullable EntitySubtype<?> kind,
                 ItemStack sourceItem) {
             Vec3 start = stand.getEyePosition();
-            Vec3 aimStart = owner.getEyePosition();
-            Vec3 rawEnd = aimStart.add(
+            Vec3 aimStart = ActionTargetRange.standLooker(stand, owner).getEyePosition();
+            Vec3 rawEnd = withinFinishedLand(level, aimStart, aimStart.add(
                     direction.scale(LEGACY_RANGE
-                            * StandUserSize.of(stand).rangeScale()));
+                            * StandUserSize.of(stand).rangeScale())));
             Vec3 end = traceToBlockAllowingTranslucent(
                     level,
                     owner,
@@ -305,9 +331,10 @@ public final class GerLifeShotAbility extends StandEntityAbility {
             // Only the first intersection with each body counts toward the beam limit.
             var seen = new HashSet<LivingEntity>();
             hits.removeIf(hit -> !seen.add(hit.target()));
-            if (hits.size() > LEGACY_MAX_HITS) {
+            int maxHits = GerSpecials.LIFE_SHOT_TARGETS.getInt(StandPower.get(owner));
+            if (hits.size() > maxHits) {
                 end = getEntityBeamEnd(
-                        hits.get(LEGACY_MAX_HITS - 1).contact(),
+                        hits.get(maxHits - 1).contact(),
                         start,
                         end);
             }
@@ -315,7 +342,7 @@ public final class GerLifeShotAbility extends StandEntityAbility {
             LivingEntity primary = null;
             int hitCount = 0;
             for (BeamHit hit : hits) {
-                if (hitCount++ >= LEGACY_MAX_HITS) {
+                if (hitCount++ >= maxHits) {
                     break;
                 }
                 if (primary == null) {
@@ -335,43 +362,14 @@ public final class GerLifeShotAbility extends StandEntityAbility {
                         (float) stand.getAttackDamage());
             }
 
-            StandPower power = StandPower.get(owner);
-            int points = LifeformPoints.of(kind, level);
-            // The core checks the current budget again after the hits and each preceding beam.
-            Entity lifeform = GoldExperienceLifeforms.createEntity(kind, level, owner);
-            if (lifeform != null) {
-                Vec3 spawn = end.subtract(direction.scale(0.5D));
-                lifeform.moveTo(
-                        spawn.x,
-                        spawn.y,
-                        spawn.z,
-                        owner.getYRot(),
-                        0.0F);
-                if (lifeform instanceof Mob mob
-                        && primary != null
-                        && primary.isAlive()) {
-                    mob.setTarget(primary);
-                }
-                if (level.addFreshEntity(lifeform)) {
-                    GECreatedLifeformEffect effect =
-                            ModStandAbilities
-                                    .EFFECT_GE_CREATED_LIFEFORM
-                                    .get()
-                                    .create(level);
-                    effect.setSourceItem(sourceItem);
-                    effect.setLifeformPoints(kind.getId().toString(), points);
-                    if (primary != null && primary.isAlive()) {
-                        effect.setFollowTarget(
-                                primary.getUUID(),
-                                GETransformationEntity
-                                        .FollowTargetMode
-                                        .AGGRO_TRACK);
-                    }
-                    // born with its creator's birth orders, as one made by Create Lifeform
-                    effect.setBirthOrders(GoldExperienceBirthOrders.presetOf(owner));
-                    effect.withTarget(lifeform);
-                    power.userStandEffects.addEffect(effect);
-                    GoldExperienceLifeformState.onBudgetMayHaveChanged(owner);
+            ConditionCheck life = ConditionCheck.POSITIVE;
+            if (kind != null) {
+                Vec3 place = end.subtract(direction.scale(0.5D));
+                life = giveLife(level, owner, kind, sourceItem, place, primary);
+                if (!life.isPositive() && !owner.getAbilities().instabuild) {
+                    ItemEntity left = new ItemEntity(level, place.x, place.y, place.z, sourceItem);
+                    left.setDeltaMovement(Vec3.ZERO);
+                    level.addFreshEntity(left);
                 }
             }
             level.addFreshEntity(new GerBeamEntity(
@@ -379,6 +377,103 @@ public final class GerLifeShotAbility extends StandEntityAbility {
                     start,
                     end,
                     VISUAL_LIFETIME_TICKS));
+            return life;
+        }
+
+        /**
+         * As Create Lifeform does it, and as 1.16 did: the item lies at the beam's end and takes shape there.
+         *
+         * @return Create Lifeform's own refusal if it cannot; then the item has not been taken
+         */
+        private static ConditionCheck giveLife(
+                ServerLevel level,
+                ServerPlayer owner,
+                EntitySubtype<?> kind,
+                ItemStack sourceItem,
+                Vec3 place,
+                @Nullable LivingEntity primary) {
+            StandPower power = StandPower.get(owner);
+            // The core checks the current budget after the hits and each preceding beam.
+            ConditionCheck creatable = GoldExperienceLifeforms.creatable(kind, level, power);
+            if (!creatable.isPositive()) {
+                return creatable;
+            }
+            Entity lifeform = GoldExperienceLifeforms.createEntity(kind, level, owner);
+            GETransformationEntity forming = lifeform != null
+                    ? ModEntityTypes.GE_LIFEFORM_TRANSFORMATION.get().create(level) : null;
+            if (forming == null) {
+                return ConditionCheck.createNegative("ge_lifeform_spawn");
+            }
+            List<BirthOrder> birthOrders = GoldExperienceBirthOrders.presetOf(owner);
+            int points = LifeformPoints.of(kind, level);
+            float yaw = ActionTargetRange.standLooker(owner).getYRot();
+            forming.moveTo(place.x, place.y, place.z, yaw, 0.0F);
+            lifeform.moveTo(place.x, place.y, place.z, yaw, 0.0F);
+            if (lifeform instanceof LivingEntity living) {
+                living.setYHeadRot(living.getYRot());
+            }
+            forming.withSourceItem(sourceItem)
+                    .withTransformationTarget(lifeform)
+                    .withDuration(GoldExperienceCreateLifeformAbility.getTicksToCreate(owner, power, lifeform))
+                    .withDormantTicks(GoldExperienceBirthOrders.delayTicks(birthOrders, power));
+            if (primary != null && primary.isAlive()) {
+                forming.withFollowTarget(
+                        primary.getUUID(),
+                        GETransformationEntity.FollowTargetMode.AGGRO_TRACK,
+                        owner);
+            }
+            if (!level.addFreshEntity(forming)) {
+                lifeform.discard();
+                return ConditionCheck.createNegative("ge_lifeform_spawn");
+            }
+            GECreatedLifeformEffect effect =
+                    ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(level);
+            effect.setSourceItem(sourceItem);
+            effect.setLifeformPoints(kind.getId().toString(), points);
+            effect.setFollowTarget(
+                    forming.getFollowTarget(), forming.getFollowTargetMode());
+            effect.setBirthOrders(birthOrders);
+            effect.withTarget(forming);
+            power.userStandEffects.addEffect(effect);
+            GoldExperienceLifeformState.onBudgetMayHaveChanged(owner);
+            return ConditionCheck.POSITIVE;
+        }
+
+        /**
+         * The end of the way, or the last of it before the first chunk that is not there yet: a look at its blocks would stop
+         * the server until they are made.
+         */
+        private static Vec3 withinFinishedLand(ServerLevel level, Vec3 start, Vec3 end) {
+            int chunkX = SectionPos.posToSectionCoord(start.x);
+            int chunkZ = SectionPos.posToSectionCoord(start.z);
+            double alongX = end.x - start.x;
+            double alongZ = end.z - start.z;
+            // as shares of the way: where it enters the next chunk to this side, and how far it is from there to the one after
+            double nextX = shareToTheBorder(start.x, alongX, chunkX);
+            double nextZ = shareToTheBorder(start.z, alongZ, chunkZ);
+            double entered = 0.0D;
+            while (entered < 1.0D) {
+                if (!FinishedChunks.isReady(level, chunkX, chunkZ)) {
+                    double before = Math.max(0.0D, entered - BORDER_MARGIN_BLOCKS / start.distanceTo(end));
+                    return start.lerp(end, before);
+                }
+                if (nextX < nextZ) {
+                    entered = nextX;
+                    chunkX += alongX > 0.0D ? 1 : -1;
+                    nextX += LevelChunkSection.SECTION_WIDTH / Math.abs(alongX);
+                }
+                else {
+                    entered = nextZ;
+                    chunkZ += alongZ > 0.0D ? 1 : -1;
+                    nextZ += LevelChunkSection.SECTION_WIDTH / Math.abs(alongZ);
+                }
+            }
+            return end;
+        }
+
+        private static double shareToTheBorder(double from, double along, int chunk) {
+            return along == 0.0D ? Double.POSITIVE_INFINITY
+                    : (SectionPos.sectionToBlockCoord(along > 0.0D ? chunk + 1 : chunk) - from) / along;
         }
 
         private static Vec3 traceToBlockAllowingTranslucent(

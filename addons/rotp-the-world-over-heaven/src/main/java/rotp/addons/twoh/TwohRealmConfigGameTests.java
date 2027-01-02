@@ -179,14 +179,13 @@ public final class TwohRealmConfigGameTests {
             giveTwoh(helper, caster);
             AttachmentType<Set<ResourceLocation>> absorbed = attachment(ABSORBED);
             helper.assertValueEqual(absorbed != null, ModList.get().isLoaded(D4C), "C4_D4C_ABSORBED_ATTACHMENT");
-            int expectedParts = absorbed == null ? 10 : 1;
+            int expectedParts = absorbed == null ? 11 : 1;
             if (absorbed != null) caster.setData(absorbed, Set.of(HEART));
             helper.assertValueEqual(RealmEvolution.absorbedParts(caster), expectedParts, "C4_REGEN_ABSORBED_PARTS");
             try {
                 helper.assertTrue(RealmArrivalFixtures.sendPrepared(List.of(caster), 45) && RealmHomeField.active(caster),
                         "C4_REGEN_REALM_START");
-                helper.assertValueEqual(RealmHomeField.soulRegenFactor(caster), 4.0 * Math.pow(2, expectedParts),
-                        "C4_CORPSE_REGEN_BASE_TWO");
+                assertRegen(helper, caster, absorbed == null ? 4129.4980 : 9.5137, "C4_CORPSE_REGEN_BASE_TWO");
                 settings.set("realmSoulRegenCorpseBase", 1.0);
                 assertPassiveSettlement(helper, caster);
                 helper.assertValueEqual(RealmHomeField.soulRegenFactor(caster), 4.0, "C4_CORPSE_REGEN_BASE_ONE");
@@ -197,13 +196,19 @@ public final class TwohRealmConfigGameTests {
                 }
                 settings.set("corpseUnlocks", false);
                 settings.set("realmSoulRegenCorpseBase", 2.0);
-                helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 10, "C4_CORPSE_GATE_DISABLED");
-                helper.assertValueEqual(RealmHomeField.soulRegenFactor(caster), 4096.0, "C4_CLOSED_GATE_TEN_PART_RATE");
+                helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 11, "C4_CORPSE_GATE_DISABLED");
+                assertRegen(helper, caster, 4129.4980, "C4_CLOSED_GATE_WHOLE_CORPSE_RATE");
             } finally {
                 RealmService.back(caster);
             }
         }
         helper.succeed();
+    }
+
+    /** The factor as written here, to four places. */
+    private static void assertRegen(GameTestHelper helper, ServerPlayer caster, double expected, String label) {
+        double factor = RealmHomeField.soulRegenFactor(caster);
+        helper.assertTrue(Math.abs(factor - expected) < 1.0E-4, label + ": " + factor + ", expected " + expected);
     }
 
     private static void assertTimeStopPayment(GameTestHelper helper, ServerPlayer caster, StandPower power) {

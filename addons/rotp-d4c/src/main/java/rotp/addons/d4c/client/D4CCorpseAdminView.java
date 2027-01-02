@@ -86,14 +86,9 @@ public final class D4CCorpseAdminView {
         return snapshot != null && Objects.equals(snapshot.selectedPart(), selected());
     }
 
-    /** The part rows in the server's order: every ordinary part, then the complete corpse. */
+    /** The part rows in the server's order. */
     public List<Summary> parts() {
         return snapshot != null ? snapshot.summaries() : List.of();
-    }
-
-    /** The complete corpse has no limit of its own and shares its parts' quota. */
-    public static boolean editable(Summary summary) {
-        return summary.limit() != D4CCorpseAdminPayloads.NO_LIMIT;
     }
 
     /** What the limit box shows: the typed value, else the server's. */
@@ -105,9 +100,9 @@ public final class D4CCorpseAdminView {
         return typed.containsKey(partId);
     }
 
-    /** The −/+ beside a part: 0 to 64, only for an operator who may edit and for a part with a limit. */
+    /** The −/+ beside a part: 0 to 64, only for an operator who may edit. */
     public boolean adjust(Summary summary, int delta) {
-        if (!mayEdit() || !editable(summary)) {
+        if (!mayEdit()) {
             return false;
         }
         lastResult = null;

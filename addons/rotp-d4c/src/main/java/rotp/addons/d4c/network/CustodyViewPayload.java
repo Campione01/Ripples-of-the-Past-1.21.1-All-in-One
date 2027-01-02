@@ -13,6 +13,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
+import rotp.addons.d4c.D4CSaintCorpse;
 
 /** One writer's current observation. Zero ticks removes exactly this view. No native custody IDs cross the wire. */
 public record CustodyViewPayload(UUID recordId, ResourceLocation operationId, int remainingTicks,
@@ -62,7 +63,7 @@ public record CustodyViewPayload(UUID recordId, ResourceLocation operationId, in
         int springCount = count(buffer, 128);
         var springs = new ArrayList<BlockPos>(springCount);
         for (int i = 0; i < springCount; i++) springs.add(buffer.readBlockPos());
-        int partCount = count(buffer, 10);
+        int partCount = count(buffer, D4CSaintCorpse.parts().size());
         var parts = new ArrayList<Part>(partCount);
         for (int i = 0; i < partCount; i++) {
             parts.add(new Part(buffer.readResourceLocation(), buffer.readUtf(512), buffer.readBoolean()));

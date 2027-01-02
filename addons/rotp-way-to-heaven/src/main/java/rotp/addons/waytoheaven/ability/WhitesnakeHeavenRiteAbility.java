@@ -1,5 +1,6 @@
 package rotp.addons.waytoheaven.ability;
 
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -10,6 +11,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
@@ -118,14 +120,13 @@ public final class WhitesnakeHeavenRiteAbility
         }
 
         @Override
-        public void actionPerformStart() {
-            if (!level().isClientSide()
-                    && getPerformer() != null) {
-                getPerformer().playSound(
-                        WayToHeavenAddon
-                                .PUCCI_FRASES.get(),
-                        1.0F,
-                        1.0F);
+        public void onSetPhase(ActionPhase newPhase) {
+            // 1.16: the prayer is the held rite's and ends with it
+            if (level().isClientSide() && newPhase == ActionPhase.PERFORM
+                    && getPerformer() instanceof StandEntity stand) {
+                ClientsideSoundsHelper.playStandActionClip(
+                        WayToHeavenAddon.PUCCI_FRASES.get(),
+                        stand, this, ActionPhase.PERFORM, 1.0F, 1.0F);
             }
         }
 

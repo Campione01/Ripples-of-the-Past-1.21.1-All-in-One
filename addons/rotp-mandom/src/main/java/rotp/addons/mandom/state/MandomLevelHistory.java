@@ -49,6 +49,7 @@ final class MandomLevelHistory {
     final Map<UUID, RewindWindow> windows = new HashMap<>();
     final MandomBlockHistory blocks = new MandomBlockHistory();
     final MandomTransferHistory transfers = new MandomTransferHistory();
+    final MandomTurns turns = new MandomTurns();
     private final Map<UUID, MandomEntityTimeline> entities = new HashMap<>();
     private final Deque<WorldSnapshot> worlds = new ArrayDeque<>();
     private final MandomBlockIndex blockIndex = new MandomBlockIndex();
@@ -58,6 +59,8 @@ final class MandomLevelHistory {
     /** Could not be sampled at some time, so a missing sample does not say that they are new. */
     private final Set<UUID> untaken = new HashSet<>();
     private volatile long lastSampleTick = Long.MIN_VALUE;
+    private int pendingPresses;
+    private long deferredSample = Long.MIN_VALUE;
     private volatile boolean closed;
 
     MandomLevelHistory(ResourceKey<Level> dimension) {
@@ -138,6 +141,7 @@ final class MandomLevelHistory {
         transfers.removed(uuid);
         if (destroyed) {
             markDestroyed(uuid, tick);
+            turns.ended(uuid);
         }
         else {
             transfers.departed(tick, uuid);
@@ -153,6 +157,27 @@ final class MandomLevelHistory {
     }
 
     // ---- looking at the level
+
+    void queued() {
+        pendingPresses++;
+    }
+
+    void endTick(ServerLevel level, long tick) {
+        if (pendingPresses > 0) {
+            deferredSample = tick;
+            return;
+        }
+        prune(tick);
+        capture(level, tick);
+    }
+
+    void answered(ServerLevel level) {
+        if (--pendingPresses == 0 && deferredSample != Long.MIN_VALUE && !closed) {
+            long tick = deferredSample;
+            deferredSample = Long.MIN_VALUE;
+            endTick(level, tick);
+        }
+    }
 
     /** Samples the level at the end of a tick. While the game's time stands still nothing is added. */
     void capture(ServerLevel level, long tick) {
@@ -377,7 +402,8 @@ final class MandomLevelHistory {
      *
      * @param replaced what each block that went back held at the last sample
      */
-    void committed(ServerLevel level, MandomRewindPlan plan, List<BlockCopy> replaced, long tick) {
+    void committed(ServerLevel level, MandomRewindPlan plan, List<BlockCopy> replaced, long tick,
+            List<MandomTransferHistory.Link> inverse) {
         for (BlockCopy before : replaced) {
             blocks.record(before, tick);
             if (before.state().hasBlockEntity() || level.getBlockState(before.pos()).hasBlockEntity()) {
@@ -388,13 +414,15 @@ final class MandomLevelHistory {
             if (mutation.operation() == MandomRewindPlan.Operation.REMOVE) {
                 markDestroyed(mutation.uuid(), tick);
                 transfers.removed(mutation.uuid());
+                turns.ended(mutation.uuid());
             }
             else {
                 dirtyEntities.add(mutation.uuid());
                 joined.add(mutation.uuid());
             }
         }
-        transfers.reversed(plan.targetTick(), plan.retained(), tick);
+        plan.turnedBack().forEach((body, before) -> turns.turned(body, before, tick));
+        transfers.reversed(inverse, tick);
     }
 
     // ---- end
@@ -404,6 +432,7 @@ final class MandomLevelHistory {
         blocks.prune(cutoff);
         while (!worlds.isEmpty() && worlds.getFirst().tick() < cutoff) worlds.removeFirst();
         transfers.prune(cutoff);
+        turns.prune(cutoff);
         entities.values().removeIf(timeline -> timeline.prune(now, cutoff));
     }
 
@@ -418,5 +447,6 @@ final class MandomLevelHistory {
         joined.clear();
         untaken.clear();
         transfers.clear();
+        turns.clear();
     }
 }

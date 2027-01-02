@@ -2,6 +2,8 @@ package rotp.addons.hermitpurple.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModStatusEffects;
@@ -347,6 +349,7 @@ public final class HermitVineProjectileEntity
                         HermitPurpleSpec.VINE_HAMON_DAMAGE
                                 * (isBinding() ? 0.3F : 1.0F),
                         false);
+                UndeadHamonBurn.carriedBy(user, Limb.MAIN_ARM);
             });
         }
         return hurt;
@@ -505,6 +508,7 @@ public final class HermitVineProjectileEntity
                 HermitPurpleSpec
                         .VINE_HAMON_POINTS_COST);
         level.addFreshEntity(charge);
+        UndeadHamonBurn.carriedBy(user, Limb.MAIN_ARM);
     }
 
     @Override

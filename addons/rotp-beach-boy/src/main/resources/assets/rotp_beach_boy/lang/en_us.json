@@ -37,6 +37,7 @@
   "jojo.message.action_condition.beach_boy_reel_or_hook": "You must retract the hook or hook an enemy first",
   "jojo.message.action_condition.beach_boy_need_hooked": "You need to hook a target first",
   "jojo.message.action_condition.beach_boy_need_trap_target": "Use this on a living target or a block",
+  "jojo.message.action_condition.beach_boy_no_room": "Your inventory is full",
   "rotp_beach_boy.ability.beach_boy_whip": "Lash",
   "rotp_beach_boy.ability.beach_boy_slash": "Overhead Slash",
   "rotp_beach_boy.ability.beach_boy_rip": "Tear",

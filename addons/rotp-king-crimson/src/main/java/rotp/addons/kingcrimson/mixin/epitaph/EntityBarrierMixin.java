@@ -8,13 +8,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.portal.DimensionTransition;
+import rotp.addons.kingcrimson.epitaph.human.SaddleCourse;
 import rotp.addons.kingcrimson.epitaph.sandbox.EpitaphSandbox;
 import rotp.addons.kingcrimson.epitaph.sandbox.PhantomIdentity;
 
 /**
  * A phantom leaves its level by no portal, and reads team rules under the name of the entity it stands for (its own
  * UUID is in no team and is never put in one). And it equals only itself: the game calls two entities equal when their
- * int ids are, and a phantom has the id of its body.
+ * int ids are, and a phantom has the id of its body. A mount whose rider is on his course (SaddleCourse) moves as it does on
+ * the client of its rider, for the game leaves a ridden mount to that client.
  */
 @Mixin(value = Entity.class, priority = 900)
 public abstract class EntityBarrierMixin implements PhantomIdentity.Marked {
@@ -38,6 +40,16 @@ public abstract class EntityBarrierMixin implements PhantomIdentity.Marked {
         }
         if (kingCrimson$phantom || PhantomIdentity.isMarked(other)) {
             cir.setReturnValue((Object) this == other);
+        }
+    }
+
+    @Inject(method = "isControlledByLocalInstance", at = @At("HEAD"), cancellable = true)
+    private void kingCrimson$riddenInItsRoom(CallbackInfoReturnable<Boolean> cir) {
+        if (EpitaphSandbox.depth == 0) {
+            return;
+        }
+        if (SaddleCourse.driven == (Object) this) {
+            cir.setReturnValue(true);
         }
     }
 

@@ -2,6 +2,8 @@ package rotp.addons.diverdown;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.SteeredMotion;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.DamageUtil;
@@ -20,6 +22,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -69,9 +72,10 @@ public final class DiverDownGameEvents {
             protecting.clearEmbeddedTarget();
             return;
         }
-        // Pre precedes absorption: leave its full reduction for vanilla to consume.
-        float half = Math.max(
-                event.getNewDamage() - target.getAbsorptionAmount(), 0.0F) * 0.5F;
+        if (StoppedTime.holds(owner)) {
+            return;
+        }
+        float half = protectorsHalf(target, event.getNewDamage());
         if (half <= 0.0F) {
             return;
         }
@@ -82,6 +86,30 @@ public final class DiverDownGameEvents {
                 protecting,
                 owner);
         DamageUtil.hurtThroughInvulTicks(owner, feedback, half);
+    }
+
+    // Pre precedes absorption: leave its full reduction for vanilla to consume.
+    private static float protectorsHalf(LivingEntity target, float amount) {
+        return Math.max(amount - target.getAbsorptionAmount(), 0.0F) * 0.5F;
+    }
+
+    /** What {@link #onAcceptedDamage} will leave of a blow, told before it lands; server only. */
+    static float pastInsideProtection(
+            LivingEntity target, DamageSource source, float amount) {
+        if (!(target.level() instanceof ServerLevel level)
+                || amount <= 0.0F
+                || source.is(DiverDownDamageTypes.PROTECTION_FEEDBACK)) {
+            return amount;
+        }
+        DiverDownStandEntity protecting = protectingStand(level, target);
+        LivingEntity owner = protecting != null ? protecting.getUser() : null;
+        return DiverDownAuthority.validController(
+                        owner,
+                        protecting,
+                        DiverDownAddon.INSIDE_PROTECTION_NAME)
+                && !StoppedTime.holds(owner)
+                        ? amount - protectorsHalf(target, amount)
+                        : amount;
     }
 
     public static float applyAcceptedBoneDamage(
@@ -127,28 +155,35 @@ public final class DiverDownGameEvents {
 
     @SubscribeEvent
     public static void onEntityTick(EntityTickEvent.Post event) {
-        if (!(event.getEntity() instanceof LivingEntity living)
-                || living.level().isClientSide()
-                || !living.hasEffect(
-                        DiverDownAddon.SPRING_LEGS_EFFECT)) {
+        if (!(event.getEntity() instanceof LivingEntity victim)) {
             return;
         }
-        if (!DiverDownAuthority.validateEffect(
-                living,
+        MobEffectInstance effect = victim.getEffect(DiverDownAddon.SPRING_LEGS_EFFECT);
+        if (effect == null) {
+            return;
+        }
+        boolean server = !victim.level().isClientSide();
+        if (server && !DiverDownAuthority.validateEffect(
+                victim,
                 DiverDownAuthority.EffectKind.SPRING_LEGS)) {
             return;
         }
         // 1.16 GameplayEvents.onEntityTick: only on the ground, the fall distance grows by twice the amplifier and the
         // entity is thrown straight up; SpringLegsEffect had no duration tick, so it never hurt by itself
-        if (!living.onGround() || !living.isAlive()) {
+        if (!victim.onGround() || !victim.isAlive()) {
             return;
         }
-        MobEffectInstance effect = living.getEffect(
-                DiverDownAddon.SPRING_LEGS_EFFECT);
-        int amplifier = effect != null ? effect.getAmplifier() : 0;
-        living.fallDistance += 2.0F * amplifier;
-        living.setDeltaMovement(0.0D, (amplifier + 1) / 2.0D, 0.0D);
-        living.hurtMarked = true;
+        int amplifier = effect.getAmplifier();
+        if (server) {
+            // A player's own client throws them, once a landing. The server hears of the ground late: it would throw again
+            // for each packet sent before the throw arrived. The longer fall is nothing to a player: their first step up
+            // sets it back to 0.
+            if (SteeredMotion.isMovedByItsClient(victim)) {
+                return;
+            }
+            victim.fallDistance += 2.0F * amplifier;
+        }
+        SteeredMotion.set(victim, new Vec3(0.0D, (amplifier + 1) / 2.0D, 0.0D));
     }
 
     @SubscribeEvent

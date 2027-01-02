@@ -393,9 +393,14 @@ public final class HeavensDoorAddon {
         if (target.level().isClientSide()) {
             return;
         }
+        BookState state = bookState(target);
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(
                 target,
-                BookStateSyncPayload.from(target, bookState(target)));
+                BookStateSyncPayload.from(target, state));
+        // while it joins the level nobody tracks it, and the packet reaches not even a player's own client
+        if (target.tickCount > 0) {
+            state.markToldToClients();
+        }
     }
 
     public static void syncBookState(

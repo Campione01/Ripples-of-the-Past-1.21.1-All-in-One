@@ -60,6 +60,7 @@ import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureHideEvent;
 import rotp.core.api.creature.CreatureOrderEvent;
 import rotp.core.api.creature.OrderEndReason;
+import rotp.core.api.timestop.StoppedTime;
 
 @EventBusSubscriber(modid = ScaryMonstersAddon.MOD_ID)
 public final class ScaryMonstersEvents {
@@ -92,6 +93,7 @@ public final class ScaryMonstersEvents {
                 && player.serverLevel().getEntity(state.controlledDinosaur()) == null) {
             ScaryMonstersService.disableDinosaurForm(player, false);
         }
+        ScaryMonstersService.lendGifts(player);
         if (player.tickCount % 40 == 0) ScaryMonstersService.sync(player);
     }
 
@@ -315,6 +317,7 @@ public final class ScaryMonstersEvents {
     // LOWEST so the hit still counts toward resolve first, as it did in 1.16.
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDynamicVisionCounter(LivingDamageEvent.Pre event) {
+        if (StoppedTime.holds(event.getEntity())) return;
         if (event.getEntity() instanceof ServerPlayer player && RangedCounter.isRanged(event.getSource())) {
             if (!StandUserGuard.blockedWhole(event.getContainer())
                     && RangedCounter.onDamage(player, event.getSource(), event.getOriginalDamage())) {
@@ -367,7 +370,8 @@ public final class ScaryMonstersEvents {
         }
         if (event.getEntity() instanceof ServerPlayer player) {
             rotp.core.api.entity.PlayerForms.clear(player, ScaryMonstersAddon.DINOSAUR_FORM_SOURCE);
-            ScaryMonstersAddon.state(player).clearAll();
+            // the new body has a copy of the state from before the old one was cleaned
+            ScaryMonstersService.cleanupAll(player);
             ScaryMonstersAddon.state(player).setPossessedDinosaur(
                     ScaryMonstersAddon.state(event.getOriginal()).possessedDinosaur());
             ScaryMonstersService.sync(player);
@@ -378,6 +382,7 @@ public final class ScaryMonstersEvents {
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             ScaryMonstersService.recoverPossessionOnLogin(player);
+            ScaryMonstersService.takeOverOldEffectsOnLogin(player);
             ScaryMonstersService.recoverDinosaurFormOnLogin(player);
             ScaryInfections.reconcileEffect(player, player.serverLevel());
             ScaryMonstersService.sync(player);
@@ -445,6 +450,9 @@ public final class ScaryMonstersEvents {
                 && event.getTarget() instanceof ServerPlayer target) {
             PacketDistributor.sendToPlayer(
                     observer, ScaryMonstersStatePayload.from(target));
+            if (observer == target) {
+                DinosaurChoicesPayload.send(observer);
+            }
         }
     }
 }

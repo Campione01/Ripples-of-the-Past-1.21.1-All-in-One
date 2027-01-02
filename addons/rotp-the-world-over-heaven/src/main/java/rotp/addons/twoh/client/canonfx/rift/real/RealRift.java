@@ -72,12 +72,14 @@ public final class RealRift implements RealFxItem {
         return List.of(RealRiftDraw.SPEC);
     }
 
+    @Override
+    public boolean drawsOpaque() {
+        return !RealFx.underPack() && sdf != 0 && draw.ready() && !RiftFx.frame().isEmpty();
+    }
+
     /** No shader pack: the openings in the world, with the depth (GL objects are made in {@link #collect}). */
     @Override
     public void opaque(RealFxView view, ClientLevel level, float now) {
-        if (RealFx.underPack() || sdf == 0 || !draw.ready() || RiftFx.frame().isEmpty()) {
-            return;
-        }
         Vec3 camera = new Vec3(view.camX(), view.camY(), view.camZ());
         RealRiftDraw.Textures tx = textures(false);
         if (tx == null) {

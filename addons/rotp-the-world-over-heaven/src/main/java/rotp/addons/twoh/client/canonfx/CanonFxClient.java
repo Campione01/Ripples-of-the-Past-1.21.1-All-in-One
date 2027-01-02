@@ -33,6 +33,7 @@ import net.neoforged.neoforge.event.level.LevelEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.canonfx.armament.ArmamentFx;
 import rotp.addons.twoh.client.canonfx.armament.ArmamentTrails;
+import rotp.addons.twoh.client.canonfx.bend.BendFx;
 import rotp.addons.twoh.client.canonfx.bolt.TwohBoltRenderer;
 import rotp.addons.twoh.client.canonfx.bolt.TwohBolts;
 import rotp.addons.twoh.client.canonfx.fog.DarkFog;
@@ -46,14 +47,13 @@ import rotp.addons.twoh.client.canonfx.overwrite.pixel.BodyOutlines;
 import rotp.addons.twoh.client.canonfx.overwrite.pixel.PixelFx;
 import rotp.addons.twoh.client.canonfx.overwrite.pixel.PixelHeldStar;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
-import rotp.addons.twoh.client.canonfx.refvideo.MarkCrackFx;
+import rotp.addons.twoh.client.canonfx.refvideo.EraseMotes;
 import rotp.addons.twoh.client.canonfx.refvideo.RefAuraFx;
-import rotp.addons.twoh.client.canonfx.refvideo.RefTwirlPass;
-import rotp.addons.twoh.client.canonfx.refvideo.RefTwirls;
 import rotp.addons.twoh.client.canonfx.rift.RiftFx;
 import rotp.addons.twoh.client.canonfx.rift.RiftPass;
 import rotp.addons.twoh.client.canonfx.wind.WhirlwindFx;
 import rotp.addons.twoh.client.canonfx.wind.WindPressureFx;
+import rotp.addons.twoh.client.overwrite.fx.EraseFx;
 import rotp.addons.twoh.client.selfoverwrite.SelfOverwriteClassicLight;
 import rotp.addons.twoh.client.timefield.TimeFieldPackPass;
 import rotp.addons.twoh.fx.TwohFxParticles;
@@ -84,9 +84,9 @@ public final class CanonFxClient {
         public static void clientSetup(FMLClientSetupEvent event) {
             CosmosCompositeHooks.register(TheWorldOverHeavenAddon.id("rift_depth"), RiftPass::beforeComposites);
             CosmosCompositeHooks.register(TheWorldOverHeavenAddon.id("realfx_depth"), RealFx::beforeComposites);
-            CosmosCompositeHooks.register(TheWorldOverHeavenAddon.id("reftwirl_depth"), RefTwirlPass::beforeComposites);
             StandBlinkFx.register();
             ArmamentTrails.register();
+            BendFx.register();
             RefAuraFx.armedBy(id -> {
                 ClientLevel level = Minecraft.getInstance().level;
                 return level != null && ArmamentFx.armed(id, level.getGameTime());
@@ -122,6 +122,7 @@ public final class CanonFxClient {
         public static void shaders(RegisterShadersEvent event) throws IOException {
             event.registerShader(new ShaderInstance(event.getResourceProvider(), TheWorldOverHeavenAddon.id("heaven_rift"),
                     DefaultVertexFormat.POSITION_TEX_COLOR), RiftPass::setProgram);
+            BendFx.loadShaders(event);
         }
 
         @SubscribeEvent
@@ -168,7 +169,6 @@ public final class CanonFxClient {
             RiftFx.beginFrame(level, mc.gameRenderer.getMainCamera().getPosition(), FxClock.now(level, partial));
             RiftPass.beginFrame();
             RealFx.beginFrame();
-            RefTwirlPass.beginFrame();
         }
 
         @SubscribeEvent
@@ -184,8 +184,8 @@ public final class CanonFxClient {
             ErosionWisp.tick(level);
             InfuseFx.tick(level);
             RiftFx.tick(level);
-            MarkCrackFx.tick(level);
-            RefTwirls.tick(level);
+            BendFx.tick(level);
+            EraseMotes.tick(FxClock.ticks(level));
             RealFx.tick(level);
             StoppedTime.tick(FxClock.ticks(level));
         }
@@ -210,6 +210,10 @@ public final class CanonFxClient {
             } else if (stage == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
                 ArmamentTrails.worldPass(false);
                 RiftPass.packPass(camera, now);
+                double exactly = FxClock.exact(level, partial);
+                EraseFx.prepare(event.getCamera(), exactly);
+                BendFx.queue(level, event, partial);
+                EraseFx.render(event.getCamera(), exactly, mc.renderBuffers().bufferSource());
                 StandBlinkFx.renderGhosts(event.getPoseStack() == null ? new PoseStack() : event.getPoseStack(), camera, partial);
             } else if (stage == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
                 RiftPass.vanilla(event.getModelViewMatrix(), event.getProjectionMatrix(), camera, now);
@@ -230,7 +234,7 @@ public final class CanonFxClient {
                 MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
                 FxDraw.Ctx ctx = FxDraw.Ctx.of(buffers, pose, event.getCamera());
                 TwohBolts.renderVirtual(ctx);
-                if (!RealFx.draws(RealFx.Item.WHIRLWIND)) WhirlwindFx.render(ctx, now);
+                if (!RealFx.draws(RealFx.Item.WHIRLWIND)) WhirlwindFx.render(ctx, level, partial);
                 if (!RealFx.draws(RealFx.Item.WIND_PRESSURE)) WindPressureFx.render(ctx, now);
                 if (!RealFx.draws(RealFx.Item.DARK_FOG)) DarkFog.render(ctx, now);
                 if (!RealFx.draws(RealFx.Item.EROSION)) ErosionWisp.render(ctx, level, now, partial);
@@ -238,11 +242,10 @@ public final class CanonFxClient {
                 if (!RealFx.draws(RealFx.Item.RIFT)) RiftFx.renderMotes(ctx, level, now);
                 if (!RealFx.draws(RealFx.Item.TRUE_HIT)) TrueHitFx.render(ctx, now);
                 if (!RealFx.draws(RealFx.Item.ARMAMENT)) ArmamentTrails.render(ctx);
-                if (!RealFx.draws(RealFx.Item.MARK_CRACKS)) MarkCrackFx.render(ctx, level, now);
                 if (!RealFx.enabled()) {
-                    SelfOverwriteClassicLight.draw(ctx, level, event.getCamera(), event.getProjectionMatrix(), partial);
+                    SelfOverwriteClassicLight.draw(ctx, level, event.getCamera(), event.getProjectionMatrix());
                 }
-                if (!RealFx.draws(RealFx.Item.REF_ERASE)) RefTwirls.render(ctx, level, now, partial);
+                if (!RealFx.draws(RealFx.Item.ERASE_MOTES)) EraseMotes.render(ctx, now);
                 RealFx.world(ctx, level, now, partial);
                 StandBlinkFx.renderSlits(ctx);
                 for (RenderType type : OURS) {
@@ -270,8 +273,6 @@ public final class CanonFxClient {
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             TimeFieldPackPass.afterLevel();
             RealFx.afterLevel(level, event.getCamera(), event.getModelViewMatrix(), event.getProjectionMatrix(), partial,
-                    FxClock.now(level, partial));
-            RefTwirlPass.afterLevel(level, event.getCamera(), event.getModelViewMatrix(), event.getProjectionMatrix(), partial,
                     FxClock.now(level, partial));
         }
 
@@ -315,8 +316,8 @@ public final class CanonFxClient {
             HazeLayer.reset();
             RiftPass.close();
             RealFx.close();
+            BendFx.close();
             PixelFx.close();
-            RefTwirlPass.close();
             FxClock.reset();
         }
 
@@ -332,8 +333,8 @@ public final class CanonFxClient {
             PixelFx.clear();
             StoppedTime.clear();
             StandBlinkFx.clear();
-            MarkCrackFx.clear();
-            RefTwirls.clear();
+            BendFx.clear();
+            EraseMotes.clear();
             TrueHitFx.clear();
             ArmamentFx.clear();
             ArmamentTrails.clear();

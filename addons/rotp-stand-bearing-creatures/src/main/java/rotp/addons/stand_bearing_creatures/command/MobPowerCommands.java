@@ -2,9 +2,13 @@ package rotp.addons.stand_bearing_creatures.command;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
+import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
+import rotp.core.command.argument.StandArgument;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -15,10 +19,14 @@ import rotp.core.powersystem.standpower.type.StandType;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 
+import net.minecraft.Util;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -59,6 +67,17 @@ public final class MobPowerCommands {
                         .then(targetCommand(
                                 "query",
                                 mob -> true))
+                        .then(Commands.literal("natural_stands")
+                                .then(Commands.literal("list")
+                                        .executes(MobPowerCommands::listAppeared))
+                                .then(Commands.literal("add")
+                                        .then(Commands.argument("stand", StandArgument.stand(event.getBuildContext()))
+                                                .executes(MobPowerCommands::addAppeared)))
+                                .then(Commands.literal("remove")
+                                        .then(Commands.argument("stand", StandArgument.stand(event.getBuildContext()))
+                                                .suggests((context, builder) -> SharedSuggestionProvider.suggestResource(
+                                                        AppearedStands.listed(context.getSource().getServer()), builder))
+                                                .executes(MobPowerCommands::removeAppeared))))
                         .then(Commands.literal("aggro")
                                 .then(Commands.argument(
                                                 "source",
@@ -133,6 +152,7 @@ public final class MobPowerCommands {
             return false;
         }
         PlayerPower power = PowerClass.PLAYER_POWER.attachGet(mob);
+        power.setPowerType(null);
         power.setPowerType(selected);
         return power.getPowerType() == selected;
     }
@@ -232,6 +252,40 @@ public final class MobPowerCommands {
         return 1;
     }
 
+    private static int listAppeared(CommandContext<CommandSourceStack> context) {
+        Set<ResourceLocation> stands = AppearedStands.listed(context.getSource().getServer());
+        Component names = stands.isEmpty() ? Component.translatable(MESSAGE_PREFIX + "none")
+                : ComponentUtils.formatList(stands, MobPowerCommands::nameOf);
+        context.getSource().sendSuccess(() -> Component.translatable(MESSAGE_PREFIX + "natural_stands.list", names), false);
+        return stands.size();
+    }
+
+    private static int addAppeared(CommandContext<CommandSourceStack> context) {
+        ResourceLocation stand = StandArgument.getStand(context, "stand").getId();
+        return answer(context, stand, AppearedStands.add(context.getSource().getServer(), stand),
+                "natural_stands.added", "natural_stands.listed");
+    }
+
+    private static int removeAppeared(CommandContext<CommandSourceStack> context) {
+        ResourceLocation stand = StandArgument.getStand(context, "stand").getId();
+        return answer(context, stand, AppearedStands.takeOff(context.getSource().getServer(), stand),
+                "natural_stands.removed", "natural_stands.not_listed");
+    }
+
+    private static int answer(CommandContext<CommandSourceStack> context, ResourceLocation stand, boolean changed, String done,
+            String asItWas) {
+        if (!changed) {
+            context.getSource().sendFailure(Component.translatable(MESSAGE_PREFIX + asItWas, nameOf(stand)));
+            return 0;
+        }
+        context.getSource().sendSuccess(() -> Component.translatable(MESSAGE_PREFIX + done, nameOf(stand)), true);
+        return 1;
+    }
+
+    private static Component nameOf(ResourceLocation stand) {
+        return Component.translatableWithFallback(Util.makeDescriptionId("stand", stand), stand.toString());
+    }
+
     private static Component describe(Mob mob) {
         StandPower stand = StandPower.get(mob);
         PlayerPower playerPower = PlayerPower.get(mob);
@@ -241,7 +295,9 @@ public final class MobPowerCommands {
                 : none;
         Object playerPowerId =
                 playerPower != null && playerPower.hasPower()
-                        ? playerPower.getPowerType().getId().toString()
+                        ? playerPower.heldTypes().stream()
+                                .map(type -> type.getId().toString())
+                                .collect(Collectors.joining(", "))
                         : none;
         return Component.translatable(MESSAGE_PREFIX + "query.line", mob.getName(), standId, playerPowerId);
     }

@@ -33,8 +33,8 @@ public final class AuraFlare {
     static final int MOST = 56;
     /**
      * Numbers a tongue has in {@link #packed}: x and y of its {@link RefAura#SPINE} points from root to tip, its width at the
-     * root in {@link RefAura#PX}, how far it has grown out and how much light it has (both 0 to 1), a number of its own, the
-     * radius round its middle point that holds all of it, and whose it is.
+     * root in {@link RefAura#PX}, how far it has grown out and how much light it has (both 0 to 1), a number of its own, how
+     * far from the line between its root and its tip it reaches ({@link RealRefAura#bound}), and whose it is.
      */
     public static final int STRIDE = RealRefAura.VEC4_PER_TONGUE * 4;
     /** A tongue's own number, by its slot; those a write adds are counted from the second on, beyond the aura's last. */
@@ -343,17 +343,15 @@ public final class AuraFlare {
             return;
         }
         int o = count++ * STRIDE;
-        double far = 0.0;
-        for (int i = 0; i < spine.length; i += 2) {
+        for (int i = 0; i < spine.length; i++) {
             packed[o + i] = (float) (size * spine[i]);
-            packed[o + i + 1] = (float) (size * spine[i + 1]);
-            far = Math.max(far, Math.hypot(spine[i] - spine[6], spine[i + 1] - spine[7]));
         }
         packed[o + 14] = (float) (size * wide);
         packed[o + 15] = (float) g;
         packed[o + 16] = (float) life;
         packed[o + 17] = (float) (noise * NUMBER_OF_A_SLOT);
-        packed[o + 18] = (float) (size * (far + RealRefAura.REACH * 0.5 * wide * RefAura.PX) + 0.01);
+        // of its true size: on a small body a little more than there is, never less
+        packed[o + 18] = (float) (size * RealRefAura.bound(spine, wide) + 0.01 * (1.0 - size));
         packed[o + 19] = flares ? 1.0F : 0.0F;
     }
 

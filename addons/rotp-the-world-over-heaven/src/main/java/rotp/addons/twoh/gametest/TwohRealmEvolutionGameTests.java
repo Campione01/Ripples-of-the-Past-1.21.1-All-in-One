@@ -58,6 +58,11 @@ public final class TwohRealmEvolutionGameTests {
     private static final Set<ResourceLocation> ONE_PART = Set.of(HEART);
     private static final Set<ResourceLocation> FOUR_PARTS = Set.of(HEART, d4cId("saint_corpse_head"),
             d4cId("saint_corpse_left_eye"), d4cId("saint_corpse_right_eye"));
+    // two to the power of what so many parts count for: 1.25, 4.7, 9.449250694, 10.011750694
+    private static final double ONE_PART_REGEN = 2.378414;
+    private static final double FOUR_PARTS_REGEN = 25.992077;
+    private static final double TEN_PARTS_REGEN = 699.049445;
+    private static final double WHOLE_CORPSE_REGEN = 1032.374498;
     private static final ResourceLocation PASSIVE_TICKS = TheWorldOverHeavenAddon.id("soul_passive_ticks");
     private static final String COPY_REFUSAL = "rotp_twoh.realm.copy_requires_absorbed_corpse";
     // The GameTest ticker sees the preceding ServerTickEvent.Post.
@@ -137,51 +142,50 @@ public final class TwohRealmEvolutionGameTests {
         helper.assertValueEqual(RealmHomeField.soulRegenFactor(guest), 1.0, "A59_REGEN_LEAKED_TO_GUEST");
         double base = TwohRealm.settings().soulRegenFactor();
 
-        helper.assertValueEqual(RealmHomeField.soulRegenFactor(caster), base * 2.0, "A59_N1_HOME_FIELD_RATE");
-        assertPassiveSettlement(helper, caster, base * 2.0, "A59_N1_SETTLEMENT");
+        assertRate(helper, caster, base * ONE_PART_REGEN, "A59_N1_HOME_FIELD_RATE");
+        assertPassiveSettlement(helper, caster, base * ONE_PART_REGEN, "A59_N1_SETTLEMENT");
         caster.setData(absorbed, FOUR_PARTS);
         helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 4, "A59_N4_ABSORBED_PARTS");
         helper.assertValueEqual(TwohRealm.ownSessionId(caster), session, "A59_REGEN_SAME_SESSION");
-        helper.assertValueEqual(RealmHomeField.soulRegenFactor(caster), base * 16.0, "A59_N4_HOME_FIELD_RATE");
-        assertPassiveSettlement(helper, caster, base * 16.0, "A59_N4_SETTLEMENT");
+        assertRate(helper, caster, base * FOUR_PARTS_REGEN, "A59_N4_HOME_FIELD_RATE");
+        assertPassiveSettlement(helper, caster, base * FOUR_PARTS_REGEN, "A59_N4_SETTLEMENT");
 
         var full = TwohCorpsePartIdsGameTests.FULL_CORPSE;
-        var nine = new HashSet<>(full);
-        nine.remove(d4cId("saint_corpse_right_eye"));
+        var ten = new HashSet<>(full);
+        ten.remove(d4cId("saint_corpse_right_eye"));
         caster.setData(TwohRealmEvolutionGameTests.<Set<ResourceLocation>>attachment(helper, HELD), full);
-        caster.setData(absorbed, Set.copyOf(nine));
-        helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 9, "A59_N9_WITH_TEN_HELD");
-        helper.assertValueEqual(RealmHomeField.soulRegenFactor(caster), base * 512.0, "A59_N9_HOME_FIELD_RATE");
+        caster.setData(absorbed, Set.copyOf(ten));
+        helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 10, "A59_N10_WITH_ELEVEN_HELD");
+        assertRate(helper, caster, base * TEN_PARTS_REGEN, "A59_N10_HOME_FIELD_RATE");
         caster.setData(absorbed, full);
-        helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 10, "A59_N10_ABSORBED_PARTS");
-        helper.assertValueEqual(RealmHomeField.soulRegenFactor(caster), base * 1024.0, "A59_N10_HOME_FIELD_RATE");
+        helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 11, "A59_N11_ABSORBED_PARTS");
+        assertRate(helper, caster, base * WHOLE_CORPSE_REGEN, "A59_N11_HOME_FIELD_RATE");
 
         var prior = RealmEvolution.configure(() -> true, () -> 1.0);
         try {
             helper.assertValueEqual(RealmHomeField.soulRegenFactor(caster), base, "A59_BASE_ONE_REMOVES_BONUS");
             caster.removeData(absorbed);
             RealmEvolution.configure(() -> false, () -> 2.0);
-            helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 10, "A59_UNLOCKS_DISABLED_TEN_PARTS");
-            helper.assertValueEqual(RealmHomeField.soulRegenFactor(caster), base * 1024.0, "A59_UNLOCKS_DISABLED_RATE");
+            helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 11, "A59_UNLOCKS_DISABLED_EVERY_PART");
+            assertRate(helper, caster, base * WHOLE_CORPSE_REGEN, "A59_UNLOCKS_DISABLED_RATE");
         } finally {
             RealmEvolution.configure(prior.corpseUnlocks(), prior.regenBase());
         }
-        LogUtils.getLogger().info("A59_LIVE_REGEN_N1_N4 passive souls settled at x2 and x16 in the same session");
+        LogUtils.getLogger().info("A59_LIVE_REGEN_N1_N4 passive souls settled at x2.38 and x26 in the same session");
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_a59_without_d4c")
     public static void a59WithoutD4CTreatsCorpseAsComplete(GameTestHelper helper) throws IOException {
-        if (!hasExpectedD4c(helper, false, "A59_NO_D4C_N10")) return;
+        if (!hasExpectedD4c(helper, false, "A59_NO_D4C_N11")) return;
         var scene = new Scene(helper);
         var caster = scene.caster;
-        helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 10, "A59_NO_D4C_TEN_PARTS");
+        helper.assertValueEqual(RealmEvolution.absorbedParts(caster), 11, "A59_NO_D4C_EVERY_PART");
         helper.assertTrue(RealmArrivalFixtures.sendPrepared(List.of(caster), 45) && TwohRealm.isInOwnRealm(caster),
                 "A59_NO_D4C_FIXTURE_COULD_NOT_OPEN");
         scene.assertEvolutionCue(Phase.SESSION, true);
-        helper.assertValueEqual(RealmHomeField.soulRegenFactor(caster), TwohRealm.settings().soulRegenFactor() * 1024.0,
-                "A59_NO_D4C_HOME_FIELD_RATE");
-        LogUtils.getLogger().info("A59_NO_D4C_N10 absent D4C opened evolved Heaven with the x1024 bonus");
+        assertRate(helper, caster, TwohRealm.settings().soulRegenFactor() * WHOLE_CORPSE_REGEN, "A59_NO_D4C_HOME_FIELD_RATE");
+        LogUtils.getLogger().info("A59_NO_D4C_N11 absent D4C opened evolved Heaven with the x1032 bonus");
         helper.succeed();
     }
 
@@ -195,6 +199,11 @@ public final class TwohRealmEvolutionGameTests {
         return false;
     }
 
+    private static void assertRate(GameTestHelper helper, ServerPlayer caster, double expected, String label) {
+        double rate = RealmHomeField.soulRegenFactor(caster);
+        helper.assertTrue(Math.abs(rate - expected) < 1.0E-6 * expected, label + ": " + rate + ", expected " + expected);
+    }
+
     private static void assertPassiveSettlement(GameTestHelper helper, ServerPlayer caster, double rate, String label) {
         AttachmentType<Double> passive = attachment(helper, PASSIVE_TICKS);
         double interval = passiveInterval(caster);
@@ -206,7 +215,8 @@ public final class TwohRealmEvolutionGameTests {
         NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(caster));
         helper.assertValueEqual(TwohSoulEnergy.get(caster), soulsBefore, label + "_EARLY");
         // D4C may update its held publication after the first PlayerTickEvent, before the next award.
-        caster.setData(passive, passiveInterval(caster) - rate);
+        // The rate is no round number: a hair more than what is left, so that the sum reaches the interval.
+        caster.setData(passive, passiveInterval(caster) - rate * (1 - 1.0E-5));
         NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(caster));
         helper.assertValueEqual(TwohSoulEnergy.get(caster), soulsBefore + award, label + "_ON_TIME");
     }

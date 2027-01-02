@@ -34,9 +34,11 @@ import rotp.addons.darkbluemoon.item.BarnacleFoodItem;
 import rotp.addons.darkbluemoon.item.BarnacleNecklaceItem;
 import rotp.addons.darkbluemoon.item.BarnacleShellItem;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.power.NightVisionAbility;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.Ability;
@@ -361,6 +363,7 @@ public final class DarkBlueMoonAddon {
                 .addAbility(WHIRLPOOL_NAME, WHIRLPOOL_TYPE)
                 .addAbility(WHIRLPOOL_CANCEL, WHIRLPOOL_CANCEL_TYPE)
                 .addAbility(PUSH, PUSH_TYPE)
+                .addAbility(NightVisionAbility.NAME, ModPlayerPowers.NIGHT_VISION)
                 .makeControlScheme("hotbar")
                     .bind(PUNCH, InputMethod.CLICK, InputKey.LMB)
                     .bind(BARRAGE, InputMethod.HOLD, InputKey.LMB)
@@ -383,6 +386,7 @@ public final class DarkBlueMoonAddon {
                     .addToHotbar(WHIRLPOOL_NAME, 0, InputMethod.CLICK)
                     .addHotbarSlotVariation(WHIRLPOOL_CANCEL, WHIRLPOOL_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
                     .addToHotbar(PUSH, 0, InputMethod.CLICK)
+                    .addToHotbar(NightVisionAbility.NAME, 0, InputMethod.CLICK)
                 .finalizeControlScheme()
                 .makeControlScheme("keybinds")
                     .bind(PUNCH, InputMethod.CLICK, InputKey.LMB)
@@ -394,7 +398,8 @@ public final class DarkBlueMoonAddon {
         // 1.16 resolveLevelToUnlock(0) on every action: all unlocked from the start
         for (String ability : List.of(PUNCH, BARRAGE, HEAVY_PUNCH, FINISHER_PUNCH, CHARGED_HEAVY, BLOCK, CHOP,
                 SCALE_SHOT, SCALE_SHOT_FOCUSED, BARNACLE, BARNACLE_CANCEL, BARNACLE_SELF, BARNACLE_SELF_CANCEL,
-                BARNACLE_PULL, BARNACLE_TRAP, BARNACLE_TRAP_CANCEL, WHIRLPOOL_NAME, WHIRLPOOL_CANCEL, PUSH, MANUAL_CONTROL)) {
+                BARNACLE_PULL, BARNACLE_TRAP, BARNACLE_TRAP_CANCEL, WHIRLPOOL_NAME, WHIRLPOOL_CANCEL, PUSH, MANUAL_CONTROL,
+                NightVisionAbility.NAME)) {
             moveset.addSkill(StandUnlockableSkill.startingAbility(ability));
         }
 

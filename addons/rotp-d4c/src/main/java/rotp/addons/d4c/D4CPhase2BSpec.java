@@ -2,12 +2,11 @@ package rotp.addons.d4c;
 
 public final class D4CPhase2BSpec {
     public static final int EFFECT_REFRESH_TICKS = 40;
-    // a part's own effects: renewed to 600 ticks once 100 or fewer are left
+    // the corpse's sign: renewed to 600 ticks once 100 or fewer are left. The parts' effects lasted as long up to R777
     public static final int PART_EFFECT_TICKS = 600;
     public static final int PART_EFFECT_REFRESH_BELOW_TICKS = 100;
-    // eyes Night Vision stays above vanilla's 200-tick fade window
+    // the Night Vision the corpse gave up to R777
     public static final int NIGHT_VISION_REFRESH_TICKS = 300;
-    public static final int NIGHT_VISION_REFRESH_BELOW_TICKS = 220;
     public static final int LOVE_TRAIN_DURATION_TICKS = 18_000;
     public static final int LIGHT_WALL_DURATION_TICKS = 600;
     public static final int LIGHT_WALL_FLUID_CLEAR_INTERVAL_TICKS = 5;

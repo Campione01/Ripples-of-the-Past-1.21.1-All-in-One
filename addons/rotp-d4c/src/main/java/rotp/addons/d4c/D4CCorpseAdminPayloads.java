@@ -13,7 +13,6 @@ import javax.annotation.Nullable;
 
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -40,9 +39,7 @@ public final class D4CCorpseAdminPayloads {
     public static final int DEFAULT_PAGE_SIZE = 16;
     public static final int MAX_PAGE_SIZE = 32;
     public static final int MAX_LIMIT = 64;
-    public static final int NO_LIMIT = -1;
     public static final long INITIAL_REVISION = -1L;
-    private static final int MAX_SUMMARIES = 11;
     private static Consumer<Reply> clientHandler = payload -> {};
 
     private D4CCorpseAdminPayloads() {}
@@ -172,7 +169,7 @@ public final class D4CCorpseAdminPayloads {
             context.reply(new Reply(Result.WRONG_WORLD, null));
             return;
         }
-        Item selected = query.partId() != null ? partById(query.partId()) : null;
+        Item selected = query.partId() != null ? D4CSaintCorpse.part(query.partId()) : null;
         if (query.partId() != null && selected == null) {
             context.reply(new Reply(Result.UNKNOWN_PART, null));
             return;
@@ -203,8 +200,8 @@ public final class D4CCorpseAdminPayloads {
             context.reply(new Reply(Result.WRONG_WORLD, null));
             return;
         }
-        Item part = partById(edit.partId());
-        if (part == null || !D4CSaintCorpse.isPart(part)) {
+        Item part = D4CSaintCorpse.part(edit.partId());
+        if (part == null) {
             context.reply(new Reply(Result.UNKNOWN_PART, null));
             return;
         }
@@ -215,18 +212,11 @@ public final class D4CCorpseAdminPayloads {
         context.reply(new Reply(result, snapshot(server, registry, part, 1, DEFAULT_PAGE_SIZE, true)));
     }
 
-    @Nullable
-    private static Item partById(ResourceLocation id) {
-        Item item = BuiltInRegistries.ITEM.get(id);
-        return D4CSaintCorpse.isPart(item) || D4CSaintCorpse.isComplete(item) ? item : null;
-    }
-
     private record Instance(ResourceLocation partId, Entry entry) {}
 
     static Snapshot snapshot(MinecraftServer server, D4CCorpseRegistry registry, @Nullable Item selected,
             int requestedPage, int requestedSize, boolean mayEdit) {
-        List<Item> parts = new ArrayList<>(D4CSaintCorpse.parts());
-        parts.add(D4CAddon.COMPLETE_SAINT_CORPSE.get());
+        List<Item> parts = D4CSaintCorpse.parts();
         List<Summary> summaries = new ArrayList<>(parts.size());
         List<Instance> instances = new ArrayList<>();
         for (Item part : parts) {
@@ -246,7 +236,7 @@ public final class D4CCorpseAdminPayloads {
         List<Row> rows = new ArrayList<>(end - start);
         for (int index = start; index < end; index++) {
             Instance instance = instances.get(index);
-            rows.add(row(server, registry, instance.partId(), instance.entry()));
+            rows.add(row(server, instance.partId(), instance.entry()));
         }
         return new Snapshot(registry.worldId(), registry.revision(), D4CCorpseRegistry.enforced(server), mayEdit,
                 selected != null ? D4CSaintCorpse.id(selected) : null, page, pageSize, instances.size(), summaries, rows);
@@ -267,32 +257,26 @@ public final class D4CCorpseAdminPayloads {
                 issued++;
             }
         }
-        boolean complete = D4CSaintCorpse.isComplete(part);
-        return new Summary(D4CSaintCorpse.id(part), complete ? NO_LIMIT : registry.limit(part),
-                complete ? issued + reserved : registry.ordinaryUsed(part), issued, reserved, temporary);
+        return new Summary(D4CSaintCorpse.id(part), registry.limit(part), registry.ordinaryUsed(part),
+                issued, reserved, temporary);
     }
 
-    private static Row row(MinecraftServer server, D4CCorpseRegistry registry, ResourceLocation partId, Entry entry) {
+    private static Row row(MinecraftServer server, ResourceLocation partId, Entry entry) {
         String state = entry.state().name().toLowerCase(Locale.ROOT);
-        Entry custody = registry.custody(entry);
-        if (custody == null) {
-            return new Row(partId, entry.token(), state, "none", null, null, null, null, -1L, Evidence.UNKNOWN,
-                    false, entry.provisional(), true, entry.version());
-        }
-        var dimension = custody.dimension();
-        var position = custody.pos();
-        UUID holderId = custody.holder();
-        UUID storageId = custody.storageId();
-        boolean offlinePlayer = custody.holderKind() == HolderKind.PLAYER
+        var dimension = entry.dimension();
+        var position = entry.pos();
+        UUID holderId = entry.holder();
+        UUID storageId = entry.storageId();
+        boolean offlinePlayer = entry.holderKind() == HolderKind.PLAYER
                 && (holderId == null || server.getPlayerList().getPlayer(holderId) == null);
-        if (offlinePlayer || custody.holderKind() == HolderKind.ENDER_CHEST) {
+        if (offlinePlayer || entry.holderKind() == HolderKind.ENDER_CHEST) {
             dimension = null;
             position = null;
         }
-        Evidence evidence = custody.storedEvidence() ? Evidence.STORED : Evidence.UNKNOWN;
+        Evidence evidence = entry.storedEvidence() ? Evidence.STORED : Evidence.UNKNOWN;
         if (dimension != null && position != null) {
             ServerLevel level = server.getLevel(dimension);
-            if (custody.lastVerified() >= 0 && !custody.pendingConfirmation()
+            if (entry.lastVerified() >= 0 && !entry.pendingConfirmation()
                     && level != null && level.hasChunkAt(position)) {
                 evidence = Evidence.LOADED;
             }
@@ -300,10 +284,10 @@ public final class D4CCorpseAdminPayloads {
                 evidence = Evidence.LAST_KNOWN;
             }
         }
-        return new Row(partId, entry.token(), state, custody.holderKind().name().toLowerCase(Locale.ROOT),
+        return new Row(partId, entry.token(), state, entry.holderKind().name().toLowerCase(Locale.ROOT),
                 Objects.equals(holderId, storageId) ? null : holderId, storageId,
-                dimension != null ? dimension.location() : null, position, custody.lastVerified(), evidence,
-                entry.forgottenEligible(), entry.provisional(), custody.pendingConfirmation(), entry.version());
+                dimension != null ? dimension.location() : null, position, entry.lastVerified(), evidence,
+                entry.forgottenEligible(), entry.provisional(), entry.pendingConfirmation(), entry.version());
     }
 
     private static int pageCount(int rows, int pageSize) {
@@ -336,7 +320,7 @@ public final class D4CCorpseAdminPayloads {
             throw new DecoderException("Invalid corpse registry page");
         }
         return new Snapshot(worldId, revision, enforced, mayEdit, selected, page, size, totalRows,
-                readList(buffer, MAX_SUMMARIES, D4CCorpseAdminPayloads::readSummary),
+                readList(buffer, D4CSaintCorpse.parts().size(),D4CCorpseAdminPayloads::readSummary),
                 readList(buffer, size, D4CCorpseAdminPayloads::readRow));
     }
 

@@ -28,7 +28,7 @@ import rotp.core.api.history.BlockCopy;
  * Keep only detached data here. A menu, a slot or even a live ItemStack can retain the level.
  */
 final class MandomTransferHistory {
-    private record Link(Object from, Object to) {}
+    record Link(Object from, Object to) {}
     private record Asset(String item, Tag components) {}
     private static final Asset EXPERIENCE = new Asset("xp", null);
     // A transfer no hook saw passes between holders within reach of each other. Equal changes farther apart are
@@ -318,7 +318,7 @@ final class MandomTransferHistory {
 
     // A committed rewind moved back every transfer after its cutoff that it did not retain. Its own record of that has
     // to stay, or a later rewind that reaches one holder but not the other gives the item back a second time.
-    void reversed(long cutoff, Set<Object> retained, long tick) {
+    List<Link> inverse(long cutoff, Set<Object> retained) {
         List<Link> inverse = new ArrayList<>();
         for (Frame frame : frames) {
             if (frame.tick <= cutoff) continue;
@@ -329,6 +329,10 @@ final class MandomTransferHistory {
                 }
             });
         }
+        return inverse;
+    }
+
+    void reversed(List<Link> inverse, long tick) {
         Frame current = frame(tick);
         for (Link link : inverse) current.link(link.from, link.to);
     }

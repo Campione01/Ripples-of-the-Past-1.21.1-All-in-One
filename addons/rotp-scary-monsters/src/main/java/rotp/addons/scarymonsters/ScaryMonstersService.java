@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
+import rotp.addons.scarymonsters.api.DinosaurTurnEvent;
 import rotp.addons.scarymonsters.command.OrderAim;
 import rotp.addons.scarymonsters.command.DinosaurCommand;
 import rotp.addons.scarymonsters.command.OrderChoice;
@@ -22,8 +23,10 @@ import rotp.core.api.creature.Relation;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.entity.TargetContacts;
-import rotp.core.api.history.AreaHistory;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -95,10 +98,16 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class ScaryMonstersService {
+    // Under these names saves up to R777 own the potion effects of the vision and the forms.
     private static final String FACET_VISION = "dynamic_vision";
     private static final String FACET_DRAGON = "dragon_form";
     private static final String FACET_DINOSAUR = "dinosaur_form";
     private static final String FACET_POSSESSION = ScaryPossessions.FACET;
+    private static final ResourceLocation VISION_GIFTS = ScaryMonstersAddon.id(FACET_VISION);
+    private static final ResourceLocation DRAGON_GIFTS = ScaryMonstersAddon.id(FACET_DRAGON);
+    private static final ResourceLocation DINOSAUR_GIFTS = ScaryMonstersAddon.id(FACET_DINOSAUR);
+    /** From one tick of the user to the next. */
+    private static final int GIFT_TICKS = 2;
     private static final String OWNER_EPOCH = "ScaryOwnerEpoch";
     // The saved window written by ScaryInfections. Keep its clock and expiry authoritative.
     private static final String DINOSAURIFY_WINDOW = "ScaryMonstersDinosaurify";
@@ -108,6 +117,8 @@ public final class ScaryMonstersService {
             ScaryMonstersAddon.id("dragon_health");
     private static final ResourceLocation DINOSAUR_HEALTH =
             ScaryMonstersAddon.id("dinosaur_health");
+    private static final double DRAGON_EXTRA_HEALTH = 10.0D;
+    private static final double DINOSAUR_EXTRA_HEALTH = 30.0D;
     private static final float DYNAMIC_VISION_STAMINA_PER_TICK = 5.0F;
     private static final float DYNAMIC_VISION_COUNTER_STAMINA = 50.0F;
     private static final Set<UUID> COUNTERED_THIS_TICK = new HashSet<>();
@@ -305,20 +316,52 @@ public final class ScaryMonstersService {
         }
     }
 
+    /**
+     * What the vision and the forms make of their user while they are on: 1.16's effects at their levels, by nature and
+     * no potion effects (the owner, 2026-12-31). Lent again on every tick of the user.
+     */
+    static void lendGifts(ServerPlayer player) {
+        ScaryMonstersState state = ScaryMonstersAddon.state(player);
+        if (state.dynamicVision()) {
+            NativeGifts.lend(player, VISION_GIFTS, NativeGift.SPEED, 6, GIFT_TICKS);
+        }
+        if (state.dragonForm()) {
+            NativeGifts.lend(player, DRAGON_GIFTS, NativeGift.SPEED, 3, GIFT_TICKS);
+            NativeGifts.lend(player, DRAGON_GIFTS, NativeGift.JUMP, 3, GIFT_TICKS);
+            NativeGifts.lend(player, DRAGON_GIFTS, NativeGift.RESISTANCE, 3, GIFT_TICKS);
+        }
+        if (state.dinosaurForm()) {
+            NativeGifts.lend(player, DINOSAUR_GIFTS, NativeGift.SPEED, 3, GIFT_TICKS);
+            NativeGifts.lend(player, DINOSAUR_GIFTS, NativeGift.JUMP, 3, GIFT_TICKS);
+            NativeGifts.lend(player, DINOSAUR_GIFTS, NativeGift.RESISTANCE, 1, GIFT_TICKS);
+        }
+    }
+
+    /**
+     * Up to R777 the vision and the forms gave potion effects, and health that was not saved. A save made with one of
+     * them on gets the new gifts first; then the old effects go, and what lay beneath them comes back.
+     */
+    static void takeOverOldEffectsOnLogin(ServerPlayer player) {
+        ScaryMonstersState state = ScaryMonstersAddon.state(player);
+        if (state.dragonForm()) applyHealthModifier(player, DRAGON_HEALTH, DRAGON_EXTRA_HEALTH);
+        if (state.dinosaurForm()) applyHealthModifier(player, DINOSAUR_HEALTH, DINOSAUR_EXTRA_HEALTH);
+        lendGifts(player);
+        for (String facet : List.of(FACET_VISION, FACET_DRAGON, FACET_DINOSAUR)) {
+            // the mounted form also owned invisibility, a form entered before R147 night vision
+            for (Holder<MobEffect> effect : List.of(MobEffects.MOVEMENT_SPEED, MobEffects.JUMP,
+                    MobEffects.DAMAGE_RESISTANCE, MobEffects.INVISIBILITY, MobEffects.NIGHT_VISION)) {
+                state.restoreOwnedEffect(facet, player, effect);
+            }
+        }
+        player.removeEffect(ScaryMonstersAddon.DRAGON_FORM);
+        player.removeEffect(ScaryMonstersAddon.DINOSAUR_FORM);
+    }
+
     public static void enableDynamicVision(ServerPlayer player) {
         ScaryMonstersState state = ScaryMonstersAddon.state(player);
         if (state.dynamicVision()) return;
         state.setDynamicVision(true);
-        state.applyOwnedEffect(
-                FACET_VISION,
-                player,
-                new MobEffectInstance(
-                        MobEffects.MOVEMENT_SPEED,
-                        Integer.MAX_VALUE,
-                        5,
-                        false,
-                        false,
-                        true));
+        lendGifts(player);
         player.serverLevel().playSound(
                 null, player.blockPosition(),
                 ScaryMonstersAddon.DYNAMIC_VISION_SOUND.get(),
@@ -328,10 +371,9 @@ public final class ScaryMonstersService {
 
     public static void disableDynamicVision(ServerPlayer player) {
         ScaryMonstersState state = ScaryMonstersAddon.state(player);
-        if (!state.dynamicVision() && !state.ownsFacet(FACET_VISION)) return;
+        if (!state.dynamicVision()) return;
         state.setDynamicVision(false);
-        state.restoreOwnedEffect(
-                FACET_VISION, player, MobEffects.MOVEMENT_SPEED);
+        NativeGifts.takeBack(player, VISION_GIFTS);
         sync(player);
     }
 
@@ -343,7 +385,7 @@ public final class ScaryMonstersService {
         if (power.getStamina() < DYNAMIC_VISION_STAMINA_PER_TICK) {
             disableDynamicVision(player);
         } else {
-            power.consumeStamina(DYNAMIC_VISION_STAMINA_PER_TICK);
+            power.consumeStamina(DYNAMIC_VISION_STAMINA_PER_TICK, true);
         }
     }
 
@@ -420,16 +462,8 @@ public final class ScaryMonstersService {
         if (state.dragonForm()) return;
         if (state.dinosaurForm()) disableDinosaurForm(player, true);
         state.setDragonForm(true);
-        // 1.16 DragonAction: no particles on any of them; Dragon Form and Jump Boost also hide their icons
-        player.addEffect(new MobEffectInstance(
-                ScaryMonstersAddon.DRAGON_FORM, Integer.MAX_VALUE, 0, false, false, false));
-        state.applyOwnedEffect(FACET_DRAGON, player,
-                new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Integer.MAX_VALUE, 2, false, false, true));
-        state.applyOwnedEffect(FACET_DRAGON, player,
-                new MobEffectInstance(MobEffects.JUMP, Integer.MAX_VALUE, 2, false, false, false));
-        state.applyOwnedEffect(FACET_DRAGON, player,
-                new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, Integer.MAX_VALUE, 2, false, false, true));
-        applyHealthModifier(player, DRAGON_HEALTH, 10.0D);
+        applyHealthModifier(player, DRAGON_HEALTH, DRAGON_EXTRA_HEALTH);
+        lendGifts(player);
         // 1.16 DragonAction: other players within 8 get slowness, weakness and
         // mining fatigue 255 (field_76421_d, field_76437_t, field_76419_f) for
         // 60 ticks, without particles. Owner 2026-11-24: the roar spares bosses;
@@ -457,14 +491,9 @@ public final class ScaryMonstersService {
 
     public static void disableDragonForm(ServerPlayer player) {
         ScaryMonstersState state = ScaryMonstersAddon.state(player);
-        if (!state.dragonForm() && !state.ownsFacet(FACET_DRAGON)) return;
+        if (!state.dragonForm()) return;
         state.setDragonForm(false);
-        player.removeEffect(ScaryMonstersAddon.DRAGON_FORM);
-        state.restoreOwnedEffect(
-                FACET_DRAGON, player, MobEffects.MOVEMENT_SPEED);
-        state.restoreOwnedEffect(FACET_DRAGON, player, MobEffects.JUMP);
-        state.restoreOwnedEffect(
-                FACET_DRAGON, player, MobEffects.DAMAGE_RESISTANCE);
+        NativeGifts.takeBack(player, DRAGON_GIFTS);
         removeHealthModifier(player, DRAGON_HEALTH);
         sync(player);
     }
@@ -478,19 +507,10 @@ public final class ScaryMonstersService {
         ScaryMonstersState state = ScaryMonstersAddon.state(player);
         if (state.dinosaurForm() || !attachDinosaurForm(player)) return;
         if (state.dragonForm()) disableDragonForm(player);
-        // 1.16 DinosaurFormAction: the form, speed III, jump boost III and
-        // resistance I (field_76429_m), all without particles.
-        player.addEffect(new MobEffectInstance(
-                ScaryMonstersAddon.DINOSAUR_FORM, Integer.MAX_VALUE, 0, false, false, true));
-        state.applyOwnedEffect(FACET_DINOSAUR, player,
-                new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Integer.MAX_VALUE, 2, false, false, true));
-        state.applyOwnedEffect(FACET_DINOSAUR, player,
-                new MobEffectInstance(MobEffects.JUMP, Integer.MAX_VALUE, 2, false, false, true));
-        state.applyOwnedEffect(FACET_DINOSAUR, player,
-                new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, Integer.MAX_VALUE, 0, false, false, true));
-        applyHealthModifier(player, DINOSAUR_HEALTH, 30.0D);
+        applyHealthModifier(player, DINOSAUR_HEALTH, DINOSAUR_EXTRA_HEALTH);
         player.setHealth(player.getMaxHealth());
         state.setDinosaurForm(true);
+        lendGifts(player);
         DinosaurParts.refresh(player);
         // 1.16 DINOSAUR_FORM standSound plus DinosaurFormAction's world sound at the player
         ScaryMonstersStandEntity stand = activeStand(player);
@@ -506,8 +526,7 @@ public final class ScaryMonstersService {
     public static void disableDinosaurForm(ServerPlayer player, boolean discard) {
         ScaryMonstersState state = ScaryMonstersAddon.state(player);
         boolean clearedForm = PlayerForms.clear(player, ScaryMonstersAddon.DINOSAUR_FORM_SOURCE);
-        if (!state.dinosaurForm() && state.controlledDinosaur() == null
-                && !state.ownsFacet(FACET_DINOSAUR) && !clearedForm) return;
+        if (!state.dinosaurForm() && state.controlledDinosaur() == null && !clearedForm) return;
         // A form saved by a build that still mounted the player on a dinosaur
         if (state.controlledDinosaur() != null) {
             Entity entity = player.serverLevel().getEntity(state.controlledDinosaur());
@@ -520,18 +539,7 @@ public final class ScaryMonstersService {
         state.setControlledDinosaur(null);
         state.setDinosaurForm(false);
         DinosaurParts.refresh(player);
-        player.removeEffect(ScaryMonstersAddon.DINOSAUR_FORM);
-        // the mounted form also owned invisibility
-        state.restoreOwnedEffect(
-                FACET_DINOSAUR, player, MobEffects.INVISIBILITY);
-        state.restoreOwnedEffect(
-                FACET_DINOSAUR, player, MobEffects.MOVEMENT_SPEED);
-        state.restoreOwnedEffect(FACET_DINOSAUR, player, MobEffects.JUMP);
-        state.restoreOwnedEffect(
-                FACET_DINOSAUR, player, MobEffects.DAMAGE_RESISTANCE);
-        // a form entered before R147 owns night vision instead
-        state.restoreOwnedEffect(
-                FACET_DINOSAUR, player, MobEffects.NIGHT_VISION);
+        NativeGifts.takeBack(player, DINOSAUR_GIFTS);
         removeHealthModifier(player, DINOSAUR_HEALTH);
         sync(player);
     }
@@ -623,7 +631,7 @@ public final class ScaryMonstersService {
             dinosaur.setCustomName(target.getCustomName());
             if (!level.addFreshEntity(dinosaur)) return;
             // not the game's conversion event: on it others take what the target wears, and that is in its source as well
-            AreaHistory.turnedInto(target, dinosaur);
+            DinosaurTurnEvent.tell(target, dinosaur);
             target.discard();
         }
         if (skill != null) SkillDinosaurData.get(level).add(dinosaur.getUUID(), owner, skill);
@@ -801,7 +809,7 @@ public final class ScaryMonstersService {
         if (source.isEmpty()) return false;
         Entity original = ObjectSources.returnEntity(level, source, from.position(), entity -> true);
         if (original == null) return false;
-        AreaHistory.turnedInto(from, original);
+        DinosaurTurnEvent.tell(from, original);
         return true;
     }
 
@@ -987,7 +995,7 @@ public final class ScaryMonstersService {
                         d.setSourceClasses(SourceClasses.ofEntity(entity));
                     });
             if (dinosaur == null) return Made.NOTHING;
-            AreaHistory.turnedInto(entity, dinosaur);
+            DinosaurTurnEvent.tell(entity, dinosaur);
             ObjectSources.removeEntity(entity);
             return Made.OBJECT;
         }
@@ -1006,6 +1014,7 @@ public final class ScaryMonstersService {
                         d.setSourceClasses(SourceClasses.ofBlock(level, pos, state));
                     });
             if (dinosaur == null) return Made.NOTHING;
+            DinosaurTurnEvent.tellBlockTurned(pos, dinosaur);
             ObjectSources.removeBlock(level, pos, state);
             return Made.OBJECT;
         }
@@ -1023,8 +1032,12 @@ public final class ScaryMonstersService {
                     d.setObjectSource(ObjectSources.ITEM, source);
                     d.setMaterialColor(ObjectSources.materialColor(one));
                     d.setSourceClasses(SourceClasses.ofItem(one));
+                    Vec3 feet = StandingPlaces.find(level, d, d.getDimensions(d.getPose()), d.position(),
+                            user.getY(), 3, 3, 3);
+                    if (feet != null) d.moveTo(feet);
                 });
         if (dinosaur == null) return Made.NOTHING;
+        DinosaurTurnEvent.tellCarriedItemTurned(user, dinosaur);
         held.shrink(1);
         return Made.OBJECT;
     }
@@ -1208,12 +1221,8 @@ public final class ScaryMonstersService {
     private static void cleanupAll(ServerPlayer player, boolean preservePossession) {
         ScaryMonstersState state = ScaryMonstersAddon.state(player);
         disableDinosaurForm(player, true);
-        if (state.dragonForm() || state.ownsFacet(FACET_DRAGON)) {
-            disableDragonForm(player);
-        }
-        if (state.dynamicVision() || state.ownsFacet(FACET_VISION)) {
-            disableDynamicVision(player);
-        }
+        disableDragonForm(player);
+        disableDynamicVision(player);
         if (!preservePossession && state.ownsFacet(FACET_POSSESSION)) {
             state.restoreOwnedEffect(
                     FACET_POSSESSION, player, MobEffects.INVISIBILITY);
@@ -1255,12 +1264,12 @@ public final class ScaryMonstersService {
                         && stand.hasLineOfSight(entity));
     }
 
+    // Saved with the player: a load reads the health after the attributes and would cut it to a human's 20.
     private static void applyHealthModifier(
             LivingEntity entity, ResourceLocation id, double amount) {
         AttributeInstance health = entity.getAttribute(Attributes.MAX_HEALTH);
         if (health == null) return;
-        health.removeModifier(id);
-        health.addOrUpdateTransientModifier(new AttributeModifier(
+        health.addOrReplacePermanentModifier(new AttributeModifier(
                 id, amount, AttributeModifier.Operation.ADD_VALUE));
     }
 

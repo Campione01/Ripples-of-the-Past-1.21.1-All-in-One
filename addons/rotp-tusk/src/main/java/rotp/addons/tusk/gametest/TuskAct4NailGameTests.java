@@ -14,10 +14,12 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.TuskConfig;
+import rotp.addons.tusk.ability.Act1PointShot;
 import rotp.addons.tusk.compat.TuskGoldenSpin;
 import rotp.addons.tusk.compat.TuskSpinApi;
 import rotp.addons.tusk.effect.InfiniteSpinEffect;
 import rotp.addons.tusk.entity.NailEntity;
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -46,6 +48,55 @@ public final class TuskAct4NailGameTests {
                 for (int slot = 1; slot < 10; slot++) {
                     helper.assertTrue(state.isNailReady(slot), "Point shot spent another nail slot " + slot);
                 }
+                helper.succeed();
+            });
+        });
+    }
+
+    // The owner, 2026-12-31: while ACT4 is steered its user's body stands level and still, and ACT4 looks by its player alone.
+    @GameTest(template = "empty", batch = "tusk_b3_steered", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void aSteeredAct4ShootsWhereItLooksAndTheBodyStandsStill(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = act4(helper, "TuskAct4Steered");
+            var stand = fixture.stand();
+            var user = fixture.owner;
+            StandEntityManualControlToggle.on(fixture.level, stand);
+            helper.assertTrue(stand.isManuallyControlled(), "Setup: ACT4 was not taken over");
+            // west and down at the ground, four blocks above the user, who looks south
+            stand.absMoveTo(fixture.feet.x, fixture.feet.y + 4.0, fixture.feet.z, 90.0F, 45.0F);
+            stand.setYHeadRot(90.0F);
+            fire(helper, fixture, 1, false, nail -> {
+                Vec3 way = nail.getDeltaMovement().normalize();
+                Vec3 toAim = Act1PointShot.aimPoint(user).subtract(nail.position()).normalize();
+                helper.assertTrue(way.x < -0.3 && way.dot(toAim) > 0.99,
+                        "ACT4 looks west and down, its user's nail flies " + way + " and not " + toAim);
+                for (int tick = 0; tick < 5; tick++) {
+                    fixture.tickPlayer();
+                }
+                helper.assertTrue(Math.abs(user.getYRot()) < 0.01F && Math.abs(user.getXRot()) < 0.01F
+                                && Math.abs(user.getYHeadRot()) < 0.01F && Math.abs(user.yBodyRot) < 0.01F,
+                        "The shot turned the user's body: yaw " + user.getYRot() + ", pitch " + user.getXRot() + ", head "
+                                + user.getYHeadRot() + ", body " + user.yBodyRot);
+                helper.succeed();
+            });
+        });
+    }
+
+    // The open ground is far behind the zombie, so a nail for the ground would pass wide of it.
+    @GameTest(template = "empty", batch = "tusk_b3_steered", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void theNailOfASteeredAct4sUserFliesToTheBeingItLooksAt(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = act4(helper, "TuskAct4Sees");
+            var stand = fixture.stand();
+            StandEntityManualControlToggle.on(fixture.level, stand);
+            stand.absMoveTo(fixture.feet.x, fixture.feet.y + 4.0, fixture.feet.z, 90.0F, 0.0F);
+            stand.setYHeadRot(90.0F);
+            var target = fixture.spawnStillZombie(stand.getEyePosition().add(-3.0, -1.0, 0.0));
+            fire(helper, fixture, 1, false, nail -> {
+                Vec3 way = nail.getDeltaMovement().normalize();
+                helper.assertTrue(target.getBoundingBox().clip(nail.position(), nail.position().add(way.scale(12.0))).isPresent(),
+                        "ACT4 looks at the zombie at " + target.position() + ", its user's nail flies " + way + " from "
+                                + nail.position());
                 helper.succeed();
             });
         });

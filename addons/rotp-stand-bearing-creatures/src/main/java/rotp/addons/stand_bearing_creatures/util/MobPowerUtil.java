@@ -253,8 +253,9 @@ public final class MobPowerUtil {
     }
 
     /**
-     * That draw without the Stands a player holds (the core's uniqueness rule 1), for what gives the Stand: a spawn,
-     * an arrow, a random command, a Stand ability.
+     * That draw without the Stands a player or creature holds (the core's uniqueness rule), for what gives the Stand: a
+     * spawn, an arrow, a random command, a Stand ability. A spawn's and an arrow's are also without those that have appeared
+     * (NaturalStands), a spawn's unless somebody's hand has made the creature.
      */
     public static List<StandType> randomStandPool(@Nullable MinecraftServer server, MobStandSource source) {
         return randomStandPool(server, source, null);
@@ -263,7 +264,8 @@ public final class MobPowerUtil {
     private static List<StandType> randomStandPool(@Nullable MinecraftServer server, MobStandSource source,
             @Nullable LivingEntity recipient) {
         List<StandType> pool = poolFor(recipient);
-        return server != null ? StandUniquenessApi.filterForMob(server, pool, source) : pool;
+        return server != null ? StandUniquenessApi.filterForMob(server, pool, source).stream()
+                .filter(stand -> !NaturalStands.isHeldBack(server, recipient, stand.getId(), source)).toList() : pool;
     }
 
     /**
@@ -422,17 +424,17 @@ public final class MobPowerUtil {
     }
 
     /**
-     * The core's uniqueness rule 1 with fixedStandMobsWhenBlocked SKIP: a baby villager that would become the kid while
-     * a player holds Boy II Man stays an ordinary villager, with no random Stand in its place.
+     * The core's uniqueness rule with fixedStandMobsWhenBlocked SKIP: a baby villager that would become the kid while
+     * somebody else holds Boy II Man stays an ordinary villager, with no random Stand in its place.
      */
     public static boolean keptFromBoyIIMan(Mob mob) {
         return mob instanceof Villager villager && villager.isBaby() && MobPowerConfig.SPAWN_BOY_2_MAN.get()
                 && !boyIIManFree(mob) && StandUniquenessApi.fixedStandMobPolicy() == FixedStandMobPolicy.SKIP;
     }
 
-    /** Whether a kid may get Boy II Man now: no player holds it, or the rule leaves such mobs alone. */
+    /** Whether a kid may get Boy II Man now: nobody holds it. */
     public static boolean boyIIManFree(LivingEntity mob) {
-        return mob.getServer() == null || StandUniquenessApi.canFixedStandMobGain(mob.getServer(),
+        return mob.getServer() == null || StandUniquenessApi.canMobGain(mob.getServer(),
                 ModStands.BOY_II_MAN.get().getId(), MobStandSource.SPAWN);
     }
 

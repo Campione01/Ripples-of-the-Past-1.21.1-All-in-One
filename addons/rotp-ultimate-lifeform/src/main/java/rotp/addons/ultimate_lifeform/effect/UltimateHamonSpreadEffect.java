@@ -1,8 +1,8 @@
 package rotp.addons.ultimate_lifeform.effect;
 
+import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.util.functions.DamageUtil;
-import rotp.addons.ultimate_lifeform.UltimateHamonCharge;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
 
 import net.minecraft.tags.EntityTypeTags;
@@ -33,8 +33,8 @@ public final class UltimateHamonSpreadEffect extends MobEffect {
     public boolean applyEffectTick(
             LivingEntity entity, int amplifier) {
         if (!entity.level().isClientSide()) {
-            DamageSource source = UltimateHamonCharge.plainHamonSource(
-                    entity.level());
+            DamageSource source = HamonAbilityHelpers.hamonDamageSource(
+                    entity.level(), null, null);
             DamageUtil.hurtRespectingCooldown(
                     entity,
                     source,

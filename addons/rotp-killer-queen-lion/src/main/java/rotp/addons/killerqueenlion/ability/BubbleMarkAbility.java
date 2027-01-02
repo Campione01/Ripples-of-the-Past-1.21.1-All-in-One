@@ -17,6 +17,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.killerqueenlion.KillerQueenPhase1Spec;
 import rotp.addons.killerqueenlion.entity.BubbleMarkEntity;
@@ -105,8 +106,9 @@ public final class BubbleMarkAbility extends StandEntityAbility {
                     false);
             BubbleMarkEntity mark = new BubbleMarkEntity(
                     owner, stand, level());
-            mark.setShootingPosOf(owner);
-            mark.shootFromRotation(owner, 0.25F, 1.0F);
+            LivingEntity looker = ActionTargetRange.standLooker(stand, owner);
+            mark.setShootingPosOf(looker);
+            mark.shootFromRotation(looker, 0.25F, 1.0F);
             level().addFreshEntity(mark);
         }
     }

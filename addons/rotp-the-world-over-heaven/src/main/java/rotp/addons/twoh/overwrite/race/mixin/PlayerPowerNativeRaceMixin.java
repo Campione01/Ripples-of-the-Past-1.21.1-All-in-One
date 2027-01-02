@@ -6,12 +6,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rotp.addons.twoh.overwrite.race.RaceChange;
 import rotp.core.powersystem.playerpower.PlayerPower;
-import rotp.core.powersystem.playerpower.PlayerPowerType;
 
 @Mixin(PlayerPower.class)
 abstract class PlayerPowerNativeRaceMixin {
-    @Inject(method = "setPowerType", at = @At("RETURN"), remap = false)
-    private void twoh$observeNativeRace(PlayerPowerType<?> type, CallbackInfo callback) {
+    // every way of getting, losing or replacing a power on the server goes through one of these two
+    @Inject(method = {"give", "take"}, at = @At("RETURN"), remap = false)
+    private void twoh$observeNativeRace(CallbackInfo callback) {
         RaceChange.observeNativeRace(((PlayerPower) (Object) this).getUser());
     }
 }

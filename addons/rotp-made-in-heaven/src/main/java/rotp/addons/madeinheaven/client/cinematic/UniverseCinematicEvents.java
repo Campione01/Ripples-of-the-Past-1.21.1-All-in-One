@@ -13,6 +13,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.RenderHighlightEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /** The universe cinematic's client events. */
@@ -36,6 +37,14 @@ public final class UniverseCinematicEvents {
         @SubscribeEvent
         public static void onRenderLevelStage(RenderLevelStageEvent event) {
             UniverseCinematicClient.onRenderLevelStage(event);
+        }
+
+        // No outline of a block that is not drawn.
+        @SubscribeEvent
+        public static void onHighlightBlock(RenderHighlightEvent.Block event) {
+            if (UniverseCinematicClient.hidesTerrain(event.getDeltaTracker().getGameTimeDeltaPartialTick(false))) {
+                event.setCanceled(true);
+            }
         }
 
         @SubscribeEvent

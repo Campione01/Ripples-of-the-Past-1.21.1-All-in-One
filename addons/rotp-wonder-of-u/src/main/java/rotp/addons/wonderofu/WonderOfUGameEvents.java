@@ -10,6 +10,7 @@ import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -123,8 +124,10 @@ public final class WonderOfUGameEvents {
             return;
         }
 
+        boolean held = StoppedTime.holds(victim);
         if (carStand != null
                 && carAttacker != null
+                && !held
                 && carStand.interceptAttackWithCar(carAttacker)) {
             event.setCanceled(true);
             return;
@@ -140,7 +143,7 @@ public final class WonderOfUGameEvents {
 
         LivingEntity attacker = resolveLivingAttacker(
                 event.getSource());
-        if (!canReflect(victim, attacker, stand)) {
+        if (held || !canReflect(victim, attacker, stand)) {
             return;
         }
 
@@ -179,7 +182,7 @@ public final class WonderOfUGameEvents {
         }
         WonderOfUStandEntity stand = activeCalamityStand(user);
         LivingEntity aggressor = resolveLiving(event.getEntity());
-        if (stand == null || !canAffect(user, aggressor, stand)) {
+        if (stand == null || StoppedTime.holds(user) || !canAffect(user, aggressor, stand)) {
             return;
         }
 
@@ -494,10 +497,11 @@ public final class WonderOfUGameEvents {
                 && (player.isCreative() || player.isSpectator())) {
             return false;
         }
-        // Only asks: the calamity around its user meets the same being every tick.
+        // Only asks: the calamity around its user meets the same being every tick. Whoever sends harm back is struck
+        // all the same, for their answer comes to the blow.
         if (PowerEffectImmunity.test(new PowerEffectImmunity.Query(target, user, PowerClass.STAND,
                 WonderOfUAddon.id("calamity_active"), PowerEffectImmunity.Kind.STATE,
-                PowerEffectImmunity.Intent.HARMFUL, false, null)) != PowerEffectImmunity.Verdict.PASS) {
+                PowerEffectImmunity.Intent.HARMFUL, false, null)) == PowerEffectImmunity.Verdict.VOID) {
             return false;
         }
 

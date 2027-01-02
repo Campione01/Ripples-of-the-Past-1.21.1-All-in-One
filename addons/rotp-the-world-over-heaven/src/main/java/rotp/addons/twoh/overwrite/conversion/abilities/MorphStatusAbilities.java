@@ -28,6 +28,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.power.PowerEffectImmunity.Intent;
@@ -38,6 +39,11 @@ public final class MorphStatusAbilities {
     private static final WeakHashMap<ServerPlayer, Feign> FEIGNING = new WeakHashMap<>();
 
     private MorphStatusAbilities() {}
+
+    @SubscribeEvent
+    static void stopped(ServerStoppedEvent event) {
+        FEIGNING.values().removeIf(feign -> feign.level.getServer() == event.getServer());
+    }
 
     static boolean areaEffect(MorphAbilityContext context, MorphAbilitySpec spec) {
         boolean dolphin = context.form().entityType() == EntityType.DOLPHIN;

@@ -53,6 +53,7 @@ import rotp.addons.twoh.selfoverwrite.SelfOverwriteMoment;
 import rotp.addons.twoh.selfoverwrite.SelfOverwriteRun;
 import rotp.core.api.client.render.BodyPartLayers;
 import rotp.core.api.client.render.ClothesLookPolicies;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
 
 /**
@@ -188,7 +189,7 @@ public final class SelfOverwriteHand {
             stack.pushPose();
             stack.mulPose(arm);
             drawArm(stack, buffers, lit(event.getPackedLight(), moment.light()), player,
-                    run.rightHand() ? HumanoidArm.RIGHT : HumanoidArm.LEFT, event.getPartialTick());
+                    run.rightHand() ? HumanoidArm.RIGHT : HumanoidArm.LEFT, ClientUtil.partialTick(player));
             stack.popPose();
         }
         new PalmLight(buffers.getBuffer(RenderType.entityTranslucent(FxDraw.SOLID)), stack.last().pose(), RealFx.underPack())

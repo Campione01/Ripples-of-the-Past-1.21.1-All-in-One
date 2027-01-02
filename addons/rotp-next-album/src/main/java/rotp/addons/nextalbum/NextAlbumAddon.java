@@ -1,6 +1,7 @@
 package rotp.addons.nextalbum;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.entity.PlayerDataCarryOver;
 import rotp.core.api.healing.CrazyDiamondRestoreExtension;
 import rotp.core.api.healing.CrazyDiamondRestoreExtensions;
 import rotp.core.api.healing.LivingRestoreContext;
@@ -241,6 +242,7 @@ public final class NextAlbumAddon {
         modContainer.registerConfig(
                 ModConfig.Type.COMMON, NextAlbumCommonConfig.SPEC);
         registerResolveDownedHooks();
+        PlayerDataCarryOver.register(CigaretteFocus.FOCUS_APPLIED, CigaretteFocus.FOCUS_AMP);
         if (FMLEnvironment.dist.isClient()) {
             rotp.addons.nextalbum.client.NextAlbumClientSetup
                     .registerConfigScreen(modContainer);

@@ -63,7 +63,7 @@ public final class D4CGoneHolderGameTests {
 
     private static void emptied(GameTestHelper helper, boolean glowing, GameType mode, BiConsumer<ItemFrame, ServerPlayer> end) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-frame-blow", PLAYER);
             player.setGameMode(mode);
             helper.setBlock(WALL, Blocks.STONE);
@@ -72,13 +72,13 @@ public final class D4CGoneHolderGameTests {
                     : new ItemFrame(helper.getLevel(), at, Direction.NORTH);
             try {
                 helper.assertTrue(helper.getLevel().addFreshEntity(frame), "setup: the frame does not hang");
-                frame.setItem(original(helper, frame, legs));
+                frame.setItem(original(helper, frame, leg));
                 D4CCorpseEvents.ask(frame);
-                UUID token = registry.entry(legs).token();
-                helper.assertTrue(frame.getUUID().equals(registry.entry(legs).holder()), "setup: the part is not booked to the frame");
+                UUID token = registry.entry(leg).token();
+                helper.assertTrue(frame.getUUID().equals(registry.entry(leg).holder()), "setup: the part is not booked to the frame");
                 end.accept(frame, player);
                 onTheGround(helper, frame, 1);
-                helper.assertTrue(token.equals(registry.entry(legs).token()), "another part fell than the frame had");
+                helper.assertTrue(token.equals(registry.entry(leg).token()), "another part fell than the frame had");
             }
             finally {
                 frame.discard();
@@ -91,10 +91,10 @@ public final class D4CGoneHolderGameTests {
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_gone_display")
     public static void anItemDisplayRemovedLaysItsPartDown(GameTestHelper helper) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
             var display = helper.spawn(EntityType.ITEM_DISPLAY, HOLDER);
             try {
-                display.getSlot(0).set(original(helper, display, legs));
+                display.getSlot(0).set(original(helper, display, leg));
                 display.kill();
                 onTheGround(helper, display, 1);
             }
@@ -109,13 +109,13 @@ public final class D4CGoneHolderGameTests {
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_gone_donkey")
     public static void aDiscardedPackAnimalLaysDownWhatItsChestHolds(GameTestHelper helper) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
             var donkey = helper.spawnWithNoFreeWill(EntityType.DONKEY, HOLDER);
             try {
                 donkey.getSlot(499).set(new ItemStack(Items.CHEST));
-                donkey.getInventory().setItem(1, original(helper, donkey, legs));
+                donkey.getInventory().setItem(1, original(helper, donkey, leg));
                 D4CCorpseStorage.beforeMobileSave(donkey);
-                helper.assertTrue(registry.entry(legs).holderKind() == HolderKind.CONTAINER, "setup: the part is not booked to the chest");
+                helper.assertTrue(registry.entry(leg).holderKind() == HolderKind.CONTAINER, "setup: the part is not booked to the chest");
                 donkey.discard();
                 onTheGround(helper, donkey, 1);
             }
@@ -163,27 +163,27 @@ public final class D4CGoneHolderGameTests {
 
     private static void takenByPeaceful(GameTestHelper helper, UnaryOperator<ItemStack> packed) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
             var level = helper.getLevel();
             var before = level.getDifficulty();
             ServerPlayer owner = D4CCorpseTestPlayers.silent(helper, "d4c-gone-owner", PLAYER);
             var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, HOLDER);
             try {
                 // Packed away where the owner's scan does not see it, then the owner logs out.
-                owner.getInventory().setItem(0, new ItemStack(legs));
+                owner.getInventory().setItem(0, new ItemStack(leg));
                 D4CCorpseEvents.scan(owner);
                 ItemStack part = owner.getInventory().removeItemNoUpdate(0);
                 D4CCorpseEvents.scan(owner);
                 owner.discard();
                 zombie.setItemInHand(InteractionHand.MAIN_HAND, packed.apply(part));
                 zombie.tick();
-                var entry = registry.entry(legs);
+                var entry = registry.entry(leg);
                 helper.assertTrue(entry.pendingConfirmation() && owner.getUUID().equals(entry.holder())
                         && registry.placeIsSilent(part, level.getServer()), "setup: the part does not wait for its owner");
                 level.getServer().setDifficulty(Difficulty.PEACEFUL, true);
                 zombie.checkDespawn();
                 var lying = fallen(zombie);
-                helper.assertTrue(zombie.isRemoved() && lying.size() == 1 && lying.getFirst().getItem().is(legs)
+                helper.assertTrue(zombie.isRemoved() && lying.size() == 1 && lying.getFirst().getItem().is(leg)
                         && registry.activeStack(lying.getFirst().getItem()), "the part went with the zombie: " + lying);
             }
             finally {
@@ -205,14 +205,14 @@ public final class D4CGoneHolderGameTests {
 
     private static void besideItsCopy(GameTestHelper helper, boolean packedAway, UnaryOperator<ItemStack> packed) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
             var level = helper.getLevel();
             ServerPlayer owner = D4CCorpseTestPlayers.silent(helper, "d4c-copy-owner", PLAYER);
             var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, HOLDER);
             // As KingCrimsonCreatureErase.fakeBody makes one; this test server has no King Crimson.
             var copy = EntityType.ZOMBIE.create(level);
             try {
-                owner.getInventory().setItem(0, new ItemStack(legs));
+                owner.getInventory().setItem(0, new ItemStack(leg));
                 D4CCorpseEvents.scan(owner);
                 ItemStack part = owner.getInventory().removeItemNoUpdate(0);
                 if (packedAway) {
@@ -236,7 +236,7 @@ public final class D4CGoneHolderGameTests {
                 helper.assertTrue(fallen(zombie).isEmpty(), "the copy laid down " + fallen(zombie));
                 zombie.discard();
                 var lying = fallen(zombie);
-                helper.assertTrue(lying.size() == 1 && lying.getFirst().getItem().is(legs)
+                helper.assertTrue(lying.size() == 1 && lying.getFirst().getItem().is(leg)
                         && registry.activeStack(lying.getFirst().getItem()), "the original is not with the real one: " + lying);
             }
             finally {
@@ -257,7 +257,7 @@ public final class D4CGoneHolderGameTests {
                 ItemFrame frame = new ItemFrame(helper.getLevel(), helper.absolutePos(WALL.north()), Direction.NORTH);
                 try {
                     helper.assertTrue(helper.getLevel().addFreshEntity(frame), "setup: the frame does not hang");
-                    frame.setItem(boxed(original(helper, frame, D4CAddon.SAINT_CORPSE_LEGS.get())));
+                    frame.setItem(boxed(original(helper, frame, D4CAddon.SAINT_CORPSE_RIGHT_LEG.get())));
                     player.attack(frame);
                     boolean creative = mode == GameType.CREATIVE;
                     var boxes = boxesBy(frame);
@@ -295,7 +295,7 @@ public final class D4CGoneHolderGameTests {
     public static void aBoxOnTheGroundWithAPartInsideStays(GameTestHelper helper) {
         enforced(helper, registry -> {
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-box", HOLDER);
-            ItemEntity box = agedOut(helper, boxed(original(helper, player, D4CAddon.SAINT_CORPSE_LEGS.get())));
+            ItemEntity box = agedOut(helper, boxed(original(helper, player, D4CAddon.SAINT_CORPSE_RIGHT_LEG.get())));
             ItemEntity empty = agedOut(helper, new ItemStack(Items.SHULKER_BOX));
             try {
                 helper.assertTrue(!box.isRemoved() && empty.isRemoved(),

@@ -20,6 +20,7 @@ import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import rotp.addons.spin.SpinAddon;
 import rotp.addons.spin.config.ChollaConfig;
+import rotp.core.api.timestop.StoppedTime;
 
 /** Transient, dimension-local index. Only the plants themselves save stock and timers. */
 @EventBusSubscriber(modid = SpinAddon.MOD_ID)
@@ -68,6 +69,7 @@ public class ChollaField {
         if (active(level)) field.tick(level);
         field.broken.removeIf(plant -> {
             if (!ChollaConfig.ENABLED.get() || !awake(level, plant.center)) return true;
+            if (StoppedTime.isStillAt(level, new ChunkPos(plant.getBlockPos()))) return false;
             plant.advance(level);
             return !plant.finishingStrike();
         });
@@ -83,7 +85,8 @@ public class ChollaField {
                 for (int z = (pos.getZ() - radius) >> 4; z <= (pos.getZ() + radius) >> 4; z++) {
                     long key = ChunkPos.asLong(x, z);
                     Patch patch = patches.get(key);
-                    if (patch == null || patch.lastTick == now || !level.shouldTickBlocksAt(key)) continue;
+                    if (patch == null || patch.lastTick == now || !level.shouldTickBlocksAt(key)
+                            || StoppedTime.isStillAt(level, new ChunkPos(key))) continue;
                     patch.lastTick = now;
                     patch.tick(level, now % ChollaConfig.SCAN_TICKS.get() == 0);
                 }

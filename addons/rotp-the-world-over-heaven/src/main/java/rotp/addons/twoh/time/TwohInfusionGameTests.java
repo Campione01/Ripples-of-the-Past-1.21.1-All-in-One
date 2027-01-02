@@ -303,13 +303,13 @@ public final class TwohInfusionGameTests {
             var infuse = definition("infuse");
             helper.assertTrue(valid(author, cow, infuse), "no corpse gate applies to an ordinary mob");
             if (TwohCorpseLimits.restrictionsEnabled()) {
-                helper.assertFalse(valid(author, player, infuse), "player infusion requires all ten parts");
+                helper.assertFalse(valid(author, player, infuse), "player infusion requires every part");
                 helper.assertFalse(valid(author, boss, infuse), "boss infusion requires spine and three parts");
                 grantParts(author, 20, "spine", "ears", "left_eye");
                 helper.assertTrue(valid(author, boss, infuse), "spine and three parts open the boss gate");
                 helper.assertFalse(valid(author, player, infuse), "the boss tier does not open the player gate");
-                grantParts(author, 40, "head", "heart", "left_arm", "right_arm", "legs", "thorax");
-                helper.assertFalse(valid(author, player, infuse), "nine parts without the right eye leave the player gate locked");
+                grantParts(author, 40, "head", "heart", "left_arm", "right_arm", "left_leg", "right_leg", "thorax");
+                helper.assertFalse(valid(author, player, infuse), "ten parts without the right eye leave the player gate locked");
                 grantParts(author, 60, "right_eye");
             }
             helper.assertTrue(valid(author, player, infuse) && valid(author, boss, infuse),

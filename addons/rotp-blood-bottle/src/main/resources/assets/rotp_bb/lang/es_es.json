@@ -1,5 +1,6 @@
 {
   "item.rotp_bb.blood_bottle": "Botella de sangre",
+  "item.rotp_bb.blood_bottle.hint": "Beberla te convierte en vampiro",
   "rotp_bb.ability.vampirism_blood_refill": "Rellenar sangre",
   "jojo_ripples.ability.vampirism_blood_refill": "Rellenar sangre",
   "action.jojo.vampirism_blood_refill": "Rellenar sangre",

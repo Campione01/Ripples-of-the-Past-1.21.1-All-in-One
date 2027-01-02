@@ -1,6 +1,7 @@
 package rotp.addons.killerqueen;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -59,6 +60,7 @@ import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 import rotp.addons.killerqueen.ability.KillerQueenLightAttack;
 import rotp.addons.killerqueen.ability.PrimaryBombDetonateAbility;
 import rotp.addons.killerqueen.btd.BitesTheDustService;
@@ -71,6 +73,7 @@ import rotp.addons.killerqueen.state.KillerQueenStateService;
 import rotp.core.JojoModConfig;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModStatusEffects;
@@ -99,6 +102,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClStandManualMovementPacket;
 import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.target.ActionTarget;
 
@@ -2286,6 +2290,34 @@ public final class KillerQueenHeldRecheckGameTests {
     }
 
     /**
+     * The owner, 2026-12-31: a Stand steered from afar looks by its player alone. What they throw meanwhile leaves the
+     * Stand's eyes along its look; their body looks south at the cow.
+     */
+    @GameTest(template = "empty", batch = "kqSteeredThrow", timeoutTicks = 40)
+    public static void aSteeredKillerQueenThrowsItsSnowBombWhereItLooks(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper, "kq-steered-throw")) {
+            scene.unlock(KillerQueenAddon.SNOW_BOMB_NAME);
+            scene.owner.getInventory().add(new ItemStack(Items.SNOWBALL));
+            scene.steerWest();
+            try {
+                BufferingState press = scene.press(KillerQueenAddon.SNOW_BOMB_NAME, InputMethod.CLICK, (short) 311);
+                List<? extends Entity> bombs = ownedBombs(scene, SnowBombEntity.class);
+                helper.assertTrue(press.isActionSuccess && bombs.size() == 1,
+                        "fixture: the press threw " + bombs + " " + scene.owner.keys());
+                Entity bomb = bombs.get(0);
+                Vec3 way = bomb.getDeltaMovement().normalize();
+                double fromStand = bomb.position().distanceTo(scene.stand.getEyePosition());
+                bomb.discard();
+                helper.assertTrue(way.x < -0.9D && fromStand < 1.0D, "The steered Stand looks west, its snow bomb flies "
+                        + way + " from " + fromStand + " blocks beside its eyes");
+            } finally {
+                StandEntityManualControlToggle.off(helper.getLevel(), scene.stand, false);
+            }
+        }
+        helper.succeed();
+    }
+
+    /**
      * The owner (KQ-BUBBLE: 「空氣泡炸彈玩家能夠操控飛行方向」; 1.16 HBubbleBomb had no steering): the user steers his air
      * bubble bomb with his crosshair while he holds the key that launched it. It turns at most 4 degrees a tick, as air
      * drifts, keeps its speed, and once he lets go it drifts straight on wherever he looks.
@@ -2889,6 +2921,25 @@ public final class KillerQueenHeldRecheckGameTests {
                     "fixture: Bites the Dust could not be unlocked");
             state.setBitesTheDustAwakened(true);
             helper.assertTrue(BitesTheDustService.markTime(owner), "fixture: the time could not be marked");
+        }
+
+        // Taken over by its player 6 blocks above them and turned west by their client's packet
+        void steerWest() {
+            StandEntityManualControlToggle.on(helper.getLevel(), stand);
+            stand.setPos(owner.position().add(0.0D, 6.0D, 0.0D));
+            ClStandManualMovementPacket turn = new ClStandManualMovementPacket(
+                    stand.getX(), stand.getY(), stand.getZ(), 0.0F, 90.0F, true);
+            IPayloadContext context = (IPayloadContext) Proxy.newProxyInstance(IPayloadContext.class.getClassLoader(),
+                    new Class<?>[] { IPayloadContext.class }, (proxy, method, args) -> {
+                        if (method.getName().equals("player")) {
+                            return owner;
+                        }
+                        throw new UnsupportedOperationException("fixture: the handler asked for " + method.getName());
+                    });
+            new ClStandManualMovementPacket.Handler(turn.type().id()).handle(turn, context);
+            stand.setYHeadRot(stand.getYRot());
+            helper.assertTrue(stand.isManuallyControlled() && Math.abs(stand.getYRot() - 90.0F) < 0.01F,
+                    "fixture: Killer Queen is not steered west: " + stand.getYRot());
         }
 
         // DESIGN 3.3: method 2's press needs Killer Queen grabbing a valid host and its user below a quarter of his

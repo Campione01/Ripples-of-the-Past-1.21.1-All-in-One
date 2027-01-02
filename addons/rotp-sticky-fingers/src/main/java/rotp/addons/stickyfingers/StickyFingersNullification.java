@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 
@@ -19,6 +20,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
@@ -80,16 +82,13 @@ public final class StickyFingersNullification {
     private static Vec3 besideHost(ServerLevel level, LivingEntity hider, Entity host) {
         double step = (host.getBbWidth() + hider.getBbWidth()) / 2.0D + 0.1D;
         Direction front = Direction.fromYRot(host.getYRot());
+        List<Vec3> exits = new ArrayList<>();
         for (double up : new double[] {0.0D, 1.0D}) {
             for (Direction side : List.of(front, front.getClockWise(), front.getCounterClockWise(), front.getOpposite())) {
-                Vec3 at = host.position().add(side.getStepX() * step, up, side.getStepZ() * step);
-                AABB box = hider.getBoundingBox().move(at.subtract(hider.position()));
-                if (!box.intersects(host.getBoundingBox()) && level.noCollision(hider, box)) {
-                    return at;
-                }
+                exits.add(host.position().add(side.getStepX() * step, up, side.getStepZ() * step));
             }
         }
-        return null;
+        return firstExit(level, hider, exits, host.getBoundingBox());
     }
 
     private static void closeZippers(StandNullificationEvent event, ServerLevel level) {
@@ -99,42 +98,62 @@ public final class StickyFingersNullification {
                     || event.isCaster(lease.ownerId()) || !event.isInRange(lease.position())) {
                 continue;
             }
-            leaveZipper(level, lease.position());
+            AABB closing = new AABB(lease.position());
             if (lease.linkedPosition() != null) {
-                leaveZipper(level, lease.linkedPosition());
+                closing = closing.minmax(new AABB(lease.linkedPosition()));
+            }
+            leaveZipper(level, lease.position(), closing);
+            if (lease.linkedPosition() != null) {
+                leaveZipper(level, lease.linkedPosition(), closing);
             }
             leases.closeLease(level, lease, ZipperCloseReason.ABILITY_LOST);
         }
     }
 
     // The block comes back as it was: whoever stands in the hollow would be inside it.
-    private static void leaveZipper(ServerLevel level, BlockPos zipper) {
+    private static void leaveZipper(ServerLevel level, BlockPos zipper, AABB closing) {
         BlockState state = level.getBlockState(zipper);
         if (!ZipperInGround.isOpenZipper(state)) {
             return;
         }
         Direction facing = state.getValue(StickyFingersZipperBlock.FACING);
-        List<BlockPos> exits = new ArrayList<>();
-        exits.add(zipper.relative(facing));
+        List<Vec3> exits = new ArrayList<>();
+        exits.add(Vec3.atBottomCenterOf(zipper.relative(facing)));
         if (state.getValue(StickyFingersZipperBlock.THROUGH)) {
-            exits.add(zipper.relative(facing.getOpposite()));
+            exits.add(Vec3.atBottomCenterOf(zipper.relative(facing.getOpposite())));
         }
         for (Direction side : Direction.values()) {
             if (side.getAxis() != facing.getAxis()) {
-                exits.add(zipper.relative(side));
+                exits.add(Vec3.atBottomCenterOf(zipper.relative(side)));
             }
         }
         for (LivingEntity inside : level.getEntitiesOfClass(LivingEntity.class, new AABB(zipper),
                 creature -> !creature.isSpectator())) {
-            for (BlockPos exit : exits) {
-                Vec3 at = Vec3.atBottomCenterOf(exit);
-                if (level.noCollision(inside, inside.getBoundingBox().move(at.subtract(inside.position())))) {
-                    inside.teleportTo(at.x, at.y, at.z);
-                    inside.fallDistance = 0.0F;
-                    break;
-                }
+            Vec3 at = firstExit(level, inside, exits, closing);
+            if (at != null) {
+                inside.teleportTo(at.x, at.y, at.z);
+                inside.fallDistance = 0.0F;
             }
         }
+    }
+
+    private static Vec3 firstExit(ServerLevel level, LivingEntity body, List<Vec3> exits, AABB occupied) {
+        EntityDimensions size = body.getDimensions(body.getPose());
+        Vec3 firstFree = null;
+        for (Vec3 at : exits) {
+            AABB box = size.makeBoundingBox(at);
+            if (box.intersects(occupied)) {
+                continue;
+            }
+            if (StandingPlaces.canStand(level, body, size, at, body.getY())) {
+                return at;
+            }
+            if (firstFree == null && StandingPlaces.withinBounds(level, box, body.getY())
+                    && level.noCollision(body, box)) {
+                firstFree = at;
+            }
+        }
+        return firstFree;
     }
 
     private static void closeCombat(StandNullificationEvent event, ServerLevel level) {

@@ -14,6 +14,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.control.LiquidWalkingProviders;
 import rotp.core.api.control.LivingSwingDurationModifiers;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
@@ -45,6 +46,7 @@ import rotp.addons.madeinheaven.network.TimeAccelerationStatePayload;
 import rotp.addons.madeinheaven.network.UniverseStatePayload;
 import rotp.addons.madeinheaven.state.AccelerationHistory;
 import rotp.addons.madeinheaven.state.ItemAging;
+import rotp.addons.madeinheaven.state.LiquidRun;
 import rotp.addons.madeinheaven.state.ResetVariants;
 import rotp.addons.madeinheaven.state.TimeAccelerationRates;
 import rotp.addons.madeinheaven.state.MadeInHeavenWorldEffects;
@@ -272,6 +274,7 @@ public final class MadeInHeavenAddon {
         LivingSwingDurationModifiers.register(
                 id("time_lag"),
                 TimeLagService::swingDuration);
+        LiquidWalkingProviders.register(id("liquid_run"), new LiquidRun());
         modEventBus.addListener(ItemAging::register);
         modEventBus.addListener(ResetVariants::register);
         TimeAccelerationRates.register();
@@ -367,7 +370,8 @@ public final class MadeInHeavenAddon {
                         RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi.FEATURE_FATE_LEDGER_V1)
-                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PLAYER_FLIGHT_TRANSIT_V1)) {
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PLAYER_FLIGHT_TRANSIT_V1)
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_LIQUID_WALKING_PROVIDERS_V1)) {
             throw new IllegalStateException(
                     "RotP Made in Heaven requires ROTP addon ABI 1 "
                             + "with namespaced ability resources, "
@@ -375,7 +379,8 @@ public final class MadeInHeavenAddon {
                             + "transitions, time-stop lifecycle "
                             + "events, living swing-duration "
                             + "modifiers, world history, the fate ledger and Stand "
-                            + "nullification, and anchored player flight transit.");
+                            + "nullification, anchored player flight transit, "
+                            + "and liquid walking providers.");
         }
     }
 

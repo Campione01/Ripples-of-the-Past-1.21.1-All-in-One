@@ -1,8 +1,13 @@
 package rotp.addons.heavensdoor;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+
+import javax.annotation.Nullable;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
@@ -11,12 +16,19 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
@@ -25,8 +37,12 @@ import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
+import net.neoforged.bus.api.Event;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.EventHooks;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.heavensdoor.ability.HeavensDoorTargeting;
@@ -35,6 +51,10 @@ import rotp.addons.heavensdoor.ability.ReturnPagesAbility.ReturnPageAction;
 import rotp.addons.heavensdoor.ability.TearOutAPageAbility.TearPageAction;
 import rotp.addons.heavensdoor.entity.HeavensDoorStandEntity;
 import rotp.addons.heavensdoor.item.PageItem;
+import rotp.addons.heavensdoor.network.BookCommand;
+import rotp.addons.heavensdoor.state.BookCommandSessionService;
+import rotp.addons.heavensdoor.state.BookState;
+import rotp.addons.heavensdoor.state.BookStateRules;
 import rotp.addons.heavensdoor.state.BookStateService;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -48,6 +68,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.packet.TrStaminaPacket;
 import rotp.core.subsystems.target.ActionTarget;
 
 /**
@@ -120,6 +141,442 @@ public final class BookActionPressGameTests {
                     "1.16 opened the book of the cow the manually controlled Stand looked at; the session holds "
                             + scene.sessionTarget());
             helper.succeed();
+        }
+    }
+
+    // 043 RemoveBook.checkTarget and HeavensDoorFinisherPunch.checkTarget asked only whether the target is a book; the
+    // 4.5 blocks from the user were OpenBook's and TearOutAPage's.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 80)
+    public static void aSteeredStandTakesAndStrikesABookFarFromItsUserAsIn116(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper,
+                () -> aSteeredStandTakesAndStrikesABookFarFromItsUserAsIn116InLoadedArea(helper));
+    }
+
+    private static void aSteeredStandTakesAndStrikesABookFarFromItsUserAsIn116InLoadedArea(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper, "HdBookFar")) {
+            HeavensDoorStandEntity stand = scene.summon();
+            stand.setManuallyControlled(true);
+            stand.moveTo(scene.owner.getX(), scene.owner.getY() + 7.0D, scene.owner.getZ(), 0.0F, 0.0F);
+            scene.booked.setPos(stand.getX(), stand.getY(), stand.getZ() + 2.0D);
+            scene.booked.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0D);
+            scene.booked.setHealth(100.0F);
+            List<String> wrong = new ArrayList<>();
+            for (String move : List.of(HeavensDoorAddon.REMOVE_BOOK_ID, FINISHER)) {
+                // a refused move leaves the book open, and an unchanged one is not marked again
+                BookStateService.clear(scene.booked);
+                helper.assertTrue(BookStateService.markFromHit(stand, scene.booked), "Book marking failed");
+                stand.setFinisherMeter(move.equals(FINISHER) ? 0.6F : 0.0F);
+                scene.power.setStamina(scene.power.getMaxStamina());
+                scene.aim(stand, scene.booked, scene.plain);
+                ConditionCheck check = scene.power.getAbility(move).checkConditions(scene.power);
+                if (!check.isPositive()) {
+                    wrong.add(move + " was refused with " + Scene.key(check));
+                    continue;
+                }
+                EntityActionInstance action = scene.press(move, InputMethod.CLICK);
+                helper.assertTrue(action != null, move + " started nothing");
+                action.setPhaseStart(ActionPhase.PERFORM);
+                action._tickAction();
+                if (HeavensDoorAddon.bookState(scene.booked).active()) {
+                    wrong.add(move + " left the book open");
+                }
+                AbilityInput.keyRelease(KEY, scene.owner);
+                LivingComponentAction.getComponent(stand).setAction(null, SyncType.NO_SYNC);
+            }
+            helper.assertTrue(wrong.isEmpty(), "The steered Stand looks at a book two blocks before it and "
+                    + scene.owner.distanceTo(scene.booked) + " blocks from its user: " + wrong);
+            helper.succeed();
+        }
+    }
+
+    // 043 GameplayHandler.onLivingTick :235-270 closed a book once its writer was gone from the level or dead, and its
+    // effect ran out (:225, 200 ticks below Resolve level 2); no distance closed it.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 300)
+    public static void aBookStruckFarFromItsWriterStaysOpenForItsTimeAsIn116(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            Scene scene = new Scene(helper, "HdBookStays");
+            closingOnFailure(scene, () -> {
+                scene.power.setResolveLevel(0);
+                HeavensDoorStandEntity stand = scene.summon();
+                stand.setManuallyControlled(true);
+                stand.moveTo(scene.owner.getX(), scene.owner.getY() + 13.0D, scene.owner.getZ(), 0.0F, 0.0F);
+                scene.booked.setPos(stand.getX(), stand.getY(), stand.getZ() + 2.0D);
+                scene.booked.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0D);
+                scene.booked.setHealth(100.0F);
+                scene.aim(stand, scene.booked, scene.plain);
+                EntityActionInstance punch = scene.press("punch", InputMethod.CLICK);
+                helper.assertTrue(punch != null, "fixture: the punch started nothing");
+                punch.setPhaseStart(ActionPhase.PERFORM);
+                punch._tickAction();
+                BookState book = HeavensDoorAddon.bookState(scene.booked);
+                helper.assertTrue(book.active() && scene.owner.distanceTo(scene.booked) > 13.0F,
+                        "fixture: the steered Stand's punch opened no book 13 blocks from its user");
+                int lastsTicks = (int) (book.expiresAt() - helper.getLevel().getGameTime());
+                helper.assertTrue(lastsTicks == BookStateRules.BASE_DURATION_TICKS,
+                        "fixture: the book is to last " + lastsTicks + " ticks");
+                helper.runAfterDelay(20, () -> closingOnFailure(scene, () -> helper.assertTrue(
+                        book.active() && scene.booked.hasEffect(HeavensDoorAddon.BOOK_EFFECT),
+                        "The book closed within 20 ticks, its writer's body " + scene.owner.distanceTo(scene.booked)
+                                + " blocks away")));
+                helper.runAfterDelay(lastsTicks + 5, () -> {
+                    closingOnFailure(scene, () -> helper.assertTrue(
+                            !book.active() && !scene.booked.hasEffect(HeavensDoorAddon.BOOK_EFFECT),
+                            "The book outlived its " + lastsTicks + " ticks"));
+                    scene.close();
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    // 043 GameplayHandler.onLivingTick :243-246: every open book took 1 stamina from its writer on four of five ticks of
+    // the written being.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 200)
+    public static void everyOpenBookTakesStaminaFromItsWriterAsIn116(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            Scene scene = new Scene(helper, "HdBookStamina");
+            closingOnFailure(scene, () -> {
+                HeavensDoorStandEntity stand = scene.summon();
+                helper.assertTrue(BookStateService.markFromHit(stand, scene.booked), "Book marking failed");
+                BookToll one = new BookToll(scene, 50);
+                helper.runAfterDelay(53,() -> closingOnFailure(scene, () -> {
+                    one.assertTaken(40);
+                    helper.assertTrue(BookStateService.markFromHit(stand, scene.other), "Book marking failed");
+                    BookToll two = new BookToll(scene, 50);
+                    helper.runAfterDelay(53, () -> {
+                        closingOnFailure(scene, () -> two.assertTaken(80));
+                        scene.close();
+                        helper.succeed();
+                    });
+                }));
+            });
+        });
+    }
+
+    // A bar that is sent short of full for a tick flickers on the writer's screen.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 150)
+    public static void aFullBarStaysFullWhileItsRegenerationCoversAnOpenBook(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            Scene scene = new Scene(helper, "HdBookFullBar");
+            closingOnFailure(scene, () -> {
+                float full = scene.power.getMaxStamina();
+                scene.power.setStamina(full);
+                helper.assertTrue(BookStateService.markFromHit(scene.summon(), scene.booked), "Book marking failed");
+                helper.assertTrue(scene.power.getStaminaTickGain() >= scene.power.getStaminaCostShare(1.0F),
+                        "fixture: the regeneration does not cover the book");
+                List<Float> sent = scene.owner.recordOwnStamina();
+                float[] lowest = {full};
+                scene.listen(EventPriority.LOWEST, EntityTickEvent.Post.class, event -> {
+                    if (event.getEntity() == scene.booked || event.getEntity() == scene.owner) {
+                        lowest[0] = Math.min(lowest[0], scene.power.getStamina());
+                    }
+                });
+                helper.runAfterDelay(50, () -> {
+                    closingOnFailure(scene, () -> {
+                        helper.assertTrue(HeavensDoorAddon.bookState(scene.booked).active(), "fixture: the book closed");
+                        helper.assertTrue(sent.isEmpty() && lowest[0] == full, "The full bar of " + full + " fell to "
+                                + lowest[0] + " and the writer's client was sent " + sent.size() + " values: " + sent);
+                        scene.power.setStamina(full - 1.0F);
+                        helper.assertTrue(sent.equals(List.of(full - 1.0F)),
+                                "fixture: the writer's stamina packets are not seen: " + sent);
+                    });
+                    scene.close();
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    // the same lines asked for no answer of consumeStamina: an empty bar closed no book
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 300)
+    public static void aBookStaysOpenForItsTimeOnAnEmptyBarAsIn116(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            Scene scene = new Scene(helper, "HdBookEmptyBar");
+            closingOnFailure(scene, () -> {
+                scene.power.setResolveLevel(0);
+                helper.assertTrue(BookStateService.markFromHit(scene.summon(), scene.booked), "Book marking failed");
+                BookState book = HeavensDoorAddon.bookState(scene.booked);
+                int lastsTicks = (int) (book.expiresAt() - helper.getLevel().getGameTime());
+                int[] drained = {0};
+                scene.listen(EventPriority.HIGHEST, EntityTickEvent.Pre.class, event -> {
+                    if (event.getEntity() == scene.booked) {
+                        scene.power.setStamina(0.5F);
+                    }
+                });
+                scene.listen(EventPriority.LOWEST, EntityTickEvent.Post.class, event -> {
+                    if (event.getEntity() == scene.booked && scene.power.getStamina() == 0.0F) {
+                        drained[0]++;
+                    }
+                });
+                helper.runAfterDelay(lastsTicks - 5, () -> closingOnFailure(scene, () -> {
+                    helper.assertTrue(book.active() && scene.booked.hasEffect(HeavensDoorAddon.BOOK_EFFECT),
+                            "The book closed before its " + lastsTicks + " ticks on an empty bar");
+                    helper.assertTrue(drained[0] >= (lastsTicks - 10) * 4 / 5,
+                            "The book took a bar below its cost to 0 on " + drained[0] + " ticks only");
+                }));
+                helper.runAfterDelay(lastsTicks + 5, () -> {
+                    closingOnFailure(scene, () -> helper.assertTrue(!book.active(),
+                            "The book outlived its " + lastsTicks + " ticks"));
+                    scene.close();
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 150)
+    public static void aCreativeWritersBookTakesNoStaminaAsIn116(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            Scene scene = new Scene(helper, "HdBookCreative");
+            closingOnFailure(scene, () -> {
+                helper.assertTrue(BookStateService.markFromHit(scene.summon(), scene.booked), "Book marking failed");
+                scene.owner.getAbilities().instabuild = true;
+                BookToll toll = new BookToll(scene, 50);
+                helper.runAfterDelay(53, () -> {
+                    closingOnFailure(scene, () -> toll.assertTaken(0));
+                    scene.close();
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    // 043 BookGui.tick :178-200 and PlayerSelectionScreen.tick :63-83 shut the page once the being was dead, its book
+    // closed or 4.5 blocks away; the page had no time of its own.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 1000)
+    public static void anOpenPageTakesCommandsAsLongAsItsBookLastsAsIn116(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            Scene scene = new Scene(helper, "HdPageTime");
+            closingOnFailure(scene, () -> {
+                scene.power.setResolveLevel(2);
+                scene.plain.setPos(scene.plain.position().add(0.0D, 40.0D, 0.0D));
+                scene.other.setPos(scene.other.position().add(0.0D, 40.0D, 0.0D));
+                scene.lookSouth();
+                scene.placeBooked(0.0D, 2.5D);
+                HeavensDoorStandEntity stand = scene.summon();
+                UUID page = scene.openPageOfA600TickBook(stand);
+                helper.runAfterDelay(220, () -> closingOnFailure(scene, () -> {
+                    helper.assertTrue(BookCommandSessionService.consume(scene.owner, page, BookCommand.FREEZE,
+                                    BookCommandSessionService.NO_PLAYER_OPTION)
+                                    && scene.booked.hasEffect(HeavensDoorAddon.CANNOT_MOVE),
+                            "The page opened 220 ticks ago takes no command, though its book lasts "
+                                    + BookStateRules.UNPOWERED_DURATION_TICKS + " ticks");
+                    UUID last = scene.openPageOfA600TickBook(stand);
+                    helper.runAfterDelay(BookStateRules.UNPOWERED_DURATION_TICKS - 5, () -> closingOnFailure(scene,
+                            () -> helper.assertTrue(scene.booked.getUUID().equals(scene.sessionTarget()),
+                                    "The page's session ended before its book")));
+                    helper.runAfterDelay(BookStateRules.UNPOWERED_DURATION_TICKS + 5, () -> {
+                        closingOnFailure(scene, () -> helper.assertTrue(
+                                !HeavensDoorAddon.bookState(scene.booked).active()
+                                        && !BookCommandSessionService.consume(scene.owner, last, BookCommand.FREEZE,
+                                                BookCommandSessionService.NO_PLAYER_OPTION)
+                                        && !scene.booked.hasEffect(HeavensDoorAddon.CANNOT_MOVE),
+                                "The page still took a command after its book's end"));
+                        scene.close();
+                        helper.succeed();
+                    });
+                }));
+            });
+        });
+    }
+
+    // No handler of the page's packets asked for the writer's Stand (043 TriggerFreezePacket :46, TriggerBookPacket
+    // :47-71), nor did BookGui.tick; who has lost the Stand's power writes nothing (the port's rule).
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 100)
+    public static void anOpenPageTakesCommandsWithTheStandPutAwayAsIn116(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            Scene scene = new Scene(helper, "HdPageNoStand");
+            closingOnFailure(scene, () -> {
+                scene.power.setResolveLevel(2);
+                scene.plain.setPos(scene.plain.position().add(0.0D, 40.0D, 0.0D));
+                scene.other.setPos(scene.other.position().add(0.0D, 40.0D, 0.0D));
+                scene.lookSouth();
+                scene.placeBooked(0.0D, 2.5D);
+                UUID page = scene.openPageOfA600TickBook(scene.summon());
+                scene.unsummon();
+                helper.runAfterDelay(3, () -> closingOnFailure(scene, () -> {
+                    helper.assertTrue(BookCommandSessionService.consume(scene.owner, page, BookCommand.FREEZE,
+                                    BookCommandSessionService.NO_PLAYER_OPTION)
+                                    && scene.booked.hasEffect(HeavensDoorAddon.CANNOT_MOVE),
+                            "The open page takes no command with Heaven's Door put away");
+                    scene.booked.removeEffect(HeavensDoorAddon.CANNOT_MOVE);
+                    UUID last = scene.openPageOfA600TickBook(scene.summon());
+                    scene.power.setStand(null);
+                    helper.assertTrue(!HeavensDoorAddon.isHeavensDoorUser(scene.owner),
+                            "fixture: the writer still has Heaven's Door");
+                    helper.runAfterDelay(3, () -> {
+                        closingOnFailure(scene, () -> helper.assertTrue(scene.sessionTarget() == null
+                                        && !BookCommandSessionService.consume(scene.owner, last, BookCommand.FREEZE,
+                                                BookCommandSessionService.NO_PLAYER_OPTION)
+                                        && !scene.booked.hasEffect(HeavensDoorAddon.CANNOT_MOVE),
+                                "The page still took a command from a writer without Heaven's Door"));
+                        scene.close();
+                        helper.succeed();
+                    });
+                }));
+            });
+        });
+    }
+
+    // 043's page had no session: a punch already on its way, landing after the page was opened, only renewed the book.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 100)
+    public static void anOpenPageGoesOnThroughItsOwnWritersPunchAsIn116(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            Scene scene = new Scene(helper, "HdPagePunch");
+            closingOnFailure(scene, () -> {
+                scene.power.setResolveLevel(2);
+                scene.plain.setPos(scene.plain.position().add(0.0D, 40.0D, 0.0D));
+                scene.other.setPos(scene.other.position().add(0.0D, 40.0D, 0.0D));
+                scene.booked.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0D);
+                scene.booked.setHealth(100.0F);
+                scene.lookSouth();
+                scene.placeBooked(0.0D, 2.5D);
+                HeavensDoorStandEntity stand = scene.summon();
+                UUID page = scene.openPageOfA600TickBook(stand);
+                BookState book = HeavensDoorAddon.bookState(scene.booked);
+                long firstEnd = book.expiresAt();
+                helper.runAfterDelay(5, () -> closingOnFailure(scene, () -> {
+                    LivingComponentAction.getComponent(stand).setAction(null, SyncType.NO_SYNC);
+                    HeavensDoorGameTestAims.send(scene.owner);
+                    EntityActionInstance punch = scene.press("punch", InputMethod.CLICK);
+                    helper.assertTrue(punch != null, "fixture: the punch started nothing");
+                    punch.setPhaseStart(ActionPhase.PERFORM);
+                    punch._tickAction();
+                    AbilityInput.keyRelease(KEY, scene.owner);
+                    helper.assertTrue(book.active() && book.expiresAt() > firstEnd,
+                            "fixture: the writer's punch did not renew the book");
+                    CompoundTag session = scene.owner.getPersistentData().getCompound("rotp_hd.BookCommandSession");
+                    helper.assertTrue(session.getLong("ExpiresAt") == book.expiresAt(),
+                            "The open page does not last as long as the renewed book: " + session.getLong("ExpiresAt")
+                                    + " of " + book.expiresAt());
+                    helper.assertTrue(BookCommandSessionService.consume(scene.owner, page, BookCommand.FREEZE,
+                                    BookCommandSessionService.NO_PLAYER_OPTION)
+                                    && scene.booked.hasEffect(HeavensDoorAddon.CANNOT_MOVE),
+                            "The open page takes no command after its own writer's punch");
+
+                    scene.booked.removeEffect(HeavensDoorAddon.CANNOT_MOVE);
+                    UUID last = scene.openPageOfA600TickBook(stand);
+                    try (Scene stranger = new Scene(helper, "HdPageStranger")) {
+                        helper.assertTrue(BookStateService.markFromHit(stranger.summon(), scene.booked)
+                                        && book.isOwnedBy(stranger.owner.getUUID()),
+                                "fixture: the other writer's blow took no book");
+                        helper.assertTrue(!BookCommandSessionService.consume(scene.owner, last, BookCommand.FREEZE,
+                                        BookCommandSessionService.NO_PLAYER_OPTION)
+                                        && !scene.booked.hasEffect(HeavensDoorAddon.CANNOT_MOVE),
+                                "The page took a command though the book is another writer's now");
+                    }
+                    scene.close();
+                    helper.succeed();
+                }));
+            });
+        });
+    }
+
+    // The same punch landing on another being: 043 made that one a book too and left the open page alone.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 100)
+    public static void anOpenPageGoesOnThroughItsWritersPunchOnAnotherBeingAsIn116(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            Scene scene = new Scene(helper, "HdPageOther");
+            closingOnFailure(scene, () -> {
+                scene.power.setResolveLevel(2);
+                scene.plain.setPos(scene.plain.position().add(0.0D, 40.0D, 0.0D));
+                scene.other.setPos(scene.other.position().add(0.0D, 40.0D, 0.0D));
+                scene.other.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0D);
+                scene.other.setHealth(100.0F);
+                scene.lookSouth();
+                scene.placeBooked(0.0D, 2.5D);
+                HeavensDoorStandEntity stand = scene.summon();
+                UUID page = scene.openPageOfA600TickBook(stand);
+                // the other one steps before the punch, the written one aside, within the page's reach
+                Vec3 before = scene.booked.position();
+                scene.placeBooked(3.0D, 1.0D);
+                scene.other.setPos(before);
+                helper.runAfterDelay(5, () -> closingOnFailure(scene, () -> {
+                    LivingComponentAction.getComponent(stand).setAction(null, SyncType.NO_SYNC);
+                    HeavensDoorGameTestAims.send(scene.owner);
+                    EntityActionInstance punch = scene.press("punch", InputMethod.CLICK);
+                    helper.assertTrue(punch != null, "fixture: the punch started nothing");
+                    punch.setPhaseStart(ActionPhase.PERFORM);
+                    punch._tickAction();
+                    AbilityInput.keyRelease(KEY, scene.owner);
+                    helper.assertTrue(HeavensDoorAddon.bookState(scene.other).active()
+                                    && HeavensDoorAddon.bookState(scene.booked).active(),
+                            "fixture: the punch did not make the other being a book beside the first");
+                    helper.runAfterDelay(2, () -> {
+                        closingOnFailure(scene, () -> helper.assertTrue(
+                                BookCommandSessionService.consume(scene.owner, page, BookCommand.FREEZE,
+                                        BookCommandSessionService.NO_PLAYER_OPTION)
+                                        && scene.booked.hasEffect(HeavensDoorAddon.CANNOT_MOVE)
+                                        && !scene.other.hasEffect(HeavensDoorAddon.CANNOT_MOVE),
+                                "The open page takes no command after its writer's punch on another being"));
+                        scene.close();
+                        helper.succeed();
+                    });
+                }));
+            });
+        });
+    }
+
+    /**
+     * What the open books take from half a bar over this many ticks of the writer, whose tick takes what the written
+     * cows booked since the last one together with the regeneration.
+     */
+    private static final class BookToll {
+        private final Scene scene;
+        private final int ticks;
+        private final Set<Entity> cowsTicked = new HashSet<>();
+        private int ticked;
+        private boolean counting;
+        private float expected;
+        private float taken;
+
+        BookToll(Scene scene, int ticks) {
+            this.scene = scene;
+            this.ticks = ticks;
+            scene.power.setStamina(scene.power.getMaxStamina() / 2.0F);
+            scene.listen(EventPriority.HIGHEST, EntityTickEvent.Pre.class, event -> {
+                if (event.getEntity() == scene.owner) {
+                    counting = cowsTicked.size() == 2 && ticked < ticks;
+                    expected = bar() + scene.power.getStaminaTickGain();
+                }
+            });
+            scene.listen(EventPriority.LOWEST, EntityTickEvent.Post.class, event -> {
+                if (event.getEntity() == scene.booked || event.getEntity() == scene.other) {
+                    cowsTicked.add(event.getEntity());
+                }
+                else if (event.getEntity() == scene.owner && counting) {
+                    taken += expected - bar();
+                    ticked++;
+                }
+            });
+        }
+
+        // a creative user's bar always reads full: the stored one is asked
+        private float bar() {
+            boolean creative = scene.owner.getAbilities().instabuild;
+            scene.owner.getAbilities().instabuild = false;
+            float stored = scene.power.getStamina();
+            scene.owner.getAbilities().instabuild = creative;
+            return stored;
+        }
+
+        void assertTaken(int points) {
+            scene.helper.assertTrue(HeavensDoorAddon.bookState(scene.booked).active() && ticked == ticks,
+                    "fixture: the book is closed or the writer ticked " + ticked + ", not " + ticks + " times");
+            float cost = points * scene.power.getStaminaCostShare(1.0F);
+            scene.helper.assertTrue(Math.abs(taken - cost) < 0.05F,
+                    "1.16 took " + cost + " stamina in " + ticks + " ticks, the port " + taken
+                            + " together with the regeneration");
+        }
+    }
+
+    private static void closingOnFailure(Scene scene, Runnable step) {
+        try {
+            step.run();
+        }
+        catch (RuntimeException | Error failed) {
+            scene.close();
+            throw failed;
         }
     }
 
@@ -500,6 +957,7 @@ public final class BookActionPressGameTests {
         final Cow other;
         final Cow plain;
         final StandPower power;
+        private final List<Object> listeners = new ArrayList<>();
 
         Scene(GameTestHelper helper, String name) {
             this.helper = helper;
@@ -513,6 +971,11 @@ public final class BookActionPressGameTests {
             power = PowerClass.STAND.attachGet(owner);
             power.setStand(HeavensDoorAddon.HEAVENS_DOOR.get());
             power.setResolveLevel(4);
+        }
+
+        <T extends Event> void listen(EventPriority priority, Class<T> type, Consumer<T> listener) {
+            NeoForge.EVENT_BUS.addListener(priority, type, listener);
+            listeners.add(listener);
         }
 
         private Cow cow(Vec3 position) {
@@ -592,6 +1055,20 @@ public final class BookActionPressGameTests {
             return session.hasUUID("Target") ? session.getUUID("Target") : null;
         }
 
+        // at Resolve level 2, by the key; returns the page's nonce
+        UUID openPageOfA600TickBook(HeavensDoorStandEntity stand) {
+            helper.assertTrue(BookStateService.markFromHit(stand, booked)
+                            && HeavensDoorAddon.bookState(booked).expiresAt() - helper.getLevel().getGameTime()
+                                    == BookStateRules.UNPOWERED_DURATION_TICKS,
+                    "fixture: the book is not one of " + BookStateRules.UNPOWERED_DURATION_TICKS + " ticks");
+            HeavensDoorGameTestAims.send(owner);
+            press(HeavensDoorAddon.OPEN_BOOK_ID, InputMethod.CLICK);
+            AbilityInput.keyRelease(KEY, owner);
+            helper.assertTrue(booked.getUUID().equals(sessionTarget()),
+                    "fixture: Open Book opened no page; messages " + owner.keys());
+            return owner.getPersistentData().getCompound("rotp_hd.BookCommandSession").getUUID("Nonce");
+        }
+
         int pages(Cow cow) {
             return HeavensDoorAddon.bookState(cow).pageCount();
         }
@@ -620,6 +1097,8 @@ public final class BookActionPressGameTests {
 
         @Override
         public void close() {
+            listeners.forEach(NeoForge.EVENT_BUS::unregister);
+            listeners.clear();
             AbilityInput.keyRelease(KEY, owner);
             if (power.isSummoned()) {
                 HeavensDoorAddon.HEAVENS_DOOR.get().forceUnsummon(owner, power);
@@ -638,6 +1117,28 @@ public final class BookActionPressGameTests {
 
         RecordingPlayer(ServerLevel level, GameProfile profile) {
             super(level, profile);
+        }
+
+        /** The stamina values this player's client is sent for itself from now on. */
+        List<Float> recordOwnStamina() {
+            List<Float> sent = new ArrayList<>();
+            // the constructor makes it this player's connection
+            new ServerGamePacketListenerImpl(getServer(), connection.getConnection(), this,
+                    CommonListenerCookie.createInitial(getGameProfile(), false)) {
+                @Override
+                public void send(Packet<?> packet) {
+                    send(packet, null);
+                }
+
+                @Override
+                public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+                    if (packet instanceof ClientboundCustomPayloadPacket custom
+                            && custom.payload() instanceof TrStaminaPacket stamina && stamina.entityId() == getId()) {
+                        sent.add(stamina.stamina());
+                    }
+                }
+            };
+            return sent;
         }
 
         @Override

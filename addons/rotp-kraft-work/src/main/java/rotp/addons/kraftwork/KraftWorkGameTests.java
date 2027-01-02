@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 import rotp.core.api.client.render.AbilitySelectionSurface;
 import rotp.core.api.client.render.AbilitySelectionVisualQuery;
 import rotp.core.api.item.LivingHandUseBlockers;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.customobjects.entity_projectile.BladeHatEntity;
@@ -603,10 +604,9 @@ public final class KraftWorkGameTests {
         CompoundTag firstSave = new CompoundTag();
         projectile.saveWithoutId(firstSave);
         helper.assertTrue(
-                firstSave.contains("Item")
+                !firstSave.contains("Item")
                         && firstSave.contains("item"),
-                "The fixed item save omitted its custom or vanilla "
-                        + "arrow item.");
+                "The fixed item must be saved only in the vanilla arrow stack.");
 
         KraftWorkItemProjectile restored =
                 KraftWorkAddon.KW_ITEM.get().create(helper.getLevel());
@@ -618,7 +618,8 @@ public final class KraftWorkGameTests {
         }
         restored.load(firstSave);
         helper.assertTrue(
-                restored.getItem().is(Items.COBBLESTONE)
+                restored.pickup == AbstractArrow.Pickup.DISALLOWED
+                        && restored.getItem().is(Items.COBBLESTONE)
                         && restored.getPickupItemStackOrigin()
                                 .is(Items.COBBLESTONE),
                 "The fixed item NBT round trip desynchronized its "
@@ -626,6 +627,69 @@ public final class KraftWorkGameTests {
         restored.saveWithoutId(new CompoundTag());
 
         cleanup(context, projectile, "Kraft Work save GameTest complete");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void oneThrownSwordFliesHitsAndCanBeRecoveredAfterLoad(GameTestHelper helper) {
+        TestContext context = prepareKraftWork(helper, "kw-sword-save");
+        ServerPlayer owner = context.owner();
+        owner.setGameMode(GameType.SURVIVAL);
+        ServerLevel level = helper.getLevel();
+        ItemStack sword = new ItemStack(Items.IRON_SWORD);
+        sword.setDamageValue(37);
+        KraftWorkItemProjectile original = placeItem(helper, context, sword.copy());
+        BlockPos wall = helper.absolutePos(new BlockPos(2, 5, 7));
+        var previous = level.getBlockState(wall);
+        Vec3 start = Vec3.atCenterOf(wall).add(0, 0, -6);
+        Cow cow = EntityType.COW.create(level);
+        KraftWorkItemProjectile restored = new KraftWorkItemProjectile(KraftWorkAddon.KW_ITEM.get(), level);
+        try {
+            helper.assertTrue(KraftWorkLockService.releaseTarget(owner, original), "Sword did not leave its lock");
+            original.setPos(start);
+            original.setNoGravity(true);
+            original.setDeltaMovement(0, 0, 6);
+            CompoundTag saved = original.saveWithoutId(new CompoundTag());
+            original.discard();
+            helper.assertTrue(!saved.contains("Item") && saved.getCompound("item").equals(sword.save(level.registryAccess())),
+                    "The thrown sword must have exactly one saved stack, including its wear");
+
+            CompoundTag old = saved.copy();
+            old.put("Item", sword.save(level.registryAccess()));
+            old.put("item", new ItemStack(Items.STONE).save(level.registryAccess()));
+            var legacy = new KraftWorkItemProjectile(KraftWorkAddon.KW_ITEM.get(), level);
+            legacy.load(old);
+            helper.assertTrue(ItemStack.matches(sword, legacy.getItem())
+                            && ItemStack.matches(sword, legacy.getPickupItemStackOrigin())
+                            && !legacy.saveWithoutId(new CompoundTag()).contains("Item"),
+                    "The legacy Item did not take precedence and migrate to the arrow stack");
+
+            restored.load(saved);
+            helper.assertTrue(ItemStack.matches(sword, restored.getItem())
+                            && restored.pickup == AbstractArrow.Pickup.ALLOWED && level.addFreshEntity(restored),
+                    "The loaded sword lost its synced stack or pickup permission");
+            level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+            cow.setPos(start.add(0, -0.5, 3));
+            cow.setNoAi(true);
+            cow.setNoGravity(true);
+            helper.assertTrue(level.addFreshEntity(cow), "No target for the sword");
+            float health = cow.getHealth();
+            restored.tick();
+            helper.assertTrue(cow.getHealth() < health && restored.getZ() > start.z && !restored.isRemoved(),
+                    "The loaded sword failed to fly through and hurt the target");
+            for (int tick = 0; tick < 10; tick++) restored.tick();
+            helper.assertTrue(restored.inGround, "The sword did not stick in the wall");
+            owner.teleportTo(restored.getX(), restored.getY(), restored.getZ());
+            restored.playerTouch(owner);
+            helper.assertTrue(restored.isRemoved() && owner.getInventory().countItem(Items.IRON_SWORD) == 1
+                            && owner.getInventory().items.stream().anyMatch(stack -> ItemStack.matches(sword, stack)),
+                    "Picking up the sword did not return exactly the worn original");
+        } finally {
+            level.setBlockAndUpdate(wall, previous);
+            cow.discard();
+            restored.discard();
+            cleanup(context, original, "Kraft Work sword save test complete");
+        }
         helper.succeed();
     }
 
@@ -3832,6 +3896,83 @@ public final class KraftWorkGameTests {
                 && KraftWorkLockService.state(mob).locked();
     }
 
+    // R778: a held body gets back the speed and the gravity it had, also when
+    // it has become proof against Kraft Work since; nobody pays for that.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void whoeverBecameProofIsLetGoAsTheyWere(
+            GameTestHelper helper) {
+        TestContext context = prepareKraftWork(helper, "kw-proof-release");
+        ServerPlayer owner = context.owner();
+        LivingComponentAction userActions =
+                LivingComponentAction.getComponent(owner, PowerClass.STAND);
+        Mob zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
+        zombie.setNoAi(true);
+        zombie.setItemSlot(EquipmentSlot.MAINHAND,
+                new ItemStack(Items.IRON_SWORD));
+        Vec3 speed = new Vec3(0.0D, -0.25D, 0.125D);
+        zombie.setDeltaMovement(speed);
+        List<PowerEffectImmunity.Kind> answered = new ArrayList<>();
+        var refuser = KraftWorkAddon.id("gametest_proof_release");
+        try (var registration = PowerEffectImmunity.register(refuser, 0,
+                new PowerEffectImmunity.Provider() {
+                    @Override
+                    public PowerEffectImmunity.Mode mode() {
+                        return PowerEffectImmunity.Mode.VOID;
+                    }
+
+                    @Override
+                    public boolean protects(Entity entity) {
+                        return entity == zombie;
+                    }
+
+                    @Override
+                    public PowerEffectImmunity.Verdict test(
+                            PowerEffectImmunity.Query query) {
+                        return PowerEffectImmunity.Verdict.VOID;
+                    }
+
+                    @Override
+                    public PowerEffectImmunity.Verdict commit(
+                            PowerEffectImmunity.Query query) {
+                        answered.add(query.kind());
+                        return PowerEffectImmunity.Verdict.VOID;
+                    }
+                })) {
+            context.stand().setPos(owner.getX() + 4.0D, owner.getY(),
+                    owner.getZ());
+            helper.assertTrue(
+                    KraftWorkLockService.lockEquipment(owner, zombie) > 0
+                            && zombie.isNoGravity()
+                            && zombie.getDeltaMovement().equals(Vec3.ZERO),
+                    "Fixture: Kraft Work does not hold the mob.");
+            PowerEffectImmunity.protect(refuser, zombie);
+            pressResolved(helper, context.power(), owner,
+                    KraftWorkAddon.RELEASE_TARGET, InputMethod.CLICK,
+                    RELEASE_KEY);
+            for (int tick = 0; tick < 3; tick++) {
+                userActions.tick();
+            }
+            helper.assertTrue(!isLocked(zombie),
+                    "Release Target left the mob locked.");
+            helper.assertTrue(!zombie.isNoGravity()
+                            && zombie.getDeltaMovement().equals(speed)
+                            && answered.isEmpty(),
+                    "The mob let go is weightless: " + zombie.isNoGravity()
+                            + ", moves by " + zombie.getDeltaMovement()
+                            + " instead of " + speed
+                            + ", and was asked about " + answered);
+        }
+        finally {
+            AbilityInput.keyRelease(RELEASE_KEY, owner);
+            userActions.setAction(null, SyncType.NO_SYNC);
+            zombie.discard();
+            context.stand().discard();
+            owner.connection.disconnect(Component.literal(
+                    "Kraft Work proof release GameTest complete"));
+        }
+        helper.succeed();
+    }
+
     // as ClAbilityInputPacket handles a press (AbilityInput.withConditionCheck,
     // then keyPress), with the condition checked now: the power keeps its
     // checks for the rest of the tick
@@ -6947,6 +7088,64 @@ public final class KraftWorkGameTests {
                 helper.succeed();
             });
         });
+    }
+
+    @GameTest(template = "empty", batch = "kraftWorkPlayersLetGo", timeoutTicks = 40)
+    public static void aHeldPlayerIsLetGoWhenTheHolderWalksAway(GameTestHelper helper) {
+        ServerPlayer holder = prepareUnsummonedKraftWork(helper, "kw-holder").owner();
+        ServerPlayer held = survivalPlayer(helper, "kw-held", new BlockPos(3, 2, 1));
+        ServerPlayer rider = survivalPlayer(helper, "kw-rider", new BlockPos(1, 2, 3));
+        ServerPlayer leaver = survivalPlayer(helper, "kw-leaver", new BlockPos(1, 2, 3));
+        held.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        held.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
+        Boat boat = helper.spawn(EntityType.BOAT, new BlockPos(1, 2, 3));
+        List<Entity> made = List.of(holder, held, rider, leaver, boat);
+        held.setNoGravity(false);
+        helper.assertTrue(rider.startRiding(boat, true) && leaver.startRiding(boat, true),
+                "Fixture: the two players do not sit in the boat.");
+        helper.assertTrue(KraftWorkLockService.lock(holder, held) && KraftWorkLockService.lock(holder, boat),
+                "Fixture: the player or the boat was not held.");
+        Runnable end = () -> {
+            boat.discard();
+            for (Entity entity : made) {
+                if (entity instanceof ServerPlayer player) {
+                    player.connection.disconnect(Component.literal("Kraft Work held players GameTest complete"));
+                }
+            }
+        };
+        helper.runAfterDelay(4, () -> {
+            helper.assertTrue(isLockedEntity(held) && KraftWorkLockService.hasLockedMainHand(held)
+                            && held.hasEffect(KraftWorkAddon.LOCKED_POSITION)
+                            && isLockedEntity(boat) && rider.hasEffect(KraftWorkAddon.TRANSPORTATION_LOCKED)
+                            && leaver.hasEffect(KraftWorkAddon.TRANSPORTATION_LOCKED),
+                    "Beside the holder the player and both in the boat must stay held.");
+            leaver.stopRiding();
+        });
+        helper.runAfterDelay(8, () -> {
+            helper.assertTrue(!KraftWorkLockService.hasAnyLockEffect(leaver),
+                    "Whoever got off the held boat stayed locked.");
+            helper.assertTrue(isLockedEntity(held) && isLockedEntity(boat)
+                            && rider.hasEffect(KraftWorkAddon.TRANSPORTATION_LOCKED),
+                    "The others were let go before the holder left.");
+            holder.setPos(holder.getX(), holder.getY() + KraftWorkSpec.LOCK_RANGE + 3.0D, holder.getZ());
+        });
+        helper.runAfterDelay(12, () -> {
+            boolean free = !isLockedEntity(held) && !KraftWorkLockService.hasAnyLockEffect(held)
+                    && !held.isNoGravity();
+            boolean riderFree = !isLockedEntity(boat) && !KraftWorkLockService.hasAnyLockEffect(rider);
+            end.run();
+            helper.assertTrue(free, "The held player was not let go beyond 15 blocks.");
+            helper.assertTrue(riderFree, "The player in the held boat was not let go beyond 15 blocks.");
+            helper.succeed();
+        });
+    }
+
+    private static ServerPlayer survivalPlayer(GameTestHelper helper, String name, BlockPos spot) {
+        ServerPlayer player = makeCompatibleMockPlayer(helper, name);
+        Vec3 position = Vec3.atBottomCenterOf(helper.absolutePos(spot));
+        player.setPos(position.x, position.y, position.z);
+        player.setGameMode(GameType.SURVIVAL);
+        return player;
     }
 
     // R773 KW1: another user's holds in range end by the module's release (a held projectile is released, not

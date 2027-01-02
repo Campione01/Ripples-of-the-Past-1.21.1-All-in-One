@@ -222,7 +222,7 @@ public final class NeoStandAddon {
                                     "hotbar",
                                     0,
                                     DEVOLUTION,
-                                    InputMethod.CLICK)
+                                    InputMethod.HOLD)
                             .addAbility(
                                     TIME_STOP_TELEPORTATION,
                                     TIME_STOP_TELEPORTATION_ABILITY.getId(),

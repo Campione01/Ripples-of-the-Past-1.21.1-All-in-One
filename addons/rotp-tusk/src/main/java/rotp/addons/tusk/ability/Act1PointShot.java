@@ -55,7 +55,8 @@ public final class Act1PointShot {
         Vec3 end = eye.add(view.getLookAngle().normalize().scale(64.0));
         BlockHitResult block = user.level().clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, view));
         Vec3 limit = block.getType() == HitResult.Type.BLOCK ? block.getLocation() : end;
-        if (TuskAddon.act(user) != TuskAddon.ACT_1) {
+        // From a steered Stand's eyes the user's nail comes at a slant: meant for the wall behind a being, it misses the being.
+        if (view == user && TuskAddon.act(user) != TuskAddon.ACT_1) {
             return limit;
         }
 

@@ -143,6 +143,10 @@ public final class UniverseResetService {
         data.endCinematic();
     }
 
+    public static void onHostIdChanged(ServerPlayer host, UUID formerId) {
+        data(host.getServer()).deadGoesOnAs(formerId, host.getUUID());
+    }
+
     public static void onPlayerLogin(ServerPlayer player) {
         ResetOrbit.release(player);
         MinecraftServer server = player.getServer();

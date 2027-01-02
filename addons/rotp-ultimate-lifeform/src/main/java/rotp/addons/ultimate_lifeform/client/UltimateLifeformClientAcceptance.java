@@ -25,17 +25,14 @@ import rotp.core.impl.powers.pillarman.PillarmanDivineSandstormEntity;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformAcceptance.ClientReceipt;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformAcceptanceSemantics;
-import rotp.addons.ultimate_lifeform.client.UltimateParticle.ParticleBatchProof;
 import rotp.addons.ultimate_lifeform.client.UltimateProjectileRenderer.GeometrySubmissionProof;
-import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.ParticleBatchEvidence;
 import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.SubmissionContext;
 import rotp.addons.ultimate_lifeform.client.UltimateLifeformDownstreamSubmissions.RegisteredSubmission;
-import rotp.addons.ultimate_lifeform.entity.UltimateAreaEffectEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimatePhantomEntity;
-import rotp.addons.ultimate_lifeform.entity.UltimateParticleEmissionEvidence.EmissionBatch;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateRabbitEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateScaleProjectileEntity;
+import rotp.addons.ultimate_lifeform.power.UltimateHamonForm;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 
 import net.minecraft.Util;
@@ -61,9 +58,6 @@ public final class UltimateLifeformClientAcceptance {
             "scale_projectile",
             "guardian_endpoint",
             "tentacle_projectile",
-            "sendo_area",
-            "turquoise_area",
-            "hamon_block_charge",
             "rabbit",
             "phantom",
             "sandstorm",
@@ -73,9 +67,6 @@ public final class UltimateLifeformClientAcceptance {
             "scale_projectile",
             "guardian_endpoint",
             "tentacle_projectile",
-            "sendo_area",
-            "turquoise_area",
-            "hamon_block_charge",
             "rabbit",
             "phantom",
             "sandstorm",
@@ -273,7 +264,7 @@ public final class UltimateLifeformClientAcceptance {
                 subject.getUUID(),
                 syncReceipts,
                 data != null && data.wasLastSyncSentToTracking(),
-                state(data),
+                state(subject, data),
                 visualSnapshot(subject.getUUID(), syncReceipts),
                 visualSnapshot(GLOBAL, 0L),
                 liveEntities(),
@@ -356,14 +347,11 @@ public final class UltimateLifeformClientAcceptance {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) {
             return new LiveEntitySnapshot(
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, Map.of());
+                    0, 0, 0, 0, 0, 0, 0, 0, Map.of());
         }
         int scaleProjectiles = 0;
         int laserProjectiles = 0;
         int tentacleProjectiles = 0;
-        int sendoAreas = 0;
-        int turquoiseAreas = 0;
-        int hamonBlockAreas = 0;
         int rabbits = 0;
         int phantoms = 0;
         int sandstorms = 0;
@@ -405,34 +393,6 @@ public final class UltimateLifeformClientAcceptance {
                         entity.getUUID(), temporarySnapshot(
                                 scale, "scale_projectile"));
             }
-            else if (entity instanceof UltimateAreaEffectEntity area) {
-                if (entity.getType()
-                        == UltimateLifeformAddon
-                                .ULTIMATE_SENDO_HAMON_OVERDRIVE
-                                .get()) {
-                    sendoAreas++;
-                    temporaryEntities.put(
-                            entity.getUUID(), temporarySnapshot(
-                                    area, "sendo_area"));
-                }
-                else if (entity.getType()
-                        == UltimateLifeformAddon
-                                .ULTIMATE_TURQUOISE_BLUE_OVERDRIVE
-                                .get()) {
-                    turquoiseAreas++;
-                    temporaryEntities.put(
-                            entity.getUUID(), temporarySnapshot(
-                                    area, "turquoise_area"));
-                }
-                else if (entity.getType()
-                        == UltimateLifeformAddon
-                                .HAMON_BLOCK_CHARGE.get()) {
-                    hamonBlockAreas++;
-                    temporaryEntities.put(
-                            entity.getUUID(), temporarySnapshot(
-                                    area, "hamon_block_charge"));
-                }
-            }
             else if (entity instanceof UltimateRabbitEntity) {
                 rabbits++;
                 temporaryEntities.put(
@@ -467,9 +427,6 @@ public final class UltimateLifeformClientAcceptance {
                 scaleProjectiles,
                 laserProjectiles,
                 tentacleProjectiles,
-                sendoAreas,
-                turquoiseAreas,
-                hamonBlockAreas,
                 rabbits,
                 phantoms,
                 sandstorms,
@@ -498,19 +455,6 @@ public final class UltimateLifeformClientAcceptance {
                 projectile.getLifeTicks(),
                 0,
                 List.of());
-    }
-
-    private static TemporaryEntitySnapshot temporarySnapshot(
-            UltimateAreaEffectEntity area, String kind) {
-        return new TemporaryEntitySnapshot(
-                area.getUUID(),
-                kind,
-                area.getElapsedLifeTicks(),
-                area.getEffectLifeTicks(),
-                area.isBlockCharge() ? area.getBlockChargeAge() : 0,
-                area.isSendo()
-                        ? List.copyOf(area.getActiveWaveAges())
-                        : List.of());
     }
 
     private static TemporaryEntitySnapshot temporarySnapshot(
@@ -684,53 +628,6 @@ public final class UltimateLifeformClientAcceptance {
                 registration);
     }
 
-    static synchronized void recordGlobalParticleEmission(
-            ParticleBatchProof proof) {
-        if (proof == null || !proof.claim()) {
-            return;
-        }
-        RegisteredSubmission registration = proof.registration();
-        if (registration == null) {
-            return;
-        }
-        UltimateAreaEffectEntity entity = proof.entity();
-        ClientReceipt receipt = proof.receipt();
-        EmissionBatch emission = proof.batch();
-        record(
-                GLOBAL,
-                receipt,
-                emission.count(),
-                emission.evidenceToken(),
-                entity.getId(),
-                emission.lastX(),
-                emission.lastY(),
-                emission.lastZ(),
-                emission.minX(),
-                emission.minY(),
-                emission.minZ(),
-                emission.maxX(),
-                emission.maxY(),
-                emission.maxZ(),
-                "particle_batch",
-                emission.count(),
-                emission.minX(),
-                emission.minY(),
-                emission.minZ(),
-                emission.maxX(),
-                emission.maxY(),
-                emission.maxZ(),
-                entity.getX(),
-                entity.getY(0.5D),
-                entity.getZ(),
-                emission.minX(),
-                emission.minY(),
-                emission.minZ(),
-                emission.maxX(),
-                emission.maxY(),
-                emission.maxZ(),
-                registration);
-    }
-
     static synchronized void recordGlobalVisual(
             ClientReceipt receipt,
             String evidenceToken,
@@ -878,7 +775,7 @@ public final class UltimateLifeformClientAcceptance {
                         ? minecraft.level.getGameTime()
                         : -1L;
         SubmissionIdentitySnapshot identity = context != null
-                ? submissionIdentity(context, registration.evidence())
+                ? submissionIdentity(context)
                 : null;
         VisualReceiptSnapshot candidate = new VisualReceiptSnapshot(
                 counter.count + batchCount,
@@ -932,11 +829,7 @@ public final class UltimateLifeformClientAcceptance {
     }
 
     private static SubmissionIdentitySnapshot submissionIdentity(
-            SubmissionContext context,
-            DownstreamTicketAuthority.SubmissionEvidence evidence) {
-        int orderedPointCount = evidence instanceof ParticleBatchEvidence batch
-                ? batch.points().size()
-                : 0;
+            SubmissionContext context) {
         return new SubmissionIdentitySnapshot(
                 context.ownerUuid(),
                 context.entityUuid(),
@@ -949,7 +842,6 @@ public final class UltimateLifeformClientAcceptance {
                 context.sceneId(),
                 context.receiptType(),
                 context.resource(),
-                orderedPointCount,
                 context.evidenceDigest());
     }
 
@@ -1119,15 +1011,14 @@ public final class UltimateLifeformClientAcceptance {
     }
 
     private static ClientStateSnapshot state(
-            @Nullable UltimateLifeformData data) {
+            LivingEntity subject, @Nullable UltimateLifeformData data) {
         if (data == null) {
             return new ClientStateSnapshot(
                     false,
                     0.0F,
-                    0,
+                    0.0F,
                     "NONE",
                     "NONE",
-                    false,
                     false,
                     false,
                     false,
@@ -1145,14 +1036,13 @@ public final class UltimateLifeformClientAcceptance {
         return new ClientStateSnapshot(
                 true,
                 data.getEnergy(),
-                data.getHamonCharge(),
+                UltimateHamonForm.energyShare(subject),
                 data.getPreviousMode().name(),
                 data.getArmorType().name(),
                 data.isStoneForm(),
                 data.isFlying(),
-                data.isNightVision(),
+                rotp.core.api.power.NativeGifts.isNightVisionOn(subject),
                 data.isBladesVisible(),
-                data.isWaterWalking(),
                 data.isWallClimbing(),
                 data.getWallFace().name(),
                 data.isWallMoving(),
@@ -1187,14 +1077,13 @@ public final class UltimateLifeformClientAcceptance {
     public record ClientStateSnapshot(
             boolean powerPresent,
             float energy,
-            int hamonCharge,
+            float hamonShare,
             String previousMode,
             String armorType,
             boolean stoneForm,
             boolean flying,
             boolean nightVision,
             boolean bladesVisible,
-            boolean waterWalking,
             boolean wallClimbing,
             String wallFace,
             boolean wallMoving,
@@ -1286,7 +1175,6 @@ public final class UltimateLifeformClientAcceptance {
             String sceneId,
             String receiptType,
             String resource,
-            int orderedPointCount,
             String evidenceDigest) {}
 
     public enum EndpointAnchor {
@@ -1355,9 +1243,6 @@ public final class UltimateLifeformClientAcceptance {
             int scaleProjectiles,
             int laserProjectiles,
             int tentacleProjectiles,
-            int sendoAreaEffects,
-            int turquoiseAreaEffects,
-            int hamonBlockAreaEffects,
             int rabbits,
             int phantoms,
             int sandstorms,

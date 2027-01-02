@@ -13,7 +13,6 @@ import rotp.core.config.editor.ConfigChoices;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 
-import net.minecraft.Util;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -32,11 +31,7 @@ public final class MobStandChecklist {
     }
 
     static List<ConfigChoices.Choice> choices(MinecraftServer server) {
-        var choices = new ArrayList<>(ConfigChoices.stands().choices(server));
-        DataDrivenStandsLoader.serverDatapackStandIds().filter(id -> !JojoRegistries.DEFAULT_STANDS_REG.containsKey(id))
-                .sorted().forEach(id -> choices.add(new ConfigChoices.Choice(id.toString(), id.toString(),
-                        Util.makeDescriptionId("stand", id), ConfigChoices.IconKind.STAND, null)));
-        return choices;
+        return ConfigChoices.allStands().choices(server);
     }
 
     @SubscribeEvent

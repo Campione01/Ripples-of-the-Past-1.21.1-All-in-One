@@ -61,9 +61,10 @@ public final class TimeRewindAbility extends StandEntityAbility {
                 return;
             }
 
-            MandomRewindService.Result result =
-                    MandomRewindService.rewind(
-                            serverLevel, user, getPerformer());
+            MandomRewindService.press(serverLevel, user, getPerformer(), this::answer);
+        }
+
+        private void answer(LivingEntity user, MandomRewindService.Result result) {
             if (result == MandomRewindService.Result.SUCCESS) {
                 StandPower power = StandPower.get(user);
                 if (power != null

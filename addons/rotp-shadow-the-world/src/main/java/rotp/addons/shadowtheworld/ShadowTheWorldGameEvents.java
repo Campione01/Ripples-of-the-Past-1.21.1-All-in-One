@@ -1,10 +1,7 @@
 package rotp.addons.shadowtheworld;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
-
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
@@ -13,7 +10,6 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.shadowtheworld.ability.ShadowEvolutionAbility;
 import rotp.addons.shadowtheworld.ability.ShadowHeavyPunchAbility;
-import rotp.addons.shadowtheworld.network.ShadowStandPanelPayload;
 import rotp.addons.shadowtheworld.state.ShadowEvolutionState;
 import rotp.addons.shadowtheworld.state.ShadowKnifeReleaseTracker;
 import net.minecraft.commands.arguments.EntityAnchorArgument.Anchor;
@@ -36,14 +32,9 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 @EventBusSubscriber(modid = ShadowTheWorldAddon.MOD_ID)
 public final class ShadowTheWorldGameEvents {
-    public static final int STAND_PANEL_DELAY_TICKS = 5;
-    private static final Map<UUID, Integer> PENDING_STAND_PANEL =
-            new HashMap<>();
-
     private ShadowTheWorldGameEvents() {}
 
     @SubscribeEvent
@@ -51,7 +42,6 @@ public final class ShadowTheWorldGameEvents {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        tickStandPanel(player);
         ShadowEvolutionState state =
                 ShadowTheWorldAddon.state(player);
         if (state.tickFireProtection()) {
@@ -186,10 +176,18 @@ public final class ShadowTheWorldGameEvents {
                 1.0F,
                 0.7F);
         Vec3 look = attacker.getLookAngle().normalize();
-        player.teleportTo(
-                attacker.getX() - look.x * 1.5D,
-                attacker.getY(),
-                attacker.getZ() - look.z * 1.5D);
+        Vec3 behind = attacker.position().subtract(look.scale(1.5D));
+        Vec3 feet = behind.add(0.0D, player.getBbHeight() * 0.5D, 0.0D);
+        var size = player.getDimensions(player.getPose());
+        if (!StandingPlaces.isClear(player.level(), player, size, feet, player.getY())) {
+            feet = StandingPlaces.find(player.level(), player, size, feet, player.getY(), 1, 2, 1,
+                    spot -> (spot.x - attacker.getX()) * look.x + (spot.z - attacker.getZ()) * look.z <= 0);
+            Vec3 exact = new Vec3(behind.x, attacker.getY(), behind.z);
+            if (feet == null && StandingPlaces.canStand(player.level(), player, size, exact, player.getY())) feet = exact;
+        }
+        if (feet != null) {
+            player.teleportTo(feet.x, feet.y, feet.z);
+        }
         player.lookAt(
                 Anchor.EYES,
                 attacker.getEyePosition());
@@ -272,12 +270,6 @@ public final class ShadowTheWorldGameEvents {
                                 .id("shadowtheworld"));
     }
 
-    @SubscribeEvent
-    public static void onPlayerLoggedOut(
-            PlayerEvent.PlayerLoggedOutEvent event) {
-        PENDING_STAND_PANEL.remove(event.getEntity().getUUID());
-    }
-
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPlayerClone(PlayerEvent.Clone event) {
         ShadowTheWorldAddon
@@ -348,27 +340,5 @@ public final class ShadowTheWorldGameEvents {
                 user.getSoundSource(),
                 3.0F,
                 0.6F + level.getRandom().nextFloat() * 0.2F);
-    }
-
-    // 1.16 OpenStandPanelPacket: 5 ticks after an evolution the user's
-    // HUD switches to the Stand controls
-    public static void scheduleStandPanel(ServerPlayer player) {
-        PENDING_STAND_PANEL.put(
-                player.getUUID(),
-                player.server.getTickCount()
-                        + STAND_PANEL_DELAY_TICKS);
-    }
-
-    private static void tickStandPanel(ServerPlayer player) {
-        if (PENDING_STAND_PANEL.isEmpty()) {
-            return;
-        }
-        Integer due = PENDING_STAND_PANEL.get(player.getUUID());
-        if (due == null || player.server.getTickCount() < due) {
-            return;
-        }
-        PENDING_STAND_PANEL.remove(player.getUUID());
-        PacketDistributor.sendToPlayer(
-                player, ShadowStandPanelPayload.INSTANCE);
     }
 }

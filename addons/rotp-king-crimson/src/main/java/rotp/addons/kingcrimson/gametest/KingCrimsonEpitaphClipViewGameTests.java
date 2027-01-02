@@ -88,6 +88,12 @@ public final class KingCrimsonEpitaphClipViewGameTests {
         check(helper, EpitaphClipView.overlayAlpha(80, 37.5F, 40), 0.40F, "the overlay at 80 % halfway out");
         check(helper, EpitaphClipView.overlayAlpha(5, 10.0F, 40), 0.10F, "the overlay below the least");
         check(helper, EpitaphClipView.overlayAlpha(150, 10.0F, 40), 1.00F, "the overlay above the most");
+        // The light around the red bodies does not sink with them: whole at the default already, and never more than whole.
+        check(helper, EpitaphClipView.haloStrength(setting, 10.0F, 40), 1.0F, "the halo at the default");
+        check(helper, EpitaphClipView.haloStrength(100, 10.0F, 40), 1.0F, "the halo at 100 %");
+        check(helper, EpitaphClipView.haloStrength(14, 10.0F, 40), 0.4F, "the halo at 14 %");
+        check(helper, EpitaphClipView.haloStrength(setting, 37.5F, 40), 0.5F, "the halo at the default halfway out");
+        check(helper, EpitaphClipView.haloStrength(setting, -1.0F, 40), 0.0F, "the halo before the first frame");
         helper.succeed();
     }
 

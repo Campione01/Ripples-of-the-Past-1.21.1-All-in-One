@@ -48,6 +48,7 @@ import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.customobjects.entity_projectile.ThrownBlockEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 public final class CombatBubbleEntity extends ModdedProjectileEntity {
     private static final EntityDataAccessor<Optional<UUID>> OWNER = SynchedEntityData.defineId(
@@ -355,7 +356,7 @@ public final class CombatBubbleEntity extends ModdedProjectileEntity {
     }
 
     private boolean launchPayload(ServerLevel level, LivingEntity user) {
-        Vec3 aim = user.getLookAngle();
+        Vec3 aim = ActionTargetRange.standLooker(user).getLookAngle();
         ItemStack carried = getCarriedItem();
         if (capturedProjectile != null) {
             Entity loaded = EntityType.create(capturedProjectile.copy(), level).orElse(null);

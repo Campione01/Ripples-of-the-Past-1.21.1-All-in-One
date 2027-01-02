@@ -48,7 +48,7 @@ public final class D4CGameEvents {
         Entity owner = event.getLevel().getEntity(instance.userId());
         if (!(owner instanceof LivingEntity holder)
                 || !(holder instanceof ServerPlayer) && !D4CCompanions.isCompanion(holder)
-                || !D4CCorpseService.hasHeartOrComplete(holder)) {
+                || !D4CCorpseService.hasHeart(holder)) {
             return;
         }
 

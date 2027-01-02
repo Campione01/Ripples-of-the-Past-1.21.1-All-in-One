@@ -111,6 +111,7 @@ public final class PastProvider implements FollowingProvider {
             if (acts.isSettled()) settle(request.server(), context.recordId());
             // Last, since what is taken back again must not be told.
             if (!acts.filled().isEmpty()) WorldHistory.tellWritten(request.level(), acts.filled(), plan.ask().entry().from());
+            acts.tellItemMoves();
             return receipt;
         } catch (PastRefusal refusal) {
             takeBack(acts, request.server(), writer.getUUID(), context.gameTime());

@@ -2,9 +2,12 @@ package rotp.addons.kingcrimson.epitaph.clip;
 
 import java.util.Locale;
 
+import javax.annotation.Nullable;
+
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
@@ -22,7 +25,9 @@ public final class EpitaphClipView {
     public static final int FILTER_FADE_IN_TICKS = 4;
     public static final int FILTER_RGB = 0xDC143C;
     public static final float FILTER_ALPHA = 0.20F;
+    /** The client's setting epitaphClipOpacity, in percent. */
     public static final int MIN_OPACITY = 10;
+    public static final int DEFAULT_OPACITY = 35;
     public static final int MAX_OPACITY = 100;
 
     private EpitaphClipView() {}
@@ -33,6 +38,14 @@ public final class EpitaphClipView {
      */
     public static boolean keepsNearTheEye(net.minecraft.world.entity.Entity puppet) {
         return puppet instanceof net.minecraft.world.entity.projectile.Projectile;
+    }
+
+    /**
+     * Whether a phantom is left out of the picture because the eye of the future is its own or sits with it: that of the
+     * caster (null when the client has none) and, while his rides, its mount and all aboard, over which his real ones are seen.
+     */
+    public static boolean leftOut(@Nullable Entity his, Entity puppet) {
+        return puppet == his || his != null && his.isPassenger() && puppet.getRootVehicle() == his.getRootVehicle();
     }
 
     /**
@@ -72,6 +85,15 @@ public final class EpitaphClipView {
         return percent / 100.0F * fade(age, length);
     }
 
+    /**
+     * The strength of the halo around the phantoms of a clip, 1 for that of a Time Erase's afterimage: whole from the default
+     * opacity on, for a dark red body the ground shows through is told from it by this light alone, by day and at night; less
+     * with an opacity under the default; with the fade.
+     */
+    public static float haloStrength(int opacityPercent, float age, int length) {
+        return Math.min(1.0F, Math.max(MIN_OPACITY, opacityPercent) / (float) DEFAULT_OPACITY) * fade(age, length);
+    }
+
     /** The crimson filter: in over its first ticks, out with the clip. */
     public static float filterAlpha(float age, int length) {
         return FILTER_ALPHA * Math.min(1.0F, Math.max(0.0F, age) / FILTER_FADE_IN_TICKS) * fade(age, length);
@@ -94,6 +116,26 @@ public final class EpitaphClipView {
         double radius = 0.5D * Math.sqrt(box.getXsize() * box.getXsize() + box.getYsize() * box.getYsize()
                 + box.getZsize() * box.getZsize());
         return to.dot(look) > -radius && to.length() - radius <= maxDistance;
+    }
+
+    /**
+     * How far up and aside the picture reaches, a block before the eye, at the game's default view of 70 degrees on a 16:9
+     * screen: the server does not know the screen of a player.
+     */
+    private static final double SCREEN_UP = Math.tan(Math.toRadians(35.0D));
+    private static final double SCREEN_ASIDE = SCREEN_UP * 16.0D / 9.0D;
+
+    /** Whether an eye with this orientation has the box's feet, middle or top in its picture, past the blocks between. */
+    public static boolean onScreen(BlockGetter level, Vec3 eye, Quaterniond view, AABB box) {
+        for (Vec3 point : along(box)) {
+            Vector3d at = view.transformInverse(new Vector3d(point.x - eye.x, point.y - eye.y, point.z - eye.z));
+            // a camera looks along its -z
+            if (at.z < 0.0D && Math.abs(at.y) <= -at.z * SCREEN_UP && Math.abs(at.x) <= -at.z * SCREEN_ASIDE
+                    && clear(level, eye, point)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The orientation of a camera with this yaw and pitch, as the game builds it (Camera.setRotation). */
@@ -122,14 +164,21 @@ public final class EpitaphClipView {
 
     /** Whether the eye sees any of the box's feet, middle and top, past the blocks between: one that sees none is hidden. */
     public static boolean seen(BlockGetter level, Vec3 eye, AABB box) {
-        Vec3 centre = box.getCenter();
-        Vec3[] points = { new Vec3(centre.x, box.minY + 0.1D, centre.z), centre, new Vec3(centre.x, box.maxY - 0.1D, centre.z) };
-        for (Vec3 point : points) {
-            if (level.clip(new ClipContext(eye, point, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, CollisionContext.empty()))
-                    .getType() == HitResult.Type.MISS) {
+        for (Vec3 point : along(box)) {
+            if (clear(level, eye, point)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static Vec3[] along(AABB box) {
+        Vec3 centre = box.getCenter();
+        return new Vec3[] { new Vec3(centre.x, box.minY + 0.1D, centre.z), centre, new Vec3(centre.x, box.maxY - 0.1D, centre.z) };
+    }
+
+    private static boolean clear(BlockGetter level, Vec3 eye, Vec3 point) {
+        return level.clip(new ClipContext(eye, point, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, CollisionContext.empty()))
+                .getType() == HitResult.Type.MISS;
     }
 }

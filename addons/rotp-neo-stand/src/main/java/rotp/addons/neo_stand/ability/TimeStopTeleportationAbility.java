@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.neo_stand.NeoStandAddon;
 import rotp.core.JojoModConfig;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
@@ -48,9 +49,13 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 // 1.16 ag.java built it with StandAction's default pose, StandPose.IDLE: the
 // idle loop ran on through it
+@EventBusSubscriber(modid = NeoStandAddon.MOD_ID)
 public final class TimeStopTeleportationAbility
         extends NoPoseStandEntityAbility {
     public static final float STAMINA_COST = 500.0F;
@@ -134,7 +139,7 @@ public final class TimeStopTeleportationAbility
     private static ActionTarget targetInSight(LivingEntity user) {
         StandPower power = StandPower.get(user);
         Entity ownStand = power != null ? power.getSummonedStandEntity() : null;
-        var targets = HitResultUtil.clipMultipleEntities(user, aimRange(user),
+        var targets = HitResultUtil.clipMultipleEntities(ActionTargetRange.standLooker(user), aimRange(user),
                 entity -> entity instanceof LivingEntity && entity != user && entity != ownStand,
                 0.0D, 8.0D);
         return targets.isEmpty() ? ActionTarget.EMPTY : targets.getFirst();
@@ -177,6 +182,11 @@ public final class TimeStopTeleportationAbility
                 !action.closed && action.immunityInstalled
                         && (action.user == body && !action.userWasInvulnerable
                                 || action.stand == body && !action.standWasInvulnerable));
+    }
+
+    @SubscribeEvent
+    static void onServerStopped(ServerStoppedEvent event) {
+        ACTIVE.values().removeIf(action -> action.world.getServer() == event.getServer());
     }
 
     public static void cancelFor(Entity entity) {

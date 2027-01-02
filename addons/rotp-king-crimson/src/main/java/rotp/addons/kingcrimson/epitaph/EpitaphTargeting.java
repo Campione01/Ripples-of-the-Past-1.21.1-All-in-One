@@ -1,6 +1,7 @@
 package rotp.addons.kingcrimson.epitaph;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,6 +17,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.ExpirableValue;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.ClipContext;
@@ -27,6 +29,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import rotp.addons.kingcrimson.epitaph.api.EpitaphPredictions;
 import rotp.addons.kingcrimson.epitaph.replay.EpitaphProtectedItems;
 import rotp.addons.kingcrimson.epitaph.sandbox.SandboxGuards;
+import rotp.addons.kingcrimson.epitaph.sandbox.SandboxRoom;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.time.TimeImmunities;
@@ -34,6 +37,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 /**
  * Who a press of Epitaph predicts (the owner, 2026-11-07): the creatures that are hunting the user, and the one
@@ -41,6 +45,9 @@ import rotp.core.subsystems.target.ActionTarget;
  * it has in flight. Nothing else. The crosshair entity is always in; the hunters are taken nearest first up to the cap.
  */
 public final class EpitaphTargeting {
+    /** How near a creature is one the target minds, follows, flees or falls upon: as far as most of them sense each other. */
+    private static final double COMPANY_BLOCKS = 16.0D;
+
     private EpitaphTargeting() {}
 
     /** The entity under the user's crosshair: what the core's aim holds, else the first thing on his line of sight. */
@@ -73,14 +80,15 @@ public final class EpitaphTargeting {
     @Nullable
     private static Entity sighted(Player user, double reach) {
         Level level = user.level();
-        Vec3 from = user.getEyePosition();
-        Vec3 along = user.getLookAngle().scale(reach);
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 from = looker.getEyePosition();
+        Vec3 along = looker.getLookAngle().scale(reach);
         HitResult wall = level.clip(new ClipContext(from, from.add(along), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user));
         Vec3 to = wall.getType() == HitResult.Type.MISS ? from.add(along) : wall.getLocation();
         StandEntity own = ownStand(user);
         Entity nearest = null;
         double nearestSqr = Double.MAX_VALUE;
-        for (Entity entity : level.getEntities(user, user.getBoundingBox().expandTowards(along).inflate(1.5D),
+        for (Entity entity : level.getEntities(user, looker.getBoundingBox().expandTowards(along).inflate(1.5D),
                 entity -> entity != own && TargetContacts.owner(entity) == entity && !entity.isSpectator()
                         && !PerceptionBlockers.isBlocked(user, entity))) {
             AABB box = entity.getBoundingBox().inflate(Math.max(0.3D, entity.getPickRadius()));
@@ -149,6 +157,10 @@ public final class EpitaphTargeting {
      * taken too is left out, one of nobody's is taken alone); then the creatures that would attack him: hostile or angry
      * at him, within their own follow range of him and seeing him, ranged ones first. Each target with what it rides and
      * what rides it; the shots of the targets in flight, up to as many as the targets.
+     * <p>
+     * One under the crosshair that is foreseen for its own sake ({@link #aimedAt}) is lived among those it deals with, for a
+     * room holds nobody else: whom it is set on, before those who only would attack the user, and last, in the places that
+     * are left, whoever is set on it and the creatures about it, the nearest first.
      */
     public static List<Entity> selectClip(ServerPlayer user, @Nullable Entity crosshair, double radius, int maxTargets) {
         return selectClip(user, crosshair, radius, maxTargets, true);
@@ -202,11 +214,29 @@ public final class EpitaphTargeting {
                 targets.add(maker);
             }
         }
+        LivingEntity aimed = aimedAt(user, crosshair, targets);
+        LivingEntity prey = aimed == null ? null : setOn(aimed);
+        if (prey != null && prey != user && targets.size() < maxTargets && prey.isAlive() && prey.level() == level
+                && predictable(prey, true) && (!(prey instanceof Player) || players && isPlayerTarget(prey))) {
+            targets.add(prey);
+        }
         if (targets.size() < maxTargets) {
             List<Mob> wouldBe = level.getEntitiesOfClass(Mob.class, around, mob -> !targets.contains(mob) && mob.isAlive()
                     && predictable(mob, true) && wouldAttack(mob, user));
             wouldBe.sort(Comparator.comparing((Mob mob) -> !ranged(mob)).thenComparingDouble(mob -> mob.distanceToSqr(user)));
             for (Mob mob : wouldBe) {
+                if (targets.size() >= maxTargets) {
+                    break;
+                }
+                targets.add(mob);
+            }
+        }
+        if (aimed != null && targets.size() < maxTargets) {
+            List<Mob> about = level.getEntitiesOfClass(Mob.class, around, mob -> !targets.contains(mob) && mob.isAlive()
+                    && predictable(mob, true) && mob.getRootVehicle() != user.getRootVehicle()
+                    && (setOn(mob) == aimed || mob.distanceToSqr(aimed) <= COMPANY_BLOCKS * COMPANY_BLOCKS));
+            about.sort(Comparator.comparing((Mob mob) -> setOn(mob) != aimed).thenComparingDouble(mob -> mob.distanceToSqr(aimed)));
+            for (Mob mob : about) {
                 if (targets.size() >= maxTargets) {
                     break;
                 }
@@ -229,6 +259,32 @@ public final class EpitaphTargeting {
         }
         roots.remove(user);
         return new ArrayList<>(roots);
+    }
+
+    /**
+     * The creature or the player a press of the manga form foresees for its own sake: the one under the crosshair, when it is
+     * among those the press takes. Null for a thing, and for what the user rides, which goes where they steer it.
+     */
+    @Nullable
+    static LivingEntity aimedAt(ServerPlayer user, @Nullable Entity crosshair, Collection<Entity> taken) {
+        return crosshair instanceof LivingEntity living && !(living instanceof ArmorStand) && taken.contains(living)
+                && living.getRootVehicle() != user.getRootVehicle() ? living : null;
+    }
+
+    /**
+     * All aboard with a user who rides, what carries them included, each that can be foreseen: a press of the manga form lives
+     * them with the user. What cannot be foreseen (a Stand, a kind that is denied) is left out, and the user keeps the seat.
+     */
+    static List<Entity> aboardWith(ServerPlayer user) {
+        return user.getRootVehicle().getSelfAndPassengers().filter(member -> member != user && predictable(member, true)
+                && (!(member instanceof Player) || isPlayerTarget(member))).toList();
+    }
+
+    // Whom a creature is set on, the user for one set on their Stand; null for nobody.
+    @Nullable
+    private static LivingEntity setOn(LivingEntity creature) {
+        LivingEntity foe = SandboxRoom.targetOf(creature);
+        return foe instanceof StandEntity stand ? stand.getUser() : foe;
     }
 
     /** A shot whose path over the next two seconds, flown on as it flies, passes within two blocks of him. */

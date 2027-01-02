@@ -51,7 +51,7 @@ public final class CMoonClientEvents {
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) {
+        if (minecraft.level == null || minecraft.isPaused()) {
             return;
         }
         for (Entity entity : minecraft.level.entitiesForRendering()) {

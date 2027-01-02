@@ -17,6 +17,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /**
  * 1.16 ClientEventHandler: a knocked-down player is drawn lying on its
@@ -34,6 +35,11 @@ public final class KnockdownRenderEvents {
             Collections.newSetFromMap(new IdentityHashMap<>());
 
     private KnockdownRenderEvents() {}
+
+    @SubscribeEvent
+    static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) PUSHED.removeIf(player -> player.level() == event.getLevel());
+    }
 
     // LOWEST: a cancelled Pre never gets here, so Post pops every push
     @SubscribeEvent(priority = EventPriority.LOWEST)

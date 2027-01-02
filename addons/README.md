@@ -138,12 +138,12 @@ individual add-on jar needs only the ones listed for it:
 
 Then take one of these three choices:
 
-1. The simplest: the all-in-one, `rotp-all-in-one-open-2026.12.29.6.jar`, and the four
+1. The simplest: the all-in-one, `rotp-all-in-one-open-2027.01.01.5.jar`, and the four
    libraries. It holds the ROTP core (`RipplesOfThePast-Unofficial-NeoForge-1.21.1-0.2.2.2.jar`) and
    102 add-ons, all but RotP Maid in Heaven; NeoForge loads each nested jar as its own mod, with its own
    mod id, configs and screens.
 2. The ROTP core, `RipplesOfThePast-Unofficial-NeoForge-1.21.1-0.2.2.2.jar`, and the bundle,
-   `rotp-addon-bundle-open-2026.12.29.6.jar`, which holds 102 add-ons, all but RotP Maid in Heaven, and the four
+   `rotp-addon-bundle-open-2027.01.01.5.jar`, which holds 102 add-ons, all but RotP Maid in Heaven, and the four
    libraries.
 3. The ROTP core and the individual add-on jars of the GitHub release
    (`<module>-<version>.jar`), only the ones you want, and the libraries they
@@ -182,7 +182,7 @@ Optional integrations (not needed to play):
 
 ## Config screens
 
-These 37 add-ons have a config file and a config screen: open the Mods
+These 38 add-ons have a config file and a config screen: open the Mods
 list, select the add-on (listed under the name below) and press Config.
 
 - RotP Anubis (`rotp-anubis`)
@@ -203,6 +203,7 @@ list, select the add-on (listed under the name below) and press Config.
 - RotP Milagro Man (`rotp-milagroman`)
 - RotP:NextAlbum (`rotp-next-album`)
 - RotP November Rain (`rotp-november-rain`)
+- RotP Oasis (`rotp-oasis`)
 - Ripples of the Past Reworked (`rotp-reworked`)
 - RotP RHCP (`rotp-rhcp`)
 - RotP Rokakaka (`rotp-rokakaka`)
@@ -237,8 +238,8 @@ chmod +x gradlew
 On Windows use `gradlew.bat` instead of `./gradlew`. The first command builds
 the core (`build/libs/`); the second builds the core again as an included
 build, then every add-on (`addons/<module>/build/libs/<module>-<version>.jar`),
-the bundle (`addons/bundle/build/libs/rotp-addon-bundle-open-2026.12.29.6.jar`) and the
-all-in-one (`addons/all-in-one/build/libs/rotp-all-in-one-open-2026.12.29.6.jar`), which nests the
+the bundle (`addons/bundle/build/libs/rotp-addon-bundle-open-2027.01.01.5.jar`) and the
+all-in-one (`addons/all-in-one/build/libs/rotp-all-in-one-open-2027.01.01.5.jar`), which nests the
 core jar of the same build. The version of the bundle and of the all-in-one is
 `bundle_version` in `addons/gradle.properties`. Libraries are downloaded from
 their public Maven repositories.
@@ -257,4 +258,6 @@ For `rotp-20th-century-boy`, `rotp-chocolate-disco`, `rotp-hey-ya`,
 `rotp-in-a-silent-way`, `rotp-sbr-extras`, `rotp-tomb-of-the-boom` and
 `rotp-wired` the GPL grant covers the code and game logic only; their artwork
 and other media keep separate terms, as recorded in each one's
-`SOURCE_AND_LICENSE.md`.
+`SOURCE_AND_LICENSE.md`. In `rotp-oasis`, two skins and three sounds by
+Grasshopper are used with the author's permission and are not under the GPL; its
+`SOURCE_AND_LICENSE.md` lists them.

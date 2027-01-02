@@ -40,7 +40,7 @@ public record SelfOverwriteLightItem(RealFx.Item item) implements RealFxItem {
         double[] up = {view.up().x, view.up().y, view.up().z};
         ElectricSink world = new FrameSink(frame);
         for (Show show : SelfOverwriteShows.all()) {
-            SelfOverwriteScene scene = SelfOverwriteScene.of(show, frame.level(), eyes, frame.partial());
+            SelfOverwriteScene scene = SelfOverwriteScene.of(show, frame.level(), eyes);
             if (scene == null) {
                 continue;
             }

@@ -659,7 +659,7 @@ public final class BdthGameTests {
         }
     }
 
-    private static Set<ChunkPos> roomChunks(BlockPos origin) {
+    static Set<ChunkPos> roomChunks(BlockPos origin) {
         return Set.of(new ChunkPos(origin), new ChunkPos(origin.offset(16, 0, 0)),
                 new ChunkPos(origin.offset(0, 0, 16)), new ChunkPos(origin.offset(16, 0, 16)));
     }
@@ -739,7 +739,7 @@ public final class BdthGameTests {
         }
     }
 
-    private record SceneCleanup(Scene scene, Runnable releaseFixture) implements GameTestListener {
+    record SceneCleanup(Scene scene, Runnable releaseFixture) implements GameTestListener {
         @Override
         public void testStructureLoaded(GameTestInfo test) {}
 
@@ -836,7 +836,7 @@ public final class BdthGameTests {
         helper.assertTrue(ok, detail);
     }
 
-    private static final class Scene {
+    static final class Scene {
         final GameTestHelper helper;
         final List<ServerPlayer> players = new ArrayList<>();
 

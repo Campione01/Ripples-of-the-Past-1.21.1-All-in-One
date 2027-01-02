@@ -1,7 +1,6 @@
 package rotp.addons.twoh;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -20,10 +19,11 @@ import rotp.core.powersystem.PowerClass;
 public final class TwohCorpsePartIdsGameTests {
     private static final ResourceLocation LEFT_EYE = TwohCorpseLimits.part("left_eye");
     private static final ResourceLocation RIGHT_EYE = TwohCorpseLimits.part("right_eye");
+    /** Written out by hand here alone, to be held against what D4C publishes and what the module counts. */
     public static final Set<ResourceLocation> FULL_CORPSE = Set.of(
             TwohCorpseLimits.part("ears"), LEFT_EYE, TwohCorpseLimits.part("head"), TwohCorpseLimits.part("heart"),
-            TwohCorpseLimits.part("left_arm"), TwohCorpseLimits.part("right_arm"), TwohCorpseLimits.part("legs"),
-            TwohCorpseLimits.part("thorax"), TwohCorpseLimits.part("spine"), RIGHT_EYE);
+            TwohCorpseLimits.part("left_arm"), TwohCorpseLimits.part("right_arm"), TwohCorpseLimits.part("left_leg"),
+            TwohCorpseLimits.part("right_leg"), TwohCorpseLimits.part("thorax"), TwohCorpseLimits.part("spine"), RIGHT_EYE);
 
     private TwohCorpsePartIdsGameTests() {}
 
@@ -55,7 +55,7 @@ public final class TwohCorpsePartIdsGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohCorpsePartIds")
-    public static void a50CompleteNeedsBothEyesEvenWithoutNumericBonus(GameTestHelper helper) {
+    public static void a50CompleteNeedsEveryPartEvenWithoutNumericBonus(GameTestHelper helper) {
         var player = new TwohMockPlayer(helper);
         PowerClass.STAND.attachGet(player).setStand(TheWorldOverHeavenAddon.TWOH.get());
         if (!CorpsePower.hasD4cPublication()) {
@@ -70,12 +70,12 @@ public final class TwohCorpsePartIdsGameTests {
         helper.assertValueEqual(CorpsePower.parts(player), 2, "A50 held and absorbed eyes must not count twice");
         helper.assertValueEqual(CorpsePower.absorbedParts(player), 2, "A50 each absorbed eye counts separately");
 
-        for (var eye : List.of(LEFT_EYE, RIGHT_EYE)) {
+        for (var missing : FULL_CORPSE) {
             var incomplete = new HashSet<>(FULL_CORPSE);
-            incomplete.remove(eye);
+            incomplete.remove(missing);
             publishHeldParts(player, Set.copyOf(incomplete));
-            helper.assertTrue(CorpsePower.parts(player) == 9 && !CorpsePower.hasAll(player),
-                    "A50 treated nine parts without " + eye + " as complete");
+            helper.assertTrue(CorpsePower.parts(player) == 10 && !CorpsePower.hasAll(player),
+                    "A50 treated ten parts without " + missing + " as complete");
         }
 
         boolean enabled = TwohConfig.value(TwohConfig.CORPSE_EMPOWERMENT);
@@ -83,7 +83,7 @@ public final class TwohCorpsePartIdsGameTests {
             TwohConfig.CORPSE_EMPOWERMENT.set(false);
             publishHeldParts(player, FULL_CORPSE);
             helper.assertValueEqual(CorpsePower.partIds(player), FULL_CORPSE,
-                    "A50 the whole corpse publication contains exactly ten part IDs");
+                    "A50 the whole corpse publication contains exactly eleven part IDs");
             helper.assertTrue(CorpsePower.hasAll(player) && CorpsePower.parts(player) == 0,
                     "A50 the numeric empowerment setting hid the complete held set");
         } finally {

@@ -55,7 +55,7 @@ public final class D4CMaidBaubleGameTests {
         }
         return List.of(
                 test("maidcarriespartswithoutabsorbing", D4CMaidBaubleGameTests::maidCarriesPartsWithoutAbsorbing),
-                test("maidabsorbssingleandeyebundle", D4CMaidBaubleGameTests::maidAbsorbsSingleAndEyeBundle),
+                test("maidabsorbsfromeitherhand", D4CMaidBaubleGameTests::maidAbsorbsFromEitherHand),
                 test("legacymaidbaublesmovetopackordrop", D4CMaidBaubleGameTests::legacyMaidBaublesMoveToPackOrDrop),
                 test("backupexcludesoriginals", D4CMaidBaubleGameTests::backupExcludesOriginals),
                 test("deathdropsoriginalsonce", D4CMaidBaubleGameTests::deathDropsOriginalsOnce));
@@ -103,26 +103,22 @@ public final class D4CMaidBaubleGameTests {
 
     private static void maidCarriesPartsWithoutAbsorbing(GameTestHelper helper, ServerPlayer owner, TamableAnimal maid,
             D4CCorpseRegistry registry) {
-        List<ItemStack> eyes = new ArrayList<>();
-        List<ItemStack> other = new ArrayList<>();
+        List<ItemStack> all = new ArrayList<>();
         for (Item part : D4CSaintCorpse.parts()) {
             ItemStack stack = registry.issueArchaeology(part, helper.getLevel(), maid.blockPosition());
-            ItemStack removed = carryAndRemove(helper, maid, stack, List.of(part));
-            (D4CSaintCorpse.isEye(part) ? eyes : other).add(removed);
+            all.add(carryAndRemove(helper, maid, stack));
         }
-        ItemStack bundle = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-        helper.assertTrue(registry.assemble(eyes, bundle, null, helper.getLevel(), maid.blockPosition()) != null,
-                "Could not assemble the two original eyes");
-        other.add(carryAndRemove(helper, maid, bundle,
-                List.of(D4CAddon.SAINT_CORPSE_LEFT_EYE.get(), D4CAddon.SAINT_CORPSE_RIGHT_EYE.get())));
-        ItemStack complete = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        helper.assertTrue(registry.assemble(other, complete, null, helper.getLevel(), maid.blockPosition()) != null,
-                "Could not assemble the original parts with their eye bundle");
-        carryAndRemove(helper, maid, complete, D4CSaintCorpse.parts());
+        var slots = D4CMaidBaubles.storage(maid).getFirst();
+        for (int i = 0; i < all.size(); i++) {
+            helper.assertTrue(slots.insertItem(i, all.get(i), false).isEmpty(), "The maid's pack rejected " + all.get(i));
+        }
+        helper.assertTrue(D4CSaintCorpse.absorbed(maid).isEmpty() && D4CNpcCustody.passiveParts(maid).size() == all.size(),
+                "Every part in her pack must count without being absorbed");
+        for (int i = 0; i < all.size(); i++) slots.extractItem(i, 1, false);
+        helper.assertTrue(D4CNpcCustody.passiveParts(maid).isEmpty(), "A part taken out of her pack still counts");
     }
 
-    private static ItemStack carryAndRemove(GameTestHelper helper, TamableAnimal maid,
-            ItemStack stack, List<Item> expected) {
+    private static ItemStack carryAndRemove(GameTestHelper helper, TamableAnimal maid, ItemStack stack) {
         var slots = D4CMaidBaubles.storage(maid).getFirst();
         Item item = stack.getItem();
         UUID token = stack.get(D4CSaintCorpse.TOKEN.get());
@@ -132,16 +128,16 @@ public final class D4CMaidBaubleGameTests {
                 "The maid's pack rejected " + item);
         helper.assertTrue(D4CPhase2BService.hasCorpseItem(maid, item)
                         && D4CSaintCorpse.absorbed(maid).isEmpty()
-                        && D4CNpcCustody.passiveParts(maid).size() == expected.size(),
+                        && D4CNpcCustody.passiveParts(maid).size() == 1,
                 "Carrying must grant the part without absorbing it: " + item);
         for (Item part : D4CSaintCorpse.parts()) {
-            helper.assertTrue(D4CSaintCorpse.hasPart(maid, D4CSaintCorpse.id(part)) == expected.contains(part),
+            helper.assertTrue(D4CSaintCorpse.hasPart(maid, D4CSaintCorpse.id(part)) == (part == item),
                     "Wrong part " + part + " for carried " + item);
         }
         ItemStack removed = slots.extractItem(0, 1, false);
         helper.assertTrue(removed.is(item) && token.equals(removed.get(D4CSaintCorpse.TOKEN.get()))
                         && !D4CPhase2BService.hasCorpseItem(maid, item) && D4CNpcCustody.passiveParts(maid).isEmpty()
-                        && expected.stream().noneMatch(part -> D4CSaintCorpse.hasPart(maid, D4CSaintCorpse.id(part))),
+                        && !D4CSaintCorpse.hasPart(maid, D4CSaintCorpse.id(item)),
                 "Removing " + item + " must preserve its UUID and immediately end its effects");
         return removed;
     }
@@ -156,7 +152,7 @@ public final class D4CMaidBaubleGameTests {
         }
     }
 
-    private static void maidAbsorbsSingleAndEyeBundle(GameTestHelper helper, ServerPlayer owner, TamableAnimal maid,
+    private static void maidAbsorbsFromEitherHand(GameTestHelper helper, ServerPlayer owner, TamableAnimal maid,
             D4CCorpseRegistry registry) {
         var level = helper.getLevel();
         var ears = registry.issueArchaeology(D4CAddon.SAINT_CORPSE_EARS.get(), level, maid.blockPosition());
@@ -173,14 +169,13 @@ public final class D4CMaidBaubleGameTests {
         var right = registry.issueArchaeology(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get(), level, maid.blockPosition());
         UUID leftToken = left.get(D4CSaintCorpse.TOKEN.get());
         UUID rightToken = right.get(D4CSaintCorpse.TOKEN.get());
-        var bundle = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-        helper.assertTrue(registry.assemble(List.of(left, right), bundle, owner, level, owner.blockPosition()) != null,
-                "Could not assemble the original eyes");
-        owner.setItemInHand(InteractionHand.MAIN_HAND, bundle);
+        owner.setItemInHand(InteractionHand.MAIN_HAND, left);
+        click(owner, maid);
+        owner.setItemInHand(InteractionHand.MAIN_HAND, right);
         click(owner, maid);
         helper.assertTrue(owner.getMainHandItem().isEmpty() && D4CSaintCorpse.absorbed(maid).size() == 3
-                        && leftToken.equals(registry.body(left.getItem(), maid.getUUID()).token())
-                        && rightToken.equals(registry.body(right.getItem(), maid.getUUID()).token())
+                        && leftToken.equals(registry.body(D4CAddon.SAINT_CORPSE_LEFT_EYE.get(), maid.getUUID()).token())
+                        && rightToken.equals(registry.body(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get(), maid.getUUID()).token())
                         && D4CCompanions.extract(owner, maid, D4CAddon.SAINT_CORPSE_EARS.get())
                         && original.equals(owner.getMainHandItem().get(D4CSaintCorpse.TOKEN.get()))
                         && name.equals(owner.getMainHandItem().get(DataComponents.CUSTOM_NAME))
@@ -299,12 +294,12 @@ public final class D4CMaidBaubleGameTests {
             D4CCorpseRegistry registry) {
         var level = helper.getLevel();
         var tokens = fillInventories(helper, maid);
-        var legs = D4CAddon.SAINT_CORPSE_LEGS.get();
-        var stack = registry.issueArchaeology(legs, level, maid.blockPosition());
-        tokens.put(legs, stack.get(D4CSaintCorpse.TOKEN.get()));
+        var leg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
+        var stack = registry.issueArchaeology(leg, level, maid.blockPosition());
+        tokens.put(leg, stack.get(D4CSaintCorpse.TOKEN.get()));
         owner.setItemInHand(InteractionHand.MAIN_HAND, stack);
         click(owner, maid);
-        helper.assertTrue(D4CSaintCorpse.hasAbsorbed(maid, legs), "The maid did not absorb the legs");
+        helper.assertTrue(D4CSaintCorpse.hasAbsorbed(maid, leg), "The maid did not absorb the leg");
         var slots = D4CMaidBaubles.legacySlots(maid);
         helper.assertTrue(slots.insertItem(1, new ItemStack(Items.TOTEM_OF_UNDYING), false).isEmpty(),
                 "The TLM bauble handler must also accept its original totem");
@@ -318,7 +313,7 @@ public final class D4CMaidBaubleGameTests {
             maid.setHealth(0.0F);
             maid.die(maid.damageSources().generic());
             helper.assertTrue(maid.isAlive() && slots.getStackInSlot(1).isEmpty()
-                            && D4CSaintCorpse.hasAbsorbed(maid, legs)
+                            && D4CSaintCorpse.hasAbsorbed(maid, leg)
                             && registry.activeStack(D4CMaidBaubles.storage(maid).getFirst().getStackInSlot(0))
                             && level.getEntitiesOfClass(ItemEntity.class, site).isEmpty(),
                     "TLM's totem must avert death before a single part moves");

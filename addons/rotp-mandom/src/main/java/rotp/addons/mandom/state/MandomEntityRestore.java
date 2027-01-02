@@ -24,7 +24,6 @@ import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffect;
@@ -45,19 +44,20 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import rotp.core.api.entity.EntityStateRestore;
 import rotp.core.api.history.EntityCopy;
 import rotp.core.api.history.HistoryPreservation;
 import rotp.core.api.history.ProofItems;
 import rotp.core.api.history.WorldCopies;
 import rotp.core.api.history.WorldCopies.MadeEntity;
 import rotp.core.core.EventHandler;
-import rotp.core.impl.powers.vampirism.VampirismData;
-import rotp.core.impl.powers.zombie.ZombieData;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.subsystems.history.apply.AttachmentRestore;
 import rotp.core.subsystems.history.image.StandProofHistory;
 
 /**
@@ -140,7 +140,9 @@ final class MandomEntityRestore {
                 MandomEntitySnapshot.copyKeys(historical, merged, MandomEntitySnapshot.CARGO_FIELDS);
                 if (snapshot.kind() == MandomEntitySnapshot.Kind.PLAYER) {
                     MandomEntitySnapshot.copyKeys(historical, merged,
-                            "foodLevel", "foodTickTimer", "foodSaturationLevel", "foodExhaustionLevel");
+                            "foodLevel", "foodTickTimer", "foodSaturationLevel", "foodExhaustionLevel",
+                            // what the powers and forms of that moment add, and the health is read by it
+                            "attributes");
                     emptyShoulders(merged);
                 }
                 copyAttachments(entity, historical, merged);
@@ -171,7 +173,7 @@ final class MandomEntityRestore {
         }
         if (entity instanceof LivingEntity) {
             // The load reads every attachment the snapshot names; what the entity got since has to go first.
-            removeAttachmentsNotIn(entity, entity.serializeAttachments(entity.registryAccess()),
+            AttachmentRestore.removeAbsent(entity, entity.serializeAttachments(entity.registryAccess()),
                     tag.getCompound(MandomEntitySnapshot.ATTACHMENTS));
         }
         List<ItemStack> over = new ArrayList<>();
@@ -192,6 +194,8 @@ final class MandomEntityRestore {
         restoreSnapshotEffects(entity, snapshot.tag());
         syncRemovedEffects(level, entity, oldEffects);
         if (entity instanceof LivingEntity) {
+            // Reading attachments tells no client; the core's own way, for whoever it records, does it by itself.
+            AttachmentRestore.sync(entity, tag.getCompound(MandomEntitySnapshot.ATTACHMENTS).getAllKeys());
             syncAttachedData(level, entity);
         }
     }
@@ -258,7 +262,7 @@ final class MandomEntityRestore {
                 MandomEntitySnapshot.copyKeys(now, then, id);
             }
         }
-        removeAttachmentsNotIn(entity, now, then);
+        AttachmentRestore.removeAbsent(entity, now, then);
         putOrRemove(merged, MandomEntitySnapshot.ATTACHMENTS, then);
     }
 
@@ -275,31 +279,16 @@ final class MandomEntityRestore {
         }
     }
 
-    // Reading attachments only adds and replaces.
-    private static void removeAttachmentsNotIn(Entity entity, @Nullable CompoundTag now, CompoundTag kept) {
-        if (now == null) {
-            return;
-        }
-        for (String key : List.copyOf(now.getAllKeys())) {
-            if (kept.contains(key)) {
-                continue;
-            }
-            ResourceLocation id = ResourceLocation.tryParse(key);
-            var type = id != null ? NeoForgeRegistries.ATTACHMENT_TYPES.get(id) : null;
-            if (type != null) {
-                entity.removeData(type);
-            }
-        }
-    }
-
     /**
      * A client keeps copies of attached data. The core sends them when a player starts tracking an entity and when a
-     * player's own are due again; after a rewind changed them, both are due. A player's Stand may be another one now,
-     * which the server's count of taken Stands has to know.
+     * player's own are due again; after a rewind changed them, both are due. Most of a body's state is told only to whoever
+     * starts tracking it, so the player's own client is asked for like a watcher's, and gets what only it may know last.
+     * A player's Stand may be another one now, which the server's count of taken Stands has to know.
      */
     private static void syncAttachedData(ServerLevel level, Entity entity) {
         if (entity instanceof ServerPlayer player && !(player instanceof FakePlayer)) {
             if (player.connection != null) {
+                EventHooks.onStartEntityTracking(player, player);
                 EventHandler.syncAttachedData(player);
             }
             StandPower power = StandPower.get(player);
@@ -343,7 +332,7 @@ final class MandomEntityRestore {
     // One that refuses to go, as Tusk's Infinite Spin does, stays, and the rewind goes on without it.
     private static void removeLaterEffects(LivingEntity living, Set<Holder<MobEffect>> then) {
         for (MobEffectInstance current : new ArrayList<>(living.getActiveEffects())) {
-            if (!then.contains(current.getEffect()) && !isKeptPassiveEffect(living, current)) {
+            if (!then.contains(current.getEffect()) && !PassiveEffects.isKept(living, current)) {
                 living.removeEffect(current.getEffect());
             }
         }
@@ -362,7 +351,7 @@ final class MandomEntityRestore {
             if (current != null && sameEffectState(expected, current.save())) {
                 continue;
             }
-            if (current != null && isKeptPassiveEffect(living, current)) {
+            if (current != null && PassiveEffects.isKept(living, current)) {
                 // The donor respects cancelled removal and then uses the normal effect merge.
                 MobEffectInstance merged = MobEffectInstance.load((CompoundTag) current.save());
                 if (merged == null) {
@@ -433,10 +422,6 @@ final class MandomEntityRestore {
         }
     }
 
-    private static boolean isKeptPassiveEffect(LivingEntity entity, MobEffectInstance effect) {
-        return VampirismData.isKeptPassiveEffect(entity, effect) || ZombieData.isKeptPassiveEffect(entity, effect);
-    }
-
     private static Set<Holder<MobEffect>> effectTypes(Entity entity) {
         return entity instanceof LivingEntity living ? Set.copyOf(living.getActiveEffectsMap().keySet()) : Set.of();
     }
@@ -464,8 +449,16 @@ final class MandomEntityRestore {
             // Empty action NBT must not construct a replacement tick listener.
             loadTag.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).remove(key(ModDataAttachmentTypes.LIVING_ACTION));
         }
+        if (entity instanceof LivingEntity living) {
+            EntityStateRestore.restoreAttributes(living, loadTag);
+        }
         try {
             entity.load(loadTag);
+            if (entity instanceof LivingEntity living) {
+                // They come with their effects afterwards: one that an ability keeps off must not leave its weakness here.
+                effectsOf(tag).keySet().stream().filter(effect -> !living.hasEffect(effect))
+                        .forEach(effect -> effect.value().removeAttributeModifiers(living.getAttributes()));
+            }
         }
         finally {
             // The live manifestation is not part of the serialized attachment.

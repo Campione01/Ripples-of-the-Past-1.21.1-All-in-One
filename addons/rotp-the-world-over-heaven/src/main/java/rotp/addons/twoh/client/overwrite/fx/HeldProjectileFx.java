@@ -11,6 +11,7 @@ import rotp.addons.twoh.client.canonfx.HeldClock;
 import rotp.addons.twoh.client.canonfx.StoppedTime;
 import rotp.addons.twoh.client.canonfx.overwrite.lasting.RealHeldShots;
 import rotp.addons.twoh.net.ProjectileReleasePayloads;
+import rotp.core.client.util.functions.ClientUtil;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -301,7 +302,7 @@ final class HeldProjectileFx {
             float age = (float) (exact - h.start - h.clock.stood(exact, held(entity(mc.level, h.id, h.uuid))));
             Entity e = h.burstAt == NONE ? entity(mc.level, h.id, h.uuid) : null;
             h.above = above(entity(mc.level, h.id, h.uuid), h.above);
-            Vec3 at = (e != null ? middle(e, partialTick) : new Vec3(h.ox, h.oy, h.oz)).subtract(0, h.above, 0);
+            Vec3 at = (e != null ? middle(e) : new Vec3(h.ox, h.oy, h.oz)).subtract(0, h.above, 0);
             float much = h.burstAt != NONE ? TimeVisualMath.leftBehind(now - h.burstAt + partialTick)
                     : h.clearedAt != NONE ? TimeVisualMath.holdFade(now - h.clearedAt + partialTick) : 1F;
             if (much > 0.01F && at.distanceToSqr(eye) <= DRAW_RANGE_SQR) {
@@ -317,7 +318,7 @@ final class HeldProjectileFx {
             float much = t.endedAt != NONE ? TimeVisualMath.trailFade(now - t.endedAt + partialTick) : 1F;
             Entity e = t.endedAt == NONE ? entity(mc.level, t.id, t.uuid) : null;
             t.above = above(entity(mc.level, t.id, t.uuid), t.above);
-            Vec3 at = (e != null ? middle(e, partialTick) : t.place(t.count - 1)).subtract(0, t.above, 0);
+            Vec3 at = (e != null ? middle(e) : t.place(t.count - 1)).subtract(0, t.above, 0);
             // a flying one's newest point lies ahead of where it is drawn between two ticks
             int points = TimeVisualMath.trailPoints(t.count, e != null);
             List<Vec3> trail = new ArrayList<>(points);
@@ -331,7 +332,7 @@ final class HeldProjectileFx {
             Vec3 heading = flies.lengthSqr() > 1.0E-6 ? flies.normalize() : at.subtract(trail.getFirst()).normalize();
             Entity there = entity(mc.level, t.id, t.uuid);
             boolean loose = t.endedAt != NONE
-                    && (there == null || middle(there, partialTick).distanceToSqr(t.place(t.count - 1)) > TOUCHES * TOUCHES);
+                    && (there == null || middle(there).distanceToSqr(t.place(t.count - 1)) > TOUCHES * TOUCHES);
             double exact = now + (double) partialTick;
             float age = (float) (exact - t.start - t.clock.stood(exact, held(there)));
             out.add(new RealHeldShots.Shot(at, heading, e != null ? tail(e) : 0F, much, age, t.id, trail, false,
@@ -344,8 +345,8 @@ final class HeldProjectileFx {
         return e != null && StoppedTime.holds(e);
     }
 
-    private static Vec3 middle(Entity e, float partialTick) {
-        return e.getPosition(partialTick).add(0, e.getBbHeight() * 0.5, 0);
+    private static Vec3 middle(Entity e) {
+        return e.getPosition(ClientUtil.partialTick(e)).add(0, e.getBbHeight() * 0.5, 0);
     }
 
     /** {@link WritePlace#above}, or {@code last} when it is gone. */

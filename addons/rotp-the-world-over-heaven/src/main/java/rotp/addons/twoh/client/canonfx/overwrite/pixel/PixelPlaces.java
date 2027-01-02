@@ -2,7 +2,7 @@ package rotp.addons.twoh.client.canonfx.overwrite.pixel;
 
 import java.util.function.IntFunction;
 
-import rotp.addons.twoh.client.canonfx.refvideo.RefTwirlPass;
+import rotp.addons.twoh.client.canonfx.bend.BendKeep;
 
 /**
  * Where on the sheet of {@link PixelSheet} everything lies, in one table, so that no two pictures share a texel; and the
@@ -50,7 +50,7 @@ final class PixelPlaces {
     private static final int ITEMS_FROM = 1216;
 
     /** The bend of a write has to leave every one of them whole. */
-    static final int BLOCKS = RefTwirlPass.Keep.MOST;
+    static final int BLOCKS = BendKeep.MOST;
     /** Six faces of 32 by 32 cells, three beside one another. */
     static final int FACE = 32;
     private static final int BLOCK_WIDE = 3 * FACE;

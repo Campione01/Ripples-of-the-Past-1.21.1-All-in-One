@@ -4,10 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -16,8 +14,6 @@ import javax.annotation.Nullable;
 final class DownstreamTicketAuthority {
     enum Operation {
         REGISTER_GEOMETRY,
-        REGISTER_PARTICLE_POINT,
-        COMBINE_PARTICLE_BATCH,
         BIND_RECEIPT,
         CONSUME_RECEIPT
     }
@@ -52,53 +48,6 @@ final class DownstreamTicketAuthority {
             return null;
         }
         return registerTrusted(context, evidence);
-    }
-
-    @Nullable
-    synchronized Ticket combineParticleBatch(
-            SubmissionContext batchContext,
-            ParticleBatchEvidence batchEvidence,
-            List<PointClaim> claims) {
-        List<PointClaim> immutableClaims = List.copyOf(claims);
-        List<PendingRegistration> registrations = new ArrayList<>(
-                immutableClaims.size());
-        for (PointClaim claim : immutableClaims) {
-            if (claim != null && claim.ticket() != null) {
-                Object identity = claim.ticket().identity();
-                registrations.add(pending.remove(identity));
-                registrationOrder.remove(identity);
-            }
-            else {
-                registrations.add(null);
-            }
-        }
-        if (!guard.allows(Operation.COMBINE_PARTICLE_BATCH)
-                || immutableClaims.isEmpty()
-                || immutableClaims.size() != batchEvidence.points().size()) {
-            return null;
-        }
-        long previousSequence = Long.MIN_VALUE;
-        for (int index = 0; index < immutableClaims.size(); index++) {
-            PointClaim claim = immutableClaims.get(index);
-            PendingRegistration registration = registrations.get(index);
-            ParticlePointEvidence expected = batchEvidence.points().get(index);
-            if (claim == null
-                    || claim.ticket() == null
-                    || registration == null
-                    || registration.ticketId() != claim.ticket().id()
-                    || !registration.context().matches(claim.context())
-                    || !registration.evidence().equals(claim.evidence())
-                    || !(claim.evidence()
-                            instanceof ParticlePointEvidence point)
-                    || !point.equals(expected)
-                    || point.sequence() <= previousSequence
-                    || !sameParticleOrigin(
-                            registration.context(), batchContext)) {
-                return null;
-            }
-            previousSequence = point.sequence();
-        }
-        return registerTrusted(batchContext, batchEvidence);
     }
 
     synchronized boolean bind(
@@ -213,28 +162,7 @@ final class DownstreamTicketAuthority {
         }
     }
 
-    private static boolean sameParticleOrigin(
-            SubmissionContext point,
-            SubmissionContext batch) {
-        return point.levelIdentity() == batch.levelIdentity()
-                && point.entityIdentity() == batch.entityIdentity()
-                && point.ownerUuid().equals(batch.ownerUuid())
-                && point.entityUuid().equals(batch.entityUuid())
-                && point.entityRuntimeId() == batch.entityRuntimeId()
-                && point.dimension().equals(batch.dimension())
-                && point.sessionEpoch() == batch.sessionEpoch()
-                && point.sceneEpoch() == batch.sceneEpoch()
-                && point.sceneId().equals(batch.sceneId())
-                && point.resource().equals(batch.resource())
-                && point.gameTime() <= batch.gameTime();
-    }
-
     record Ticket(Object identity, long id) {}
-
-    record PointClaim(
-            Ticket ticket,
-            SubmissionContext context,
-            ParticlePointEvidence evidence) {}
 
     record SubmissionContext(
             UUID ownerUuid,
@@ -282,8 +210,7 @@ final class DownstreamTicketAuthority {
         }
     }
 
-    sealed interface SubmissionEvidence permits GeometryEvidence,
-            ParticlePointEvidence, ParticleBatchEvidence {
+    sealed interface SubmissionEvidence permits GeometryEvidence {
         String canonical();
 
         default String digest() {
@@ -320,56 +247,6 @@ final class DownstreamTicketAuthority {
                     + "|" + bits(endX)
                     + "|" + bits(endY)
                     + "|" + bits(endZ);
-        }
-    }
-
-    record ParticlePointEvidence(
-            long sequence,
-            String resource,
-            long gameTime,
-            double x,
-            double y,
-            double z,
-            double velocityX,
-            double velocityY,
-            double velocityZ) implements SubmissionEvidence {
-        ParticlePointEvidence {
-            Objects.requireNonNull(resource);
-        }
-
-        @Override
-        public String canonical() {
-            return "point|" + sequence
-                    + "|" + resource
-                    + "|" + gameTime
-                    + "|" + bits(x)
-                    + "|" + bits(y)
-                    + "|" + bits(z)
-                    + "|" + bits(velocityX)
-                    + "|" + bits(velocityY)
-                    + "|" + bits(velocityZ);
-        }
-    }
-
-    record ParticleBatchEvidence(
-            String resource,
-            List<ParticlePointEvidence> points)
-            implements SubmissionEvidence {
-        ParticleBatchEvidence {
-            Objects.requireNonNull(resource);
-            points = List.copyOf(points);
-        }
-
-        @Override
-        public String canonical() {
-            StringBuilder value = new StringBuilder("batch|")
-                    .append(resource)
-                    .append('|')
-                    .append(points.size());
-            for (ParticlePointEvidence point : points) {
-                value.append('|').append(point.canonical());
-            }
-            return value.toString();
         }
     }
 

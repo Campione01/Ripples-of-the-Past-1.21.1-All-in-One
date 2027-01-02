@@ -20,8 +20,11 @@ import rotp.addons.stickyfingers.menu.EntityZipperStorageMenu;
 import rotp.addons.stickyfingers.state.ZipperLeaseData;
 import rotp.addons.stickyfingers.state.ZipperLeaseRecord;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.subsystems.target.ActionTargetRange;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -157,6 +160,26 @@ public final class ZipperStorageData extends SavedData {
                 .forEach(blocks::add);
         tag.put(BLOCK_STORAGES_TAG, blocks);
         return tag;
+    }
+
+    /** A player has another id from now on. What they already kept in themselves under that one is kept for the former id. */
+    public void playerGoesOnAs(UUID former, UUID player) {
+        EntityZipperStorageRecord own = entityStorages.remove(former);
+        if (own != null) {
+            EntityZipperStorageRecord other = entityStorages.remove(player);
+            entityStorages.put(player, own.in(player));
+            if (other != null) {
+                entityStorages.put(former, other.in(former));
+            }
+            setDirty();
+        }
+        for (BlockZipperStorageRecord record : List.copyOf(blockStorages.values())) {
+            if (record.ownerId().equals(former)) {
+                blockStorages.put(record.key(), new BlockZipperStorageRecord(
+                        record.key(), player, record.createdAt(), record.inventory()));
+                setDirty();
+            }
+        }
     }
 
     public OpenResult openEntityStorage(
@@ -493,14 +516,15 @@ public final class ZipperStorageData extends SavedData {
                 && target.level() == viewer.level()
                 && target.isAlive()
                 && !target.isRemoved()
-                && (!inner
-                        || target.getUUID().equals(
-                                viewer.getUUID()))
-                && target.getBoundingBox().distanceToSqr(
-                        viewer.getEyePosition())
-                        <= StickyFingersPhase1Spec
-                                .STORAGE_RANGE_SQR
-                                * Mth.square(StandUserSize.stand(viewer).reachScale());
+                // the user's own storage is at hand however far off they steer the Stand
+                && (inner
+                        ? target.getUUID().equals(
+                                viewer.getUUID())
+                        : target.getBoundingBox().distanceToSqr(
+                                ActionTargetRange.standLooker(viewer).getEyePosition())
+                                <= StickyFingersPhase1Spec
+                                        .STORAGE_RANGE_SQR
+                                        * Mth.square(StandUserSize.stand(viewer).reachScale()));
     }
 
     private static boolean validBlockOpen(
@@ -510,17 +534,19 @@ public final class ZipperStorageData extends SavedData {
                 && level.hasChunkAt(position)
                 && !level.getBlockState(position).isAir()
                 && new AABB(position).distanceToSqr(
-                        viewer.getEyePosition())
+                        ActionTargetRange.standLooker(viewer).getEyePosition())
                         <= StickyFingersPhase1Spec
                                 .STORAGE_RANGE_SQR
                                 * Mth.square(StandUserSize.stand(viewer).reachScale());
     }
 
     private static void playOpen(ServerPlayer viewer) {
-        viewer.serverLevel().playSound(
-                null,
+        StandUtil.playSoundToStandHearers(
+                viewer.serverLevel(),
                 viewer,
-                StickyFingersAddon.ZIPPER_OPEN.get(),
+                viewer.position(),
+                BuiltInRegistries.SOUND_EVENT.wrapAsHolder(
+                        StickyFingersAddon.ZIPPER_OPEN.get()),
                 SoundSource.PLAYERS,
                 1.0F,
                 1.0F);

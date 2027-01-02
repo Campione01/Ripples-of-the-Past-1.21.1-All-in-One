@@ -30,6 +30,7 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.DamageUtil;
 
 public final class TowerOfGrayEntity extends StandEntity {
@@ -39,6 +40,8 @@ public final class TowerOfGrayEntity extends StandEntity {
     private static final double ORBIT_RADIUS = 2.5;
     private static final int ORBIT_TICKS = 30;
     private static final double ORBIT_STEP = Math.PI * 2 / ORBIT_TICKS;
+    static final double DODGE_BLOCKS = 3;
+    private static final int DODGE_TICKS = 2;
 
     @Nullable private Entity pursuitTarget;
     private int flyTicks;
@@ -48,6 +51,8 @@ public final class TowerOfGrayEntity extends StandEntity {
     private int dashTicks;
     private Vec3 dashDirection = Vec3.ZERO;
     private float dashDamage;
+    private int dodgeTicks;
+    private Vec3 dodgeStep = Vec3.ZERO;
 
     public TowerOfGrayEntity(EntityType<? extends TowerOfGrayEntity> type, Level level) {
         super(type, level);
@@ -71,6 +76,7 @@ public final class TowerOfGrayEntity extends StandEntity {
         if (user == null) {
             return;
         }
+        dodgeTicks = 0;
         switch (move) {
             case DASH -> aimedDash(user, 20, TRAVEL_SPEED);
             case GRAY_STINGER -> {
@@ -81,21 +87,39 @@ public final class TowerOfGrayEntity extends StandEntity {
             case FLY -> {
                 dashTicks = 0;
                 pursuitTarget = null;
-                flyDirection = user.getLookAngle().normalize();
+                flyDirection = ActionTargetRange.standLooker(this, user).getLookAngle().normalize();
                 flyTicks = TRAVEL_TICKS;
                 velocity(flyDirection.scale(travelSpeed(TRAVEL_SPEED)));
             }
-            case DODGE -> {
-                float yaw = getRandom().nextFloat() * ((float) Math.PI * 2);
-                velocity(new Vec3(Math.cos(yaw), 0, Math.sin(yaw)).normalize()
-                        .add(0, 0.1, 0).normalize().scale(0.0375));
-            }
             case GRAY_SWARM -> startSwarm(user);
-            case NEEDLE_PURSUIT -> { }
+            case NEEDLE_PURSUIT, DODGE -> { }
         }
     }
 
+    /**
+     * A dart of {@link #DODGE_BLOCKS} along the movement keys held as Dodge was pressed, to either side without one. The
+     * donor's single push of 0.0375 moved it less than a block.
+     *
+     * @param forward 1 forward, -1 back
+     * @param left    1 left, -1 right
+     */
+    void dodge(int forward, int left) {
+        LivingEntity user = getUser();
+        if (user == null) {
+            return;
+        }
+        if (forward == 0 && left == 0) {
+            left = getRandom().nextBoolean() ? 1 : -1;
+        }
+        float yaw = isManuallyControlled() ? getYRot() : user.getYRot();
+        dodgeStep = new Vec3(left, 0, forward).normalize().yRot(-yaw * Mth.DEG_TO_RAD)
+                .scale(travelSpeed(DODGE_BLOCKS / DODGE_TICKS));
+        dodgeTicks = DODGE_TICKS;
+        velocity(dodgeStep);
+    }
+
     void pursue(@Nullable Entity target) {
+        dodgeTicks = 0;
         Entity body = target != null ? TargetContacts.owner(target) : null;
         pursuitTarget = body instanceof LivingEntity && body != this && body != getUser() ? target : null;
         if (pursuitTarget != null) {
@@ -119,7 +143,8 @@ public final class TowerOfGrayEntity extends StandEntity {
             if (hasMove) {
                 interruptMove(action);
             }
-            if (hasMove || pursuitTarget != null || flyTicks > 0 || orbitTicks > 0 || dashTicks > 0) {
+            if (hasMove || pursuitTarget != null || flyTicks > 0 || orbitTicks > 0 || dashTicks > 0 || dodgeTicks > 0) {
+                dodgeTicks = 0;
                 pursuitTarget = null;
                 flyTicks = 0;
                 orbitTicks = 0;
@@ -169,11 +194,12 @@ public final class TowerOfGrayEntity extends StandEntity {
 
     private void aimedDash(LivingEntity user, int blocks, double speed) {
         double reach = blocks * StandUserSize.of(this).rangeScale();
-        Vec3 eye = user.getEyePosition();
-        Vec3 look = user.getLookAngle().normalize();
+        LivingEntity looker = ActionTargetRange.standLooker(this, user);
+        Vec3 eye = looker.getEyePosition();
+        Vec3 look = looker.getLookAngle().normalize();
         Vec3 ray = look.scale(reach);
         Vec3 end = eye.add(ray);
-        AABB search = user.getBoundingBox().expandTowards(ray).inflate(1);
+        AABB search = looker.getBoundingBox().expandTowards(ray).inflate(1);
         // The donor chooses by hit position on this eye ray, not by entity-centre distance or the HUD target.
         Vec3 direction = TargetContacts.projectileRay(level(), user, eye, end, search, 0.3,
                 (contact, body) -> body instanceof LivingEntity && body != this && body.isAlive())
@@ -209,6 +235,10 @@ public final class TowerOfGrayEntity extends StandEntity {
     public void tick() {
         super.tick();
         if (!(level() instanceof ServerLevel server) || isRemoved()) {
+            return;
+        }
+        if (dodgeTicks > 0) {
+            velocity(--dodgeTicks > 0 ? dodgeStep : Vec3.ZERO);
             return;
         }
         if (pursuitTarget != null) {

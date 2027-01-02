@@ -22,6 +22,7 @@ import com.mojang.logging.LogUtils;
 import rotp.core.api.history.BlockCopy;
 import rotp.core.api.history.CopyWay;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.mod.LogOnce;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
@@ -33,6 +34,7 @@ import rotp.addons.stickyfingers.blockentity.StickyFingersZipperBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -55,7 +57,7 @@ import net.minecraft.world.phys.Vec3;
 
 public final class ZipperLeaseData extends SavedData {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String FILE_NAME =
+    static final String FILE_NAME =
             "rotp_stfn-zipper-leases";
     private static final String ACTIVE_TAG = "Active";
     private static final String HISTORY_TAG = "History";
@@ -416,7 +418,7 @@ public final class ZipperLeaseData extends SavedData {
         }
         setDirty();
         syncGroup(owner.serverLevel(), position, opening);
-        play(
+        playEffect(
                 owner.serverLevel(),
                 position,
                 opening
@@ -483,7 +485,7 @@ public final class ZipperLeaseData extends SavedData {
         // 1.16 updateShape: touching zippers of the same facing take the
         // state of the new, closed one.
         syncGroup(level, position, false);
-        play(level, position, StickyFingersAddon.ZIPPER_CREATE.get());
+        playEffect(level, position, StickyFingersAddon.ZIPPER_CREATE.get());
         return UseResult.CREATED;
     }
 
@@ -1061,6 +1063,21 @@ public final class ZipperLeaseData extends SavedData {
                 null,
                 position,
                 sound,
+                SoundSource.PLAYERS,
+                1.0F,
+                1.0F);
+    }
+
+    // 1.16: the zipper's own sound, for those who can hear Stands
+    private static void playEffect(
+            ServerLevel level,
+            BlockPos position,
+            SoundEvent sound) {
+        StandUtil.playSoundToStandHearers(
+                level,
+                null,
+                Vec3.atCenterOf(position),
+                BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound),
                 SoundSource.PLAYERS,
                 1.0F,
                 1.0F);

@@ -65,7 +65,7 @@ public final class EchoesChatReplies {
             }
         }
         for (Map.Entry<String, String> entry : KEYWORD_MAP.entrySet()) {
-            if (lower.contains(entry.getKey())) {
+            if (says(lower, entry.getKey())) {
                 // 092's ruins search never matched; it always said ruins_none
                 return Reply.line(entry.getValue());
             }
@@ -119,11 +119,31 @@ public final class EchoesChatReplies {
 
     private static boolean containsAny(String lower, String[] words) {
         for (String word : words) {
-            if (lower.contains(word)) {
+            if (says(lower, word)) {
                 return true;
             }
         }
         return false;
+    }
+
+    // 092 looked for the letters anywhere, so "this" greeted with its "hi"; a Latin word counts only as a whole one.
+    // Languages written without spaces are still searched as they are.
+    private static boolean says(String lower, String word) {
+        if (!isLatinLetter(word.charAt(0))) {
+            return lower.contains(word);
+        }
+        for (int at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + 1)) {
+            int end = at + word.length();
+            if ((at == 0 || !isLatinLetter(lower.charAt(at - 1)))
+                    && (end == lower.length() || !isLatinLetter(lower.charAt(end)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isLatinLetter(char letter) {
+        return Character.UnicodeScript.of(letter) == Character.UnicodeScript.LATIN;
     }
 
     private static String pick(String[] choices, IntUnaryOperator random) {

@@ -11,18 +11,15 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import rotp.addons.twoh.client.canonfx.refvideo.EraseTwirl;
-import rotp.addons.twoh.client.canonfx.refvideo.RefTwirls;
 import rotp.addons.twoh.net.AnnihilationPayload;
 
 /**
  * The annihilations in progress on this client, by the payload's kind (AnnihilationTimeline). A kill's body is copied
  * when vanilla removes it at the end of its death fall, or at the hold's end if it is still there; an erased or executed
- * body is copied in its living pose when the payload arrives. The copy outlives the original. Each twirl joins the erase
- * group of bodies erased with it (RefTwirls), and every copy of a group shrinks to the group's centre and is gone at
- * its start + VANISH. Only the original body is masked; it never keeps a level or a body alive. Times are FxClock ticks.
+ * body is copied in its living pose when the payload arrives. The copy outlives the original; each closes to its own middle
+ * and is gone at its start + VANISH. Only the original body is masked; it never keeps a level or a body alive. Times are
+ * FxClock ticks.
  */
 final class AnnihilationScene<T> {
     static final long UNSET = Long.MIN_VALUE;
@@ -31,10 +28,6 @@ final class AnnihilationScene<T> {
     interface Copier<T> {
         @Nullable
         T copy(LivingEntity body, boolean keepPose, boolean last);
-
-        /** The copy's extent from its feet, or null. */
-        @Nullable
-        AABB bounds(T copy);
     }
 
     static final class Picture<T> {
@@ -43,13 +36,14 @@ final class AnnihilationScene<T> {
         final int killerId;
         final long arrival;
         final long due;
-        private final float width;
-        private final float height;
+        final float width;
+        final float height;
         Vec3 feet;
-        /** The twirl's start (its group's), UNSET while a kill holds. */
+        /** When it begins to close, UNSET while a kill holds. */
         long start = UNSET;
-        @Nullable RefTwirls.Twirl twirl;
         boolean hidden;
+        /** What it leaves in the air has been told of (EraseFx). */
+        boolean leftMotes;
         /** The copy is still to be taken. */
         boolean pending = true;
         /** The copy may be taken now (an erase or an execution at once, a kill when its body leaves or its hold ends). */
@@ -74,26 +68,20 @@ final class AnnihilationScene<T> {
             confirmed = source.isDeadOrDying() || source.isSpectator();
         }
 
-        /** Ticks since the twirl began ({@code now} with the partial tick); negative while a kill holds. */
+        /** Ticks since it began to close ({@code now} with the partial tick); negative while a kill holds. */
         double age(double now) {
             return start == UNSET ? -1.0 : now - start;
         }
 
-        /** The tick the picture ends: its twirl's vanish, or a holding kill's last wait for its death. */
+        /** The tick the picture ends: its vanish, or a holding kill's last wait for its death. */
         long end() {
             return start == UNSET ? due + AnnihilationTimeline.GRACE + AnnihilationTimeline.VANISH
                     : start + AnnihilationTimeline.VANISH;
         }
 
-        /** The point the copy shrinks to: its group's centre once the twirl began. */
-        Vec3 centre(double now) {
-            return twirl != null ? RefTwirls.centre(twirl, now) : feet.add(0.0, EraseTwirl.CENTRE * height, 0.0);
-        }
-
         void release() {
             pending = false;
             geometry = null;
-            twirl = null;
         }
 
         boolean matches(@Nullable Entity body) {
@@ -139,7 +127,7 @@ final class AnnihilationScene<T> {
 
     /**
      * The payload's picture of this exact body, or null (another body or level, or a repeat). An erased or executed body
-     * is copied now and its twirl begins; a killed one waits for its leave or its hold's end.
+     * is copied now and begins to close; a killed one waits for its leave or its hold's end.
      */
     @Nullable
     Picture<T> start(Level level, @Nullable Entity entity, AnnihilationPayload fx, long now) {
@@ -155,7 +143,7 @@ final class AnnihilationScene<T> {
         if (!AnnihilationTimeline.keepsPose(picture.kind)) {
             picture.capturable = true;
             copy(picture, body, false);
-            twirl(picture, now);
+            picture.start = now;
         } else if (body.isRemoved()) {
             left(body);
         }
@@ -203,26 +191,21 @@ final class AnnihilationScene<T> {
         return picture != null && picture.hidden && picture.matches(entity);
     }
 
-    /** The original's terminal puff, in every kind: the twirl takes the body instead. */
+    /** The original's terminal puff, in every kind: the body closes instead. */
     boolean suppresses(LivingEntity body, byte event) {
         Picture<T> picture = masked.get(body.getId());
         return event == EntityEvent.POOF && picture != null && picture.matches(body);
     }
 
     /**
-     * One client tick: due kills begin their twirl (with every kill due within MERGE_TICKS and MERGE_BLOCKS of them),
-     * masks end, finished pictures go. Returns the executions whose soul leaves now.
+     * One client tick: due kills begin to close, masks end, finished pictures go. Returns the executions whose soul leaves
+     * now.
      */
     List<Picture<T>> tick(Level level, long now) {
         enter(level);
         for (Picture<T> picture : pictures) {
-            if (picture.start != UNSET || picture.dropped || now < picture.due) continue;
-            if (!beginKill(level, picture, now) || picture.start == UNSET) continue;
-            for (Picture<T> other : pictures) {
-                if (other.start == UNSET && !other.dropped && other.due <= now + EraseTwirl.MERGE_TICKS
-                        && other.feet.distanceTo(picture.feet) <= EraseTwirl.MERGE_BLOCKS) {
-                    beginKill(level, other, now);
-                }
+            if (picture.start == UNSET && !picture.dropped && now >= picture.due) {
+                beginKill(level, picture, now);
             }
         }
         masked.values().removeIf(p -> !p.stillMasked(level.getEntity(p.entityId), now));
@@ -240,14 +223,14 @@ final class AnnihilationScene<T> {
         return souls;
     }
 
-    /** A kill's hold ended: its twirl begins, unless its body is still alive (no death to take, yet or ever). */
-    private boolean beginKill(Level level, Picture<T> picture, long now) {
+    /** A kill's hold ended: it begins to close, unless its body is still alive (no death to take, yet or ever). */
+    private void beginKill(Level level, Picture<T> picture, long now) {
         if (picture.pending && !picture.capturable) {
             Entity entity = level.getEntity(picture.entityId);
             if (entity instanceof LivingEntity body && picture.matches(body)) {
                 if (!body.isDeadOrDying() && !picture.confirmed) {
                     if (now >= picture.due + AnnihilationTimeline.GRACE) picture.dropped = true;
-                    return false;
+                    return;
                 }
                 // The corpse is still in the level when the hold ends (a player's until respawn, a slow removal).
                 picture.capturable = true;
@@ -256,23 +239,7 @@ final class AnnihilationScene<T> {
                 copy(picture, body, false);
             }
         }
-        twirl(picture, now);
-        return true;
-    }
-
-    private void twirl(Picture<T> picture, long now) {
-        picture.twirl = RefTwirls.erase(picture.entityId, box(picture), now);
-        picture.start = picture.twirl.start();
-    }
-
-    /** The body's box for its twirl: its copy's extent where it lies, else its living box at its feet. */
-    AABB box(Picture<T> picture) {
-        AABB own = RefTwirls.box(picture.feet, picture.height, picture.width);
-        AABB recorded = picture.geometry != null ? copier.bounds(picture.geometry) : null;
-        if (recorded == null) return own;
-        AABB limit = own.inflate(2.0);
-        AABB moved = recorded.move(picture.feet);
-        return moved.intersects(limit) ? moved.intersect(limit) : own;
+        picture.start = now;
     }
 
     void clear() {

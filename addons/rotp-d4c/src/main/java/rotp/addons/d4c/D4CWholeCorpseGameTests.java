@@ -4,12 +4,13 @@ import static rotp.addons.d4c.D4CCorpseUniquenessGameTests.enforced;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -23,6 +24,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Wolf;
@@ -60,7 +62,7 @@ import rotp.core.powersystem.standpower.StandPower;
 
 /**
  * The whole corpse saves a body with or without a Stand at the cost of one part. The next blow, within the cooldown, kills.
- * The World Over Heaven is exempt. A Stand user with all ten also keeps their Stand against theft and nullification.
+ * The World Over Heaven is exempt. A Stand user with every part also keeps their Stand against theft and nullification.
  * The spine's own rescue comes first and costs no part, so the tests spend it before. Fewer parts and the cooldown:
  * {@link D4CDeathRescueGameTests}.
  */
@@ -99,7 +101,7 @@ public final class D4CWholeCorpseGameTests {
                 oneFell(helper, registry, player);
 
                 strike(player, player.damageSources().generic());
-                helper.assertTrue(player.isDeadOrDying(), "nine parts still held off a death");
+                helper.assertTrue(player.isDeadOrDying(), "one part less still held off a death");
             }
             finally {
                 clear(player);
@@ -126,14 +128,11 @@ public final class D4CWholeCorpseGameTests {
     @GameTest(template = "empty", batch = "d4c_whole_corpse_standless_husk")
     public static void aHuskWithoutAStandSurvivesOneBlow(GameTestHelper helper) {
         enforced(helper, registry -> {
-            var giver = D4CCorpseTestPlayers.silent(helper, "d4c-husk-giver", new Vec3(4.5D, 2.0D, 1.5D));
             var husk = helper.spawnWithNoFreeWill(EntityType.HUSK, HOLDER);
             try {
-                ItemStack corpse = issued(helper, registry, giver);
-                registry.moveOriginal(registry.completeEntry(), husk, corpse);
-                husk.setItemInHand(InteractionHand.MAIN_HAND, corpse);
-                helper.assertTrue(D4CNpcCustody.absorb(husk, husk.getMainHandItem()) && D4CSaintCorpse.absorbedAll(husk)
-                                && D4CNpcCustody.countParts(husk) == 10, "setup: the husk did not take in all ten parts");
+                D4CCorpseTestPlayers.giveWhole(helper, husk, null);
+                helper.assertTrue(D4CSaintCorpse.absorbedAll(husk)
+                        && D4CNpcCustody.countParts(husk) == D4CSaintCorpse.parts().size(), "setup: the husk did not take in every part");
                 twoBlowsWithoutAStand(helper, registry, husk);
             }
             finally {
@@ -153,7 +152,7 @@ public final class D4CWholeCorpseGameTests {
                 "the first blow left the Standless holder with " + body.getHealth() + " health");
         oneFell(helper, registry, body);
         strike(body, body.damageSources().generic());
-        helper.assertTrue(body.isDeadOrDying(), "nine parts still saved the Standless holder");
+        helper.assertTrue(body.isDeadOrDying(), "one part less still saved the Standless holder");
     }
 
     @GameTest(template = "empty", batch = "d4c_whole_corpse_over_heaven")
@@ -169,18 +168,20 @@ public final class D4CWholeCorpseGameTests {
                 saved.putString("stand_type", D4CCompanionAwakening.TWOH.toString());
                 var stand = StandInstance.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow();
                 PowerClass.STAND.attachGet(player).setStandInstance(Optional.of(stand));
-                carryAndSpendTheSpine(helper, registry, player);
+                var tokens = carryAndSpendTheSpine(helper, registry, player);
                 helper.assertTrue(D4CWholeCorpse.holdsTheWorldOverHeaven(player) && !player.server.isHardcore()
                                 && !D4CConfig.theWorldOverHeavenDropsParts(), "setup: the retention rule does not apply");
-                var token = registry.completeEntry().token();
                 strike(player, player.damageSources().generic());
                 var kept = D4CCorpseEvents.corpseReturns(player);
-                helper.assertTrue(player.isDeadOrDying() && fallen(player).isEmpty() && kept.size() == 1
-                                && kept.getFirst().is(D4CAddon.COMPLETE_SAINT_CORPSE.get())
-                                && token.equals(kept.getFirst().get(D4CSaintCorpse.TOKEN.get()))
-                                && registry.activeStack(kept.getFirst()) && registry.completeEntry().holderKind() == HolderKind.PLAYER
-                                && player.getUUID().equals(registry.completeEntry().holder()),
+                helper.assertTrue(player.isDeadOrDying() && fallen(player).isEmpty() && kept.size() == tokens.size(),
                         "The World Over Heaven: dead " + player.isDeadOrDying() + ", kept " + kept + ", fallen " + fallen(player));
+                for (ItemStack part : kept) {
+                    var entry = registry.entry(part.getItem());
+                    helper.assertTrue(tokens.get(part.getItem()).equals(part.get(D4CSaintCorpse.TOKEN.get()))
+                                    && registry.activeStack(part) && entry.holderKind() == HolderKind.PLAYER
+                                    && player.getUUID().equals(entry.holder()),
+                            "The World Over Heaven: a kept part is not theirs: " + part);
+                }
             }
             finally {
                 keep.set(before, player.server);
@@ -190,36 +191,35 @@ public final class D4CWholeCorpseGameTests {
         helper.succeed();
     }
 
-    private static void carryAndSpendTheSpine(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player) {
-        ItemStack corpse = issued(helper, registry, player);
-        player.getInventory().setItem(9, corpse);
-        // The command delivery is immediate. The first inventory scan would awaken a random Stand.
-        D4CCorpseEvents.reconcileGivenCorpse(player);
+    private static Map<Item, UUID> carryAndSpendTheSpine(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player) {
+        var tokens = D4CCorpseTestPlayers.issueWhole(helper, registry, player, 9);
         strike(player, player.damageSources().generic());
         helper.assertTrue(player.isAlive() && player.getHealth() == 1.0F && fallen(player).isEmpty()
-                        && player.getInventory().getItem(9) == corpse && registry.activeStack(corpse),
-                "setup: the spine did not save the player with the finished corpse intact");
+                        && D4CCorpseTestPlayers.carriedParts(player) == tokens.size() && D4CSaintCorpse.hasWhole(player),
+                "setup: the spine did not save the player with every part in the bag");
+        return tokens;
     }
 
     @GameTest(template = "empty", batch = "d4c_whole_corpse_full_bag")
-    public static void theFinishedCorpseOpensIntoAFullBag(GameTestHelper helper) {
+    public static void aFullBagLosesOnePartAndNothingElse(GameTestHelper helper) {
         enforced(helper, registry -> {
             ServerPlayer player = holder(helper, "d4c-whole-full");
             var bag = player.getInventory().items;
             bag.replaceAll(empty -> new ItemStack(Items.COBBLESTONE, 64));
-            bag.set(9, issued(helper, registry, player));
+            int parts = D4CCorpseTestPlayers.issueWhole(helper, registry, player, 9).size();
             D4CCorpseEvents.scan(player);
             try {
                 spendTheSpine(helper, player);
+                var before = bag.stream().map(ItemStack::getItem).toList();
                 strike(player, player.damageSources().generic());
-                helper.assertTrue(player.isAlive() && registry.instances(D4CAddon.COMPLETE_SAINT_CORPSE.get()).isEmpty()
-                                && D4CSaintCorpse.isPart(bag.get(9).getItem()),
-                        "the finished corpse did not open: alive " + player.isAlive() + ", in its slot " + bag.get(9));
-                bag.replaceAll(stack -> stack.is(Items.COBBLESTONE) ? ItemStack.EMPTY : stack);
-                D4CCorpseEvents.scan(player);
                 oneFell(helper, registry, player);
-                helper.assertTrue(bag.stream().filter(D4CSaintCorpse::isCorpse).count() == 9,
-                        "the other nine did not all come back into the bag: " + bag);
+                int changed = 0;
+                for (int slot = 0; slot < bag.size(); slot++) {
+                    if (!bag.get(slot).is(before.get(slot))) changed++;
+                }
+                helper.assertTrue(player.isAlive() && changed == 1 && D4CCorpseTestPlayers.carriedParts(player) == parts - 1
+                                && D4CCorpseEvents.corpseReturns(player).isEmpty(),
+                        "the other parts did not stay where they were: " + bag);
             }
             finally {
                 clear(player);
@@ -229,28 +229,29 @@ public final class D4CWholeCorpseGameTests {
     }
 
     @GameTest(template = "empty", batch = "d4c_whole_corpse_waiting")
-    public static void theTenthPartCountsWhileEightWaitForRoom(GameTestHelper helper) {
+    public static void thePartsThatWaitForRoomCount(GameTestHelper helper) {
         enforced(helper, registry -> {
             ServerPlayer player = holder(helper, "d4c-waiting");
             var bag = player.getInventory().items;
             bag.replaceAll(empty -> new ItemStack(Items.COBBLESTONE, 64));
-            bag.set(9, issued(helper, registry, player));
+            int parts = D4CCorpseTestPlayers.issueWhole(helper, registry, player, 9).size();
             D4CCorpseEvents.scan(player);
             try {
                 spendTheSpine(helper, player);
-                strike(player, player.damageSources().generic());
-                helper.assertTrue(D4CCorpseEvents.corpseReturns(player).size() == 8 && fallen(player).size() == 1
-                        && !SaintCorpseHolders.isStandUserWithAll(player), "setup: expected eight waiting and one fallen");
-                var drop = fallen(player).getFirst();
-                bag.set(10, ItemStack.EMPTY);
-                drop.setNoPickUpDelay();
-                drop.playerTouch(player);
-                helper.assertTrue(drop.isRemoved() && SaintCorpseHolders.isStandUserWithAll(player)
-                        && D4CCorpseEvents.corpseReturns(player).size() == 8, "the eight waiting parts did not count");
-                D4CDeathRescueGameTests.savedAgo(player, D4CConfig.rescueCooldownTicks());
+                for (int slot = 9; slot < 9 + parts - 1; slot++) {
+                    ItemStack part = bag.set(slot, new ItemStack(Items.COBBLESTONE, 64));
+                    D4CCorpseEvents.keepUntilInventorySpace(player, part);
+                }
+                helper.assertTrue(D4CCorpseEvents.corpseReturns(player).size() == parts - 1
+                        && SaintCorpseHolders.isStandUserWithAll(player), "the waiting parts did not count");
+                ItemStack last = bag.set(9 + parts - 1, ItemStack.EMPTY);
+                helper.assertTrue(!SaintCorpseHolders.isStandUserWithAll(player), "the waiting parts alone count as the whole corpse");
+                bag.set(9 + parts - 1, last);
                 strike(player, player.damageSources().generic());
                 helper.assertTrue(player.isAlive() && fallen(player).size() == 1
-                        && !SaintCorpseHolders.isStandUserWithAll(player), "the next blow did not cost exactly one part");
+                        && !SaintCorpseHolders.isStandUserWithAll(player)
+                        && D4CCorpseEvents.corpseReturns(player).size() + D4CCorpseTestPlayers.carriedParts(player) == parts - 1,
+                        "the blow did not cost exactly one part");
             } finally {
                 clear(player);
             }
@@ -267,13 +268,16 @@ public final class D4CWholeCorpseGameTests {
                 donkey.tameWithName(owner);
                 donkey.getSlot(499).set(new ItemStack(Items.CHEST));
                 PowerClass.STAND.attachGet(donkey).setStand(D4CAddon.D4C.get());
-                donkey.getInventory().setItem(1, issued(helper, registry, owner));
+                int slot = 1;
+                for (Item part : D4CSaintCorpse.parts()) donkey.getInventory().setItem(slot++, issued(helper, registry, owner, part));
                 D4CCorpseStorage.beforeMobileSave(donkey);
-                helper.assertTrue(registry.completeEntry().holderKind() == HolderKind.CONTAINER
+                helper.assertTrue(D4CSaintCorpse.parts().stream().allMatch(part ->
+                                registry.entry(part).holderKind() == HolderKind.CONTAINER)
                                 && SaintCorpseHolders.isStandUserWithAll(donkey),
                         "the chest's registered corpse did not count for its carrier");
                 helper.assertTrue(SaintCorpseHolders.dropOnePart(donkey) && fallen(donkey).size() == 1
-                                && D4CNpcCustody.countParts(donkey) == 9, "the donkey did not keep nine parts");
+                                && D4CNpcCustody.countParts(donkey) == D4CSaintCorpse.parts().size() - 1,
+                        "the donkey did not keep the others");
             } finally {
                 clear(donkey);
                 donkey.discard();
@@ -282,20 +286,21 @@ public final class D4CWholeCorpseGameTests {
         helper.succeed();
     }
 
-    // Picked up with the mouse it is still theirs. The spine's own rescue does not look there, so it is not spent first.
+    // Picked up with the mouse it is still theirs.
     @GameTest(template = "empty", batch = "d4c_whole_corpse_cursor")
-    public static void whatIsPutTogetherCountsOnTheCursorAndOpensThere(GameTestHelper helper) {
+    public static void aPartOnTheCursorCounts(GameTestHelper helper) {
         enforced(helper, registry -> {
             ServerPlayer player = holder(helper, "d4c-whole-cursor");
             var menu = player.containerMenu;
-            menu.setCarried(issued(helper, registry, player));
+            int heart = D4CSaintCorpse.parts().indexOf(D4CAddon.SAINT_CORPSE_HEART.get());
+            D4CCorpseTestPlayers.issueWhole(helper, registry, player, 0);
+            menu.setCarried(player.getInventory().removeItemNoUpdate(heart));
             try {
-                helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(player), "the finished corpse on the cursor does not count");
+                spendTheSpine(helper, player);
                 float health = player.getHealth();
                 strike(player, player.damageSources().generic());
-                helper.assertTrue(player.isAlive() && player.getHealth() == health && menu.getCarried().isEmpty(),
-                        "the corpse on the cursor did not open: health " + player.getHealth() + " of " + health + ", there "
-                                + menu.getCarried());
+                helper.assertTrue(player.isAlive() && player.getHealth() == health,
+                        "the whole corpse did not save its holder: health " + player.getHealth() + " of " + health);
                 oneFell(helper, registry, player);
             }
             finally {
@@ -304,19 +309,19 @@ public final class D4CWholeCorpseGameTests {
             }
         });
         enforced(helper, registry -> {
-            ServerPlayer player = holder(helper, "d4c-whole-eyes");
+            ServerPlayer player = holder(helper, "d4c-whole-eye");
             var menu = player.containerMenu;
-            ItemStack eyes = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-            helper.assertTrue(registry.allocateFromExternal(eyes, player), "setup: no eye bundle was issued");
+            Item left = D4CAddon.SAINT_CORPSE_LEFT_EYE.get();
+            ItemStack eye = issued(helper, registry, player, left);
             for (Item part : D4CSaintCorpse.parts()) {
-                helper.assertTrue(D4CSaintCorpse.isEye(part) || D4CCorpseEvents.absorb(player, new ItemStack(part)).isEmpty(),
+                helper.assertTrue(part == left || D4CCorpseEvents.absorb(player, new ItemStack(part)).isEmpty(),
                         "setup: not taken in: " + part);
             }
             try {
-                menu.setCarried(eyes);
-                helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(player), "both eyes on the cursor do not count");
+                menu.setCarried(eye);
+                helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(player), "the eye on the cursor does not count");
                 menu.setCarried(ItemStack.EMPTY);
-                helper.assertTrue(!SaintCorpseHolders.isStandUserWithAll(player), "eight parts count as the whole corpse");
+                helper.assertTrue(!SaintCorpseHolders.isStandUserWithAll(player), "the body alone counts as the whole corpse");
             }
             finally {
                 menu.setCarried(ItemStack.EMPTY);
@@ -330,7 +335,7 @@ public final class D4CWholeCorpseGameTests {
     public static void theVoidKillsTheHolderToo(GameTestHelper helper) {
         enforced(helper, registry -> {
             ServerPlayer player = holder(helper, "d4c-whole-void");
-            D4CCorpseEvents.absorb(player, issued(helper, registry, player));
+            absorbWhole(helper, registry, player);
             try {
                 spendTheSpine(helper, player);
                 strike(player, player.damageSources().fellOutOfWorld());
@@ -350,16 +355,18 @@ public final class D4CWholeCorpseGameTests {
             Wolf wolf = helper.spawnWithNoFreeWill(EntityType.WOLF, HOLDER);
             wolf.tame(owner);
             PowerClass.STAND.attachGet(wolf).setStand(D4CAddon.D4C.get());
-            ItemStack corpse = issued(helper, registry, owner);
-            owner.setItemInHand(InteractionHand.MAIN_HAND, corpse);
             try {
-                helper.assertTrue(D4CCompanions.absorb(owner, wolf, corpse), "setup: the wolf took nothing in");
+                for (Item part : D4CSaintCorpse.parts()) {
+                    ItemStack stack = issued(helper, registry, owner, part);
+                    owner.setItemInHand(InteractionHand.MAIN_HAND, stack);
+                    helper.assertTrue(D4CCompanions.absorb(owner, wolf, stack), "setup: the wolf did not take in " + part);
+                }
                 spendTheSpine(helper, wolf);
                 strike(wolf, wolf.damageSources().generic());
                 helper.assertTrue(wolf.isAlive(), "the wolf died with the whole corpse in it");
                 oneFell(helper, registry, wolf);
                 strike(wolf, wolf.damageSources().generic());
-                helper.assertTrue(wolf.isDeadOrDying(), "nine parts still held off the wolf's death");
+                helper.assertTrue(wolf.isDeadOrDying(), "one part less still held off the wolf's death");
             }
             finally {
                 clear(wolf);
@@ -375,7 +382,7 @@ public final class D4CWholeCorpseGameTests {
     public static void aBlowThatCallsTheDeathAfterItIsOneDeath(GameTestHelper helper) {
         enforced(helper, registry -> {
             ServerPlayer player = holder(helper, "d4c-whole-forced");
-            D4CCorpseEvents.absorb(player, issued(helper, registry, player));
+            absorbWhole(helper, registry, player);
             try {
                 spendTheSpine(helper, player);
                 float health = player.getHealth();
@@ -396,24 +403,46 @@ public final class D4CWholeCorpseGameTests {
         helper.succeed();
     }
 
-    // Two hands, no pack and no rescue by the spine: what has no room goes into its body, and only the one part is lost.
+    // What the hand holds counts with the body, and only the one part is lost.
     @GameTest(template = "empty", batch = "d4c_whole_corpse_in_hand")
-    public static void aCreatureWithTheFinishedCorpseInItsHandLosesOnePart(GameTestHelper helper) {
-        withTheCorpseInHand(helper, EntityType.HUSK, (registry, husk) -> losesOnePartAndDiesOfTheNextBlow(helper, registry, husk));
+    public static void aCreatureWithTheLastPartInItsHandLosesOnePart(GameTestHelper helper) {
+        withOnePartInHand(helper, (registry, husk) -> losesOnePartAndDiesOfTheNextBlow(helper, registry, husk));
     }
 
-    // A boss takes nothing in from a player, but what comes loose in its own hand stays with it all the same.
+    // A boss takes nothing in and has too few places on it for the whole. What it holds pays for one death as with anybody.
     @GameTest(template = "empty", batch = "d4c_whole_corpse_boss")
-    public static void aBossWithTheFinishedCorpseInItsHandLosesOnePart(GameTestHelper helper) {
-        withTheCorpseInHand(helper, EntityType.WARDEN, (registry, boss) -> {
-            helper.assertTrue(BossLikeEntities.is(boss), "setup: the warden is no boss");
-            losesOnePartAndDiesOfTheNextBlow(helper, registry, boss);
+    public static void aBossWithPartsInEveryPlaceIsNotWholeAndLosesOne(GameTestHelper helper) {
+        enforced(helper, registry -> {
+            Mob boss = helper.spawnWithNoFreeWill(EntityType.WARDEN, HOLDER);
+            PowerClass.STAND.attachGet(boss).setStand(D4CAddon.D4C.get());
+            try {
+                helper.assertTrue(BossLikeEntities.is(boss), "setup: the warden is no boss");
+                int held = 0;
+                for (EquipmentSlot slot : EquipmentSlot.values()) {
+                    ItemStack stack = registry.issueArchaeology(D4CSaintCorpse.parts().get(held++), helper.getLevel(), boss.blockPosition());
+                    boss.setItemSlot(slot, stack);
+                    helper.assertTrue(!D4CNpcCustody.absorb(boss, stack) && boss.getItemBySlot(slot) == stack,
+                            "the boss took " + stack + " in");
+                }
+                helper.assertTrue(D4CNpcCustody.countParts(boss) == held && !SaintCorpseHolders.isStandUserWithAll(boss),
+                        held + " parts on a boss count as " + D4CNpcCustody.countParts(boss) + " or as the whole corpse");
+                strike(boss, boss.damageSources().generic());
+                helper.assertTrue(boss.isAlive() && fallen(boss).size() == 1 && D4CNpcCustody.countParts(boss) == held - 1,
+                        "the blow did not cost the boss one part: " + fallen(boss));
+                strike(boss, boss.damageSources().generic());
+                helper.assertTrue(boss.isDeadOrDying(), "a second part paid for the boss at once");
+            }
+            finally {
+                clear(boss);
+                boss.discard();
+            }
         });
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "d4c_whole_corpse_refused_drop")
     public static void aPartThatMayNotEnterTheWorldChangesNothing(GameTestHelper helper) {
-        withTheCorpseInHand(helper, EntityType.HUSK, (registry, husk) -> {
+        withOnePartInHand(helper, (registry, husk) -> {
             // after D4C has seen it join
             Consumer<EntityJoinLevelEvent> refuse = event -> {
                 if (event.getEntity() instanceof ItemEntity drop && D4CSaintCorpse.isCorpse(drop.getItem())) {
@@ -422,6 +451,7 @@ public final class D4CWholeCorpseGameTests {
             };
             ItemStack inHand = husk.getMainHandItem();
             ItemStack before = inHand.copy();
+            var body = D4CSaintCorpse.absorbed(husk);
             List<CompoundTag> records = records(registry);
             NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, EntityJoinLevelEvent.class, refuse);
             try {
@@ -431,7 +461,7 @@ public final class D4CWholeCorpseGameTests {
                 NeoForge.EVENT_BUS.unregister(refuse);
             }
             helper.assertTrue(fallen(husk).isEmpty() && husk.getMainHandItem() == inHand && ItemStack.matches(inHand, before)
-                            && D4CSaintCorpse.absorbed(husk).isEmpty() && SaintCorpseHolders.isStandUserWithAll(husk),
+                            && D4CSaintCorpse.absorbed(husk).equals(body) && SaintCorpseHolders.isStandUserWithAll(husk),
                     "the husk's corpse is not as it was: " + husk.getMainHandItem() + ", in the body "
                             + D4CSaintCorpse.absorbed(husk));
             helper.assertTrue(records(registry).equals(records), "the registry is not as it was: " + records(registry)
@@ -440,16 +470,14 @@ public final class D4CWholeCorpseGameTests {
         });
     }
 
-    private static void withTheCorpseInHand(GameTestHelper helper, EntityType<? extends Mob> type,
-            BiConsumer<D4CCorpseRegistry, Mob> test) {
+    private static void withOnePartInHand(GameTestHelper helper, BiConsumer<D4CCorpseRegistry, Mob> test) {
         enforced(helper, registry -> {
-            ServerPlayer giver = D4CCorpseTestPlayers.silent(helper, "d4c-whole-giver", new Vec3(4.5D, 2.0D, 1.5D));
-            Mob creature = helper.spawnWithNoFreeWill(type, HOLDER);
+            Mob creature = helper.spawnWithNoFreeWill(EntityType.HUSK, HOLDER);
             PowerClass.STAND.attachGet(creature).setStand(D4CAddon.D4C.get());
-            creature.setItemInHand(InteractionHand.MAIN_HAND, issued(helper, registry, giver));
+            D4CCorpseTestPlayers.giveWhole(helper, creature, D4CAddon.SAINT_CORPSE_HEART.get());
             try {
-                helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(creature),
-                        "setup: the corpse in its hand is not counted");
+                helper.assertTrue(creature.getMainHandItem().is(D4CAddon.SAINT_CORPSE_HEART.get())
+                        && SaintCorpseHolders.isStandUserWithAll(creature), "setup: the part in its hand is not counted");
                 test.accept(registry, creature);
             }
             finally {
@@ -462,14 +490,14 @@ public final class D4CWholeCorpseGameTests {
 
     private static void losesOnePartAndDiesOfTheNextBlow(GameTestHelper helper, D4CCorpseRegistry registry, Mob creature) {
         strike(creature, creature.damageSources().generic());
-        helper.assertTrue(creature.isAlive(), "it died with the whole corpse in its hand");
+        helper.assertTrue(creature.isAlive(), "it died with the whole corpse");
         oneFell(helper, registry, creature);
         strike(creature, creature.damageSources().generic());
-        helper.assertTrue(creature.isDeadOrDying(), "nine parts still held off its death");
+        helper.assertTrue(creature.isDeadOrDying(), "one part less still held off its death");
     }
 
     private static List<CompoundTag> records(D4CCorpseRegistry registry) {
-        return Stream.concat(Stream.of(D4CAddon.COMPLETE_SAINT_CORPSE.get()), D4CSaintCorpse.parts().stream())
+        return D4CSaintCorpse.parts().stream()
                 .flatMap(item -> registry.instances(item).stream()).map(D4CCorpseRegistry.Entry::save).toList();
     }
 
@@ -491,7 +519,7 @@ public final class D4CWholeCorpseGameTests {
 
                 StolenRef later = BoyIIManTheft.pickStealable(victim);
                 helper.assertTrue(later != null, "setup: nothing left to steal");
-                D4CCorpseEvents.absorb(victim, issued(helper, registry, victim));
+                absorbWhole(helper, registry, victim);
                 BoyIIManTheft.steal(thief, victim, later);
                 helper.assertTrue(BoyIIManTheft.heldRefs(thief).equals(List.of(before)),
                         "an ability was stolen from the holder: " + BoyIIManTheft.heldRefs(thief));
@@ -500,13 +528,13 @@ public final class D4CWholeCorpseGameTests {
                 helper.assertTrue(kept.status() == Status.VETOED && power.hasPower(),
                         "the holder's Stand was taken: " + kept.status());
 
-                var nine = new LinkedHashSet<>(D4CSaintCorpse.absorbed(victim));
-                nine.remove(D4CSaintCorpse.id(D4CSaintCorpse.parts().getFirst()));
-                D4CSaintCorpse.setAbsorbed(victim, nine);
-                helper.assertTrue(BoyIIManTheft.lockedIds(victim).equals(stolen), "with nine parts the theft does not tell again");
+                var less =new LinkedHashSet<>(D4CSaintCorpse.absorbed(victim));
+                less.remove(D4CSaintCorpse.id(D4CSaintCorpse.parts().getFirst()));
+                D4CSaintCorpse.setAbsorbed(victim, less);
+                helper.assertTrue(BoyIIManTheft.lockedIds(victim).equals(stolen), "with one part less the theft does not tell again");
                 var taken = StandPowerTransitions.extract(power, D4CAddon.D4C.getId(), taking);
                 helper.assertTrue(taken.applied() && !power.hasPower(),
-                        "with nine parts the Stand could not be taken: " + taken.status());
+                        "with one part less the Stand could not be taken: " + taken.status());
             }
             finally {
                 clear(victim);
@@ -524,7 +552,7 @@ public final class D4CWholeCorpseGameTests {
             StandPower power = StandPower.get(victim);
             Supplier<Status> taking = () -> StandPowerTransitions.extract(power, D4CAddon.D4C.getId()).status();
             try {
-                D4CCorpseEvents.absorb(victim, issued(helper, registry, victim));
+                absorbWhole(helper, registry, victim);
                 Status taken = duringAbilityOf(thief, taking);
                 Status exchanged = duringAbilityOf(thief, () -> StandPowerTransitions.replace(power, D4CAddon.D4C.getId(),
                         new StandInstance(ModStands.BOY_II_MAN.get())).status());
@@ -535,12 +563,12 @@ public final class D4CWholeCorpseGameTests {
                 Status own = duringAbilityOf(victim, taking);
                 helper.assertTrue(own == Status.APPLIED, "the holder cannot part with their own Stand: " + own);
                 power.setStand(D4CAddon.D4C.get());
-                var nine = new LinkedHashSet<>(D4CSaintCorpse.absorbed(victim));
-                nine.remove(D4CSaintCorpse.id(D4CSaintCorpse.parts().getFirst()));
-                D4CSaintCorpse.setAbsorbed(victim, nine);
+                var less =new LinkedHashSet<>(D4CSaintCorpse.absorbed(victim));
+                less.remove(D4CSaintCorpse.id(D4CSaintCorpse.parts().getFirst()));
+                D4CSaintCorpse.setAbsorbed(victim, less);
                 Status later = duringAbilityOf(thief, taking);
                 helper.assertTrue(later == Status.APPLIED && !power.hasPower(),
-                        "with nine parts the Stand could not be taken: " + later);
+                        "with one part less the Stand could not be taken: " + later);
             }
             finally {
                 clear(victim);
@@ -570,7 +598,7 @@ public final class D4CWholeCorpseGameTests {
                         helper.getLevel().getRandom());
             };
             try {
-                D4CCorpseEvents.absorb(holder, issued(helper, registry, holder));
+                absorbWhole(helper, registry, holder);
                 shoot.run();
                 List<ItemEntity> removers = removers(helper);
                 helper.assertTrue(power.hasPower() && removers.size() == 1 && dispenser.isEmpty(),
@@ -606,7 +634,7 @@ public final class D4CWholeCorpseGameTests {
         try (var caster = new D4CGameTestScene(helper, "d4c-whole-caster", false, new Vec3(1.0D, 0.0D, 0.0D));
                 var other = new D4CGameTestScene(helper, "d4c-whole-other", false, Vec3.ZERO)) {
             var inventory = other.owner.getInventory();
-            inventory.setItem(0, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+            D4CCorpseTestPlayers.giveWhole(other.owner, 0);
             other.owner.getPersistentData().putUUID(D4CGameTestScene.ANNIHILATION_TARGET, other.cow(Vec3.ZERO).getUUID());
             other.minion(new Vec3(0.0D, 0.0D, 1.0D));
             Entity minion = other.around(D4CMinionEntity.class).getFirst();
@@ -620,7 +648,7 @@ public final class D4CWholeCorpseGameTests {
             StandNullificationEvent.post(caster.owner, centre, 2.0D, DISABLER);
             helper.assertTrue(minion.isRemoved()
                             && !other.owner.getPersistentData().hasUUID(D4CGameTestScene.ANNIHILATION_TARGET),
-                    "without the corpse the Disabler did not reach the same Stand");
+                    "with one part less the Disabler did not reach the same Stand");
         }
         helper.succeed();
     }
@@ -637,8 +665,8 @@ public final class D4CWholeCorpseGameTests {
             for (Item part : D4CSaintCorpse.parts()) {
                 helper.assertTrue(registry.setLimit(part, 2), "setup: could not allow two originals of " + part);
             }
-            player.getInventory().setItem(9, issued(helper, registry, player));
-            player.getInventory().setItem(10, issued(helper, registry, player));
+            int parts = D4CCorpseTestPlayers.issueWhole(helper, registry, player, 9).size();
+            D4CCorpseTestPlayers.issueWhole(helper, registry, player, 9 + parts);
             D4CCorpseEvents.scan(player);
             spendTheSpine(helper, player);
             player.removeEffect(net.minecraft.world.effect.MobEffects.ABSORPTION);
@@ -649,16 +677,23 @@ public final class D4CWholeCorpseGameTests {
             D4CDeathRescueGameTests.savedAgo(player, D4CConfig.rescueCooldownTicks());
             hit.run();
             helper.assertTrue(player.isAlive() && player.getHealth() == 1.0F && fallen(player).size() == 1
-                            && registry.instances(D4CAddon.COMPLETE_SAINT_CORPSE.get()).size() == 1
+                            && D4CCorpseTestPlayers.carriedParts(player) == 2 * parts - 1
                             && SaintCorpseHolders.isStandUserWithAll(player),
                     "one disc spent more than one part or struck again through the second corpse");
         });
     }
 
-    static ItemStack issued(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player) {
-        ItemStack corpse = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        helper.assertTrue(registry.allocateFromExternal(corpse, player), "setup: no finished corpse was issued");
-        return corpse;
+    static ItemStack issued(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player, Item part) {
+        ItemStack stack = new ItemStack(part);
+        helper.assertTrue(registry.allocateFromExternal(stack, player), "setup: not issued: " + part);
+        return stack;
+    }
+
+    static void absorbWhole(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player) {
+        for (Item part : D4CSaintCorpse.parts()) {
+            helper.assertTrue(D4CCorpseEvents.absorb(player, issued(helper, registry, player, part)).isEmpty(),
+                    "setup: not taken in: " + part);
+        }
     }
 
     static void strike(LivingEntity body, DamageSource source) {
@@ -667,13 +702,13 @@ public final class D4CWholeCorpseGameTests {
     }
 
     static void spendTheSpine(GameTestHelper helper, LivingEntity body) {
-        helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(body), "setup: the ten parts are not counted");
+        helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(body), "setup: the parts are not counted");
         strike(body, body.damageSources().generic());
         helper.assertTrue(body.isAlive() && fallen(body).isEmpty() && SaintCorpseHolders.isStandUserWithAll(body),
                 "the spine's rescue cost a part: " + fallen(body));
     }
 
-    /** One part lies within two blocks and the registry knows it there, the nine others are still the body's. */
+    /** One part lies within two blocks and the registry knows it there, the others are still the body's. */
     static void oneFell(GameTestHelper helper, D4CCorpseRegistry registry, LivingEntity body) {
         List<ItemEntity> fallen = fallen(body);
         helper.assertTrue(fallen.size() == 1 && D4CSaintCorpse.isPart(fallen.getFirst().getItem().getItem()),
@@ -695,7 +730,7 @@ public final class D4CWholeCorpseGameTests {
                     "the registry and the world disagree on " + part + ": " + entries.stream()
                             .map(entry -> entry.state() + " " + entry.holderKind() + " " + entry.holder()).toList());
         }
-        helper.assertTrue(!SaintCorpseHolders.isStandUserWithAll(body), "nine parts count as the whole corpse");
+        helper.assertTrue(!SaintCorpseHolders.isStandUserWithAll(body), "one part less count as the whole corpse");
     }
 
     private static List<ItemEntity> fallen(LivingEntity body) {

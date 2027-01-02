@@ -2,14 +2,17 @@ package rotp.addons.weatherreport.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.ElementBlocks;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.StandUserSize;
-import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -19,11 +22,11 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 import rotp.addons.weatherreport.WeatherReportAddon;
 import rotp.addons.weatherreport.block.BloodPuddleBlock;
@@ -37,6 +40,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Blaze;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -129,16 +133,15 @@ public class WeatherReportWindAbility extends StandEntityAbility {
         return range * StandUserSize.stand(user).rangeScale();
     }
 
-    private void playActionSound(StandEntity stand) {
-        StandUtil.playStandEntitySound(
-                stand,
-                cold
+    // Client side: the Stand's clip is the held blow's and ends with it.
+    private void playActionSound(StandEntity stand, EntityActionInstance action) {
+        ClientsideSoundsHelper.playStandActionClip(
+                (cold
                         ? WeatherReportAddon
                                 .WEATHER_REPORT_COLD_WIND_SOUND
                         : WeatherReportAddon
-                                .WEATHER_REPORT_WIND_SOUND,
-                1.0F,
-                1.0F);
+                                .WEATHER_REPORT_WIND_SOUND).get(),
+                stand, action, ActionPhase.PERFORM, 1.0F, 1.0F);
     }
 
     public static final class WindAction
@@ -161,12 +164,6 @@ public class WeatherReportWindAbility extends StandEntityAbility {
                     0.5D,
                     StandOffsetFromUser.Rotations.HEAD,
                     false);
-            if (!level().isClientSide()
-                    && performer instanceof StandEntity stand
-                    && ability
-                            instanceof WeatherReportWindAbility wind) {
-                wind.playActionSound(stand);
-            }
         }
 
         @Override
@@ -190,6 +187,7 @@ public class WeatherReportWindAbility extends StandEntityAbility {
 
             LivingEntity user = getPowerUser();
             if (!(level() instanceof ServerLevel serverLevel)) {
+                applyWind(level(), stand, wind);
                 // 1.16 aimed the cold wind on the client too, so the Stand is seen turning to the aim.
                 if (wind.cold) {
                     WeatherReportAim.aimWithStandOrUser(stand, user, wind.range(user));
@@ -225,6 +223,11 @@ public class WeatherReportWindAbility extends StandEntityAbility {
             super.onSetPhase(newPhase);
             if (newPhase == ActionPhase.RECOVERY) {
                 setCooldownFromHeldTicks();
+            }
+            else if (newPhase == ActionPhase.PERFORM && level().isClientSide()
+                    && performer instanceof StandEntity stand
+                    && ability instanceof WeatherReportWindAbility wind) {
+                wind.playActionSound(stand, this);
             }
         }
 
@@ -278,8 +281,9 @@ public class WeatherReportWindAbility extends StandEntityAbility {
         }
     }
 
+    // On both sides, as in 1.16: a player's own client pushes them on top of their own steps.
     private static void applyWind(
-            ServerLevel level,
+            Level level,
             StandEntity stand,
             WeatherReportWindAbility ability) {
         Vec3 look = stand.getLookAngle().normalize();
@@ -299,7 +303,7 @@ public class WeatherReportWindAbility extends StandEntityAbility {
                                     > CONE_DOT_THRESHOLD;
                 })) {
             Entity entity = hit.owner();
-            if (!canWindAffect(level, entity)) {
+            if (!canWindAffect(entity)) {
                 continue;
             }
 
@@ -307,20 +311,26 @@ public class WeatherReportWindAbility extends StandEntityAbility {
             double distance = hit.contact().distanceTo(stand) / StandUserSize.of(stand).rangeScale();
             Vec3 push = look.scale(
                     BASE_PUSH * stand.staminaCondition);
-            entity.setDeltaMovement(distance > 2.0D
+            boolean pushed = SteeredMotion.setByPower(stand.getUser(), entity, distance > 2.0D
                     ? entity.getDeltaMovement().add(
                             push.scale(2.0D / distance))
                     : push.scale(Math.max(distance - 1.0D, 0.0D)));
-            entity.hasImpulse = true;
-            entity.hurtMarked = true;
+            if (level.isClientSide()) {
+                continue;
+            }
+            if (pushed) {
+                entity.hasImpulse = true;
+            }
 
             if (ability.cold
                     && entity instanceof LivingEntity living) {
-                living.addEffect(new MobEffectInstance(
-                        ModStatusEffects.FREEZE,
-                        WeatherReportColdWindAbility
-                                .FREEZE_DURATION_TICKS,
-                        0));
+                if (!PowerEffectImmunity.isProof(living, stand.getUser(), Kind.STATE)) {
+                    living.addEffect(new MobEffectInstance(
+                            ModStatusEffects.FREEZE,
+                            WeatherReportColdWindAbility
+                                    .FREEZE_DURATION_TICKS,
+                            0));
+                }
                 if (living.isOnFire()) {
                     living.setRemainingFireTicks(
                             WeatherReportColdWindAbility
@@ -336,13 +346,10 @@ public class WeatherReportWindAbility extends StandEntityAbility {
         }
     }
 
-    private static boolean canWindAffect(
-            ServerLevel level, Entity entity) {
-        return !level.hasData(
-                ModDataAttachmentTypes.TIME_STOP.get())
-                || !level.getData(
-                        ModDataAttachmentTypes.TIME_STOP.get())
-                        .shouldFreeze(entity);
+    private static boolean canWindAffect(Entity entity) {
+        return !(entity.level().isClientSide()
+                ? TimeStopState.shouldFreezeClientEntity(entity)
+                : TimeStopState.shouldFreezeOnServer(entity));
     }
 
     private static void spawnWindParticles(

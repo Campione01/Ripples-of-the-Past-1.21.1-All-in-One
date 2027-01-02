@@ -179,7 +179,7 @@ public final class ShadowBarrageAbility
             recoveryHandled = true;
             LivingEntity user = getPowerUser();
             if (user != null) {
-                ShadowAbilitySupport.unsummonIfUnstable(user);
+                ShadowAbilitySupport.unsummonIfUnstable(user, true);
             }
         }
     }

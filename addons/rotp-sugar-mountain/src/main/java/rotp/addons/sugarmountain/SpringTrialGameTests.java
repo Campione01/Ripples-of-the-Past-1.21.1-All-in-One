@@ -1,5 +1,6 @@
 package rotp.addons.sugarmountain;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -13,9 +14,12 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.BeaconMenu;
@@ -27,13 +31,18 @@ import net.minecraft.world.inventory.SmithingMenu;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.sugarmountain.client.SpringView;
+import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.powersystem.standpower.type.UsableInHand;
 
 @GameTestHolder(SugarMountainAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -145,6 +154,71 @@ public final class SpringTrialGameTests {
             h.assertTrue(!liar.isAlive() && SunsetLedger.outstanding(liar) == 0, "A false claim escaped the vines");
         } finally {
             liar.discard();
+        }
+        ServerPlayer newcomer = SpringPlayers.arriving(h, "Newcomer", new Vec3(2.5, 2, 2.5), packet -> {});
+        try {
+            answer(h, newcomer, false, false);
+            SpringPlayers.settle(newcomer);
+            EventHooks.firePlayerTickPost(newcomer);
+            h.assertFalse(newcomer.isAlive(), "Whoever lied as they came into the world got away with it");
+        } finally {
+            newcomer.discard();
+        }
+        h.succeed();
+    }
+
+    // Owner #856, #881: an ordinary blow of 120 percent of all health, past armour and effects, that a totem does not hold off.
+    @GameTest(template = "empty", batch = "sugar_assimilation")
+    public static void theTreeTakesTheArmouredAndSparesTheCreative(GameTestHelper h) {
+        ServerPlayer player = visitor(h, "Armoured");
+        ServerPlayer creative = visitor(h, "Creative");
+        try {
+            player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.NETHERITE_HELMET));
+            player.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
+            player.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.NETHERITE_LEGGINGS));
+            player.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.NETHERITE_BOOTS));
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 200, 4));
+            player.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(16);
+            player.setAbsorptionAmount(16);
+            h.assertTrue(player.getAbsorptionAmount() == 16, "Fixture: no absorption");
+            sunsetOnPortable(h, player);
+            h.assertFalse(player.isAlive(), "The tree left somebody alive: " + player.getHealth() + " health, "
+                    + player.getAbsorptionAmount() + " absorption");
+
+            creative.setGameMode(GameType.CREATIVE);
+            sunsetOnPortable(h, creative);
+            h.assertTrue(creative.isAlive() && SunsetLedger.outstanding(creative) == 0
+                    && creative.getInventory().countItem(Items.DIAMOND) == 0, "The tree took somebody in creative mode");
+        } finally {
+            player.discard();
+            creative.discard();
+        }
+        h.succeed();
+    }
+
+    /** The sunset over one unspent diamond of a portable spring, whose trial hangs no fruit that would outlast the test. */
+    private static void sunsetOnPortable(GameTestHelper h, ServerPlayer player) {
+        SunsetLedger.award(player, SunsetLedger.begin(player, source(h), false), new ItemStack(Items.DIAMOND));
+        SunsetLedger.get(player.server).resolveTrial(player, SunsetLedger.nextDeadline(player));
+    }
+
+    @GameTest(template = "empty", batch = "sugar_assimilation")
+    public static void aNullificationEndsTheContract(GameTestHelper h) {
+        ServerPlayer player = visitor(h, "Released");
+        try {
+            SunsetLedger.grant(player, source(h), new ItemStack(Items.DIAMOND, 2));
+            long due = SunsetLedger.nextDeadline(player);
+            StandNullificationEvent.postContact(player, List.of(), SugarMountainAddon.id("test"));
+            h.assertTrue(SunsetLedger.outstanding(player) == 2, "Mere contact ended the contract");
+            StandNullificationEvent.post(player, player.position(), 5, SugarMountainAddon.id("test"));
+            h.assertTrue(SunsetLedger.outstanding(player) == 0 && player.getInventory().countItem(Items.DIAMOND) == 0,
+                    "The nullification left the contract or its goods");
+            SunsetLedger.get(player.server).resolveTrial(player, due);
+            h.assertTrue(player.isAlive() && SpringTrial.fruits(h.getLevel(), source(h).pos()) == 0,
+                    "The tree still had a claim at sunset");
+        } finally {
+            player.discard();
         }
         h.succeed();
     }
@@ -453,6 +527,40 @@ public final class SpringTrialGameTests {
             player.discard();
         }
         h.succeed();
+    }
+
+    /** In the arms' mode of a Stand the click that offers a reward stays the player's. */
+    @GameTest(template = "empty", batch = "sugar_trade")
+    public static void theClickThatOffersAnExchangeIsKeptFromTheArms(GameTestHelper h) {
+        ServerPlayer debtor = visitor(h, "ArmsSeller");
+        ServerPlayer buyer = visitor(h, "ArmsBuyer");
+        Wolf wolf = h.spawnWithNoFreeWill(EntityType.WOLF, new BlockPos(3, 2, 2));
+        try {
+            SunsetLedger.grant(debtor, source(h), new ItemStack(Items.DIAMOND));
+            buyer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.HONEY_BOTTLE));
+            assertClick(h, debtor, buyer, false, "without crouching");
+            debtor.setShiftKeyDown(true);
+            assertClick(h, debtor, wolf, false, "at a wolf that is no friend");
+            buyer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+            assertClick(h, debtor, buyer, false, "at somebody with no drink");
+            buyer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.HONEY_BOTTLE));
+            assertClick(h, debtor, buyer, true, "at somebody with a drink");
+            buyer.removeData(SpringTrial.PACT);
+            SunsetLedger.spend(debtor, debtor.getMainHandItem());
+            assertClick(h, debtor, buyer, false, "with a reward already paid for");
+        } finally {
+            debtor.discard();
+            buyer.discard();
+            wolf.discard();
+        }
+        h.succeed();
+    }
+
+    private static void assertClick(GameTestHelper h, ServerPlayer debtor, LivingEntity at, boolean offers, String how) {
+        h.assertTrue(UsableInHand.takesRightClick(debtor, new EntityHitResult(at)) == offers,
+                "The click " + how + (offers ? " went to the arms" : " was kept from the arms"));
+        debtor.interactOn(at, InteractionHand.MAIN_HAND);
+        h.assertTrue(at.hasData(SpringTrial.PACT) == offers, "The click " + how + (offers ? " offered nothing" : " made an offer"));
     }
 
     // R775 review SM06: a creature buyer dropped the unstamped payment at its feet for the seller to pick up.

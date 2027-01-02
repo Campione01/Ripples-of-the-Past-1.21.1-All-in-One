@@ -19,6 +19,7 @@ import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.creature.Relation;
+import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -36,6 +37,8 @@ public final class WiredMobGameTests {
             Mob user = spawn(helper, EntityType.HUSK, START);
             Mob target = spawn(helper, EntityType.PILLAGER, START.south(9));
             WiredStand wired = WiredAddon.WIRED.get();
+            // the test world is kept, and a creature of an earlier run may have appeared with Wired
+            AppearedStands.takeOff(user.getServer(), wired.getId());
             helper.assertTrue(MobStandRollAdjusters.allowed(user.getServer(), wired, MobStandSource.SPAWN)
                     && MobPowerUtil.randomStandPool(user, MobStandSource.SPAWN).contains(wired),
                     "Wired is missing from the husk's spawn pool");

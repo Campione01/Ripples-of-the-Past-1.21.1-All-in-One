@@ -34,6 +34,7 @@ import net.neoforged.neoforge.attachment.AttachmentHolder;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.epitaph.human.EpitaphPlayerPhantom;
 import rotp.addons.kingcrimson.epitaph.human.PhantomPlayerPool;
+import rotp.addons.kingcrimson.epitaph.human.SaddleCourse;
 import rotp.addons.kingcrimson.epitaph.human.goal.PhantomStandPowerGoal;
 import rotp.addons.kingcrimson.epitaph.record.ActorKey;
 import rotp.addons.kingcrimson.epitaph.record.TrackFrame;
@@ -43,6 +44,7 @@ import rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor;
 import rotp.addons.kingcrimson.mixin.epitaph.ServerPlayerStateAccessor;
 import rotp.core.api.entity.MobAiPause;
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.init.ModEntityAttributes;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -133,13 +135,22 @@ public final class PhantomFactory {
         }
         for (Entity real : made) {
             // A player who rides is one with what he rides (the owner, 2026-11-11): its copy goes where he steers it, when
-            // the real one answers to its rider, and nowhere by itself.
+            // the real one answers to its rider, and nowhere by itself. One who is on his way at the press goes on (the
+            // owner, 2026-12-31).
             Entity ridden = real.getVehicle() != null ? copies.get(real.getVehicle()) : null;
             if (real instanceof ServerPlayer rider && ridden != null && copies.get(real) instanceof EpitaphPlayerPhantom seated) {
-                seated.seat(ridden, real.getVehicle().getControllingPassenger() == rider);
+                boolean steers = real.getVehicle().getControllingPassenger() == rider;
+                seated.seat(ridden, steers);
+                if (steers) {
+                    SaddleCourse.set(rider, real.getVehicle(), seated, ridden);
+                }
                 if (ridden instanceof Mob thinking) {
                     MobAiPause.pause(thinking, MOUNT_HELD_TICKS);
                 }
+            } else if (real.isPassenger() && ridden == null && ActorKey.of(real).equals(room.clipCaster())
+                    && copies.get(real) instanceof EpitaphPlayerPhantom alone) {
+                // what the caster rides has no copy (a Stand, a kind that is denied): he stays in the seat it gives him
+                alone.pin();
             }
         }
         for (Entity real : made) {
@@ -212,6 +223,8 @@ public final class PhantomFactory {
             // What its things add to it is not saved, and its first tick adds it only then: a hit before that tick would
             // pass by its armour, and its health was cut to a maximum without them.
             wearAttributes(worn);
+            // nor is what a Stand, a form or a thing lends it, where a potion effect would have come with the saved data
+            NativeGifts.copyLoans(body, worn);
             carryHitAttributes(body, worn);
             worn.setHealth(body.getHealth());
         }

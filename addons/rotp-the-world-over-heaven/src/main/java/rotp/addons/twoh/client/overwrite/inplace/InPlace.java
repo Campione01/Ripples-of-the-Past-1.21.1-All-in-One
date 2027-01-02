@@ -33,8 +33,13 @@ final class InPlace {
                 && !OwState.twohDisabled();
     }
 
+    /** The whole of it: the arms of the arms' mode come and go with every press, and nobody calls them back. */
     static boolean standOut() {
         var stand = ClientPowerCache.getPower(PowerClass.STAND);
-        return stand != null && stand.isSummoned();
+        if (stand == null || !stand.isSummoned()) {
+            return false;
+        }
+        var entity = stand.getSummonedStandEntity();
+        return entity == null || !entity.isArmsOfMode();
     }
 }

@@ -15,16 +15,19 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.StickyFingersPhase1Spec;
 import rotp.addons.stickyfingers.state.ZipperCombatData;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
@@ -89,10 +92,11 @@ public final class StickyFingersZipTargetWoundsAbility
         if (synced.getType() == ActionTarget.TargetType.BLOCK) {
             return null;
         }
+        LivingEntity looker = ActionTargetRange.standLooker(user);
         if (!synced.isEmpty(level)
                 && HitResultUtil.isTargetWithinRange(
                         synced,
-                        user,
+                        looker,
                         level,
                         range(user),
                         range(user))) {
@@ -103,13 +107,13 @@ public final class StickyFingersZipTargetWoundsAbility
             }
         }
         ActionTarget clipped = HitResultUtil.clip(
-                user.getEyePosition(),
-                user.getLookAngle(),
+                looker.getEyePosition(),
+                looker.getLookAngle(),
                 range(user),
                 range(user),
                 level,
                 entity -> entity instanceof LivingEntity
-                        && entity != user,
+                        && entity != user && entity != looker,
                 user,
                 0.0D);
         Entity entity = clipped.getMainEntity();
@@ -172,10 +176,12 @@ public final class StickyFingersZipTargetWoundsAbility
                     false);
             ZipperCombatData.get(serverLevel)
                     .applyWounds(serverLevel, user, target);
-            serverLevel.playSound(
-                    null,
+            StandUtil.playSoundToStandHearers(
+                    serverLevel,
                     target,
-                    StickyFingersAddon.ZIPPER_CLOSE.get(),
+                    target.position(),
+                    BuiltInRegistries.SOUND_EVENT.wrapAsHolder(
+                            StickyFingersAddon.ZIPPER_CLOSE.get()),
                     SoundSource.PLAYERS,
                     1.0F,
                     1.0F);
@@ -189,7 +195,7 @@ public final class StickyFingersZipTargetWoundsAbility
             if (target.isEmpty(level())
                     || !HitResultUtil.isTargetWithinRange(
                             target,
-                            user,
+                            ActionTargetRange.standLooker(user),
                             level(),
                             range(user),
                             range(user))) {

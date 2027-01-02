@@ -24,13 +24,13 @@ public final class D4CCorpseMarkGameTests {
         ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-corpse-mark", new Vec3(1.5D, 2.0D, 1.5D));
         double attackSpeed = player.getAttributeValue(Attributes.ATTACK_SPEED);
         double resistance = player.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
-        player.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+        D4CCorpseTestPlayers.giveWhole(player, 0);
         player.doTick();
         List<MobEffectInstance> icons = player.getActiveEffects().stream().filter(MobEffectInstance::showIcon).toList();
         helper.assertTrue(icons.size() == 1 && icons.get(0).is(D4CAddon.SAINTS_CORPSE),
-                "the complete corpse should show one Saint Corpse icon, shows " + icons);
+                "the whole corpse should show one Saint Corpse icon, shows " + icons);
         helper.assertTrue(player.getActiveEffects().size() == 1,
-                "The complete corpse granted effects besides its marker: " + player.getActiveEffects());
+                "The whole corpse granted effects besides its marker: " + player.getActiveEffects());
         helper.assertTrue(Math.abs(player.getAttributeValue(Attributes.ATTACK_SPEED) - attackSpeed * 1.10D) < 0.0001D
                         && player.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) == resistance + 0.25D,
                 "The right arm and thorax must work while the marker is visible");

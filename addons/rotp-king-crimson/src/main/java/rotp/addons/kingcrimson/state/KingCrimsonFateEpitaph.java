@@ -60,7 +60,8 @@ import rotp.core.api.fate.LedgerSession;
  * Requiem's death loop is no ledger and brings none, and nothing answers it: it pierces the passive erase as every
  * other answer (KingCrimsonEraseReach); nor does Epitaph's own clip fate, which would feed on itself.</li>
  * <li>Cost: none, no stamina and no cooldown. It begins where his passive could answer him
- * (KingCrimsonReflexErase.passiveReady), and not while his own prediction or a clip of his still plays.</li>
+ * (KingCrimsonReflexErase.passiveReady), and not while his own prediction or a clip of his still plays; a clip about one he
+ * pointed at is called off for it, for his own press could cover the whole window of the node.</li>
  * <li>It only shows the prediction. Whether to erase is his; if he does not, the hit that comes goes to the passive as
  * ever.</li>
  * <li>Form: the one he configured, the manga clip unless set otherwise, as at the press of the key.</li>
@@ -170,7 +171,7 @@ public final class KingCrimsonFateEpitaph {
             }
         }
         if (!inWindow || !KingCrimsonReflexErase.passiveReady(player) || EpitaphSessions.of(player) != null
-                || EpitaphClipFates.plays(player)) {
+                || EpitaphClipFates.plays(player) && !EpitaphClipFates.giveWay(player)) {
             return;
         }
         List<FatedBeat> beats = new ArrayList<>();

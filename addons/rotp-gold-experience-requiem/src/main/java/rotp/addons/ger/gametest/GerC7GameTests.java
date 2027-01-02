@@ -131,6 +131,7 @@ public final class GerC7GameTests {
             private int eventCount;
             private GerReturnBlocker blocker;
             private boolean failed;
+            private int zeroedAt;
 
             @Override
             boolean step() {
@@ -159,14 +160,21 @@ public final class GerC7GameTests {
                                     && owner.power().getStamina() == owner.power().getMaxStamina()
                                     && owner.power().getAbilityCooldown(RTZ) == 0,
                             "A zero that failed posted zeroing, or took stamina or time for it");
-                    GerRtzTimeStatesGameTests.releaseReturnToZero(owner);
-                    uses = new GerRtzUses(scene, owner);
+                    helper.assertTrue(GerRtzRewindService.isRunning(owner.user()), "A zero that failed took its mark");
+                    uses.tryAgain();
                     return false;
                 }
-                if (!uses.zeroed()) {
+                // the show is as long, and may be ended only after its first ticks
+                if (!uses.hasRunFor(GerRtzUses.TICKS_TO_A_LASTING_LOCKDOWN) || !uses.zeroed()) {
                     return false;
                 }
                 helper.assertTrue(eventCount == 1, "The zero after the failed one posted " + eventCount + " events");
+                if (zeroedAt == 0) {
+                    zeroedAt = tick;
+                }
+                if (tick - zeroedAt < GerRtzRewindService.SHOW_HASTE_TICKS) {
+                    return false;
+                }
                 GerRtzTimeStatesGameTests.releaseReturnToZero(owner);
                 helper.assertTrue(GerRtzTimeStatesGameTests.pressReturnToZero(scene, owner)
                                 && !GerRtzRewindService.hasActivePresentation(owner.user()) && eventCount == 1,

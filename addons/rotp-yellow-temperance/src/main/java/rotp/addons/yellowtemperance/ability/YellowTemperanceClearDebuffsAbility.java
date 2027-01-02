@@ -36,7 +36,6 @@ public final class YellowTemperanceClearDebuffsAbility
         // no recovery holds the next press back
         setDefaultPhaseLength(ActionPhase.PERFORM, 1);
         cooldown(YellowTemperancePhase1Spec.CLEAR_COOLDOWN_TICKS);
-        resolveLevelToUnlock(3);
     }
 
     // 1.16 yellow_temperance_clear_debuffs (075 InitStands :59) was a

@@ -10,6 +10,7 @@ import rotp.core.client.ClientProxy;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.JojoModUtil;
 
 import rotp.addons.killerqueen.KillerQueenAddon;
@@ -20,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.Explosion;
@@ -124,7 +126,8 @@ public final class BubbleBombEntity
     public void tick() {
         if (steering != null && level() instanceof ServerLevel && !isRemoved()) {
             if (getOwner() instanceof ServerPlayer user && AbilityInput.isHeldByKey(user, steering)) {
-                Vec3 turned = steer(getDeltaMovement(), position(), user.getEyePosition(), user.getLookAngle());
+                LivingEntity looker = ActionTargetRange.standLooker(user);
+                Vec3 turned = steer(getDeltaMovement(), position(), looker.getEyePosition(), looker.getLookAngle());
                 if (!turned.equals(getDeltaMovement())) {
                     setDeltaMovement(turned);
                     hasImpulse = true;

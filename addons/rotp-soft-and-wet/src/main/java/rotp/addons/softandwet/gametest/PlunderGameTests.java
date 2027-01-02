@@ -11,6 +11,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -39,9 +40,11 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.event.VanillaGameEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.softandwet.SoftAndWetAddon;
+import rotp.addons.softandwet.SoftAndWetPayloads;
 import rotp.addons.softandwet.entity.PlunderBubbleEntity;
 import rotp.addons.softandwet.entity.PlunderBubbleEntity.Phase;
 import rotp.addons.softandwet.gametest.SoftAndWetGameTests.User;
@@ -51,7 +54,10 @@ import rotp.addons.softandwet.plunder.PlunderContents.Liquid;
 import rotp.addons.softandwet.plunder.PlunderEvents;
 import rotp.addons.softandwet.plunder.PlunderKind;
 import rotp.addons.softandwet.plunder.PlunderedState;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModGamerules;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -232,6 +238,92 @@ public final class PlunderGameTests {
             assertDrag(test, creature, standing, 0.6F);
         }
         test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void theVictimsOwnClientHearsOfATheftThatIsTurnedBack(GameTestHelper test) {
+        try (User user = new User(test); User victim = new User(test); Scene scene = new Scene(test)) {
+            victim.player.moveTo(scene.point(4.5, 5, 2.5));
+            var before = EntityStateRestore.capture(victim.player);
+            var bubble = scene.hitEntity(user, PlunderKind.FRICTION, victim.player);
+            test.assertTrue(bubble.controlsTarget(victim.player) && toldLast(victim).has(PlunderKind.FRICTION),
+                    "The theft fixture took no friction, or the victim's own client does not know it");
+            var during = EntityStateRestore.capture(victim.player);
+
+            EntityStateRestore.restore(victim.player, before, ProofItems.STAY);
+            test.assertTrue(PlunderedState.get(victim.player).isEmpty(), "The theft outlived the moment before it");
+            test.assertTrue(toldLast(victim).isEmpty(), "The victim's own client still believes its friction stolen");
+            bubble.tick();
+            test.assertTrue(bubble.isRemoved(), "The bubble goes on without its theft");
+
+            EntityStateRestore.restore(victim.player, during, ProofItems.STAY);
+            test.assertTrue(PlunderedState.get(victim.player).has(PlunderKind.FRICTION), "The theft of then did not come back");
+            NeoForge.EVENT_BUS.post(new EntityTickEvent.Post(victim.player));
+            test.assertTrue(PlunderedState.get(victim.player).isEmpty() && toldLast(victim).isEmpty(),
+                    "A theft that came back without its bubble does not end");
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "rotp_sw_mandom", timeoutTicks = 200)
+    public static void theVictimsOwnClientHearsOfATheftThatMandomBringsBack(GameTestHelper test) {
+        User user = new User(test);
+        User victim = new User(test);
+        User rewinder = new User(test);
+        Scene scene = new Scene(test);
+        Runnable close = () -> {
+            scene.close();
+            rewinder.close();
+            victim.close();
+            user.close();
+        };
+        guard(close, () -> {
+            rewinder.power.setStand(JojoRegistries.DEFAULT_STANDS_REG.get(ResourceLocation.parse("rotp_mandom:mandom")));
+            test.assertTrue(rewinder.power.hasPower(), "The fixture has no Mandom");
+            victim.player.moveTo(scene.point(4.5, 5, 2.5));
+            var bubble = scene.hitEntity(user, PlunderKind.FRICTION, victim.player);
+            test.assertTrue(bubble.controlsTarget(victim.player), "The theft fixture took no friction");
+            // Mandom goes back to the sample of 120 ticks ago, and takes one every 20
+            long sample = 20 - scene.level.getGameTime() % 20;
+            test.runAfterDelay(sample + 30, () -> guard(close, () -> {
+                bubble.pop();
+                test.assertTrue(toldLast(victim).isEmpty(), "The theft fixture did not end");
+            }));
+            test.runAfterDelay(sample + 120, () -> guard(close, () -> {
+                try {
+                    var result = Class.forName("rotp.addons.mandom.state.MandomRewindService")
+                            .getMethod("rewind", ServerLevel.class, LivingEntity.class, LivingEntity.class)
+                            .invoke(null, scene.level, rewinder.player, null);
+                    test.assertTrue("SUCCESS".equals(result.toString()), "Mandom failed: " + result);
+                } catch (ReflectiveOperationException failure) {
+                    throw new IllegalStateException("Mandom's rewind could not run", failure);
+                }
+                test.assertTrue(PlunderedState.get(victim.player).has(PlunderKind.FRICTION)
+                                && scene.level.getEntity(bubble.getUUID()) instanceof PlunderBubbleEntity back
+                                && back.controlsTarget(victim.player), "Mandom did not bring the bubble back with its theft");
+                test.assertTrue(toldLast(victim).has(PlunderKind.FRICTION),
+                        "The victim's own client does not know that its friction is stolen again");
+                ((PlunderBubbleEntity) scene.level.getEntity(bubble.getUUID())).pop();
+                test.assertTrue(PlunderedState.get(victim.player).isEmpty() && toldLast(victim).isEmpty(),
+                        "The theft that came back does not end with its bubble");
+                close.run();
+                test.succeed();
+            }));
+        });
+    }
+
+    private static void guard(Runnable close, Runnable action) {
+        try {
+            action.run();
+        } catch (RuntimeException | Error failure) {
+            close.run();
+            throw failure;
+        }
+    }
+
+    private static PlunderedState toldLast(User victim) {
+        return victim.plundered.stream().filter(told -> told.entityId() == victim.player.getId())
+                .reduce((earlier, later) -> later).map(SoftAndWetPayloads.Plundered::state).orElse(PlunderedState.EMPTY);
     }
 
     @GameTest(template = "empty")

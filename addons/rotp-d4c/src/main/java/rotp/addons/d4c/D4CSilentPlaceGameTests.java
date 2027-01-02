@@ -47,21 +47,21 @@ public final class D4CSilentPlaceGameTests {
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_silent_frame")
     public static void aPartOutOfAFrameStaysRealWhileItsOwnerIsOffline(GameTestHelper helper) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
             ServerPlayer owner = D4CCorpseTestPlayers.silent(helper, "d4c-frame-owner", OWNER);
             ServerPlayer other = D4CCorpseTestPlayers.silent(helper, "d4c-frame-other", OTHER);
             helper.setBlock(WALL, Blocks.STONE);
             ItemFrame frame = new ItemFrame(helper.getLevel(), helper.absolutePos(WALL.north()), Direction.NORTH);
             try {
                 helper.assertTrue(helper.getLevel().addFreshEntity(frame), "setup: the frame does not hang");
-                owner.getInventory().setItem(owner.getInventory().selected, new ItemStack(legs));
+                owner.getInventory().setItem(owner.getInventory().selected, new ItemStack(leg));
                 D4CCorpseEvents.scan(owner);
-                Entry entry = registry.entry(legs);
+                Entry entry = registry.entry(leg);
                 owner.interactOn(frame, InteractionHand.MAIN_HAND);
-                helper.assertTrue(frame.getItem().is(legs) && owner.getMainHandItem().isEmpty(), "setup: the part is not in the frame");
+                helper.assertTrue(frame.getItem().is(leg) && owner.getMainHandItem().isEmpty(), "setup: the part is not in the frame");
                 owner.discard();
                 atAScan(frame);
-                helper.assertTrue(frame.getItem().is(legs) && owner.getUUID().equals(entry.holder()),
+                helper.assertTrue(frame.getItem().is(leg) && owner.getUUID().equals(entry.holder()),
                         "the frame did not wait for its owner: " + frame.getItem());
 
                 other.attack(frame);
@@ -69,19 +69,19 @@ public final class D4CSilentPlaceGameTests {
                 helper.assertTrue(frame.getItem().isEmpty() && drops.size() == 1, "the original fell out of the frame as a copy: " + drops);
                 pickUp(other, drops.getFirst());
                 D4CCorpseEvents.scan(other);
-                helper.assertTrue(other.getInventory().countItem(legs) == 1 && owner.getUUID().equals(entry.holder()),
+                helper.assertTrue(other.getInventory().countItem(leg) == 1 && owner.getUUID().equals(entry.holder()),
                         "in the other's bag it did not wait for its owner");
                 owner = D4CCorpseTestPlayers.silent(helper, owner.getGameProfile(), OWNER);
                 D4CCorpseEvents.scan(other);
-                helper.assertTrue(other.getInventory().countItem(legs) == 1 && isHeldBy(entry, HolderKind.PLAYER, other),
+                helper.assertTrue(other.getInventory().countItem(leg) == 1 && isHeldBy(entry, HolderKind.PLAYER, other),
                         "with its owner back the part was not booked to the one who has it");
 
-                ItemStack found = other.getInventory().items.stream().filter(stack -> stack.is(legs)).findFirst().orElseThrow();
+                ItemStack found = other.getInventory().items.stream().filter(stack -> stack.is(leg)).findFirst().orElseThrow();
                 other.getInventory().removeItem(found);
                 other.getInventory().setItem(other.getInventory().selected, found);
                 other.interactOn(frame, InteractionHand.MAIN_HAND);
                 atAScan(frame);
-                helper.assertTrue(frame.getItem().is(legs) && isHeldBy(entry, HolderKind.ITEM_ENTITY, frame),
+                helper.assertTrue(frame.getItem().is(leg) && isHeldBy(entry, HolderKind.ITEM_ENTITY, frame),
                         "a part in a frame is not booked there");
             }
             finally {
@@ -96,26 +96,26 @@ public final class D4CSilentPlaceGameTests {
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_silent_ground")
     public static void aPartOffTheGroundWaitsUntilItsOldPlaceIsLoaded(GameTestHelper helper) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
             Item thorax = D4CAddon.SAINT_CORPSE_THORAX.get();
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-silent-bag", OWNER);
             try {
-                ItemEntity gone = layDown(helper, player, legs);
-                Entry entry = registry.entry(legs);
+                ItemEntity gone = layDown(helper, player, leg);
+                Entry entry = registry.entry(leg);
                 BlockPos lay = entry.pos();
                 ItemStack taken = gone.getItem();
                 gone.discard();
                 entry.pos = NOT_LOADED;
                 ItemEntity again = new ItemEntity(helper.getLevel(), player.getX(), player.getY(), player.getZ(), taken);
-                helper.assertTrue(helper.getLevel().addFreshEntity(again) && again.getItem().is(legs) && again.isInvulnerable(),
+                helper.assertTrue(helper.getLevel().addFreshEntity(again) && again.getItem().is(leg) && again.isInvulnerable(),
                         "an original on the ground became a copy: " + again.getItem());
                 pickUp(player, again);
                 D4CCorpseEvents.scan(player);
-                helper.assertTrue(player.getInventory().countItem(legs) == 1 && entry.holderKind() == HolderKind.ITEM_ENTITY,
+                helper.assertTrue(player.getInventory().countItem(leg) == 1 && entry.holderKind() == HolderKind.ITEM_ENTITY,
                         "in the bag the original did not wait");
                 entry.pos = lay;
                 D4CCorpseEvents.scan(player);
-                helper.assertTrue(player.getInventory().countItem(legs) == 1 && isHeldBy(entry, HolderKind.PLAYER, player),
+                helper.assertTrue(player.getInventory().countItem(leg) == 1 && isHeldBy(entry, HolderKind.PLAYER, player),
                         "the old place is loaded and has nothing, but the part is not the player's");
 
                 // The original still lies there: the one in the bag is the copy.
@@ -151,15 +151,15 @@ public final class D4CSilentPlaceGameTests {
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_silent_chest")
     public static void aChestIsAskedAgainOnceTheOldPlaceIsLoaded(GameTestHelper helper) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
             var level = helper.getLevel();
             var clock = (ServerLevelData) level.getLevelData();
             long now = level.getGameTime();
             helper.setBlock(WALL, Blocks.CHEST);
             ChestBlockEntity chest = helper.getBlockEntity(WALL);
             try {
-                ItemEntity drop = layDown(helper, D4CCorpseTestPlayers.silent(helper, "d4c-silent-chest", OWNER), legs);
-                Entry entry = registry.entry(legs);
+                ItemEntity drop = layDown(helper, D4CCorpseTestPlayers.silent(helper, "d4c-silent-chest", OWNER), leg);
+                Entry entry = registry.entry(leg);
                 BlockPos lay = entry.pos();
                 ItemStack original = drop.getItem();
                 drop.discard();
@@ -167,12 +167,12 @@ public final class D4CSilentPlaceGameTests {
                 chest.setItem(0, original);
                 chest.setChanged();
                 registry.storage().scanLevel(level);
-                helper.assertTrue(chest.getItem(0).is(legs) && entry.holderKind() == HolderKind.ITEM_ENTITY,
+                helper.assertTrue(chest.getItem(0).is(leg) && entry.holderKind() == HolderKind.ITEM_ENTITY,
                         "the chest did not wait: " + chest.getItem(0));
                 entry.pos = lay;
                 clock.setGameTime(now - now % D4CCorpseEvents.SCAN_INTERVAL_TICKS);
                 registry.storage().scanLevel(level);
-                helper.assertTrue(chest.getItem(0).is(legs) && entry.holderKind() == HolderKind.CONTAINER,
+                helper.assertTrue(chest.getItem(0).is(leg) && entry.holderKind() == HolderKind.CONTAINER,
                         "nobody asked again for the part in the chest: " + entry.holderKind());
             }
             finally {
@@ -202,21 +202,21 @@ public final class D4CSilentPlaceGameTests {
 
     private static void goesAndLeavesItsPart(GameTestHelper helper, GameType mode, End end) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-stand-breaker", OTHER);
             player.setGameMode(mode);
             ArmorStand stand = helper.spawn(EntityType.ARMOR_STAND, OWNER);
             try {
-                ItemEntity drop = layDown(helper, stand, legs);
-                UUID token = registry.entry(legs).token();
+                ItemEntity drop = layDown(helper, stand, leg);
+                UUID token = registry.entry(leg).token();
                 stand.setItemSlot(EquipmentSlot.MAINHAND, drop.getItem());
                 drop.discard();
                 stand.tick();
-                helper.assertTrue(isHeldBy(registry.entry(legs), HolderKind.NPC, stand), "setup: the part is not booked to the stand");
+                helper.assertTrue(isHeldBy(registry.entry(leg), HolderKind.NPC, stand), "setup: the part is not booked to the stand");
                 end.of(stand, player);
                 helper.assertTrue(stand.isRemoved(), "setup: the stand is still there");
                 onTheGround(helper, stand, 1);
-                helper.assertTrue(token.equals(registry.entry(legs).token()), "another part fell than the stand had");
+                helper.assertTrue(token.equals(registry.entry(leg).token()), "another part fell than the stand had");
             }
             finally {
                 stand.discard();

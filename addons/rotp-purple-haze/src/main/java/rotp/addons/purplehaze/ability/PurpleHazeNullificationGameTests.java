@@ -61,7 +61,8 @@ public final class PurpleHazeNullificationGameTests {
             for (Pig pig : List.of(sick, sickFar)) {
                 helper.assertTrue(PurpleHazeVirusEffect.applyVirusUnattenuated(pig, 0, 400), "Setup: the virus did not take");
             }
-            helper.assertTrue(PurpleHazeVirusEffect.applyVirusUnattenuated(caster, 0, 400), "Setup: the virus did not take");
+            helper.assertTrue(PurpleHazeVirusEffect.applyVirusUnattenuated(caster, 0, 400, caster.getUUID(), null),
+                    "Setup: the virus did not take");
             cloud = PurpleHazeCloudEntity.spawn(level, otherOwner, null, centre.add(0.0D, 0.0D, 1.0D), 1.0F);
             cloudFar = PurpleHazeCloudEntity.spawn(level, otherOwner, null, centre.add(FAR, 0.0D, 1.0D), 1.0F);
             cloudCasters = PurpleHazeCloudEntity.spawn(level, caster, null, centre.add(0.0D, 0.0D, -1.0D), 1.0F);
@@ -78,6 +79,42 @@ public final class PurpleHazeNullificationGameTests {
         }
         finally {
             discard(caster, sick, sickFar, cloud, cloudFar, cloudCasters);
+        }
+        helper.succeed();
+    }
+
+    // Owner #856: who nullifies is rid of somebody else's virus too. The caster's own virus stays, on the caster and on
+    // others: of a shared infection only the other's layer goes.
+    @GameTest(template = "empty", batch = "ph_stand_nullification_self", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
+    public static void whoNullifiesIsFreedOfAnothersVirus(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> selfBody(h));
+    }
+
+    private static void selfBody(GameTestHelper helper) {
+        Vec3 centre = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        Cow caster = mob(helper, EntityType.COW, centre);
+        Pig victim = mob(helper, EntityType.PIG, centre.add(1.0D, 0.0D, 0.0D));
+        UUID other = UUID.randomUUID();
+        try {
+            helper.assertTrue(PurpleHazeVirusEffect.applyVirusUnattenuated(caster, 0, 400, other, null),
+                    "Setup: the virus did not take");
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+            helper.assertTrue(!caster.hasEffect(PurpleHazeAddon.PH_VIRUS), "Somebody else's virus stayed on who nullifies");
+
+            for (Mob infected : List.of(caster, victim)) {
+                helper.assertTrue(PurpleHazeVirusEffect.applyVirusUnattenuated(infected, 0, 400, caster.getUUID(), null)
+                                && PurpleHazeVirusEffect.applyVirusUnattenuated(infected, 2, 200, other, null),
+                        "Setup: the two viruses did not take");
+            }
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+            for (Mob infected : List.of(caster, victim)) {
+                var virus = infected.getEffect(PurpleHazeAddon.PH_VIRUS);
+                helper.assertTrue(virus != null && virus.getAmplifier() == 0,
+                        "Of a shared infection only the caster's own virus must stay on " + infected + ": " + virus);
+            }
+        }
+        finally {
+            discard(caster, victim);
         }
         helper.succeed();
     }

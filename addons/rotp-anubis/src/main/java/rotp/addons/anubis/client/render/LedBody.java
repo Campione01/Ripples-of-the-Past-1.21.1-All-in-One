@@ -55,7 +55,7 @@ final class LedBody {
         int side = SwordHand.side(body, SwordHand.of(body));
         ModelPart arm = side > 0 ? model.rightArm : model.leftArm;
         if (jerks > 0) {
-            Vec3 wanted = mood.pullsTo(partialTick);
+            Vec3 wanted = mood.pullsTo();
             arm.xRot -= jerks * JERKS_UP_DEGREES * Mth.DEG_TO_RAD;
             arm.yRot += wanted == null ? 0
                     : jerks * Mth.clamp(aside(body, wanted, partialTick), -JERKS_ASIDE_AT_MOST_DEGREES, JERKS_ASIDE_AT_MOST_DEGREES) * Mth.DEG_TO_RAD;

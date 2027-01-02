@@ -11,6 +11,7 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.sbrextras.ExtrasAddon;
+import rotp.core.api.creature.HandAnswers;
 
 public final class MountFeature {
     private static final DeferredRegister<AttachmentType<?>> ATTACHMENTS =
@@ -36,5 +37,6 @@ public final class MountFeature {
         NeoForge.EVENT_BUS.addListener(MountInventory::settle);
         NeoForge.EVENT_BUS.addListener(MountInventory::converted);
         NeoForge.EVENT_BUS.addListener(PigMenu::interact);
+        HandAnswers.register(ExtrasAddon.id("pig_menu"), PigMenu::opens);
     }
 }

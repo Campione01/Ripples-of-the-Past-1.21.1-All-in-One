@@ -55,6 +55,10 @@ final class CriticalCosmosSky implements ClientSkyRenderer {
         return true;
     }
 
+    static boolean ready() {
+        return UniverseSkyPass.ready(program);
+    }
+
     static boolean draw(Matrix4fc view, Matrix4fc projection, UniverseSkyPass.Mask mask, CriticalPointClient.View cosmos) {
         TIMER.begin();
         try {

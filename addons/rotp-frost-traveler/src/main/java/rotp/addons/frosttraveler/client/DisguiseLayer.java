@@ -12,6 +12,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
 
 import org.slf4j.Logger;
+import rotp.addons.frosttraveler.FrostTravelerAddon;
 import rotp.addons.frosttraveler.item.DisguiseData;
 import rotp.addons.frosttraveler.state.CreamStarterService;
 import rotp.core.api.client.render.ClothesLook;
@@ -38,7 +39,12 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
+@EventBusSubscriber(modid = FrostTravelerAddon.MOD_ID, value = Dist.CLIENT)
 public final class DisguiseLayer extends RenderLayer<
         AbstractClientPlayer,
         PlayerModel<AbstractClientPlayer>> {
@@ -355,6 +361,11 @@ public final class DisguiseLayer extends RenderLayer<
             REJECTED_TYPES.add(typeId);
             return null;
         }
+    }
+
+    @SubscribeEvent
+    static void onLevelUnload(LevelEvent.Unload event) {
+        if (cachedLevel == event.getLevel()) clearCache();
     }
 
     static void clearCache() {

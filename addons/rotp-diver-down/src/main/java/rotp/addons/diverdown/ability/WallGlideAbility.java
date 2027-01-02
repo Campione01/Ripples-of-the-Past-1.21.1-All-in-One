@@ -1,5 +1,7 @@
 package rotp.addons.diverdown.ability;
 
+import rotp.core.api.entity.SteeredMotion;
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -8,7 +10,6 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -64,7 +65,7 @@ public final class WallGlideAbility extends StandEntityAbility {
 
     public static final class WallGlideAction
             extends EntityActionInstance {
-        private boolean soundPlayed;
+        boolean soundPlayed;
 
         public WallGlideAction(EntityActionType ability) {
             super(ability);
@@ -72,45 +73,45 @@ public final class WallGlideAbility extends StandEntityAbility {
 
         @Override
         public void actionTick() {
-            if (getPhase() != ActionPhase.PERFORM
-                    || level().isClientSide()) {
+            if (getPhase() != ActionPhase.PERFORM) {
                 return;
             }
-
+            boolean server = !level().isClientSide();
             LivingEntity user = getPowerUser();
-            StandPower power =
-                    user != null ? StandPower.get(user) : null;
             if (user == null) {
-                startRecovery();
+                if (server) {
+                    startRecovery();
+                }
                 return;
             }
-            // 1.16 StandEntityTask took staminaCostTick(3) every perform
-            // tick, off a wall too, and ignored the result: an empty bar does
-            // not end the glide.
-            StandAbilityStamina.consume(
-                    ability,
-                    power,
-                    STAMINA_COST_PER_TICK,
-                    true);
+            if (server) {
+                // 1.16 StandEntityTask took staminaCostTick(3) every perform
+                // tick, off a wall too, and ignored the result: an empty bar
+                // does not end the glide.
+                StandAbilityStamina.consume(
+                        ability,
+                        StandPower.get(user),
+                        STAMINA_COST_PER_TICK,
+                        true);
+            }
             if (!touchesWall(user) || insideTarget(user)) {
                 return;
             }
-
-            if (!soundPlayed
-                    && getPerformer() instanceof StandEntity stand) {
-                StandUtil.playStandEntitySound(
-                        stand,
-                        DiverDownAddon.DIVER_DOWN_GLIDE.get(),
-                        1.0F,
-                        1.0F);
-                soundPlayed = true;
+            if (!server) {
+                playGlideClip();
             }
-
-            Vec3 movement = user.isCrouching()
+            SteeredMotion.set(user, user.isCrouching()
                     ? Vec3.ZERO
-                    : user.getLookAngle().scale(1.0D / 3.0D);
-            user.setDeltaMovement(movement);
-            user.hurtMarked = true;
+                    : user.getLookAngle().scale(1.0D / 3.0D));
+        }
+
+        // Client side: the clip starts as the glide first holds a wall and ends with the held move.
+        private void playGlideClip() {
+            if (!soundPlayed && getPerformer() instanceof StandEntity stand) {
+                soundPlayed = true;
+                ClientsideSoundsHelper.playStandActionClip(DiverDownAddon.DIVER_DOWN_GLIDE.get(),
+                        stand, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+            }
         }
 
         @Override

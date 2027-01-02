@@ -100,9 +100,9 @@ public final class GerStandProofGameTests {
         }.start();
     }
 
-    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_stand_proof_life_shot_windup")
-    public static void lifeShotLeavesAProtectedSourceSwappedInDuringWindup(GameTestHelper helper) {
-        testShotSwap(helper, "stand-proof/life-shot-windup", SINGLE, InputMethod.CLICK);
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_stand_proof_life_shot_swap")
+    public static void lifeShotLeavesAProtectedSourceSwappedInAfterThePress(GameTestHelper helper) {
+        testShotSwap(helper, "stand-proof/life-shot-swap", SINGLE, InputMethod.CLICK);
     }
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_stand_proof_life_shot_release")
@@ -133,7 +133,8 @@ public final class GerStandProofGameTests {
                     });
                     shot = scene.pressAction(actor, null, name, name, method, GerMeleeGameTestScene.SPECIAL);
                     if (method == InputMethod.CLICK) {
-                        scene.premise(shot.getPhase() == ActionPhase.WINDUP, "an ordinary shot began its windup");
+                        scene.premise(shot.getPhase() == ActionPhase.PERFORM && beams == 0,
+                                "an ordinary shot has begun and not left yet");
                         swapAndRelease();
                     }
                     return false;
@@ -377,7 +378,7 @@ public final class GerStandProofGameTests {
     }
 
     /** A sword of the Anubis add-on, as it is saved. Its spirit makes it proof against Stands. */
-    private static ItemStack antiqueSword(GerMeleeGameTestScene scene, String name, boolean withSpirit) {
+    static ItemStack antiqueSword(GerMeleeGameTestScene scene, String name, boolean withSpirit) {
         CompoundTag parts = new CompoundTag();
         parts.putString("minecraft:custom_name", '"' + name + '"');
         if (withSpirit) {

@@ -272,14 +272,14 @@ public final class D4CDevilPalmGameTests {
     }
 
     @GameTest(template = "empty", batch = "d4c_map_tab")
-    public static void theCreativeTabListsTheRumorBesideTheCorpse(GameTestHelper helper) {
+    public static void theCreativeTabListsTheRumorAfterTheCorpse(GameTestHelper helper) {
         var level = helper.getLevel();
         var tab = ModItems.MAIN_TAB.get();
         tab.buildContents(new CreativeModeTab.ItemDisplayParameters(level.enabledFeatures(), true, level.registryAccess()));
         var items = tab.getDisplayItems().stream().map(ItemStack::getItem).toList();
-        int corpse = items.indexOf(D4CAddon.COMPLETE_SAINT_CORPSE.get());
+        int corpse = D4CSaintCorpse.parts().stream().mapToInt(items::indexOf).max().orElseThrow();
         helper.assertTrue(corpse >= 0 && items.indexOf(rumor(helper).getItem()) == corpse + 1,
-                "the rumor map is not right after the complete corpse in the creative tab");
+                "the rumor map is not right after the last part in the creative tab");
         helper.succeed();
     }
 

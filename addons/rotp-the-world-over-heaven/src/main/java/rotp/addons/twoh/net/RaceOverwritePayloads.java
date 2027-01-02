@@ -102,6 +102,7 @@ public final class RaceOverwritePayloads {
                     writeTarget(buf, row.nonce(), row.target());
                     var data = row.data();
                     buf.writeResourceLocation(data.current());
+                    buf.writeCollection(data.held(), FriendlyByteBuf::writeResourceLocation);
                     buf.writeCollection(data.destinations(), FriendlyByteBuf::writeResourceLocation);
                     buf.writeCollection(data.archives(), (out, archive) -> {
                         out.writeResourceLocation(archive.power());
@@ -119,12 +120,15 @@ public final class RaceOverwritePayloads {
                         writeId(buf, weakness.current());
                     }
                     buf.writeCollection(data.restores(), RaceOverwritePayloads::writeEdit);
-                    writeValues(buf, data.currentTraining());
+                    buf.writeMap(data.trainings(), FriendlyByteBuf::writeResourceLocation, RaceOverwritePayloads::writeValues);
+                    buf.writeMap(data.along(), FriendlyByteBuf::writeResourceLocation,
+                            (out, powers) -> out.writeCollection(powers, FriendlyByteBuf::writeResourceLocation));
                     buf.writeCollection(data.standSlots(), (out, slot) -> writeStandTraining(buf, slot));
                 }, buf -> {
                     var nonce = OverwriteWireCodecs.NONCE.decode(buf);
                     var target = OverwriteWireCodecs.TARGET_REF.decode(buf);
                     var current = buf.readResourceLocation();
+                    var held = buf.readList(FriendlyByteBuf::readResourceLocation);
                     var destinations = buf.readList(FriendlyByteBuf::readResourceLocation);
                     var archives = buf.readList(in -> new RaceJobs.Archive(in.readResourceLocation(), readValues(in)));
                     var weaknesses = new java.util.ArrayList<RaceWeaknesses.Entry>();
@@ -138,8 +142,10 @@ public final class RaceOverwritePayloads {
                         }
                         weaknesses.add(new RaceWeaknesses.Entry(id, name, List.copyOf(grades), readId(buf)));
                     }
-                    var data = new RaceJobs.TargetData(current, destinations, archives, List.copyOf(weaknesses),
-                            buf.readList(RaceOverwritePayloads::readEdit), readValues(buf),
+                    var data = new RaceJobs.TargetData(current, held, destinations, archives, List.copyOf(weaknesses),
+                            buf.readList(RaceOverwritePayloads::readEdit),
+                            buf.readMap(FriendlyByteBuf::readResourceLocation, RaceOverwritePayloads::readValues),
+                            buf.readMap(FriendlyByteBuf::readResourceLocation, in -> in.readList(FriendlyByteBuf::readResourceLocation)),
                             buf.readList(in -> readStandTraining(buf)));
                     return new Details(nonce, target, data);
                 });
@@ -196,7 +202,7 @@ public final class RaceOverwritePayloads {
                 writeId(buf, order.expected());
                 writeId(buf, order.destination());
                 buf.writeBoolean(order.fullVampire()).writeByte(order.pillarStage());
-                buf.writeEnum(order.mode()).writeBoolean(order.permanent());
+                buf.writeEnum(order.mode()).writeBoolean(order.permanent()).writeBoolean(order.alone());
             }
             case RaceJobs.Suppress action -> {
                 buf.writeByte(2);
@@ -220,7 +226,7 @@ public final class RaceOverwritePayloads {
             case 0 -> new RaceJobs.Train(new RaceOrder(buf.readEnum(RaceOrder.Operation.class), readId(buf),
                     buf.readVarInt(), buf.readUtf(512), readValues(buf)));
             case 1 -> new RaceJobs.Swap(new RaceChange.Order(readId(buf), readId(buf), buf.readBoolean(),
-                    buf.readUnsignedByte(), buf.readEnum(PillarmanMode.class), buf.readBoolean()));
+                    buf.readUnsignedByte(), buf.readEnum(PillarmanMode.class), buf.readBoolean(), buf.readBoolean()));
             case 2 -> new RaceJobs.Suppress(new RaceWeaknesses.Order(buf.readResourceLocation(), buf.readResourceLocation(),
                     buf.readBoolean()));
             case 3 -> new RaceJobs.RestoreTraining(buf.readEnum(RaceOrder.Operation.class));

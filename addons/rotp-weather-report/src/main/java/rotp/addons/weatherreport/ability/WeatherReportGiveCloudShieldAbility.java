@@ -20,6 +20,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
@@ -111,6 +112,7 @@ public final class WeatherReportGiveCloudShieldAbility
     static LookTarget findLookTarget(
             LivingEntity user, Level level) {
         double range = targetRange(user);
+        LivingEntity looker = ActionTargetRange.standLooker(user);
         ActionTarget syncedTarget = getSyncedLookTarget(user);
         if (!syncedTarget.isEmpty(level)) {
             if (syncedTarget.getType()
@@ -119,7 +121,7 @@ public final class WeatherReportGiveCloudShieldAbility
             }
             if (HitResultUtil.isTargetWithinRange(
                     syncedTarget,
-                    user,
+                    looker,
                     level,
                     range,
                     range)) {
@@ -128,13 +130,13 @@ public final class WeatherReportGiveCloudShieldAbility
         }
 
         ActionTarget clipped = HitResultUtil.clip(
-                user.getEyePosition(),
-                user.getLookAngle(),
+                looker.getEyePosition(),
+                looker.getLookAngle(),
                 range,
                 range,
                 level,
                 entity -> entity instanceof LivingEntity
-                        && entity != user,
+                        && entity != user && entity != looker,
                 user,
                 0.0D,
                 ClipContext.Block.OUTLINE);

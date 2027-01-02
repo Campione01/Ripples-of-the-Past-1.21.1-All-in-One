@@ -1,5 +1,6 @@
 package rotp.addons.ultimate_lifeform.power;
 
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
@@ -36,12 +37,33 @@ public final class UltimateLifeformPowerType
     }
 
     // 1.16 keepOnDeath compared two registry names by reference (never
-    // equal), so the dimension never mattered
+    // equal), so the dimension never mattered. Unlike 1.16 the one whom a
+    // blast threw up there keeps the power.
     @Override
     public boolean keepOnDeath(PlayerPower power) {
         var user = power.getUser();
-        return (!user.isInLava() && user.getY() <= HIGH_ALTITUDE_LIMIT)
+        boolean thrown = power.getCurTypeData(UltimateLifeformAddon.ULTIMATE_LIFEFORM)
+                .map(UltimateLifeformData::isBlownSkyward).orElse(false);
+        return (!user.isInLava() && (thrown || user.getY() <= HIGH_ALTITUDE_LIMIT))
                 || UltimateLifeformWeaknesses.isSuppressed(user, UltimateLifeformWeaknesses.ENVIRONMENTAL_POWER_LOSS);
+    }
+
+    // A Pillar Man's or vampire's body held beside this one no longer fears
+    // the sun, nor the user's own Hamon.
+    @Override
+    public boolean liftsUndeadBody(PlayerPower power) {
+        return true;
+    }
+
+    // Hamon learned while this body lasts comes to its end at once, as the
+    // Hamon given with it.
+    @Override
+    public void onOtherPowerGiven(
+            PlayerPower power, PlayerPowerType<?> given) {
+        if (given == ModPlayerPowers.HAMON.get()) {
+            PlayerPower.getPowerData(power.getUser(), ModPlayerPowers.HAMON)
+                    .ifPresent(hamon -> hamon.raiseToFull(power.getUser()));
+        }
     }
 
     @Override
@@ -100,11 +122,9 @@ public final class UltimateLifeformPowerType
         UltimateLifeformData data = power.getCurTypeData(
                         UltimateLifeformAddon.ULTIMATE_LIFEFORM)
                 .orElse(null);
-        // 1.16 onLeap asked for the armor effects, which milk or fire could
-        // take off while the armor type stayed
-        if (data == null
-                || player.hasEffect(UltimateLifeformAddon.ULTIMATE_FIRE_ARMOR)
-                || player.hasEffect(UltimateLifeformAddon.ULTIMATE_ARMOR)) {
+        // 1.16 onLeap asked whether an armor is on, which fire could take off
+        // while the armor type stayed
+        if (data == null || data.isArmorOn()) {
             return;
         }
         enableFlight(player);

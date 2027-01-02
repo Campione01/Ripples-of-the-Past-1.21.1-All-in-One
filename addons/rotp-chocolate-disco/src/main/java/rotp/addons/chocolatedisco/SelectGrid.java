@@ -53,6 +53,8 @@ final class SelectGrid extends EntityActionAbility {
             if (getPhase() != ActionPhase.RECOVERY) {
                 setPhaseStart(ActionPhase.RECOVERY);
                 syncPhaseChanges();
+                DiscoGrid grid = level().isClientSide() ? null : DiscoView.grid(getPowerUser());
+                if (grid != null) grid.releaseSelection();
             }
         }
 

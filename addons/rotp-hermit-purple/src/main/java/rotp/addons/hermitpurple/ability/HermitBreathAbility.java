@@ -16,6 +16,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 
 import rotp.addons.hermitpurple.HermitHamon;
 import rotp.addons.hermitpurple.HermitPurpleAddon;
@@ -112,26 +113,23 @@ public final class HermitBreathAbility
                             1.0F,
                             1.0F,
                             15);
+                    playBreathVoice(user);
                 }
             }
         }
 
-        @Override
-        public void actionPerformStart() {
-            LivingEntity user = getPowerUser();
-            if (user != null) {
-                user.playSound(
-                        HermitPurpleAddon.JOSEPH_BREATH.get(),
-                        1.0F,
-                        1.0F);
-                HermitPurpleStandEntity controller =
-                        HermitPurpleAddon.controller(user);
-                if (HermitPurpleSkins.isJonathan(controller)) {
-                    user.playSound(
-                            ModSoundEvents.BREATH_JONATHAN.get(),
-                            1.0F,
-                            1.0F);
-                }
+        // Client side: the user's breath, heard by everybody as before, ends with the breathing.
+        private void playBreathVoice(LivingEntity user) {
+            ClientsideSoundsHelper.playActionClip(
+                    HermitPurpleAddon.JOSEPH_BREATH.get(),
+                    user, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+            HermitPurpleStandEntity controller =
+                    performer instanceof HermitPurpleStandEntity stand
+                            ? stand : HermitPurpleAddon.controller(user);
+            if (HermitPurpleSkins.isJonathan(controller)) {
+                ClientsideSoundsHelper.playActionClip(
+                        ModSoundEvents.BREATH_JONATHAN.get(),
+                        user, this, ActionPhase.PERFORM, 1.0F, 1.0F);
             }
         }
 
@@ -141,6 +139,13 @@ public final class HermitBreathAbility
                     && getPhase() == ActionPhase.PERFORM) {
                 LivingEntity user = getPowerUser();
                 if (user != null) {
+                    // an undead user's breath bursts his body; this is
+                    // his Stand's action, which that does not end
+                    if (SunburstState.hasBurst(user)) {
+                        forceStop();
+                        syncPhaseChanges();
+                        return;
+                    }
                     HermitHamon.data(user).ifPresent(
                             hamon -> hamon.tickHamonBreath(user));
                 }

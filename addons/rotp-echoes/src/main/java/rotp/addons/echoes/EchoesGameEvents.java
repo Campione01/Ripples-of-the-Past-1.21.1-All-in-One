@@ -1,6 +1,7 @@
 package rotp.addons.echoes;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -120,6 +121,9 @@ public final class EchoesGameEvents {
     // R772 F11: a player who starts seeing a marked entity is told its word
     @SubscribeEvent
     public static void onStartTracking(PlayerEvent.StartTracking event) {
+        if (event.getEntity() instanceof ServerPlayer player && event.getTarget() == player) {
+            EchoesSoundService.sync(player);
+        }
         if (event.getEntity() instanceof ServerPlayer player
                 && event.getTarget() instanceof LivingEntity living
                 && living.hasData(EchoesAttachments.ONOMATOPOEIA_MARK)) {
@@ -286,7 +290,8 @@ public final class EchoesGameEvents {
             LivingIncomingDamageEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)
                 || player.getAbilities().instabuild
-                || !EchoesChatService.isAct3User(player)) {
+                || !EchoesChatService.isAct3User(player)
+                || StoppedTime.holds(player)) {
             return;
         }
         EchoesUserState state = RotpEchoes.userState(player);

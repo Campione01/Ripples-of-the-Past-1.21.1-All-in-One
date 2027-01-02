@@ -33,7 +33,7 @@ import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Target;
 @PrefixGameTestTemplate(false)
 public final class StartRefusalGameTests {
     private static final String NEEDS_ALL = "message.rotp_twoh.corpse.needs_all";
-    private static final int NINE_PARTS = CorpsePart.ALL & ~CorpsePart.LEFT_EYE.bit();
+    private static final int ONE_SHORT = CorpsePart.ALL & ~CorpsePart.LEFT_EYE.bit();
     private static final int SPINE_ONLY = CorpsePart.SPINE.bit();
     private static final CorpseCaps.Need THREE_WITH_SPINE = new CorpseCaps.Need(3, CorpsePart.SPINE.bit());
     private static final CorpseCaps.Need SIX = new CorpseCaps.Need(6, 0);
@@ -91,14 +91,14 @@ public final class StartRefusalGameTests {
     }
 
     @GameTest(template = "empty", batch = "twoh_start_refusal")
-    public static void anEraseOfAnotherPlayerWithNinePartsSaysItNeedsAllTen(GameTestHelper helper) {
-        Result refused = result(Code.CORPSE_ALL_NINE_REQUIRED, op("erase", CorpseCaps.Entry.NONE), NINE_PARTS);
+    public static void anEraseOfAnotherPlayerWithAPartMissingSaysItNeedsAll(GameTestHelper helper) {
+        Result refused = result(Code.CORPSE_ALL_NINE_REQUIRED, op("erase", CorpseCaps.Entry.NONE), ONE_SHORT);
         helper.assertTrue(refused.code() == ResultCode.REFUSED && refused.reason() == StateCode.CORPSE_THRESHOLD,
                 "US-D27: the refusal is not a corpse refusal: " + refused);
-        helper.assertTrue(CorpseCaps.Need.ALL.equals(refused.need()), "US-D27: the refusal does not name all ten parts: "
+        helper.assertTrue(CorpseCaps.Need.ALL.equals(refused.need()), "US-D27: the refusal does not name every part: "
                 + refused.need());
         Component line = OwFeedback.line(List.of(refused));
-        helper.assertTrue(NEEDS_ALL.equals(key(line)), "US-D27: the action bar line is not 'needs all ten parts': " + line);
+        helper.assertTrue(NEEDS_ALL.equals(key(line)), "US-D27: the action bar line is not 'needs all eleven parts': " + line);
         helper.succeed();
     }
 
@@ -111,7 +111,7 @@ public final class StartRefusalGameTests {
         helper.assertTrue(ordinary.reason() != null && heart.equals(ordinary.reason().label())
                         && heart.equals(OwFeedback.line(List.of(ordinary))),
                 "Revive must name the heart on both the fallen row and the action bar");
-        var boss = result(Code.CORPSE_ALL_NINE_REQUIRED, revive, NINE_PARTS);
+        var boss = result(Code.CORPSE_ALL_NINE_REQUIRED, revive, ONE_SHORT);
         helper.assertTrue(boss.reason() != null && NEEDS_ALL.equals(key(boss.reason().label()))
                         && NEEDS_ALL.equals(key(OwFeedback.line(List.of(boss)))),
                 "A player or boss needs the full corpse, not just the heart");
@@ -127,9 +127,9 @@ public final class StartRefusalGameTests {
         helper.assertTrue(THREE_WITH_SPINE.equals(StartRefusal.need(Code.CORPSE_SPINE_AND_THREE_REQUIRED, boss, 0)),
                 "US-D27: the erase of a boss does not name three parts with the spine");
         helper.assertTrue(CorpseCaps.Need.ALL.equals(StartRefusal.need(Code.CORPSE_ALL_NINE_REQUIRED, boss, 0)),
-                "US-D27: the code for all ten did not name all ten");
+                "US-D27: the code for every part did not name them all");
         helper.assertTrue(CorpseCaps.Need.ALL.equals(StartRefusal.need(Code.CORPSE_ALL_NINE_REQUIRED,
-                CorpseCaps.Entry.NONE, 0)), "US-D27: all ten is named only when the operation has such a threshold");
+                CorpseCaps.Entry.NONE, 0)), "US-D27: every part is named only when the operation has such a threshold");
         var sixParts = new CorpseCaps.Entry(List.of(), SIX);
         helper.assertTrue(SIX.equals(StartRefusal.need(Code.CORPSE_SPINE_AND_THREE_REQUIRED, sixParts, SPINE_ONLY)),
                 "US-D27: a gate of six parts was not named by its own number");

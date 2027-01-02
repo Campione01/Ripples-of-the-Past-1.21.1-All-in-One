@@ -2,13 +2,19 @@ package rotp.addons.thehand.ability;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.addons.thehand.TheHandAddon;
 import rotp.addons.thehand.ability.TheHandGameTests.TestContext;
@@ -16,16 +22,27 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.horse.Horse;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.EventHooks;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -318,6 +335,94 @@ public final class TheHandWallsGameTests {
         });
     }
 
+    // Whoever is proof is asked before the pull takes a thing out of their hand; their body is pulled or not as ever.
+    @GameTest(
+            template = "empty",
+            batch = "the_hand_pull_twoh",
+            timeoutTicks = 200 + GameTestChunkTickets.WAIT_TICKS)
+    public static void thePullTakesNothingFromTheWorldOverHeavensUser(GameTestHelper helper) {
+        pullOnAStackInAHand(helper, ResourceLocation.fromNamespaceAndPath("rotp_twoh", "the_world_over_heaven"));
+    }
+
+    @GameTest(
+            template = "empty",
+            batch = "the_hand_pull_requiem",
+            timeoutTicks = 200 + GameTestChunkTickets.WAIT_TICKS)
+    public static void thePullTakesNothingFromRequiemsUserWhoPaysOnce(GameTestHelper helper) {
+        pullOnAStackInAHand(helper, ResourceLocation.fromNamespaceAndPath("geraddon", "ger_stand"));
+    }
+
+    @GameTest(
+            template = "empty",
+            batch = "the_hand_pull_ordinary",
+            timeoutTicks = 200 + GameTestChunkTickets.WAIT_TICKS)
+    public static void thePullTakesOneThingFromAnOrdinaryPlayer(GameTestHelper helper) {
+        pullOnAStackInAHand(helper, null);
+    }
+
+    private static void pullOnAStackInAHand(GameTestHelper helper, @Nullable ResourceLocation stand) {
+        Scene scene = Scene.prepare(helper, FAR_COW);
+        if (scene == null) {
+            return;
+        }
+        ServerPlayer holder = TheHandGameTests.makeServerPlayer(helper);
+        scene.extra.add(holder);
+        scene.onceTicking(() -> {
+            scene.look(0.0F);
+            holder.setNoGravity(true);
+            holder.setGameMode(GameType.SURVIVAL);
+            // facing the user, so that their own Stand is behind them and not in the way of the pull
+            holder.moveTo(scene.origin.x, scene.origin.y, scene.origin.z + FAR_COW, 180.0F, 0.0F);
+            holder.setYHeadRot(180.0F);
+            holder.setYBodyRot(180.0F);
+            StandPower power = StandPower.get(holder);
+            if (stand != null) {
+                var type = JojoRegistries.DEFAULT_STANDS_REG.get(stand);
+                helper.assertTrue(type != null, "Fixture: no " + stand + " in the test server");
+                power.setStand(type);
+                power.skipProgression();
+                helper.assertTrue(type.summon(holder, power), "Fixture: could not summon " + stand);
+                scene.extra.add(power.getSummonedStandEntity());
+                EventHooks.fireEntityTickPre(holder);
+                EventHooks.firePlayerTickPre(holder);
+                power.setStamina(power.getMaxStamina());
+            }
+            helper.assertTrue(PowerEffectImmunity.isProtected(holder) == (stand != null), "Fixture: the wrong one is proof");
+            holder.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND, 3));
+            // The bar fills up in its owner's ticks: only what goes in The Hand's own ticks is the price of the pull.
+            float[] before = {power.getStamina()};
+            float[] cost = {0.0F};
+            Consumer<EntityTickEvent.Pre> pre = event -> {
+                if (event.getEntity() == scene.context.stand()) before[0] = power.getStamina();
+            };
+            Consumer<EntityTickEvent.Post> post = event -> {
+                if (event.getEntity() == scene.context.stand()) cost[0] += before[0] - power.getStamina();
+            };
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, EntityTickEvent.Pre.class, pre);
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, EntityTickEvent.Post.class, post);
+            scene.onClose.add(() -> {
+                NeoForge.EVENT_BUS.unregister(pre);
+                NeoForge.EVENT_BUS.unregister(post);
+            });
+            scene.context.owner().setShiftKeyDown(true);
+            EntityActionInstance erase = scene.press(
+                    TheHandAddon.ERASE_NAME, ERASE_KEY, TheHandEraseAbility.EraseAction.class);
+            scene.succeedWhen(() -> {
+                helper.assertTrue(erase.isOver(), "Erase has not ended yet; the pull waits for it.");
+                int left = holder.getMainHandItem().getCount();
+                List<ItemEntity> pulled = helper.getLevel().getEntitiesOfClass(ItemEntity.class,
+                        new AABB(scene.origin, holder.position()).inflate(3.0D), item -> item.getItem().is(Items.DIAMOND));
+                scene.extra.addAll(pulled);
+                helper.assertTrue(left == (stand != null ? 3 : 2) && pulled.size() == (stand != null ? 0 : 1),
+                        "Of three diamonds " + left + " are in the hand, " + pulled.size() + " were pulled out of it");
+                boolean requiem = stand != null && stand.getNamespace().equals("geraddon");
+                helper.assertTrue(cost[0] == (requiem ? 50.0F : 0.0F),
+                        "The pull cost its target " + cost[0] + " stamina");
+                scene.close();
+            });
+        });
+    }
+
     // 1.16 JojoModUtil.rayTraceMultipleEntities skipped an entity in the
     // caster's root vehicle unless canRiderInteract(): a user riding a
     // horse is not teleported onto its own mount, the ray goes on past it.
@@ -432,6 +537,7 @@ public final class TheHandWallsGameTests {
         final Vec3 origin;
         final List<Cow> cows = new ArrayList<>();
         final List<Entity> extra = new ArrayList<>();
+        final List<Runnable> onClose = new ArrayList<>();
         final List<BlockPos> placed = new ArrayList<>();
         final List<BlockState> previous = new ArrayList<>();
         boolean closed;
@@ -560,6 +666,7 @@ public final class TheHandWallsGameTests {
                 return;
             }
             closed = true;
+            onClose.forEach(Runnable::run);
             AbilityInput.keyRelease(ERASE_KEY, context.owner());
             AbilityInput.keyRelease(BARRAGE_KEY, context.owner());
             cows.forEach(Cow::discard);

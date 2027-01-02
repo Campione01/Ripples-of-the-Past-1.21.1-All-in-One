@@ -27,6 +27,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.WorldRenderBuffers;
+import rotp.core.client.util.functions.ClientUtil;
 import org.lwjgl.opengl.GL11;
 
 @EventBusSubscriber(modid = HeyYaMod.MOD_ID, value = Dist.CLIENT)
@@ -54,12 +55,12 @@ public final class ForesightRenderer {
         ForesightPayload mark = ForesightPayload.current(mc.player);
         if (mark == null) return;
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        AABB box = target(mc.level, mark, partial);
+        AABB box = target(mc.level, mark);
         if (box == null) return;
 
         Camera camera = event.getCamera();
         Vec3 eye = camera.getPosition();
-        Vec3 origin = mc.player.getEyePosition(partial).add(0, -0.28, 0)
+        Vec3 origin = mc.player.getEyePosition(ClientUtil.partialTick(mc.player)).add(0, -0.28, 0)
                 .add(new Vec3(camera.getLeftVector()).scale(-0.32));
         float age = mc.level.getGameTime() - mark.pingAt() + partial;
         var buffers = WorldRenderBuffers.ordered(mc.renderBuffers().bufferSource());
@@ -80,12 +81,12 @@ public final class ForesightRenderer {
     }
 
     @Nullable
-    private static AABB target(ClientLevel level, ForesightPayload mark, float partial) {
+    private static AABB target(ClientLevel level, ForesightPayload mark) {
         if (mark.contact().isPresent()) {
             var contact = mark.contact().get();
             Entity target = level.getEntity(contact.id());
             if (target == null || !target.isAlive() || !contact.uuid().equals(target.getUUID())) return null;
-            return target.getBoundingBox().move(target.getPosition(partial).subtract(target.position()));
+            return target.getBoundingBox().move(target.getPosition(ClientUtil.partialTick(target)).subtract(target.position()));
         }
         BlockPos pos = mark.block().orElseThrow();
         BlockState state = level.getBlockState(pos);

@@ -41,6 +41,17 @@ public final class GratefulDeadRenderer
     }
 
     @Override
+    protected float ownModelScale() {
+        return LEGACY_MODEL_SCALE;
+    }
+
+    // R778 #934: his great hand stood behind the skill bar and in the sky
+    @Override
+    protected boolean guardStaysLow() {
+        return true;
+    }
+
+    @Override
     protected void scale(
             GratefulDeadStandEntity entity,
             PoseStack poseStack,

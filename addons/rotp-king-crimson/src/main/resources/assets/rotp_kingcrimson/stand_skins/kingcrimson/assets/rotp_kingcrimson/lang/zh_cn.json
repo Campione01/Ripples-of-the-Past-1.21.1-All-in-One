@@ -142,7 +142,7 @@
     "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale":  "多人游戏虚影速度",
     "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale.tooltip":  "多名玩家在场时虚影的行进时间。",
     "rotp_kingcrimson.configuration.epitaphPhantomSounds":  "虚影音效",
-    "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom":  "使用者跟随自己的虚影",
+    "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom":  "预见自己的行动",
     "rotp_kingcrimson.configuration.epitaphStepFreesUser":  "时删瞬移使使用者脱身",
     "rotp_kingcrimson.configuration.epitaphStepFreesUser.tooltip":  "时删瞬移让预知者脱离被预知的轨迹。",
     "rotp_kingcrimson.configuration.epitaphReleaseOnVoidBlow":  "在落空的一击处放开生物",

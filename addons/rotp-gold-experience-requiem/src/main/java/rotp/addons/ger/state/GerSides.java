@@ -12,6 +12,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * Who stands with a Requiem user and who against him, as the owner's rules of
@@ -52,6 +53,14 @@ public final class GerSides {
                             .isPresent();
         }
         return false;
+    }
+
+    /** Whom a zero takes back: hostile creatures, every other player, and the Stand of either. */
+    public static boolean isOpponent(LivingEntity user, @Nullable LivingEntity living) {
+        if (living instanceof StandEntity stand) {
+            return stand.getUser() != null && isOpponent(user, stand.getUser());
+        }
+        return living instanceof Player ? living != user : isHostile(user, living);
     }
 
     /** Never a player: other players are neither his side nor hostile creatures. */

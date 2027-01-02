@@ -223,7 +223,7 @@ public final class RefAura {
                     double a = Math.max(sd[1] / hw, s / Math.max(keep, 1e-4));
                     double c = a < inner ? 1.0 : a < 1.0 ? 1.0 - (1.0 - CLASSIC_BAND_MIN) * (a - inner) / CLASSIC_BAND : 0.0;
                     if (RefSeeds.bayer(i, j) < c * density) {
-                        out.put(MarkCracks.pack(i, j), a < 0.35 && s < 0.2 ? LITE : a < inner ? MID : DEEP);
+                        out.put(Texels.pack(i, j), a < 0.35 && s < 0.2 ? LITE : a < inner ? MID : DEEP);
                     }
                 }
             }
@@ -287,7 +287,7 @@ public final class RefAura {
             int a = cells[idx][0];
             int b = cells[idx][1];
             if (RefSeeds.kept(a, b, density * sh.fade())) {
-                out.put(MarkCracks.pack(a, b), idx == 0 && sh.hi() ? LITE : INK);
+                out.put(Texels.pack(a, b), idx == 0 && sh.hi() ? LITE : INK);
             }
         }
         return out;
@@ -316,13 +316,13 @@ public final class RefAura {
 
     public static Long2IntLinkedOpenHashMap glintTexels(Glint g) {
         Long2IntLinkedOpenHashMap out = new Long2IntLinkedOpenHashMap();
-        out.put(MarkCracks.pack(0, 0), GLINT_WHITE);
+        out.put(Texels.pack(0, 0), GLINT_WHITE);
         for (int m = 1; m <= g.arm(); m++) {
             int col = m == 1 ? GLINT_WHITE : m == g.arm() ? GLINT_TIP : GLINT_GOLD;
-            out.put(MarkCracks.pack(m, 0), col);
-            out.put(MarkCracks.pack(-m, 0), col);
-            out.put(MarkCracks.pack(0, m), col);
-            out.put(MarkCracks.pack(0, -m), col);
+            out.put(Texels.pack(m, 0), col);
+            out.put(Texels.pack(-m, 0), col);
+            out.put(Texels.pack(0, m), col);
+            out.put(Texels.pack(0, -m), col);
         }
         return out;
     }

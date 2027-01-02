@@ -82,7 +82,7 @@ final class TombMobTactic implements MobStandTactic {
     private static boolean press(Mob mob, StandPower power, String name, LivingEntity target) {
         if (!(power.getAbility(name) instanceof TombAbility ability)
                 || !MobPowerUtil.isMobSafeAbility(power, ability) || !ability.isAbilityUnlocked(power)
-                || !StandAbilityStamina.canPay(power, ability.getStaminaCost(power))
+                || !StandAbilityStamina.canPay(ability, power, ability.getStaminaCost(power), false)
                 || !ability.checkConditions(power).isPositive()
                 || !StandPowerMobGoal.summonTacticStand(mob, power) || ability.wouldBufferInput(mob)) return false;
         ability.pressMob(mob, target);

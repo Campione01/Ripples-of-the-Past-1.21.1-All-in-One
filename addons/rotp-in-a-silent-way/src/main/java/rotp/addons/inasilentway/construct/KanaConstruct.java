@@ -21,6 +21,7 @@ import rotp.addons.inasilentway.SoundKind;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.EntityStandVisibility;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 /** Ch. 44: the stroke stays where it was cut into the air. No temporary blocks or movement packets. */
 public final class KanaConstruct extends Entity implements TraceableEntity, EntityStandVisibility {
@@ -66,8 +67,9 @@ public final class KanaConstruct extends Entity implements TraceableEntity, Enti
 
     static KanaConstruct shield(LivingEntity user) {
         KanaConstruct shield = cut(user);
-        shield.setXRot(user.getXRot());
-        shield.setYRot(user.getYRot());
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        shield.setXRot(looker.getXRot());
+        shield.setYRot(looker.getYRot());
         shield.setPos(user.getBoundingBox().getCenter().add(shield.normal().scale(1.5D * shield.scale())));
         return shield;
     }

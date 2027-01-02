@@ -9,7 +9,6 @@ import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 import io.netty.buffer.Unpooled;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
@@ -17,12 +16,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
@@ -303,11 +298,7 @@ public final class TwohWorldEffectRuntimeGameTests {
                             && stand.summon(author, power),
                     "R8_WORLD_FIXTURE_SUMMONS_TWOH");
             if (TwohCorpseLimits.restrictionsEnabled()) {
-                var complete = BuiltInRegistries.ITEM.get(
-                        ResourceLocation.fromNamespaceAndPath("rotp_d4c", "complete_saint_corpse"));
-                author.getInventory().setItem(0, new ItemStack(complete));
-                author.tickCount = 20;
-                NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(author));
+                TwohMockPlayer.carry(author, 0, CorpsePower.PART_IDS);
                 helper.assertTrue(CorpsePower.hasAll(author), "R8_WORLD_FIXTURE_HAS_ALL_PARTS");
             }
             TwohSoulEnergy.set(author, SOULS);

@@ -1,14 +1,17 @@
 package rotp.addons.whitesnake.buffdisc;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.damagesource.DamageTypes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.stand.SaintCorpseHolders;
-import rotp.core.core.SaintCorpseRescue;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
@@ -21,7 +24,9 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
@@ -48,6 +53,10 @@ public final class DiscItem extends Item {
     public static final int MULTI_DURATION = 100;
     public static final int FUSED_SINGLE_DURATION = 100;
     public static final int EXPLOSION_DELAY_TICKS = 40;
+    /** Its tags let it pass armour, effects and limits, but no invulnerable state. */
+    public static final ResourceKey<DamageType> DEADLY_DISC =
+            ResourceKey.create(Registries.DAMAGE_TYPE, WhitesnakeAddon.id("deadly_disc"));
+    private static final float DEADLY_SHARE = 1.2F;
     private static final int SHOWN_EFFECTS = 3;
 
     public DiscItem(Properties properties) {
@@ -163,49 +172,45 @@ public final class DiscItem extends Item {
         return data.get().effect().map(List::of).orElse(List.of());
     }
 
-    public static void applyEffectTo(
-            LivingEntity target, ItemStack stack) {
+    /**
+     * Server.
+     *
+     * @param flying the disc in flight that brought it; null for one that was used
+     * @param by     who threw it, a Stand for a Stand's throw; null for nobody else than the target
+     * @return whether the disc is spent; one that would only kill is not when its blow did not land
+     */
+    public static boolean applyEffectTo(
+            LivingEntity target, ItemStack stack, @Nullable Entity flying, @Nullable LivingEntity by) {
         if (target.level().isClientSide()) {
-            return;
+            return false;
         }
         Optional<DiscEffectData> data = getData(stack);
         if (data.isEmpty()) {
-            return;
+            return true;
         }
         if (data.get().isMulti()) {
             for (ResourceLocation effectId : data.get().effects()) {
                 applySingleEffect(
-                        target, effectId, MULTI_AMPLIFIER, MULTI_DURATION);
+                        target, effectId, MULTI_AMPLIFIER, MULTI_DURATION, flying, by);
             }
-            return;
+            return true;
         }
         DiscEffectData single = data.get().isRandom()
                 ? rollRandomEffect(target)
                 : data.get();
-        single.effect().ifPresent(effectId -> applySingleEffect(
-                target, effectId, single.amplifier(), single.duration()));
+        return single.effect().map(effectId -> applySingleEffect(
+                target, effectId, single.amplifier(), single.duration(), flying, by)).orElse(true);
     }
 
-    private static void applySingleEffect(
+    private static boolean applySingleEffect(
             LivingEntity target,
             ResourceLocation effectId,
             int amplifier,
-            int duration) {
+            int duration,
+            @Nullable Entity flying,
+            @Nullable LivingEntity by) {
         if (DiscEffectData.INSTANT_KILL.equals(effectId)) {
-            boolean whole = SaintCorpseHolders.isStandUserWithAll(target);
-            LivingEntity struck = whole ? StandUtil.getStandUser(target) : target;
-            DamageSource source = SaintCorpseHolders.asAttack(struck.damageSources().fellOutOfWorld());
-            // a Stand's harm is its user's, and so is the part that paid for it
-            var rescued = SaintCorpseRescue.watchRescue(StandUtil.getStandUser(target));
-            struck.hurt(source, Float.MAX_VALUE);
-            LivingEntity dying = struck instanceof StandEntity stand && stand.healthLinkedWithUser
-                    ? StandUtil.getStandUser(stand) : struck;
-            if (dying.isAlive() && !rescued.getAsBoolean()) {
-                // PATCH1 forced the kill when the damage did not take
-                dying.setHealth(0.0F);
-                dying.die(source);
-            }
-            struck.deathTime = 0;
+            return strikeDead(target, flying, by);
         }
         else if (DiscEffectData.EXPLOSION.equals(effectId)) {
             WhitesnakeAddon.buffDiscState(target).scheduleExplosion(
@@ -217,6 +222,20 @@ public final class DiscItem extends Item {
                             effect, duration, amplifier,
                             false, true, true)));
         }
+        return true;
+    }
+
+    // One blow by the ordinary way, more than any whole health and past what lessens a blow. PATCH1 forced the death when it
+    // did not take; the owner, R778: whoever can put a hit aside altogether does so by their own rules.
+    private static boolean strikeDead(LivingEntity target, @Nullable Entity flying, @Nullable LivingEntity by) {
+        // a Stand's harm is its user's, and so is a part of the corpse that pays for it
+        LivingEntity struck = target instanceof StandEntity stand
+                && (stand.healthLinkedWithUser || SaintCorpseHolders.isStandUserWithAll(stand))
+                ? StandUtil.getStandUser(stand) : target;
+        DamageSource source = new DamageSource(struck.registryAccess()
+                .registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(DEADLY_DISC), flying, by);
+        return LimitBreakingHits.hurt(struck, source,
+                DEADLY_SHARE * (struck.getMaxHealth() + struck.getAbsorptionAmount()));
     }
 
     // PATCH1 onLivingUpdate: the delayed explosion hurts the disc's target and pushes everything near it away
@@ -321,7 +340,9 @@ public final class DiscItem extends Item {
             return InteractionResultHolder.pass(stack);
         }
         if (!level.isClientSide()) {
-            applyEffectTo(player, stack.copy());
+            if (!applyEffectTo(player, stack.copy(), null, null)) {
+                return InteractionResultHolder.fail(stack);
+            }
             if (!player.getAbilities().instabuild) {
                 stack.shrink(1);
             }

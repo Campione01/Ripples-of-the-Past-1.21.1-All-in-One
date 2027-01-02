@@ -9,7 +9,7 @@
   "rotp_d4c:sbr/companion_parts": {
     "base": {
       "duration_ticks": 300,
-      "max_parts": 10,
+      "max_parts": 11,
       "max_targets": 1
     }
   },

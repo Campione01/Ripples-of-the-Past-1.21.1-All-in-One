@@ -17,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 import rotp.addons.lonesomeme.rope.LonesomeRopeEntity;
 import rotp.addons.lonesomeme.rope.RopeCurve;
 import rotp.addons.lonesomeme.travel.BodyTravelEffect;
+import rotp.core.client.util.functions.ClientUtil;
 
 public final class LonesomeRopeRenderer extends EntityRenderer<LonesomeRopeEntity> {
     private static final float HALF_WIDTH = 0.03F;
@@ -47,7 +48,7 @@ public final class LonesomeRopeRenderer extends EntityRenderer<LonesomeRopeEntit
         if (rope.getOwner() == null) {
             return;
         }
-        Vec3 hand = rope.getStartPos(partialTick);
+        Vec3 hand = rope.getStartPos(ClientUtil.partialTick(rope.getOwner()));
         Vec3 end = rope.getEndPos(partialTick);
         if (end.distanceToSqr(hand) < 0.0025) {
             return;

@@ -18,6 +18,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -277,7 +278,7 @@ public final class KineticTrapAbility extends StandEntityAbility {
                 KineticTrapEntity trap =
                         new KineticTrapEntity(owner, stand, serverLevel);
                 trap.setPos(trapPosition(serverLevel, block.getBlockPos()));
-                trap.setYRot(owner.getYRot());
+                trap.setYRot(ActionTargetRange.standLooker(stand, owner).getYRot());
                 serverLevel.addFreshEntity(trap);
             }
             // 1.16 StandEntityTask paid the cost after the perform and

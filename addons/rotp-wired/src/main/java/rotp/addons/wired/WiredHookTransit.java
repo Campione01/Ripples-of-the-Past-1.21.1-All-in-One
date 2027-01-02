@@ -9,6 +9,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import rotp.core.api.stand.BlinkLanding;
+import rotp.core.api.world.FinishedChunks;
 
 final class WiredHookTransit {
     private WiredHookTransit() {}
@@ -54,7 +55,7 @@ final class WiredHookTransit {
     private static boolean room(ServerLevel level, Entity body, AABB box) {
         return box.minY >= level.getMinBuildHeight() && box.maxY <= level.getMaxBuildHeight()
                 && level.getWorldBorder().isWithinBounds(box)
-                && level.hasChunksAt(BlockPos.containing(box.minX, box.minY, box.minZ),
+                && FinishedChunks.areReadyForCollision(level, BlockPos.containing(box.minX, box.minY, box.minZ),
                     BlockPos.containing(box.maxX, box.maxY, box.maxZ))
                 && level.noCollision(body, box);
     }

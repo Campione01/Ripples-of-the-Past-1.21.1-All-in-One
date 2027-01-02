@@ -3,12 +3,15 @@ package rotp.addons.d4c.client;
 import java.util.List;
 
 import rotp.addons.d4c.D4CAddon;
-import rotp.addons.d4c.D4CCorpseService;
+import rotp.core.api.power.NativeGifts;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -16,28 +19,28 @@ import net.neoforged.neoforge.client.extensions.common.IClientMobEffectExtension
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 
 /**
- * The Saint's Corpse effect stands for what the parts held grant (G6-D10; the parts' own instances carry no HUD icon,
- * D4CCorpseService.refresh). It shows neither in the game screen's effect box nor in the inventory's effect list (owner's
+ * The Saint's Corpse effect stands for what the parts held grant (G6-D10). It shows neither in the game screen's effect box nor in the inventory's effect list (owner's
  * call, 2026-12-04): the player sees his parts and what they grant on the Saint's Corpse tab, a JoJo menu category of
  * its own (D4CCorpseTab, R775 PFB-4). Nothing of the effects themselves changes.
  */
 public final class D4CCorpseEffectClient {
     private D4CCorpseEffectClient() {}
 
-    /** The lines under the corpse's name: the parts' effects with their levels, in the order the player has them. */
-    public static List<Component> partLines(Iterable<MobEffectInstance> effects) {
+    /** The lines under the corpse's name: what Love Train gives while it runs (D4CCorpseService), in the game's words for it. */
+    public static List<Component> partLines(Player player) {
         List<Component> out = new java.util.ArrayList<>();
-        for (MobEffectInstance effect : effects) {
-            if (!D4CCorpseService.partEffect(effect)) {
-                continue;
+        if (player.hasEffect(D4CAddon.LOVE_TRAIN)) {
+            if (NativeGifts.seesInTheDark(player)) {
+                out.add(line(MobEffects.NIGHT_VISION));
             }
-            MutableComponent line = Component.translatable(effect.getDescriptionId());
-            if (effect.getAmplifier() > 0) {
-                line.append(" ").append(Component.translatable("enchantment.level." + (effect.getAmplifier() + 1)));
-            }
-            out.add(line.withStyle(ChatFormatting.GRAY));
+            out.add(line(MobEffects.MOVEMENT_SPEED));
+            out.add(line(MobEffects.FIRE_RESISTANCE));
         }
         return out;
+    }
+
+    private static Component line(Holder<MobEffect> named) {
+        return Component.translatable(named.value().getDescriptionId()).withStyle(ChatFormatting.GRAY);
     }
 
     @EventBusSubscriber(modid = D4CAddon.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)

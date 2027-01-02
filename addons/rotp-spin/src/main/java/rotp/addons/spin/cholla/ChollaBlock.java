@@ -1,6 +1,7 @@
 package rotp.addons.spin.cholla;
 
 import java.util.List;
+import java.util.Optional;
 import javax.annotation.Nullable;
 
 import com.mojang.serialization.MapCodec;
@@ -57,6 +58,7 @@ import rotp.addons.spin.config.ChollaHarvestConfig;
 import rotp.addons.spin.item.SteelBallItem;
 import rotp.addons.spin.power.SpinData;
 import rotp.addons.spin.power.SpinSkill;
+import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
 
 public final class ChollaBlock extends BaseEntityBlock implements BonemealableBlock {
     public static final IntegerProperty BARBS = IntegerProperty.create("barbs", 0, 3);
@@ -247,6 +249,7 @@ public final class ChollaBlock extends BaseEntityBlock implements BonemealableBl
         }
         ItemStack uprooted = keepNeedles(plant, new ItemStack(this));
         if (!level.destroyBlock(pos, false, player)) return ItemInteractionResult.FAIL;
+        CrazyDRestoreTerrainAbility.rememberBrokenBlock(level, pos, state, Optional.empty(), List.of(uprooted));
         SpinData.consumeEnergy(player, cost);
         SpinData.sync(player);
         popResource(level, pos, uprooted);

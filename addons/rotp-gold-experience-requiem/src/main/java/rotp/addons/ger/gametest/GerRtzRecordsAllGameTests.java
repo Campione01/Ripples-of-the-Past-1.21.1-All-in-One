@@ -364,6 +364,8 @@ public final class GerRtzRecordsAllGameTests {
                                 + ", and lying there " + lying(scene, Items.DIAMOND));
                 List<Cow> cows = scene.level.getEntitiesOfClass(Cow.class, new AABB(cow.blockPosition()).inflate(4),
                         other -> other.getUUID().equals(cow.getUUID()));
+                // the show has begun to lead it there; let go of, it is at its goal
+                cows.forEach(one -> GoldExperienceRequiemAddon.livingState(one).clearReturnToZeroDisablesExcept(owner -> false, one));
                 helper.assertTrue(cows.size() == 1 && cows.getFirst().getHealth() == 1
                                 && cows.getFirst().position().distanceTo(scene.origin.add(-2, 0, 0)) < GerMeleeGameTestScene.EPS,
                         scene.id + ": the enemy that cannot be saved is there " + cows.size() + " times, with health "

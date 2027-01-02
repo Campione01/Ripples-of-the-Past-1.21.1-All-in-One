@@ -40,16 +40,18 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 public final class CorpsePower {
     private static final ResourceLocation HELD = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "held_saint_corpse");
     private static final ResourceLocation ABSORBED = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "absorbed_saint_corpse");
-    private static final ResourceLocation COMPLETE = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "complete_saint_corpse");
-    private static final ResourceLocation EYE_BUNDLE = d4cPart("eye_bundle");
     private static final TagKey<Item> PARTS = TagKey.create(Registries.ITEM,
             ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_parts"));
     public static final ResourceLocation LEFT_EYE = d4cPart("left_eye");
     public static final ResourceLocation RIGHT_EYE = d4cPart("right_eye");
-    // In wire bit order. The left eye inherits bit 1; the right eye uses the next free bit.
+    public static final ResourceLocation LEFT_LEG = d4cPart("left_leg");
+    public static final ResourceLocation RIGHT_LEG = d4cPart("right_leg");
+    // In wire bit order. The left one of what was a pair once kept its bit; the right one took the next free bit.
     public static final List<ResourceLocation> PART_IDS = List.of(
             d4cPart("ears"), LEFT_EYE, d4cPart("head"), d4cPart("heart"), d4cPart("left_arm"),
-            d4cPart("right_arm"), d4cPart("legs"), d4cPart("thorax"), d4cPart("spine"), RIGHT_EYE);
+            d4cPart("right_arm"), LEFT_LEG, d4cPart("thorax"), d4cPart("spine"), RIGHT_EYE, RIGHT_LEG);
+    /** What takes the legs takes both of them. */
+    public static final Set<ResourceLocation> BOTH_LEGS = Set.of(LEFT_LEG, RIGHT_LEG);
     public static final int PART_COUNT = PART_IDS.size();
     private static final Set<ResourceLocation> ALL_PARTS = Set.copyOf(PART_IDS);
     private static final Snapshot EMPTY = new Snapshot(Set.of(), 0, false);
@@ -159,10 +161,6 @@ public final class CorpsePower {
         return snapshot(holder).fullPower();
     }
 
-    static double scaled(LivingEntity holder, double base, double perPart) {
-        return base + perPart * parts(holder) * TwohConfig.value(TwohConfig.CORPSE_POWER_SCALE);
-    }
-
     static boolean hasD4cPublication() {
         return NeoForgeRegistries.ATTACHMENT_TYPES.get(HELD) != null;
     }
@@ -251,23 +249,17 @@ public final class CorpsePower {
         var publication = NeoForgeRegistries.ATTACHMENT_TYPES.get(HELD);
         if (publication != null && holder instanceof ServerPlayer) {
             // D4C omits the attachment when the published set is empty.
-            return normalize(attachmentParts(holder.getExistingDataOrNull(publication)));
+            return known(attachmentParts(holder.getExistingDataOrNull(publication)));
         }
 
         var absorbed = NeoForgeRegistries.ATTACHMENT_TYPES.get(ABSORBED);
         var ids = new HashSet<>(attachmentParts(absorbed == null ? null : holder.getExistingDataOrNull(absorbed)));
         for (ItemStack stack : carried(holder)) {
-            if (stack.isEmpty() || !stack.is(PARTS)) {
-                continue;
-            }
-            ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-            if (EYE_BUNDLE.equals(id)) {
-                ids.addAll(Set.of(LEFT_EYE, RIGHT_EYE));
-            } else {
-                ids.add(id);
+            if (!stack.isEmpty() && stack.is(PARTS)) {
+                ids.add(BuiltInRegistries.ITEM.getKey(stack.getItem()));
             }
         }
-        return normalize(ids);
+        return known(ids);
     }
 
     private static List<ItemStack> carried(LivingEntity holder) {
@@ -283,9 +275,8 @@ public final class CorpsePower {
         return stacks;
     }
 
-    private static Set<ResourceLocation> normalize(Set<ResourceLocation> ids) {
-        return ids.contains(COMPLETE) ? ALL_PARTS
-                : ids.stream().filter(ALL_PARTS::contains).collect(Collectors.toUnmodifiableSet());
+    private static Set<ResourceLocation> known(Set<ResourceLocation> ids) {
+        return ids.stream().filter(ALL_PARTS::contains).collect(Collectors.toUnmodifiableSet());
     }
 
     private static Set<ResourceLocation> attachmentParts(Object value) {

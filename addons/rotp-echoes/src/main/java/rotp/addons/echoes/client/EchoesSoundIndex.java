@@ -115,6 +115,11 @@ public final class EchoesSoundIndex {
         }
     }
 
+    /** Asks every shown name again. */
+    public void renamedAny() {
+        List.copyOf(shown.keySet()).forEach(this::name);
+    }
+
     private void name(ResourceLocation id) {
         String name = shownName.apply(id);
         shown.put(id, name);

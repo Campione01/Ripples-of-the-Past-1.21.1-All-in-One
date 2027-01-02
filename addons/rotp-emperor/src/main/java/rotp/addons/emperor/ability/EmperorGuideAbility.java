@@ -6,6 +6,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import rotp.addons.emperor.EmperorAddon;
+import rotp.addons.emperor.item.EmperorItem;
 import rotp.addons.emperor.state.GuidedBulletEffect;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -40,9 +41,13 @@ public final class EmperorGuideAbility extends Ability {
         if (player == null) {
             return ConditionCheck.createNegative("emperor_not_summoned");
         }
-        return EmperorAddon.modeState(player).flight().busy()
-                || !name().equals(EmperorAddon.MODE_NAME) && player.getCooldowns().isOnCooldown(EmperorAddon.EMPEROR_ITEM.get())
-                ? ConditionCheck.NEGATIVE : ConditionCheck.POSITIVE;
+        boolean switching = name().equals(EmperorAddon.MODE_NAME);
+        if (EmperorAddon.modeState(player).flight().busy()
+                || !switching && player.getCooldowns().isOnCooldown(EmperorAddon.EMPEROR_ITEM.get())) {
+            return ConditionCheck.NEGATIVE;
+        }
+        return switching ? ConditionCheck.POSITIVE
+                : EmperorItem.checkShot(player, name().equals(EmperorAddon.GUIDED_BURST_NAME));
     }
 
     @Override

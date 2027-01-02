@@ -3,6 +3,8 @@ package rotp.addons.achtungbaby.entity;
 import java.util.ArrayList;
 import java.util.List;
 
+import javax.annotation.Nullable;
+
 import rotp.core.powersystem.standpower.StandPower;
 
 import rotp.addons.achtungbaby.AchtungBabyAddon;
@@ -30,6 +32,7 @@ import net.minecraft.world.entity.projectile.ThrowableItemProjectile;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -48,6 +51,8 @@ public final class InvisibilityRuneEntity
                     EntityDataSerializers.BOOLEAN);
     // The vanilla snowball's impact event.
     private static final byte SNOWBALL_BURST_EVENT = 3;
+    // ProjectileUtil widens every hit box by as much.
+    private static final double HIT_MARGIN_BLOCKS = 0.3D;
 
     public InvisibilityRuneEntity(
             EntityType<? extends InvisibilityRuneEntity> type,
@@ -78,8 +83,9 @@ public final class InvisibilityRuneEntity
     }
 
     // 1.16 RuneSnowballEntity.tick replaced the snowball's tick instead of extending it: it moves by its whole
-    // velocity with block collision first and only then looks one velocity ahead for a hit. The first 3 blocks are
-    // therefore never tested for entities, and a wall inside them stops the rune rather than breaking it.
+    // velocity with block collision first and only then looks one velocity ahead for a hit. A wall in the first 3
+    // blocks therefore stops the rune rather than breaking it. 1.16 also never tested those blocks for entities, so
+    // the rune passed whoever stood next to the thrower; hitOnTheWayOut tests them.
     @Override
     public void tick() {
         baseTick();
@@ -87,6 +93,9 @@ public final class InvisibilityRuneEntity
             if (!level().isClientSide()) {
                 discard();
             }
+            return;
+        }
+        if (tickCount == 1 && hitOnTheWayOut()) {
             return;
         }
         move(MoverType.SELF, getDeltaMovement());
@@ -99,6 +108,32 @@ public final class InvisibilityRuneEntity
         if (level() instanceof ServerLevel level) {
             trail(level);
         }
+    }
+
+    private boolean hitOnTheWayOut() {
+        Entity touching = touchingAhead();
+        HitResult hit = touching != null
+                ? new EntityHitResult(touching)
+                : ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity);
+        if (hit.getType() != HitResult.Type.ENTITY
+                || EventHooks.onProjectileImpact(this, hit)) {
+            return false;
+        }
+        hitTargetOrDeflectSelf(hit);
+        return true;
+    }
+
+    // A ray that starts inside a hit box does not meet it.
+    @Nullable
+    private Entity touchingAhead() {
+        Vec3 from = position();
+        for (Entity near : level().getEntities(
+                this, new AABB(from, from).inflate(HIT_MARGIN_BLOCKS), this::canHitEntity)) {
+            if (getDeltaMovement().dot(near.getBoundingBox().getCenter().subtract(from)) > 0.0D) {
+                return near;
+            }
+        }
+        return null;
     }
 
     // 1.16 RuneSnowballEntity.tick: the trail follows the snowball the rune is drawn as.

@@ -68,7 +68,7 @@ public final class GerRtzDiagnostics {
         sourceResolved = false;
         trailEntityCount = payload.trails().size();
         trailPointCount = payload.trails().stream()
-                .mapToInt(trail -> trail.points().size())
+                .mapToInt(trail -> trail.poses().size())
                 .sum();
         startedFrameNanos = frameNanos();
         loopSoundPlayRequestCount = 0L;

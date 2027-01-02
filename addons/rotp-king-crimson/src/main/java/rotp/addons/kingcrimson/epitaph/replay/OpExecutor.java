@@ -22,6 +22,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -42,8 +43,12 @@ import rotp.addons.kingcrimson.epitaph.record.PacketBytes;
 import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
 import rotp.addons.kingcrimson.epitaph.replay.PuppetBinder.Binding;
 import rotp.addons.kingcrimson.epitaph.sandbox.EpitaphSandbox;
+import rotp.addons.kingcrimson.epitaph.sandbox.SandboxRoom;
+import rotp.core.api.creature.CreatureTurnedEvent;
 import rotp.core.customobjects.DamageSourceModified;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.creature.CreatureTurning;
 
 /**
  * Carries the ops of one tick of the record out for real: through the real methods, with every event, once, in the
@@ -172,6 +177,17 @@ public final class OpExecutor {
         event.getAffectedEntities().removeIf(entity -> session.binder().of(entity) != null || session.sparedByReplay(entity));
     }
 
+    @SubscribeEvent
+    public static void onTurnedInRoom(CreatureTurnedEvent event) {
+        if (EpitaphSandbox.depth == 0 || !EpitaphSandbox.sealed()) {
+            return;
+        }
+        SandboxRoom room = EpitaphSandbox.room();
+        if (room.owns(event.getFrom()) && room.owns(event.getInto())) {
+            room.record(new RecordedOp.Turned(ActorKey.of(event.getFrom()), ActorKey.of(event.getInto())));
+        }
+    }
+
     // False when the op found nothing to act on.
     private static boolean carryOut(EpitaphSession session, int tick, List<RecordedOp> ops, int index, RecordedOp op,
             ItemMover.Claims claims) {
@@ -220,6 +236,12 @@ public final class OpExecutor {
             }
             case RecordedOp.Spawn spawn -> {
                 return claims.laidDown().contains(spawn.child()) || spawn(session, tick, ops, index, spawn);
+            }
+            case RecordedOp.Turned turned -> {
+                if (!(session.bodyOf(turned.actor()) instanceof Mob from) || !(session.bodyOf(turned.into()) instanceof Mob into)) {
+                    return false;
+                }
+                CreatureTurning.convertedTo(from, into);
             }
             case RecordedOp.StandSummon summon -> {
                 return ActionMirror.summon(session, tick, summon);
@@ -459,6 +481,8 @@ public final class OpExecutor {
     // Sounds, particles, events and packets: the same call for real.
     private static boolean present(EpitaphSession session, ServerLevel level, RecordedOp op) {
         switch (op) {
+            case RecordedOp.Sound sound when sound.standHearersOnly() -> StandUtil.playSoundToStandHearers(level, null,
+                    new Vec3(sound.x(), sound.y(), sound.z()), sound.sound(), sound.source(), sound.volume(), sound.pitch());
             case RecordedOp.Sound sound -> {
                 Player except = session.bodyOf(sound.except()) instanceof Player player ? player : null;
                 Entity on = session.bodyOf(sound.on());

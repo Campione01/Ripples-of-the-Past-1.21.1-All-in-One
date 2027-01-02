@@ -7,6 +7,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
+import javax.annotation.Nullable;
+
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -52,9 +54,11 @@ final class GerRtzTimeStops {
         }
     }
 
+    /** @param beginning one that runs already but counts as begun after the mark; null for none */
     static Set<InstanceKey> captureTimeStopInstances(
             ServerLevel level,
-            GerRtzHistory history) {
+            GerRtzHistory history,
+            @Nullable TimeStopState.Instance beginning) {
         if (!level.hasData(
                 ModDataAttachmentTypes.TIME_STOP.get())) {
             return Set.of();
@@ -64,7 +68,7 @@ final class GerRtzTimeStops {
         Set<InstanceKey> instances = new HashSet<>();
         for (TimeStopState.Instance instance :
                 state.getInstances()) {
-            if (instance.isActive()) {
+            if (instance.isActive() && (beginning == null || instance.id() != beginning.id())) {
                 instances.add(ensureTimeStopGeneration(
                         history, level, instance));
             }

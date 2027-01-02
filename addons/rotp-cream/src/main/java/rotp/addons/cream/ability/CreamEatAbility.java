@@ -28,6 +28,8 @@ import net.minecraft.world.phys.Vec3;
 
 public final class CreamEatAbility extends StandEntityAbility {
     public static final float STAMINA = 80.0F;
+    /** 1.16 ate at a click; what is eaten is gone for good, so it takes a hold like entering the void. */
+    public static final int HOLD_TICKS = 10;
 
     private final boolean consumeStack;
 
@@ -38,6 +40,7 @@ public final class CreamEatAbility extends StandEntityAbility {
         super(abilityType, abilityId, EatAction::new);
         this.consumeStack = consumeStack;
         usageGroup = AbilityUsageGroup.UTILITY;
+        setDefaultPhaseLength(ActionPhase.BUTTON_CHARGE, HOLD_TICKS);
         setDefaultPhaseLength(ActionPhase.WINDUP, 0);
         setDefaultPhaseLength(ActionPhase.PERFORM, 1);
         setDefaultPhaseLength(ActionPhase.RECOVERY, 0);
@@ -95,9 +98,18 @@ public final class CreamEatAbility extends StandEntityAbility {
         }
 
         @Override
+        public void onButtonStopHold() {
+            if (getPhase() == ActionPhase.BUTTON_CHARGE) {
+                forceStop();
+                syncPhaseChanges();
+            }
+        }
+
+        @Override
         public void onActionCleared(@Nullable EntityActionInstance newAction) {
             LivingEntity performer = getPerformer();
-            if (performer == null
+            if (!consumed
+                    || performer == null
                     || performer.level().isClientSide()
                     || !(ability instanceof CreamEatAbility eat)) {
                 return;

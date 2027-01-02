@@ -205,13 +205,14 @@ public final class RevolverVisualClientHandler {
                     0.0F, shooter.getYRot() + 90.0F);
         }
         right = right.normalize();
-        if (shooter.getMainArm() == HumanoidArm.LEFT) {
-            right = right.reverse();
-        }
         Vec3 up = right.cross(look);
         up = up.lengthSqr() < 1.0E-6D
                 ? new Vec3(0.0D, 1.0D, 0.0D)
                 : up.normalize();
+        // only now: up would turn over with it
+        if (shooter.getMainArm() == HumanoidArm.LEFT) {
+            right = right.reverse();
+        }
 
         boolean bulletAnchor = payload.bulletAnchor();
         double sideOffset = bulletAnchor ? 0.02D : 0.22D;
@@ -316,13 +317,14 @@ record RevolverMuzzle(Vec3 position, Vec3 right, Vec3 up) {
                     0.0F, shooter.getYRot() + 90.0F);
         }
         right = right.normalize();
-        if (shooter.getMainArm() == HumanoidArm.LEFT) {
-            right = right.reverse();
-        }
         Vec3 up = right.cross(look);
         up = up.lengthSqr() < 1.0E-6D
                 ? new Vec3(0.0D, 1.0D, 0.0D)
                 : up.normalize();
+        // only now: up would turn over with it
+        if (shooter.getMainArm() == HumanoidArm.LEFT) {
+            right = right.reverse();
+        }
 
         double sideOffset = aiming ? 0.02D : 0.22D;
         double upOffset = aiming ? -0.02D : -0.1D;

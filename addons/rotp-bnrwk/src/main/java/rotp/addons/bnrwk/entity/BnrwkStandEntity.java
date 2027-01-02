@@ -17,8 +17,19 @@ public final class BnrwkStandEntity extends StandEntity {
     @Override
     public void onAddedToLevel() {
         super.onAddedToLevel();
-        // 1.16 onAddedToWorld ran once per summon; the core also calls this when a hidden section comes back. A copy King
-        // Crimson's Epitaph makes of a Stand (EntitySimulations) would sound in the real level.
+        if (!comesUnheard()) windUp();
+    }
+
+    @Override
+    public void playStandSummonSound() {
+        super.playStandSummonSound();
+        // the body that comes to the arms of the arms' mode joins no level
+        windUp();
+    }
+
+    private void windUp() {
+        // 1.16 onAddedToWorld ran once per summon; the core also calls onAddedToLevel when a hidden section comes back. A copy
+        // King Crimson's Epitaph makes of a Stand (EntitySimulations) would sound in the real level.
         if (!level().isClientSide() && !summonSoundPlayed && !EntitySimulations.isSimulated(this)) {
             summonSoundPlayed = true;
             level().playSound(null, getX(), getY(), getZ(), BnrwkAddon.SUMMON.get(), SoundSource.PLAYERS, 1.0F, 1.0F);

@@ -39,6 +39,7 @@
   "jojo_ripples.skill.in_a_silent_way.detonate.desc": "주변에 남겨 둔 소리 표식을 발동시킵니다.",
   "jojo_ripples.skill.in_a_silent_way.detonate.controls": "특수 능력",
   "rotp_inasilentway.message.capture_first": "먼저 필요한 소리를 익히세요",
+  "rotp_inasilentway.message.no_target": "대상 없음",
   "rotp_inasilentway.message.no_sound_left": "먼저 소리를 익히거나 선택하세요",
   "rotp_inasilentway.message.construct_limit": "이미 너무 많은 소리 형체가 활성화되어 있습니다",
   "rotp_inasilentway.message.aim_at_surface": "가까운 블록이나 수면을 조준하세요",

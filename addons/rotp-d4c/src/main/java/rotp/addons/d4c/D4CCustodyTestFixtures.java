@@ -5,10 +5,12 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
@@ -24,7 +26,6 @@ import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.d4c.ability.D4CPhase2BAbility.Mode;
@@ -37,6 +38,8 @@ import rotp.core.powersystem.standpower.StandInstance;
 
 /** Native fixtures for the optional host's GameTests. All work runs synchronously in one test tick. */
 public final class D4CCustodyTestFixtures {
+    private static final List<Item> EYES = D4CSaintCorpse.parts().stream().filter(D4CSaintCorpse::isEye).toList();
+
     private final GameTestHelper helper;
     private final D4CCorpseRegistry registry;
     private final D4CRecordingServerPlayer author;
@@ -107,13 +110,10 @@ public final class D4CCustodyTestFixtures {
         return packets.getLast();
     }
 
-    /** Include wrapper IDs, child IDs, versions, holders and spring trials in comparisons. */
+    /** Include IDs, versions, holders and spring trials in comparisons. */
     public CompoundTag custody() {
         var result = new CompoundTag();
-        var kinds = new ArrayList<>(D4CSaintCorpse.parts());
-        kinds.add(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-        kinds.add(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        for (Item item : kinds) {
+        for (Item item : D4CSaintCorpse.parts()) {
             for (var entry : registry.instances(item)) {
                 var tag = entry.save();
                 tag.remove("Verified");
@@ -180,19 +180,20 @@ public final class D4CCustodyTestFixtures {
         D4CCorpseEvents.refreshHeld(player);
     }
 
-    private void hold(Mob mob, ItemStack stack) {
+    private void hold(Mob mob, EquipmentSlot slot, ItemStack stack) {
         var entry = registry.instance(stack.getItem(), stack.get(D4CSaintCorpse.TOKEN.get()));
         registry.moveOriginal(entry, mob, stack);
-        mob.setItemSlot(EquipmentSlot.MAINHAND, stack);
-        helper.assertTrue(registry.npcStack(mob, mob.getMainHandItem()) == entry, "Unregistered NPC item");
+        mob.setItemSlot(slot, stack);
+        helper.assertTrue(registry.npcStack(mob, mob.getItemBySlot(slot)) == entry, "Unregistered NPC item");
     }
 
-    private ItemStack eyeBundle() {
-        var eyes = List.of(issue(D4CAddon.SAINT_CORPSE_LEFT_EYE.get()), issue(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get()));
-        var bundle = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-        helper.assertTrue(registry.assemble(eyes, bundle, writer(), helper.getLevel(), writer().blockPosition()) != null,
-                "Failed to assemble the two original eyes");
-        return bundle;
+    private static EquipmentSlot eyeSlot(Item eye) {
+        return eye == D4CAddon.SAINT_CORPSE_LEFT_EYE.get() ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+    }
+
+    /** An eye in each hand. */
+    private void holdEyes(Mob mob) {
+        for (Item eye : EYES) hold(mob, eyeSlot(eye), issue(eye));
     }
 
     public void springs() {
@@ -217,7 +218,7 @@ public final class D4CCustodyTestFixtures {
 
     public LivingEntity unrelatedCarrier() {
         var zombie = spawn(EntityType.ZOMBIE.create(helper.getLevel()), new Vec3(2, 0, 1));
-        hold(zombie, eyeBundle());
+        holdEyes(zombie);
         helper.assertFalse(D4CCompanions.isCompanion(zombie), "Unexpected companion in the negative case");
         return zombie;
     }
@@ -233,45 +234,51 @@ public final class D4CCustodyTestFixtures {
         @Override public UUID getOwnerUUID() { return owner; }
     }
 
-    private void passBundle(Mob from, Mob to) {
-        var bundle = from.getMainHandItem();
-        from.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-        hold(to, bundle);
+    private void passEyes(Mob from, Mob to) {
+        for (Item eye : EYES) {
+            var slot = eyeSlot(eye);
+            var stack = from.getItemBySlot(slot);
+            from.setItemSlot(slot, ItemStack.EMPTY);
+            hold(to, slot, stack);
+        }
     }
 
     public LivingEntity bossCarrier() {
         var from = mobs.getLast();
         var wither = spawn(new OwnedWither(writer()), new Vec3(3, 0, 1));
-        passBundle(from, wither);
+        passEyes(from, wither);
         helper.assertTrue(D4CCompanions.isCompanion(wither) && BossLikeEntities.is(wither),
                 "The marked boss must also qualify as a companion");
         return wither;
     }
 
-    public LivingEntity tenParts() {
+    /** The eyes in its hands, every other part in its body. */
+    public LivingEntity everyPart() {
         var from = mobs.getLast();
         pet = wolf(writer(), new Vec3(2, 0, 0));
-        passBundle(from, pet);
-        pet.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.APPLE));
+        passEyes(from, pet);
         for (Item item : D4CSaintCorpse.parts()) {
             if (!D4CSaintCorpse.isEye(item)) absorb(writer(), pet, item);
         }
-        helper.assertTrue(D4CCompanions.activeParts(pet).size() == 8, "Expected eight body blessings");
+        helper.assertTrue(D4CCompanions.activeParts(pet).size() == D4CSaintCorpse.parts().size() - EYES.size(),
+                "Expected a blessing of every part in the body: " + D4CCompanions.activeParts(pet));
         return pet;
     }
 
     public void staleEyes() {
-        var stale = pet.getMainHandItem().copy();
-        stale.set(D4CSaintCorpse.VERSION.get(), stale.getOrDefault(D4CSaintCorpse.VERSION.get(), 0) + 1);
-        pet.setItemSlot(EquipmentSlot.MAINHAND, stale);
-        helper.assertFalse(registry.activeStack(stale), "The stale eye bundle still matched the registry");
+        for (Item eye : EYES) {
+            var stale = pet.getItemBySlot(eyeSlot(eye)).copy();
+            stale.set(D4CSaintCorpse.VERSION.get(), stale.getOrDefault(D4CSaintCorpse.VERSION.get(), 0) + 1);
+            pet.setItemSlot(eyeSlot(eye), stale);
+            helper.assertFalse(registry.activeStack(stale), "The stale eye still matched the registry: " + eye);
+        }
     }
 
     public LivingEntity missingEyes() {
         var farther = wolf(writer(), new Vec3(0, 0, 5));
         absorb(writer(), farther, D4CAddon.SAINT_CORPSE_HEART.get());
         pet = wolf(writer(), new Vec3(2, 0, 0));
-        hold(pet, eyeBundle());
+        holdEyes(pet);
         helper.assertTrue(registry.setLimit(D4CAddon.SAINT_CORPSE_LEFT_EYE.get(), 2)
                         && registry.setLimit(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get(), 2), "Could not issue a second pair");
         carry(writer(), D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
@@ -289,27 +296,30 @@ public final class D4CCustodyTestFixtures {
         return pet;
     }
 
-    public boolean heartActive() { return D4CCorpseService.hasHeartOrComplete(pet); }
+    public boolean heartActive() { return D4CCorpseService.hasHeart(pet); }
 
-    /** The Love Train user has the complete corpse, the companion none of it. */
+    /** The Love Train user carries every part, the companion none. */
     public LivingEntity eligibleVessel() {
         D4CLoveTrainManga.testTicketToRideLoaded = true;
         D4CLoveTrainManga.testVesselStand = ResourceLocation.parse("jojo_ripples:star_platinum");
         giveStand(observer(), D4CAddon.D4C.getId());
         pet = wolf(observer(), new Vec3(2, 0, 0));
-        carry(observer(), D4CAddon.COMPLETE_SAINT_CORPSE.get());
+        for (Item part : D4CSaintCorpse.parts()) carry(observer(), part);
         helper.assertTrue(D4CSaintCorpse.absorbed(pet).isEmpty() && D4CLoveTrainVessel.canServe(pet, observer()).ok()
                         && !D4CLoveTrainVessel.isCarrying(pet), "The idle companion is not an eligible vessel");
         return pet;
     }
 
-    /** The user's complete corpse goes into the companion, which stays an eligible vessel. */
+    /** The user's parts go into the companion, which stays an eligible vessel. */
     public void vesselTakesTheCorpse() {
         var items = observer().getInventory().items;
-        int slot = 0;
-        while (slot < items.size() && !items.get(slot).is(D4CAddon.COMPLETE_SAINT_CORPSE.get())) slot++;
-        helper.assertTrue(D4CCompanions.absorbInventory(observer(), pet, slot) && D4CSaintCorpse.absorbedAll(pet)
-                        && D4CLoveTrainVessel.canServe(pet, observer()).ok(), "The companion did not take the corpse from slot " + slot);
+        for (int slot = 0; slot < items.size(); slot++) {
+            if (!D4CSaintCorpse.isCorpse(items.get(slot))) continue;
+            helper.assertTrue(D4CCompanions.absorbInventory(observer(), pet, slot),
+                    "The companion did not take the part from slot " + slot);
+        }
+        helper.assertTrue(D4CSaintCorpse.absorbedAll(pet) && D4CLoveTrainVessel.canServe(pet, observer()).ok(),
+                "The companion with every part is no eligible vessel");
     }
 
     public void startLink() {
@@ -370,15 +380,23 @@ public final class D4CCustodyTestFixtures {
 
     private void checkParts(CustodyViewPayload packet, boolean eyes) {
         var rows = packet.parts();
-        helper.assertTrue(rows.size() == (eyes ? 10 : 8) && packet.remainingTicks() == 300,
+        helper.assertTrue(rows.size() == D4CSaintCorpse.parts().size() - (eyes ? 0 : EYES.size()) && packet.remainingTicks() == 300,
                 "Wrong number of visible parts or duration " + rows);
         for (var item : D4CSaintCorpse.parts()) {
             if (!eyes && D4CSaintCorpse.isEye(item)) continue;
             var id = D4CSaintCorpse.id(item);
             boolean blessing = !D4CSaintCorpse.isEye(item);
-            String source = blessing ? "body/" + id.getPath() : EquipmentSlot.MAINHAND.getName();
+            String source = blessing ? "body/" + id.getPath() : eyeSlot(item).getName();
             helper.assertTrue(rows.stream().filter(row -> row.part().equals(id) && row.source().equals(source)
                     && row.active() == blessing).count() == 1, "Wrong source or blessing for " + id);
+        }
+        // The witness of the packets keeps the object; a client reads the bytes, and leaves the server when it refuses them.
+        var wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+        try {
+            CustodyViewPayload.STREAM_CODEC.encode(wire, packet);
+            helper.assertValueEqual(CustodyViewPayload.STREAM_CODEC.decode(wire), packet, "The view on the wire");
+        } finally {
+            wire.release();
         }
     }
 

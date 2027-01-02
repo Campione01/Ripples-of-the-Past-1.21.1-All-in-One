@@ -39,6 +39,7 @@ import rotp.addons.ger.ability.GerEjectArrowAbility;
 import rotp.addons.ger.ability.GerEvolutionAbility;
 import rotp.addons.ger.ability.GerLifeShotAbility;
 import rotp.addons.ger.ability.GerReturnToZeroAbility;
+import rotp.addons.ger.ability.GerReturnToZeroMarkAbility;
 import rotp.addons.ger.ability.GerStandBarrageAbility;
 import rotp.addons.ger.ability.GerStandHeavyPunchAbility;
 import rotp.addons.ger.ability.GerStandPunchAbility;
@@ -57,6 +58,7 @@ import rotp.addons.ger.state.GerPlayerState;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.util.Unit;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
@@ -79,8 +81,9 @@ public final class GoldExperienceRequiemAddon {
     public static final double MAX_RANGE = 10.5D;
     public static final double DURABILITY = 30.0D;
     public static final double PRECISION = 25.0D;
-    public static final float STAND_WIDTH = 0.35F;
-    public static final float STAND_HEIGHT = 1.05F;
+    /** The size the skins draw it in (skin.json, "scale"), and Star Platinum's. */
+    public static final float STAND_WIDTH = 0.7F;
+    public static final float STAND_HEIGHT = 2.1F;
 
     public static final String GER_STAND_PUNCH_NAME =
             GerActionAnimations.PUNCH_ABILITY;
@@ -92,6 +95,8 @@ public final class GoldExperienceRequiemAddon {
             GerActionAnimations.HEAVY_ABILITY;
     public static final String GER_RETURN_TO_ZERO_NAME =
             "ger_return_to_zero";
+    public static final String GER_RETURN_TO_ZERO_MARK_NAME =
+            "ger_return_to_zero_mark";
     public static final String GER_LIFE_SHOT_NAME =
             GerActionAnimations.LIFE_SHOT_ABILITY;
     public static final String GER_LIFE_SHOT_MULTI_NAME =
@@ -147,6 +152,12 @@ public final class GoldExperienceRequiemAddon {
                     GER_RETURN_TO_ZERO_NAME,
                     key -> new AbilityType<>(
                             key, GerReturnToZeroAbility::new));
+    public static final DeferredHolder<
+            AbilityType<?>, AbilityType<GerReturnToZeroMarkAbility>>
+            GER_RETURN_TO_ZERO_MARK = ABILITY_TYPES.register(
+                    GER_RETURN_TO_ZERO_MARK_NAME,
+                    key -> new AbilityType<>(
+                            key, GerReturnToZeroMarkAbility::new));
     public static final DeferredHolder<
             AbilityType<?>, AbilityType<GerLifeShotAbility>>
             GER_LIFE_SHOT = ABILITY_TYPES.register(
@@ -204,6 +215,12 @@ public final class GoldExperienceRequiemAddon {
                                             : null)
                             .copyOnDeath()
                             .build());
+    /**
+     * Server side, on whoever can fly by Resolve's doing. Never saved: a rewind turns PLAYER_STATE and its grant back, but
+     * neither the player's abilities nor this.
+     */
+    public static final Supplier<AttachmentType<Unit>> RESOLVE_FLIGHT = ATTACHMENT_TYPES.register("resolve_flight",
+            () -> AttachmentType.builder(() -> Unit.INSTANCE).build());
 
     public static final DeferredHolder<
             EntityType<?>, EntityType<GerStandEntity>>
@@ -370,6 +387,7 @@ public final class GoldExperienceRequiemAddon {
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
         GerCreatures.register(modEventBus);
+        GerSpecials.register();
         modEventBus.addListener(
                 GoldExperienceRequiemModEvents::registerAttributes);
         modEventBus.addListener(
@@ -599,6 +617,9 @@ public final class GoldExperienceRequiemAddon {
                         GER_RETURN_TO_ZERO_NAME,
                         GER_RETURN_TO_ZERO)
                 .addAbility(
+                        GER_RETURN_TO_ZERO_MARK_NAME,
+                        GER_RETURN_TO_ZERO_MARK)
+                .addAbility(
                         GER_DISABLER_NAME, GER_DISABLER)
                 .addAbility(GER_EJECT_ARROW_NAME, GER_EJECT_ARROW)
                 .makeControlScheme("hotbar")
@@ -689,6 +710,11 @@ public final class GoldExperienceRequiemAddon {
                     .addToHotbar(
                             GER_RETURN_TO_ZERO_NAME,
                             0,
+                            InputMethod.CLICK)
+                    .addHotbarSlotVariation(
+                            GER_RETURN_TO_ZERO_MARK_NAME,
+                            GER_RETURN_TO_ZERO_NAME,
+                            InputKey.Modifier.SHIFT,
                             InputMethod.CLICK)
                     .addToHotbar(
                             GER_DISABLER_NAME,
@@ -787,7 +813,8 @@ public final class GoldExperienceRequiemAddon {
                                 GER_LIFE_SHOT_NAME)
                         .withAbility(GER_LIFE_SHOT_MULTI_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
-                        GER_RETURN_TO_ZERO_NAME))
+                                GER_RETURN_TO_ZERO_NAME)
+                        .withAbility(GER_RETURN_TO_ZERO_MARK_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
                         GER_DISABLER_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(

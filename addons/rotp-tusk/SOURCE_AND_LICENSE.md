@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-tusk`, mod id `rotp_t`, version `1.0.2-port.33`.
+- Module: `rotp-tusk`, mod id `rotp_t`, version `1.0.2-port.35`.
 - Original 1.16.5 add-on: `RotP-牙-1.0.2.jar` (Tusk RotP Stand Addon, mod id `rotp_t`), by HK47bot, TheDoGGyS; declared license: GNU GPL v3.0; SHA-256 `7C1231E2C76903D82AE9922C00AA50DF7E616E1DF739264CCBA6A28D4BB169B1`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-29); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2027-01-01); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -94,13 +94,12 @@ from the canonical artifact.
 Its legacy root and right-arm channel names are mapped to the H1 model's
 `stand_pos` and `right_arm_xrot` groups without changing keyframes.
 
-Open Space preserves the Act 4-only 225 stamina action, six-block target
-range, twelve-block maximum depth, and 200-tick opening. The unsafe
-`block_swapper` entity is intentionally replaced by addon-local per-dimension
-saved leases. Leases snapshot block state and block-entity NBT, suppress item
-drops, never force chunks, defer restoration while an entity occupies the
-space, survive reloads, and relinquish ownership instead of overwriting a
-foreign replacement.
+The donor's Act 4 action Open Space (`tusk_open_space`) is left out on
+purpose since R778, by decision of the port's owner. Earlier versions of the
+port had it, with saved leases in place of the donor's `block_swapper` entity.
+The leases an older world still holds are read and their blocks put back:
+with state and block-entity NBT, without item drops or forced chunks, not
+while an entity occupies the space, and never over a foreign replacement.
 
 Act 4 stopped-time awareness uses the public
 `Ability.canUserSeeInStoppedTime` extension. The donor's movement mixin is

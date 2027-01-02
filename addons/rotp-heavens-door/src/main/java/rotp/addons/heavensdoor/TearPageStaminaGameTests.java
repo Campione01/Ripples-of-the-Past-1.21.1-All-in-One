@@ -62,14 +62,21 @@ public final class TearPageStaminaGameTests {
         Cow cow = EntityType.COW.create(helper.getLevel());
         StandPower power = PowerClass.STAND.attachGet(owner);
         HeavensDoorStandEntity[] standRef = new HeavensDoorStandEntity[1];
-        // the bar regenerates every tick, so the lowest value seen right after each Stand tick is the paid one
+        // the bar regenerates and the open book takes from it every tick, so it is set again before each Stand tick and
+        // the lowest value seen right after one is the paid one
         float[] lowest = {Float.MAX_VALUE};
+        Consumer<EntityTickEvent.Pre> standTickStart = event -> {
+            if (standRef[0] != null && event.getEntity() == standRef[0]) {
+                power.setStamina(SHORT_BAR);
+            }
+        };
         Consumer<EntityTickEvent.Post> standTick = event -> {
             if (standRef[0] != null && event.getEntity() == standRef[0]) {
                 lowest[0] = Math.min(lowest[0], power.getStamina());
             }
         };
         Runnable close = () -> {
+            NeoForge.EVENT_BUS.unregister(standTickStart);
             NeoForge.EVENT_BUS.unregister(standTick);
             AbilityInput.keyRelease(KEY, owner);
             if (power != null && power.isSummoned()) {
@@ -107,6 +114,7 @@ public final class TearPageStaminaGameTests {
             helper.assertTrue(AbilityInput.withConditionCheck(selected, owner, InputMethod.HOLD),
                     "1.16 had no stamina check: Tear Out a Page must be admitted at " + SHORT_BAR + " stamina, got "
                             + selected.conditionCheck.getWarning());
+            NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, EntityTickEvent.Pre.class, standTickStart);
             NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, EntityTickEvent.Post.class, standTick);
             BufferingState press = BufferingState.clickOnly();
             AbilityInput.keyPress(KEY, selected.ability, owner, null, InputMethod.HOLD, 0, press,

@@ -11,13 +11,23 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
+import rotp.core.api.stand.StandStaminaCostFactors;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
+import rotp.core.api.world.StandingPlaces;
+import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.addons.achtungbaby.entity.AchtungBabyStandEntity;
 import rotp.addons.achtungbaby.network.AchtungBabyStatePayload;
 import rotp.addons.achtungbaby.state.AchtungBabyState;
@@ -109,24 +119,22 @@ public final class AchtungBabyService {
     public static final float GRANT_STAMINA_FRACTION = 0.1F;
     private static final float ITEM_STAMINA_FRACTION = 0.05F;
 
-    /** 1.16's NEGATIVE condition: a Stand power below this fraction of its maximum stamina. */
-    public static boolean lacksStamina(@Nullable Power<?> context, float fraction) {
+    /**
+     * 1.16's NEGATIVE condition: a Stand power below this fraction of its maximum stamina. Resolve does not lift it, as
+     * StandAbilityStamina.canPay would. Weighed as it is paid: the settings and aging can make it dearer.
+     */
+    public static boolean lacksStamina(@Nullable Power<?> context, @Nullable Ability ability, float fraction) {
         return context instanceof StandPower power
-                && power.getStamina() < power.getMaxStamina() * fraction;
+                && power.usesStamina() && !power.isStaminaInfinite()
+                && power.getStamina() < power.getStaminaCostShare(StandStaminaCostFactors.apply(
+                        ability, power, power.getMaxStamina() * fraction, false));
     }
 
-    /** Pays this fraction of maximum stamina; with less than that, pays nothing and returns false. */
-    public static boolean payStamina(LivingEntity user, float fraction) {
+    /** Pays this fraction of maximum stamina; with less than what it comes to, pays nothing and returns false. */
+    public static boolean payStamina(LivingEntity user, @Nullable Ability ability, float fraction) {
         StandPower power = StandPower.get(user);
-        if (power == null) {
-            return false;
-        }
-        float cost = power.getMaxStamina() * fraction;
-        if (power.getStamina() < cost) {
-            return false;
-        }
-        power.consumeStamina(cost);
-        return true;
+        return power != null && !lacksStamina(power, ability, fraction)
+                && StandAbilityStamina.consume(ability, power, power.getMaxStamina() * fraction, false);
     }
 
     /**
@@ -136,20 +144,23 @@ public final class AchtungBabyService {
      *
      * @return whether anything was made invisible; with too little stamina for one item, nothing happens
      */
-    public static boolean makeInvisible(LivingEntity user, InteractionHand hand) {
+    public static boolean makeInvisible(LivingEntity user, Ability ability, InteractionHand hand) {
         StandPower power = StandPower.get(user);
         ItemStack stack = user.getItemInHand(hand);
         if (power == null || stack.isEmpty()) {
             return false;
         }
-        float maxStamina = power.getMaxStamina();
-        int affordable = (int) (power.getStamina()
-                / (maxStamina * ITEM_STAMINA_FRACTION));
-        int count = Math.min(stack.getCount(), affordable);
-        if (count <= 0) {
+        int count = stack.getCount();
+        if (power.isStaminaInfinite()) {
+            // To 1.16 an infinite bar is a full one, which covers so many.
+            count = Math.min(count, Math.round(1.0F / ITEM_STAMINA_FRACTION));
+        }
+        while (count > 0 && lacksStamina(power, ability, count * ITEM_STAMINA_FRACTION)) {
+            count--;
+        }
+        if (count == 0 || !payStamina(user, ability, count * ITEM_STAMINA_FRACTION)) {
             return false;
         }
-        power.consumeStamina(count * maxStamina * ITEM_STAMINA_FRACTION);
         ItemStack invisible = stack.split(count);
         setInvisible(invisible);
         if (stack.isEmpty()) {
@@ -269,13 +280,21 @@ public final class AchtungBabyService {
     /**
      * 1.16 GhostModeAction.checkSpecificConditions: the unpaid-upkeep lockout, or less than an eighth of max stamina.
      * The lockout is not synced, so on the client only the stamina half can refuse - as with 1.16's persistent data.
+     * A press that ends ghost mode costs nothing and is never refused.
      */
-    public static boolean ghostRefused(@Nullable Power<?> context) {
+    public static boolean ghostRefused(@Nullable Power<?> context, Ability ghostMode) {
         LivingEntity user = context != null ? context.getUser() : null;
         return user != null
+                && !isGhost(user)
                 && (user.level().getGameTime()
                                 < AchtungBabyAddon.state(user).ghostPenaltyUntil()
-                        || lacksStamina(context, GHOST_STAMINA_FRACTION));
+                        || lacksStamina(context, ghostMode, GHOST_STAMINA_FRACTION));
+    }
+
+    private static boolean payGhost(ServerPlayer player) {
+        StandPower power = StandPower.get(player);
+        return power != null && payStamina(
+                player, power.getAbility(AchtungBabyAddon.GHOST_MODE_NAME), GHOST_STAMINA_FRACTION);
     }
 
     /**
@@ -294,16 +313,12 @@ public final class AchtungBabyService {
             return false;
         }
         state.setGhostPenaltyUntil(0L);
-        StandPower power = StandPower.get(player);
-        if (power == null) {
-            return false;
-        }
-        float cost = power.getMaxStamina() * GHOST_STAMINA_FRACTION;
-        if (power.getStamina() < cost || !power.consumeStamina(cost)) {
+        if (!payGhost(player)) {
             return false;
         }
         state.beginGhostMode(
                 player.gameMode.getGameModeForPlayer().getId(), now);
+        state.setGhostRoom(player.level().dimension(), player.position());
         player.setGameMode(GameType.SPECTATOR);
         sync(player);
         return true;
@@ -319,14 +334,96 @@ public final class AchtungBabyService {
             return;
         }
         int original = state.originalGameMode();
+        Vec3 lastRoom = state.ghostRoom(player.level().dimension());
         state.endGhostMode();
         player.setGameMode(GameType.byId(
                 original >= 0 ? original : GameType.SURVIVAL.getId()));
+        leaveWall(player, lastRoom);
         sync(player);
+    }
+
+    private static final int WALL_SEARCH_BLOCKS = 2;
+
+    /**
+     * A body that ghost mode gave back inside a wall goes to the nearest place around where it can stand, or else to
+     * the nearest free one without lava, or else to the last one the ghost passed if that is still so. A body that
+     * fits lying down is left where it is and crawls.
+     */
+    private static void leaveWall(ServerPlayer player, @Nullable Vec3 lastRoom) {
+        if (fitsLyingDown(player)) {
+            return;
+        }
+        Vec3 here = player.position();
+        Vec3 room = StandingPlaces.find(
+                player.level(), player, player.getDimensions(Pose.STANDING), here, here.y,
+                WALL_SEARCH_BLOCKS, WALL_SEARCH_BLOCKS, WALL_SEARCH_BLOCKS);
+        if (room == null) {
+            room = BlockPos.findClosestMatch(
+                            player.blockPosition(), WALL_SEARCH_BLOCKS, WALL_SEARCH_BLOCKS,
+                            pos -> freeWithoutLava(player, Vec3.atBottomCenterOf(pos)))
+                    .map(Vec3::atBottomCenterOf)
+                    .orElse(lastRoom != null && freeWithoutLava(player, lastRoom) ? lastRoom : null);
+        }
+        if (room != null) {
+            player.setPos(room);
+            player.connection.teleport(
+                    room.x, room.y, room.z, player.getYRot(), player.getXRot());
+        }
+    }
+
+    // Land that is still being made has no room known in either: a ghost flies fast, and the server would wait for it.
+    private static boolean freeWithoutLava(ServerPlayer player, Vec3 position) {
+        return StandingPlaces.freeWithoutLava(
+                player.level(), player, player.getDimensions(Pose.STANDING), position, position.y);
+    }
+
+    private static boolean fitsLyingDown(ServerPlayer player) {
+        AABB box = player.getDimensions(Pose.SWIMMING).makeBoundingBox(player.position()).deflate(1.0E-5D);
+        return player.level().getWorldBorder().isWithinBounds(player.getX(), player.getZ())
+                && FinishedChunks.areReadyForCollision(player.level(),
+                        BlockPos.containing(box.minX, box.minY, box.minZ),
+                        BlockPos.containing(box.maxX, box.maxY, box.maxZ))
+                && player.level().noCollision(player, box);
+    }
+
+    private static final double BLOOD_REACH_BLOCKS = 5.0D;
+    private static final int BLOOD_TICKS = 100;
+
+    /**
+     * Server. Blood Splash: the invisible beings the user stands near and could see glow until the blood is off, and
+     * Perfect Invisibility, which hides even a glow, gives way for as long. 1.16's action did nothing here.
+     */
+    public static void splashBlood(ServerLevel level, LivingEntity user) {
+        double reach = BLOOD_REACH_BLOCKS * StandUserSize.stand(user).reachScale();
+        for (LivingEntity hidden : level.getEntitiesOfClass(
+                LivingEntity.class,
+                user.getBoundingBox().inflate(reach),
+                entity -> takesBlood(entity) && entity != user
+                        && user.distanceToSqr(entity) <= reach * reach
+                        && user.hasLineOfSight(entity))) {
+            hidden.addEffect(new MobEffectInstance(
+                    MobEffects.GLOWING, BLOOD_TICKS, 0, false, false, true));
+            if (hidden instanceof ServerPlayer player) {
+                AchtungBabyAddon.state(player).setBloodiedUntil(
+                        level.getGameTime() + BLOOD_TICKS);
+                sync(player);
+            }
+        }
+    }
+
+    // An armour stand without a body is decoration, and a Stand is seen or not by its own rules.
+    private static boolean takesBlood(LivingEntity entity) {
+        return entity.isAlive() && entity.isInvisible() && !entity.isSpectator()
+                && entity.isAffectedByPotions() && !(entity instanceof StandEntity);
     }
 
     public static void tick(ServerPlayer player) {
         var state = AchtungBabyAddon.state(player);
+        if (state.bloodiedUntil() != 0L
+                && player.level().getGameTime() >= state.bloodiedUntil()) {
+            state.setBloodiedUntil(0L);
+            sync(player);
+        }
         boolean ranOut = state.standInvisible() && !standOut(player) && !ownInvisibilityLasts(player);
         // The game tells the clients of the body a tick later than this packet would, and the sword waits for its body.
         if (ranOut && state.standInvisibilityRanOut()) {
@@ -369,15 +466,13 @@ public final class AchtungBabyService {
             endGhost(player);
             return;
         }
+        if (freeWithoutLava(player, player.position())) {
+            state.setGhostRoom(player.level().dimension(), player.position());
+        }
         if (elapsed <= 0 || elapsed % GHOST_UPKEEP_INTERVAL != 0) {
             return;
         }
-        StandPower power = StandPower.get(player);
-        float cost = power == null
-                ? Float.MAX_VALUE
-                : power.getMaxStamina() * GHOST_STAMINA_FRACTION;
-        if (power == null || power.getStamina() < cost
-                || !power.consumeStamina(cost)) {
+        if (!payGhost(player)) {
             state.setGhostPenaltyUntil(
                     player.level().getGameTime() + GHOST_PENALTY_TICKS);
             endGhost(player);
@@ -392,6 +487,7 @@ public final class AchtungBabyService {
         var state = AchtungBabyAddon.state(player);
         int original = state.originalGameMode();
         boolean wasGhost = state.ghostMode();
+        Vec3 lastRoom = state.ghostRoom(player.level().dimension());
         if (!state.clear()) {
             return;
         }
@@ -400,6 +496,9 @@ public final class AchtungBabyService {
                     original >= 0
                             ? original
                             : GameType.SURVIVAL.getId()));
+            if (player.isAlive()) {
+                leaveWall(player, lastRoom);
+            }
         }
         removeOwnInvisibility(player);
         sync(player);

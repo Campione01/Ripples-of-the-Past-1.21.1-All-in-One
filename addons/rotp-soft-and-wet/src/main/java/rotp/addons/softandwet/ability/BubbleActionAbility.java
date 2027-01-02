@@ -40,6 +40,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import static rotp.addons.softandwet.SoftAndWetTuning.*;
 
@@ -130,7 +131,7 @@ public final class BubbleActionAbility extends StandEntityAbility {
             return ConditionCheck.POSITIVE;
         }
         ConditionCheck ready = readiness(power.getUser());
-        return ready.isPositive() ? StandAbilityStamina.check(power, getStaminaCost(power)) : ready;
+        return ready.isPositive() ? StandAbilityStamina.check(this, power, getStaminaCost(power), move.held) : ready;
     }
 
     private ConditionCheck readiness(LivingEntity user) {
@@ -284,7 +285,7 @@ public final class BubbleActionAbility extends StandEntityAbility {
                 started = true;
                 boolean ready = move == Move.GO_BEYOND || ability.readiness(user).isPositive();
                 float cost = ability.getStaminaCost(power);
-                if (!ready || !StandAbilityStamina.canPay(power, cost)) {
+                if (!ready || !StandAbilityStamina.canPay(ability, power, cost, false)) {
                     startRecovery();
                     return;
                 }
@@ -314,7 +315,7 @@ public final class BubbleActionAbility extends StandEntityAbility {
                 Vec3 beforeUser = new PlaceBeforeUser(stand).getPosition(user);
                 eyes = eyes.add(stand.collideNextPos(beforeUser).subtract(stand.position()));
             }
-            return eyes.add(user.getLookAngle().scale(0.45));
+            return eyes.add(ActionTargetRange.standLooker(user).getLookAngle().scale(0.45));
         }
 
         private boolean start(LivingEntity user, StandPower power, BubbleActionAbility ability, float cost) {
@@ -323,7 +324,7 @@ public final class BubbleActionAbility extends StandEntityAbility {
             int cooldown = move.cooldown;
             boolean firstShot = move.isShot() && !Shooting.isStrained(user);
             boolean applied = switch (move) {
-                case PLUNDER -> BubbleVolleyAbility.spawn(user, origin, user.getLookAngle(),
+                case PLUNDER -> BubbleVolleyAbility.spawn(user, origin, ActionTargetRange.standLooker(user).getLookAngle(),
                         SoftAndWetSelection.selectedKind(user), false);
                 case PLUNDER_SPREAD -> {
                     spreadingKind = SoftAndWetSelection.selectedKind(user);
@@ -369,7 +370,7 @@ public final class BubbleActionAbility extends StandEntityAbility {
 
         private void tickHeld(ServerLevel level, LivingEntity user, StandPower power, BubbleActionAbility ability) {
             float cost = ability.getStaminaCost(power);
-            if (!ability.readiness(user).isPositive() || !StandAbilityStamina.canPay(power, cost)) {
+            if (!ability.readiness(user).isPositive() || !StandAbilityStamina.canPay(ability, power, cost, true)) {
                 startRecovery();
                 return;
             }
@@ -395,10 +396,11 @@ public final class BubbleActionAbility extends StandEntityAbility {
 
         private void spread(LivingEntity user) {
             var random = user.getRandom();
-            float yaw = user.getYRot() + (random.nextFloat() - 0.5F) * PLUNDER_SPREAD_APERTURE;
+            LivingEntity looker = ActionTargetRange.standLooker(user);
+            float yaw = looker.getYRot() + (random.nextFloat() - 0.5F) * PLUNDER_SPREAD_APERTURE;
             float pitch = -PLUNDER_SPREAD_PITCH_MIN
                     - random.nextFloat() * (PLUNDER_SPREAD_PITCH_MAX - PLUNDER_SPREAD_PITCH_MIN);
-            boolean released = BubbleVolleyAbility.spawn(user, user.getEyePosition(),
+            boolean released = BubbleVolleyAbility.spawn(user, looker.getEyePosition(),
                     Vec3.directionFromRotation(new Vec2(pitch, yaw)), spreadingKind, true);
             if (released && emitted == 0) {
                 shout(user);
@@ -422,13 +424,15 @@ public final class BubbleActionAbility extends StandEntityAbility {
     }
 
     private static Vec3 aimPoint(LivingEntity user) {
-        Vec3 eyes = user.getEyePosition();
-        Vec3 end = eyes.add(user.getLookAngle().scale(SoftAndWetPopTargeting.range(user)));
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 eyes = looker.getEyePosition();
+        Vec3 end = eyes.add(looker.getLookAngle().scale(SoftAndWetPopTargeting.range(user)));
         Vec3 stop = user.level().clip(new ClipContext(
                 eyes, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user)).getLocation();
         return TargetContacts.projectileRay(user.level(), user, eyes, stop,
-                user.getBoundingBox().expandTowards(stop.subtract(eyes)).inflate(1), 0.3F,
-                (contact, body) -> body instanceof LivingEntity && !PerceptionBlockers.isBlocked(user, body))
+                looker.getBoundingBox().expandTowards(stop.subtract(eyes)).inflate(1), 0.3F,
+                (contact, body) -> body instanceof LivingEntity && body != looker
+                        && !PerceptionBlockers.isBlocked(user, body))
                 // The aim margin exceeds the bubble's contact radius. Steer into the target.
                 .map(hit -> hit.contact() == hit.owner() ? hit.contact().position()
                         : hit.contact().getBoundingBox().getCenter()).orElse(stop);

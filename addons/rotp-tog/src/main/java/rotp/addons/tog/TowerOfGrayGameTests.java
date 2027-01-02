@@ -16,6 +16,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -329,9 +330,10 @@ public final class TowerOfGrayGameTests {
         Scene scene = new Scene(helper, 92);
         float stamina = scene.power.getStamina();
         EntityActionInstance dodge = scene.press(Move.DODGE);
-        scene.near(0.0375, scene.stand.getDeltaMovement().length(), "Dodge launch magnitude");
-        scene.check(scene.stand.getDeltaMovement().y > 0, "Dodge lost its upward bias");
         helper.runAfterDelay(12, () -> {
+            Vec3 dart = scene.stand.position().subtract(scene.origin);
+            scene.check(Math.abs(Math.abs(dart.x) - TowerOfGrayEntity.DODGE_BLOCKS) < 0.3 && Math.abs(dart.z) < 0.1,
+                    "Without a movement key Dodge must dart to one side by about three blocks: " + dart);
             scene.check(dodge.getPhase() == ActionPhase.PERFORM, "Dodge's old constructor length became a hold limit");
             scene.near(stamina - 35, scene.power.getStamina(), "Dodge one-time stamina");
             scene.release();
@@ -357,6 +359,23 @@ public final class TowerOfGrayGameTests {
                     helper.succeed();
                 });
             });
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = TowerOfGrayAddon.MOD_ID, timeoutTicks = 40)
+    public static void dodgeDartsAlongTheMovementKeys(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 140);
+        FriendlyByteBuf backAndLeft = new FriendlyByteBuf(Unpooled.buffer());
+        backAndLeft.writeByte(-1);
+        backAndLeft.writeByte(1);
+        scene.press(Move.DODGE, KEY, backAndLeft);
+        scene.release();
+        helper.runAfterDelay(6, () -> {
+            Vec3 dart = scene.stand.position().subtract(scene.origin);
+            double each = TowerOfGrayEntity.DODGE_BLOCKS / Math.sqrt(2);
+            scene.check(Math.abs(dart.x - each) < 0.25 && Math.abs(dart.z + each) < 0.25 && Math.abs(dart.y) < 0.1,
+                    "Dodge did not dart back and to the left by about three blocks: " + dart);
+            helper.succeed();
         });
     }
 
@@ -670,13 +689,17 @@ public final class TowerOfGrayGameTests {
         }
 
         EntityActionInstance press(Move move, short key) {
+            return press(move, key, null);
+        }
+
+        EntityActionInstance press(Move move, short key, FriendlyByteBuf extraInput) {
             var ability = power.getAbility(move.id);
             var method = move.hold() ? InputMethod.HOLD : InputMethod.CLICK;
             var selected = resolve(move);
             check(selected != null && AbilityInput.withConditionCheck(selected, user, method),
                     "Registered input was refused: " + move.id);
             BufferingState state = BufferingState.clickOnly();
-            AbilityInput.keyPress(key, selected.ability, user, null, method, 0, state, ability.getAbilityId());
+            AbilityInput.keyPress(key, selected.ability, user, extraInput, method, 0, state, ability.getAbilityId());
             EntityActionInstance action = stand.getCurStandAction();
             check(state.isActionSuccess && action != null && action.ability == selected.ability,
                     "Registered input did not install its real action: " + move.id

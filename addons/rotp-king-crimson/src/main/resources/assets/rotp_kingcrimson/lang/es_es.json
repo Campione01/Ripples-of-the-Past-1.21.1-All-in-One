@@ -142,7 +142,7 @@
   "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale": "Velocidad del espectro en multijugador",
   "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale.tooltip": "Duración del recorrido del espectro cuando hay varios jugadores presentes.",
   "rotp_kingcrimson.configuration.epitaphPhantomSounds": "Sonidos del espectro",
-  "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom": "El usuario sigue a su espectro",
+  "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom": "Prever las acciones del propio usuario",
   "rotp_kingcrimson.configuration.epitaphStepFreesUser": "El Paso libera al usuario",
   "rotp_kingcrimson.configuration.epitaphStepFreesUser.tooltip": "Un Paso de Borrado de tiempo lo libera de la trayectoria.",
   "rotp_kingcrimson.configuration.epitaphReleaseOnVoidBlow": "Soltar ante un golpe que ya no acierta",

@@ -20,7 +20,6 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -42,7 +41,7 @@ public final class D4CSpineRescueGameTests {
     public static void theSpineRescueSurvivesAListenerThatChangesEffects(GameTestHelper helper) {
         ServerPlayer player = silentPlayer(helper, "d4c-spine-rescue");
         player.setGameMode(GameType.SURVIVAL);
-        player.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+        D4CCorpseTestPlayers.giveWhole(player, 0);
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 400));
         player.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 400));
         player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 400));
@@ -81,7 +80,7 @@ public final class D4CSpineRescueGameTests {
         ServerPlayer player = silentPlayer(helper, "d4c-spine-capped");
         player.setGameMode(GameType.SURVIVAL);
         unprotect(player);
-        player.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+        D4CCorpseTestPlayers.giveWhole(player, 0);
         player.setHealth(12.0F);
         net.minecraft.world.entity.monster.Zombie zombie = zombie(helper);
         MinecraftServer server = helper.getLevel().getServer();
@@ -109,7 +108,7 @@ public final class D4CSpineRescueGameTests {
         ServerPlayer player = silentPlayer(helper, "d4c-spine-dodged");
         player.setGameMode(GameType.SURVIVAL);
         unprotect(player);
-        player.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+        D4CCorpseTestPlayers.giveWhole(player, 0);
         net.minecraft.world.entity.monster.Zombie zombie = zombie(helper);
         MinecraftServer server = helper.getLevel().getServer();
         var fate = rotp.core.api.fate.FateLedger.apply(server, rotp.core.api.fate.FateLedger.settled(server,

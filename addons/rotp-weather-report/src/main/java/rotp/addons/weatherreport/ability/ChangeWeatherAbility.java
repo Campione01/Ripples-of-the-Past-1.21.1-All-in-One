@@ -1,5 +1,6 @@
 package rotp.addons.weatherreport.ability;
 
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -11,7 +12,6 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.weatherreport.WeatherReportAddon;
@@ -57,16 +57,15 @@ public final class ChangeWeatherAbility extends StandEntityAbility {
         }
 
         @Override
-        public void onActionSet(EntityActionInstance previousAction) {
-            super.onActionSet(previousAction);
-            if (!level().isClientSide()
+        public void onSetPhase(ActionPhase newPhase) {
+            super.onSetPhase(newPhase);
+            // the Stand's clip is the held charge's and ends with it
+            if (level().isClientSide() && newPhase == ActionPhase.BUTTON_CHARGE
                     && getPerformer() instanceof StandEntity stand) {
-                StandUtil.playStandEntitySound(
-                        stand,
+                ClientsideSoundsHelper.playStandActionClip(
                         WeatherReportAddon
-                                .WEATHER_REPORT_CHANGE_WEATHER_SOUND,
-                        1.0F,
-                        1.0F);
+                                .WEATHER_REPORT_CHANGE_WEATHER_SOUND.get(),
+                        stand, this, ActionPhase.BUTTON_CHARGE, 1.0F, 1.0F);
             }
         }
 

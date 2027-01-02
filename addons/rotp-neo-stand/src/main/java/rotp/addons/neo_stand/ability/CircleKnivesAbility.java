@@ -16,6 +16,7 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import net.minecraft.server.level.ServerLevel;
@@ -67,14 +68,15 @@ public final class CircleKnivesAbility
             }
 
             StandUserSize.Snapshot size = StandUserSize.stand(user);
-            Entity target = nearestConeTarget(user, 15.0D * size.rangeScale());
+            LivingEntity looker = ActionTargetRange.standLooker(stand, user);
+            Entity target = nearestConeTarget(user, looker, 15.0D * size.rangeScale());
             Vec3 targetPoint = target != null
                     ? target.position().add(
                             0.0D,
                             target.getBbHeight() * 0.5D,
                             0.0D)
-                    : user.position().add(
-                            user.getLookAngle().scale(10.0D * size.rangeScale()));
+                    : looker.position().add(
+                            looker.getLookAngle().scale(10.0D * size.rangeScale()));
             RandomSource random = serverLevel.getRandom();
             for (int index = 0; index < KNIFE_COUNT; index++) {
                 Vec3 spawn = targetPoint.add(
@@ -95,25 +97,25 @@ public final class CircleKnivesAbility
         }
 
         private Entity nearestConeTarget(
-                LivingEntity user, double range) {
-            Vec3 look = user.getLookAngle().normalize();
-            AABB search = user.getBoundingBox().inflate(range);
+                LivingEntity user, LivingEntity looker, double range) {
+            Vec3 look = looker.getLookAngle().normalize();
+            AABB search = looker.getBoundingBox().inflate(range);
             double minimumDot =
                     Math.cos(Math.toRadians(12.5D));
-            return TargetContacts.partContacts(level(), search, user.position(),
+            return TargetContacts.partContacts(level(), search, looker.position(),
                             (contact, owner) -> owner instanceof LivingEntity living && living != user
                                     && living.isAlive()
                                     && !living.isAlliedTo(user)
                                     && (contact == owner || contact.isPickable())
                                     && contact.position()
-                                            .subtract(user.position())
+                                            .subtract(looker.position())
                                             .normalize()
                                             .dot(look)
                                             >= minimumDot)
                     .stream()
                     .map(TargetContact::contact)
                     .min(Comparator.comparingDouble(
-                            user::distanceToSqr))
+                            looker::distanceToSqr))
                     .orElse(null);
         }
 

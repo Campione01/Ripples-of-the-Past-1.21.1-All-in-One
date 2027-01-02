@@ -26,6 +26,7 @@ import rotp.addons.softandwet.shooting.Shooting;
 import rotp.addons.softandwet.shooting.ShootingDamage;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 public final class GoBeyondEntity extends Entity {
     private UUID ownerId;
@@ -48,10 +49,11 @@ public final class GoBeyondEntity extends Entity {
         ownerId = owner.getUUID();
         targetId = target.getUUID();
         targetPartId = target == contact ? null : contact.getUUID();
-        Vec3 left = Vec3.directionFromRotation(0, owner.yBodyRot - 90);
-        setPos(owner.getEyePosition().add(left.scale(owner.getBbWidth() * 0.5))
-                .subtract(0, owner.getBbHeight() * GO_BEYOND_SHOULDER_DROP, 0));
-        setDeltaMovement(owner.getLookAngle().scale(GO_BEYOND_SPEED));
+        LivingEntity looker = ActionTargetRange.standLooker(owner);
+        Vec3 left = Vec3.directionFromRotation(0, looker.yBodyRot - 90);
+        setPos(looker.getEyePosition().add(left.scale(looker.getBbWidth() * 0.5))
+                .subtract(0, looker.getBbHeight() * GO_BEYOND_SHOULDER_DROP, 0));
+        setDeltaMovement(looker.getLookAngle().scale(GO_BEYOND_SPEED));
     }
 
     @Nullable

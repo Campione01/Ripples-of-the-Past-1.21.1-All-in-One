@@ -25,6 +25,7 @@ import rotp.core.client.cosmos.CosmosPackRoute;
 import rotp.core.client.cosmos.CosmosPackRouter;
 import rotp.core.client.cosmos.CosmosPlateBuilder;
 import rotp.core.client.cosmos.CosmosPlatePlan;
+import rotp.core.client.util.functions.ClientUtil;
 
 import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import rotp.addons.madeinheaven.MadeInHeavenClientConfig;
@@ -64,7 +65,8 @@ public final class UniverseCinematicClient {
     private static final Set<ObserverWorldRenderPolicyProvider.Pass> HIDDEN = Set.copyOf(EnumSet.of(
             ObserverWorldRenderPolicyProvider.Pass.TERRAIN,
             ObserverWorldRenderPolicyProvider.Pass.BLOCK_ENTITIES,
-            ObserverWorldRenderPolicyProvider.Pass.WEATHER));
+            ObserverWorldRenderPolicyProvider.Pass.WEATHER,
+            ObserverWorldRenderPolicyProvider.Pass.PARTICLES));
 
     private static Session session;
     private static long previousFrameStart;
@@ -134,9 +136,10 @@ public final class UniverseCinematicClient {
                 return;
             }
             if (current.shaders && CinematicTimeline.sky(elapsed) != CinematicTimeline.Sky.REAL) {
-                CinematicShell.draw();
+                CinematicShell.draw(CinematicTimeline.sky(elapsed) == CinematicTimeline.Sky.BLACK_HOLE
+                        ? BlackHoleSky.ready() : BigBangSky.ready());
             }
-            current.renderPlates(event, elapsed, partial);
+            current.renderPlates(event, elapsed);
         }
         else if (stage == RenderLevelStageEvent.Stage.AFTER_LEVEL && current.shaders && CinematicShell.drawn()) {
             CinematicTimeline.Sky sky = CinematicTimeline.sky(elapsed);
@@ -193,7 +196,7 @@ public final class UniverseCinematicClient {
         return new Frame(elapsed, elapsed / 20.0F, CinematicTimeline.sky(elapsed), current.holeDirection());
     }
 
-    private static boolean hidesTerrain(float partial) {
+    static boolean hidesTerrain(float partial) {
         Session current = session;
         return current != null && !current.terrainShown(current.elapsed(partial));
     }
@@ -427,8 +430,8 @@ public final class UniverseCinematicClient {
             }
         }
 
-        void renderPlates(RenderLevelStageEvent event, float elapsed, float partial) {
-            Vec3 userAt = player.getPosition(partial).add(0.0D, 1.1D, 0.0D);
+        void renderPlates(RenderLevelStageEvent event, float elapsed) {
+            Vec3 userAt = player.getPosition(ClientUtil.partialTick(player)).add(0.0D, 1.1D, 0.0D);
             if (infall != null && infallReady() && elapsed >= CinematicTimeline.LIGHT_END
                     && elapsed < CinematicTimeline.COMPRESSION_END) {
                 infall.render(event, userAt, CinematicTimeline.infallTick(elapsed));

@@ -3,6 +3,8 @@ package rotp.addons.beachboy.util;
 import javax.annotation.Nullable;
 
 import rotp.addons.beachboy.entity.BeachBoyHookEntity;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
@@ -176,9 +178,11 @@ public final class BeachBoyVanillaMotion {
             host.zza = walkForward;
             boolean inFluid = host.isInWater() || host.isInLava();
             if (jump && host.onGround() && !inFluid) {
-                // 1.16 jumpFromGround through an accessor mixin: the jump impulse with the Jump Boost bonus
+                // 1.16 jumpFromGround through an accessor mixin: the jump impulse with the Jump Boost bonus, a potion's and,
+                // as strong a level, the one the host's own nature gives
                 Vec3 motion = host.getDeltaMovement();
-                host.setDeltaMovement(motion.x, 0.42 * blockJumpFactor(host) + host.getJumpBoostPower(), motion.z);
+                double impulse = 0.42 + 0.1 * NativeGifts.level(host, NativeGift.JUMP);
+                host.setDeltaMovement(motion.x, impulse * blockJumpFactor(host) + host.getJumpBoostPower(), motion.z);
                 host.hasImpulse = true;
             }
             else if (jump && inFluid) {

@@ -5,6 +5,7 @@ import java.util.OptionalInt;
 import javax.annotation.Nullable;
 
 import rotp.core.api.client.render.AbilitySelectionVisualQuery;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
@@ -284,7 +285,9 @@ public final class StickyFingersUnzipPartAbility extends Ability {
                             target.getMainArm(),
                             user.getRandom());
             DetachedBodyPartEntity detached = null;
-            if (detachedPart != null) {
+            // Asked only when a part would come off. What is given back below was given in 1.16 without one too.
+            if (detachedPart != null && !PowerEffectImmunity.isImmune(
+                    target, user, PowerEffectImmunity.Kind.TRANSFORM)) {
                 detached = new DetachedBodyPartEntity(
                         entityType(detachedPart), serverLevel);
                 positionDetachedPart(detached, target, detachedPart);
@@ -309,7 +312,7 @@ public final class StickyFingersUnzipPartAbility extends Ability {
                 target.setHealth(target.getHealth() + refund);
             }
             if (detached != null) {
-                knockback(detached, user.getYHeadRot());
+                knockback(detached, ActionTargetRange.standLooker(user).getYHeadRot());
             }
         }
 

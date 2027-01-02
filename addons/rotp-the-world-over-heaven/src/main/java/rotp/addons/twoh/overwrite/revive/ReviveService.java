@@ -67,6 +67,7 @@ import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
 import rotp.addons.twoh.realm.RealmArrivalChunks;
 import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.api.soul.SoulDescent;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 
 import static rotp.addons.twoh.overwrite.revive.ReviveRecords.Category;
 import static rotp.addons.twoh.overwrite.revive.ReviveRecords.DeadRecord;
@@ -531,6 +532,8 @@ public final class ReviveService {
             MobEffectInstance effect = MobEffectInstance.load(effects.getCompound(i));
             if (effect != null) {
                 player.addEffect(effect);
+                // a power may have been lost with the death
+                PassiveEffects.settle(player, effect.getEffect());
             }
         }
         player.setHealth(revivedHealth(snapshot, player.getMaxHealth()));

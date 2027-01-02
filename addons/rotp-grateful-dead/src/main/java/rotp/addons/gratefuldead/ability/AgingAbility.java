@@ -215,7 +215,8 @@ public final class AgingAbility extends EntityActionAbility {
                     item.getItem());
         }
         else if (entity instanceof LivingEntity living) {
-            ageable = AgingService.isAgeableLiving(
+            ageable = AgingService.canAge(
+                    user.getUUID(),
                     AgingService.canonicalLivingTarget(
                             living));
         }
@@ -247,10 +248,11 @@ public final class AgingAbility extends EntityActionAbility {
         ActionTarget target = crosshairTarget(user, level);
         if (target.getType() == ActionTarget.TargetType.EMPTY
                 && stand != null) {
+            LivingEntity looker = ActionTargetRange.standLooker(stand, user);
+            double aimReach = StandPrecisionRay.reach(user, stand);
             target = StandEntityPunchAbility.aimAssist(user)
-                    ? StandPrecisionRay.trace(user, stand)
-                    : StandPrecisionRay.crosshair(user, stand,
-                            StandPrecisionRay.reach(user, stand), true);
+                    ? StandPrecisionRay.trace(looker, stand, aimReach, 0.0D, true, false)
+                    : StandPrecisionRay.crosshair(looker, stand, aimReach, true);
             target = target.resolveEntityId(level);
         }
         double reach = Mth.square(StandUserSize.stand(user).reachScale());
@@ -301,15 +303,14 @@ public final class AgingAbility extends EntityActionAbility {
 
         private TouchRefusal() {}
 
-        /** The refusal key, or null when the touch may go on. */
+        /** The refusal key, or null when the touch may go on. A held item counts only with nothing in the crosshair. */
         public static String of(
                 boolean heldAgeableItem,
                 boolean targetHit,
                 boolean targetAgeable) {
-            if (heldAgeableItem || targetHit && targetAgeable) {
-                return null;
-            }
-            return NOT_LIVING;
+            return (targetHit ? targetAgeable : heldAgeableItem)
+                    ? null
+                    : NOT_LIVING;
         }
     }
 
@@ -351,6 +352,8 @@ public final class AgingAbility extends EntityActionAbility {
     public static final class AgingAction
             extends EntityActionInstance {
         private final Mode mode;
+        // Server: a target that steps out of the crosshair must not cost what is in the hand.
+        private boolean touchedTarget;
 
         public AgingAction(
                 EntityActionType ability, Mode mode) {
@@ -436,15 +439,16 @@ public final class AgingAbility extends EntityActionAbility {
             if (user == null) {
                 return;
             }
-            Vec3 eye = user.getEyePosition();
-            Vec3 end = eye.add(user.getViewVector(1.0F)
+            LivingEntity looker = ActionTargetRange.standLooker(user);
+            Vec3 eye = looker.getEyePosition();
+            Vec3 end = eye.add(looker.getViewVector(1.0F)
                     .scale(REMOVE_RANGE * StandUserSize.stand(user).rangeScale()));
             BlockHitResult block = level.clip(new ClipContext(
-                    eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, user));
+                    eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, looker));
             Vec3 reach = block.getType() == HitResult.Type.MISS ? end : block.getLocation();
             EntityHitResult entity = ProjectileUtil.getEntityHitResult(
-                    user, eye, reach,
-                    user.getBoundingBox().expandTowards(reach.subtract(eye)).inflate(1.0D),
+                    looker, eye, reach,
+                    looker.getBoundingBox().expandTowards(reach.subtract(eye)).inflate(1.0D),
                     candidate -> !candidate.isSpectator() && candidate.isPickable()
                             || candidate instanceof ItemEntity,
                     eye.distanceToSqr(reach));
@@ -551,24 +555,25 @@ public final class AgingAbility extends EntityActionAbility {
                     level.getServer(), owner);
             // 0.1.13: the touch ages at a fixed rate, whatever the climate.
             float targetSpeed = 1.0F;
-            if (ageHeldItem(
-                    user,
-                    owner,
-                    generation,
-                    targetSpeed)) {
+            ActionTarget target = touchTarget(user, level);
+            if (target.getType() == ActionTarget.TargetType.EMPTY) {
+                if (!touchedTarget) {
+                    ageHeldItem(user, owner, generation, targetSpeed);
+                }
                 return;
             }
-
-            ActionTarget target = touchTarget(user, level);
+            touchedTarget = true;
             Entity entity = target.getMainEntity();
             if (entity instanceof LivingEntity living) {
-                AgingService.ageLiving(
-                        living,
-                        owner,
-                        generation,
-                        AgingService.TOUCH_LIVING_DELTA
-                                * targetSpeed,
-                        true);
+                if (!AgingService.isTouchTurnedAway(living, user)) {
+                    AgingService.ageLiving(
+                            living,
+                            owner,
+                            generation,
+                            AgingService.TOUCH_LIVING_DELTA
+                                    * targetSpeed,
+                            true);
+                }
             }
             else if (entity instanceof ItemEntity item) {
                 ItemStack aged = AgingService.ageItem(
@@ -595,7 +600,7 @@ public final class AgingAbility extends EntityActionAbility {
             }
         }
 
-        private static boolean ageHeldItem(
+        private static void ageHeldItem(
                 LivingEntity user,
                 UUID owner,
                 long generation,
@@ -618,9 +623,8 @@ public final class AgingAbility extends EntityActionAbility {
                                             .TOUCH_ITEM_DELTA
                                             * speedMultiplier));
                 }
-                return true;
+                return;
             }
-            return false;
         }
     }
 }

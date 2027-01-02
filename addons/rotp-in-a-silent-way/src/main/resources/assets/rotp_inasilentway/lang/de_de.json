@@ -39,6 +39,7 @@
   "jojo_ripples.skill.in_a_silent_way.detonate.desc": "Löst Klangprägungen aus, die in der Nähe platziert wurden.",
   "jojo_ripples.skill.in_a_silent_way.detonate.controls": "Spezialfähigkeit",
   "rotp_inasilentway.message.capture_first": "Lerne zuerst den nötigen Klang",
+  "rotp_inasilentway.message.no_target": "Kein Ziel",
   "rotp_inasilentway.message.no_sound_left": "Lerne oder wähle zuerst einen Klang",
   "rotp_inasilentway.message.construct_limit": "Zu viele Konstrukte bereits aktiv",
   "rotp_inasilentway.message.aim_at_surface": "Ziele auf einen nahen Block oder eine Wasseroberfläche",

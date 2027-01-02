@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -23,7 +24,6 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -36,21 +36,21 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.client.renderer.entity.EntityRenderer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.addons.kingcrimson.client.KingCrimsonAfterimageHalo;
 import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipView;
 
 /**
- * A clip of Epitaph seen from the caster's own eye as it will be (EPITAPH-REDESIGN 6): its phantoms, his own left out,
- * are drawn after the level into a target of their own, with the projection of now and the view and camera of the eye
- * of the future, and laid over the screen at the opacity of his setting. The terrain is the screen's own. A phantom
- * behind that eye, beyond the view distance, or hidden by the blocks (found once a clip tick) is not drawn, nor any face
- * of one over that eye.
+ * A clip of Epitaph seen from the caster's own eye as it will be (EPITAPH-REDESIGN 6): its phantoms, his own
+ * and what it rides left out, are drawn after the level into a target of their own, with the projection of now and the
+ * view and camera of the eye of the future, and laid over the screen at the opacity of his setting. The terrain is the
+ * screen's own. Over that comes the halo of their look (KingCrimsonAfterimageHalo), straight on the screen: at the opacity of the
+ * bodies it would sink into the ground with them (EpitaphClipView.haloStrength). A phantom behind that eye, beyond the view
+ * distance, or hidden by the blocks (found once a clip tick) is not drawn, nor any face of one over that eye.
  */
 @OnlyIn(Dist.CLIENT)
 public final class EpitaphClipOverlay {
@@ -100,11 +100,21 @@ public final class EpitaphClipOverlay {
                 return;
             }
             target.clear(Minecraft.ON_OSX);
-            drawPhantoms(minecraft, event, session, eye, partial);
-            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
-            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFramebuffer);
-            GlStateManager._viewport(viewportX, viewportY, viewportWidth, viewportHeight);
-            composite(alpha);
+            PhantomLook look = EpitaphClientSession.look();
+            fromTheFuture(minecraft, event, eye, camera -> {
+                List<Entity> shown = shown(minecraft, session, camera);
+                drawPhantoms(look, shown, eye, partial);
+                GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+                GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFramebuffer);
+                GlStateManager._viewport(viewportX, viewportY, viewportWidth, viewportHeight);
+                composite(alpha);
+                if (look.hasHalo()) {
+                    List<KingCrimsonAfterimageHalo.Body> bodies = new ArrayList<>();
+                    shown.forEach(puppet -> bodies.add(source -> drawOne(look, puppet, eye.position(), partial, source)));
+                    KingCrimsonAfterimageHalo.draw(new Matrix4f().rotation(camera.rotation().conjugate(new Quaternionf())),
+                            event.getProjectionMatrix(), bodies, EpitaphClipClient.haloStrength(partial));
+                }
+            });
         }
         catch (RuntimeException | LinkageError failure) {
             if (!failureLogged) {
@@ -126,12 +136,9 @@ public final class EpitaphClipOverlay {
         }
     }
 
-    private static void drawPhantoms(Minecraft minecraft, RenderLevelStageEvent event, EpitaphClientSession session,
-            EpitaphClipClient.Eye eye, float partial) {
-        if (buffers == null) {
-            buffers = new OverlayBuffers();
-        }
-        OverlayBuffers source = buffers;
+    // The game's drawing as the eye of the future has it, inside the flag, and as it was before again afterwards.
+    private static void fromTheFuture(Minecraft minecraft, RenderLevelStageEvent event, EpitaphClipClient.Eye eye,
+            Consumer<FutureCamera> drawing) {
         FutureCamera camera = new FutureCamera(eye, EpitaphClipClient.self() != null ? EpitaphClipClient.self() : minecraft.player);
         Quaternionf view = camera.rotation().conjugate(new Quaternionf());
         EntityRenderDispatcher dispatcher = minecraft.getEntityRenderDispatcher();
@@ -148,22 +155,9 @@ public final class EpitaphClipOverlay {
         boolean active = PhantomContext.active;
         PhantomContext.active = true;
         try {
-            Entity self = EpitaphClipClient.self();
-            Vec3 from = eye.position();
-            Vec3 look = new Vec3(camera.getLookVector());
-            double reach = minecraft.options.getEffectiveRenderDistance() * 16.0D;
-            PhantomLook phantomLook = EpitaphClientSession.look();
-            for (Entity puppet : session.world().puppets()) {
-                if (puppet == self || puppet.isRemoved() || !EpitaphClipView.inFront(from, look, puppet.getBoundingBox(), reach)
-                        || EpitaphClipClient.hidden(puppet)) {
-                    continue;
-                }
-                drawOne(minecraft, phantomLook, puppet, from, partial, source);
-            }
-            source.endBatch();
+            drawing.accept(camera);
         }
         finally {
-            source.discardUnfinished();
             PhantomContext.active = active;
             if (liveCamera != null) {
                 dispatcher.prepare(minecraft.level, liveCamera, minecraft.crosshairPickEntity);
@@ -174,15 +168,42 @@ public final class EpitaphClipOverlay {
         }
     }
 
-    private static void drawOne(Minecraft minecraft, PhantomLook look, Entity puppet, Vec3 from, float partial,
-            MultiBufferSource source) {
+    private static List<Entity> shown(Minecraft minecraft, EpitaphClientSession session, FutureCamera camera) {
+        List<Entity> shown = new ArrayList<>();
+        Entity self = EpitaphClipClient.self();
+        Vec3 from = camera.getPosition();
+        Vec3 look = new Vec3(camera.getLookVector());
+        double reach = minecraft.options.getEffectiveRenderDistance() * 16.0D;
+        for (Entity puppet : session.world().puppets()) {
+            if (EpitaphClipView.leftOut(self, puppet) || puppet.isRemoved()
+                    || !EpitaphClipView.inFront(from, look, puppet.getBoundingBox(), reach) || EpitaphClipClient.hidden(puppet)) {
+                continue;
+            }
+            shown.add(puppet);
+        }
+        return shown;
+    }
+
+    // The bodies, into the overlay's own target.
+    private static void drawPhantoms(PhantomLook look, List<Entity> shown, EpitaphClipClient.Eye eye, float partial) {
+        if (buffers == null) {
+            buffers = new OverlayBuffers();
+        }
+        OverlayBuffers source = buffers;
         try {
-            EntityRenderer<? super Entity> renderer = minecraft.getEntityRenderDispatcher().getRenderer(puppet);
-            Vec3 at = puppet.getPosition(partial).subtract(from).add(renderer.getRenderOffset(puppet, partial));
-            PoseStack pose = new PoseStack();
-            pose.translate(at.x, at.y, at.z);
-            look.draw(renderer, puppet, Mth.lerp(partial, puppet.yRotO, puppet.getYRot()), partial, pose, source,
-                    nearRule(puppet));
+            for (Entity puppet : shown) {
+                drawOne(look, puppet, eye.position(), partial, source);
+            }
+            source.endBatch();
+        }
+        finally {
+            source.discardUnfinished();
+        }
+    }
+
+    private static void drawOne(PhantomLook look, Entity puppet, Vec3 from, float partial, MultiBufferSource source) {
+        try {
+            look.drawFrom(from, puppet, partial, source, nearRule(puppet));
         }
         catch (RuntimeException failure) {
             if (!failureLogged) {
@@ -222,6 +243,8 @@ public final class EpitaphClipOverlay {
             BufferUploader.drawWithShader(builder.buildOrThrow());
         }
         finally {
+            // the silhouettes of the halo take it as their opacity
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             modelView.popMatrix();
             RenderSystem.applyModelViewMatrix();
             RenderSystem.setProjectionMatrix(previousProjection, previousSorting);

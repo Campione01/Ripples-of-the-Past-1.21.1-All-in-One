@@ -81,9 +81,7 @@ final class D4CCustodyEvidence {
             Entry entry = registry.observedStack(holder, stack);
             if (entry == null) return;
             Source source = new Source(slot, D4CMaidBaubles.isMaid(holder), entry.token(), entry.version());
-            for (Item item : expand(stack)) {
-                sources.merge(item, source, (first, next) -> next.equipped && !first.equipped ? next : first);
-            }
+            sources.merge(stack.getItem(), source, (first, next) -> next.equipped && !first.equipped ? next : first);
         });
         boolean suppressed = D4CNpcCustody.suppressed(holder);
         Set<Item> equipped = new HashSet<>();
@@ -108,11 +106,6 @@ final class D4CCustodyEvidence {
                 && !entry.pendingConfirmation() && entry.token() != null ? entry : null;
     }
 
-    private static List<Item> expand(ItemStack stack) {
-        Item item = stack.getItem();
-        return D4CCorpseRegistry.isWrapper(item) ? D4CCorpseRegistry.wrappedKinds(item) : List.of(item);
-    }
-
     /** The physical slots may have changed since the last published held-parts attachment. */
     static Set<Item> held(ServerPlayer writer) {
         var registry = D4CCorpseRegistry.existing(writer.server);
@@ -123,7 +116,7 @@ final class D4CCustodyEvidence {
         }
         java.util.function.Consumer<ItemStack> include = stack -> {
             if (D4CSaintCorpse.isCorpse(stack) && registry.observedStack(writer, stack) != null) {
-                parts.addAll(expand(stack));
+                parts.add(stack.getItem());
             }
         };
         for (int i = 0; i < writer.getInventory().getContainerSize(); i++) {

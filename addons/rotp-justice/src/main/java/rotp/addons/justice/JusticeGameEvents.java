@@ -107,12 +107,17 @@ public final class JusticeGameEvents {
     }
 
     private static JusticeVisualPayload visualState(ServerPlayer player) {
-        return new JusticeVisualPayload(player.getUUID(), player.level().dimension().location(), hasFog(player),
-                JusticeDisguise.getMode(player));
+        var fog = FOG_BY_SERVER.get(player.serverLevel().getServer());
+        return new JusticeVisualPayload(player.getUUID(), player.level().dimension().location(),
+                fog != null ? fog.reach(player) : 0.0F, JusticeDisguise.getMode(player));
     }
 
     private static void publish(ServerPlayer player) {
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(player, visualState(player));
+        var fog = FOG_BY_SERVER.get(player.serverLevel().getServer());
+        if (fog != null) {
+            fog.reachSent(player);
+        }
     }
 
     @SubscribeEvent
@@ -121,6 +126,9 @@ public final class JusticeGameEvents {
             var fog = FOG_BY_SERVER.get(player.serverLevel().getServer());
             if (fog != null) {
                 fog.tick(player);
+                if (fog.hasUnsentReach(player)) {
+                    publish(player);
+                }
             }
             JusticeDisguise.tick(player);
         }

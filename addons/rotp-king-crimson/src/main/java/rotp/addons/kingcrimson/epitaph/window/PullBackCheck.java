@@ -225,8 +225,10 @@ final class PullBackCheck {
         return WorldCopies.canMake(level, copy) ? null : "it is gone and cannot be made again";
     }
 
-    private static boolean goneRightly(Made thing) {
-        return thing.entity.isRemoved() && thing.goneBy != null && !thing.goneBy.hole;
+    // One that was turned into another goes on as that one, which is looked at for itself.
+    private boolean goneRightly(Made thing) {
+        return thing.entity.isRemoved() && (thing.goneBy != null && !thing.goneBy.hole
+                || journal.turns.containsKey(thing.entity.getUUID()));
     }
 
     private static boolean anyHole(Collection<Participant> those) {

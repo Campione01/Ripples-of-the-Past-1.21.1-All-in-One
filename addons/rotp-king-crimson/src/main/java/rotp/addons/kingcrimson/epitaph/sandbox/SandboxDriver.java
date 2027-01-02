@@ -18,6 +18,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import rotp.addons.kingcrimson.epitaph.human.EpitaphPlayerPhantom;
 import rotp.addons.kingcrimson.epitaph.human.PhantomBrainDriver;
+import rotp.addons.kingcrimson.epitaph.human.SaddleCourse;
 import rotp.addons.kingcrimson.epitaph.record.ActorKey;
 import rotp.addons.kingcrimson.epitaph.record.Checkpoint;
 import rotp.addons.kingcrimson.epitaph.record.EntityTrack;
@@ -114,6 +115,9 @@ public final class SandboxDriver {
                     EntitySimulations.runTickStartWork(entity);
                 }
                 human.doTick();
+                if (human instanceof EpitaphPlayerPhantom body) {
+                    body.keepSeat();
+                }
                 // Of what a real player does in ServerPlayer.tick, which a phantom does not run: the two clocks that
                 // let the next hit through.
                 ServerPlayerStateAccessor clocks = (ServerPlayerStateAccessor) human;
@@ -128,7 +132,15 @@ public final class SandboxDriver {
                     entity.resetFallDistance();
                 }
             } else {
-                entity.tick();
+                SaddleCourse course = SaddleCourse.take(entity);
+                try {
+                    entity.tick();
+                }
+                finally {
+                    if (course != null) {
+                        course.letGo();
+                    }
+                }
             }
             EntitySimulations.runTickEndWork(entity);
             // What an add-on asked to do for a copy each tick, which gets no tick event.

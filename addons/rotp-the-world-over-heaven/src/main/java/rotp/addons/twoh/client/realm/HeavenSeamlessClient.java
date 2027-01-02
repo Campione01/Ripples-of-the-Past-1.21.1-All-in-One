@@ -36,6 +36,7 @@ import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.net.RealmSeamlessPayload;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.client.cosmos.CosmosPackRoute;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * The seamless realm transfer on the client (ADDENDUM-63, REALM-FX.md 12): the server's Before and Ready reach
@@ -148,7 +149,7 @@ public final class HeavenSeamlessClient {
         holdLook = true;
         edge = HeavenSeamlessTimeline.edge(arenaRadius(payload.entering()));
         Vec3 foot = casterFoot(mc, payload.entering());
-        centre = clampFlat((foot != null ? foot : player.getPosition(partial)).subtract(camera), edge);
+        centre = clampFlat((foot != null ? foot : player.getPosition(ClientUtil.ownPartialTick(player, partial))).subtract(camera), edge);
         centreWorld = null;
         holdFront = HeavenSeamlessTimeline.holdFront(0.0F, payload.entering(), edge);
     }
@@ -421,9 +422,9 @@ public final class HeavenSeamlessClient {
         if (entering) {
             HeavenRealmState.Cast cast = HeavenRealmState.cast();
             Entity caster = cast == null ? null : level.getEntity(cast.casterId());
-            return caster == null ? null : caster.getPosition(partial);
+            return caster == null ? null : caster.getPosition(ClientUtil.partialTick(caster));
         }
-        return HeavenRealmState.casterFoot(level, partial);
+        return HeavenRealmState.casterFoot(level);
     }
 
     private static Vec3 clampFlat(Vec3 v, float limit) {

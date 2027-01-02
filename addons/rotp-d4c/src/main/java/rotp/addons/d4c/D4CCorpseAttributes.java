@@ -1,10 +1,8 @@
 package rotp.addons.d4c;
 
-import java.util.HashSet;
 import java.util.Set;
 
 import net.minecraft.core.Holder;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -13,7 +11,6 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.init.ModEntityAttributes;
 
@@ -28,10 +25,10 @@ final class D4CCorpseAttributes {
     private static final Bonus ARMOR = total("thorax_armor", Attributes.ARMOR, 0.25);
     private static final Bonus TOUGHNESS = total("thorax_toughness", Attributes.ARMOR_TOUGHNESS, 0.20);
     private static final Bonus KNOCKBACK = add("thorax_knockback", Attributes.KNOCKBACK_RESISTANCE, 0.25);
-    private static final Bonus FALL = total("legs_fall", Attributes.FALL_DAMAGE_MULTIPLIER, -0.50);
-    private static final Bonus SAFE = add("legs_safe", Attributes.SAFE_FALL_DISTANCE, 4);
+    private static final Bonus FALL = total("right_leg_fall", Attributes.FALL_DAMAGE_MULTIPLIER, -0.50);
+    private static final Bonus SAFE = add("right_leg_safe", Attributes.SAFE_FALL_DISTANCE, 4);
     private static final Bonus TERRAIN = new Bonus(Attributes.MOVEMENT_EFFICIENCY,
-            new AttributeModifier(D4CCorpseTravel.LEGS_EFFICIENCY_ID, 1, Operation.ADD_VALUE));
+            new AttributeModifier(D4CCorpseTravel.EFFICIENCY_ID, 1, Operation.ADD_VALUE));
 
     private D4CCorpseAttributes() {}
 
@@ -55,31 +52,15 @@ final class D4CCorpseAttributes {
 
     // Read the current inventory even between custody scans.
     static Set<Item> parts(ServerPlayer player) {
-        if (!player.isAlive()) return Set.of();
-        Set<Item> parts = new HashSet<>();
-        for (ResourceLocation id : D4CSaintCorpse.absorbed(player)) {
-            Item part = D4CSaintCorpse.part(id);
-            if (part != null) parts.add(part);
-        }
-        var inventory = player.getInventory();
-        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-            ItemStack stack = inventory.getItem(slot);
-            if (stack.isEmpty() || !D4CSaintCorpse.isCorpse(stack) || !D4CPhase2BService.countsAsRealCorpse(player, stack)) continue;
-            if (D4CCorpseRegistry.isWrapper(stack.getItem())) parts.addAll(D4CCorpseRegistry.wrappedKinds(stack.getItem()));
-            else parts.add(stack.getItem());
-        }
-        ItemStack cursor = player.containerMenu.getCarried();
-        if (D4CSaintCorpse.isPart(cursor.getItem()) && D4CPhase2BService.countsAsRealCorpse(player, cursor)) {
-            parts.add(cursor.getItem());
-        }
-        return parts;
+        return player.isAlive() ? D4CSaintCorpse.kinds(player) : Set.of();
     }
 
     static void apply(LivingEntity holder, Set<Item> parts) {
         boolean left = parts.contains(D4CAddon.SAINT_CORPSE_LEFT_ARM.get());
         boolean right = parts.contains(D4CAddon.SAINT_CORPSE_RIGHT_ARM.get());
         boolean thorax = parts.contains(D4CAddon.SAINT_CORPSE_THORAX.get());
-        boolean legs = parts.contains(D4CAddon.SAINT_CORPSE_LEGS.get());
+        boolean leftLeg = parts.contains(D4CAddon.SAINT_CORPSE_LEFT_LEG.get());
+        boolean rightLeg = parts.contains(D4CAddon.SAINT_CORPSE_RIGHT_LEG.get());
         RANGE.apply(holder, left);
         // Slot zero takes the user's range. Extra Stands take their base range from their own stats.
         int slots = StandSlots.extraSlots(holder);
@@ -98,9 +79,9 @@ final class D4CCorpseAttributes {
         ARMOR.apply(holder, thorax);
         TOUGHNESS.apply(holder, thorax);
         KNOCKBACK.apply(holder, thorax);
-        FALL.apply(holder, legs);
-        SAFE.apply(holder, legs);
-        TERRAIN.apply(holder, legs);
-        D4CCorpseTravel.refreshRider(holder, legs);
+        FALL.apply(holder, rightLeg);
+        SAFE.apply(holder, rightLeg);
+        TERRAIN.apply(holder, leftLeg);
+        D4CCorpseTravel.refreshRider(holder, leftLeg);
     }
 }

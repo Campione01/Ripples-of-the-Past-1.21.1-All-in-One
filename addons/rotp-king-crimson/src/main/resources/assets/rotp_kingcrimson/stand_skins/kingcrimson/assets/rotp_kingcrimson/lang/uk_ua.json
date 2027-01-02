@@ -142,7 +142,7 @@
     "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale":  "Швидкість фантомів у мережевій грі",
     "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale.tooltip":  "Час бігу фантомів, коли присутні кілька гравців.",
     "rotp_kingcrimson.configuration.epitaphPhantomSounds":  "Звуки фантомів",
-    "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom":  "Користувач іде за своїм фантомом",
+    "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom":  "Передбачати дії самого користувача",
     "rotp_kingcrimson.configuration.epitaphStepFreesUser":  "Крок звільняє користувача",
     "rotp_kingcrimson.configuration.epitaphStepFreesUser.tooltip":  "Крок Стирання Часу звільняє його від шляху.",
     "rotp_kingcrimson.configuration.epitaphReleaseOnVoidBlow":  "Відпускати при ударі, якого вже немає",

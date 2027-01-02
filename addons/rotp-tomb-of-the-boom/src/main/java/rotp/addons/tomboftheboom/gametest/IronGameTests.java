@@ -92,7 +92,7 @@ public final class IronGameTests {
     }
 
     @GameTest(template = "empty", templateNamespace = MOD, batch = "tomb_left_click", timeoutTicks = 40)
-    public static void leftClickDrawsTheOffhandBeforeTheAimedCow(GameTestHelper helper) {
+    public static void leftClickDrawsTheAimedCowBeforeTheOffhand(GameTestHelper helper) {
         Scene s = new Scene(helper);
         var bind = s.power.getPowerType().makeDefaultControlSchemeTemplate().defaultGroup.separateBinds.get("absorb_iron");
         helper.assertTrue(bind != null && bind.getFirst() == InputMethod.HOLD && bind.getSecond() == InputKey.LMB,
@@ -105,11 +105,11 @@ public final class IronGameTests {
         s.user.setItemSlot(EquipmentSlot.OFFHAND, pick);
         var action = hold(s, "absorb_iron");
         helper.runAfterDelay(4, () -> {
-            helper.assertTrue(pick.getDamageValue() >= 2 && cow.getHealth() == health,
-                    "The aimed cow was drained before the metal in the offhand");
-            s.user.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+            helper.assertTrue(pick.getDamageValue() == 0 && cow.getHealth() < health,
+                    "The metal in the offhand was drawn while a cow was aimed at");
+            cow.discard();
             helper.runAfterDelay(4, () -> {
-                helper.assertTrue(cow.getHealth() < health, "With an empty offhand the same hold must drain the aimed cow");
+                helper.assertTrue(pick.getDamageValue() >= 2, "With no being aimed at the same hold must draw the offhand");
                 action.onButtonStopHold();
                 helper.succeed();
             });
@@ -117,22 +117,29 @@ public final class IronGameTests {
     }
 
     @GameTest(template = "empty", templateNamespace = MOD, batch = "tomb_offhand", timeoutTicks = 40)
-    public static void offhandWinsAndOnlyWearsToolsWhileDrawing(GameTestHelper helper) {
+    public static void theOffhandWearsToolsDownToTheirLastPoint(GameTestHelper helper) {
         Scene s = new Scene(helper);
-        var cow = s.mob(EntityType.COW, 1.5);
-        float health = cow.getHealth();
         ItemStack ingots = new ItemStack(Items.IRON_INGOT, 3);
         s.user.setItemSlot(EquipmentSlot.OFFHAND, ingots);
-        helper.assertTrue(Iron.absorb(s.user, cow, null, 0) && ingots.getCount() == 3
-                && cow.getHealth() == health && closeTo(s.power.getStamina(), 22.4), "Offhand iron must win without draining blood");
+        helper.assertTrue(Iron.absorb(s.user, null, null, 0) && ingots.getCount() == 3
+                && closeTo(s.power.getStamina(), 22.4), "Offhand ingots must yield iron and stay");
         ItemStack pick = new ItemStack(Items.IRON_PICKAXE);
         s.user.setItemSlot(EquipmentSlot.OFFHAND, pick);
-        helper.assertTrue(Iron.absorb(s.user, cow, null, 1) && pick.getDamageValue() == 1
-                && closeTo(s.power.getStamina(), 24.8) && cow.getHealth() == health, "One durability and 2.4 per tick");
-        helper.assertTrue(Iron.absorb(s.user, cow, null, 2) && pick.getDamageValue() == 2
+        helper.assertTrue(Iron.absorb(s.user, null, null, 1) && pick.getDamageValue() == 1
+                && closeTo(s.power.getStamina(), 24.8), "One durability and 2.4 per tick");
+        helper.assertTrue(Iron.absorb(s.user, null, null, 2) && pick.getDamageValue() == 2
                 && closeTo(s.power.getStamina(), 27.2), "Absorption skipped a held tick");
+        int last = pick.getMaxDamage() - 1;
+        pick.setDamageValue(last - 1);
+        helper.assertTrue(Iron.absorb(s.user, null, null, 3) && pick.getDamageValue() == last,
+                "The offhand tool still had a point to give");
+        float stamina = s.power.getStamina();
+        helper.assertTrue(!Iron.absorb(s.user, null, null, 4) && s.user.getOffhandItem() == pick
+                && pick.getDamageValue() == last && s.power.getStamina() == stamina,
+                "The last point of durability was drawn");
+        pick.setDamageValue(2);
         s.power.setStamina(s.power.getMaxStamina());
-        helper.assertTrue(!Iron.absorb(s.user, cow, null, 3) && pick.getDamageValue() == 2,
+        helper.assertTrue(!Iron.absorb(s.user, null, null, 5) && pick.getDamageValue() == 2,
                 "Full stamina must spare the offhand tool");
         helper.succeed();
     }

@@ -28,7 +28,7 @@
   "jojo_ripples.skill.rotp_sp_skill3.controls": "Maintenir la capacité choisie",
   "rotp_sp.chat.message.learnt_sp": "Vous pouvez maintenant utiliser le Pouvoir S",
   "rotp_sp.chat.message.new_sp_learner": "%s veut commencer à apprendre le Pouvoir S (interagissez avec lui pour lui enseigner le Pouvoir S)",
-  "rotp_sp.chat.message.cant_learn_sp": "Vous avez déjà un pouvoir incompatible avec le Pouvoir S",
+  "rotp_sp.chat.message.cant_learn_sp": "Vous avez déjà le Pouvoir S",
   "rotp_sp.hud_layout.element.speedwagon_energy": "Énergie Speedwagon",
   "jojo.message.action_condition.no_energy_speedwagon": "Je suis crevé, patron",
   "jojo.message.action_condition.hat": "Où est votre Chapeau à lames ?",

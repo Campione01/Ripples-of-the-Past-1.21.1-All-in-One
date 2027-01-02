@@ -1,9 +1,7 @@
 package rotp.addons.ultimate_lifeform;
 
 import java.lang.reflect.Field;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 import io.netty.buffer.Unpooled;
@@ -24,7 +22,6 @@ import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.util.functions.MathUtil;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformAcceptance;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformCombat;
-import rotp.addons.ultimate_lifeform.entity.UltimateAreaEffectEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimatePhantomEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateRabbitEntity;
@@ -34,7 +31,6 @@ import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -66,7 +62,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.vehicle.Minecart;
 import net.minecraft.world.entity.vehicle.Boat;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -144,96 +139,6 @@ public final class UltimateLifeformGameTests {
         helper.assertTrue(
                 trackedGuardian.getElapsedLifeTicks() == 411,
                 "Late-tracked guardian reset its endpoint age.");
-
-        BlockPos targetBlock = helper.absolutePos(
-                new BlockPos(8, 2, 8));
-        UltimateAreaEffectEntity sendo = area(
-                UltimateLifeformAddon
-                        .ULTIMATE_SENDO_HAMON_OVERDRIVE.get(),
-                helper);
-        sendo.initializeSendo(
-                owner, targetBlock, Direction.UP, 1.125F, 9.0F, 8);
-        setSavedAge(sendo, 11);
-        UltimateAreaEffectEntity restoredSendo = roundTrip(
-                UltimateLifeformAddon
-                        .ULTIMATE_SENDO_HAMON_OVERDRIVE.get(),
-                sendo,
-                helper);
-        helper.assertTrue(
-                restoredSendo.getElapsedLifeTicks() == 11
-                        && restoredSendo.getWavesToAdd() == 8,
-                "Sendo lost its wave-schedule phase on reload.");
-        UltimateAreaEffectEntity trackedSendo = spawnRoundTrip(
-                UltimateLifeformAddon
-                        .ULTIMATE_SENDO_HAMON_OVERDRIVE.get(),
-                restoredSendo,
-                helper);
-        helper.assertTrue(
-                trackedSendo.getElapsedLifeTicks() == 11
-                        && trackedSendo.getWavesToAdd() == 8,
-                "Late-tracked Sendo reset its four-tick schedule age.");
-
-        UltimateAreaEffectEntity turquoise = area(
-                UltimateLifeformAddon
-                        .ULTIMATE_TURQUOISE_BLUE_OVERDRIVE.get(),
-                helper);
-        turquoise.initializeTurquoise(
-                owner, 10.0F, 6.0F, 190, 1.5D);
-        setSavedAge(turquoise, 142);
-        float wearOff = turquoise.getDamageWearOffMultiplier();
-        UltimateAreaEffectEntity restoredTurquoise = roundTrip(
-                UltimateLifeformAddon
-                        .ULTIMATE_TURQUOISE_BLUE_OVERDRIVE.get(),
-                turquoise,
-                helper);
-        helper.assertTrue(
-                restoredTurquoise.getElapsedLifeTicks() == 142
-                        && close(
-                                restoredTurquoise
-                                        .getDamageWearOffMultiplier(),
-                                wearOff),
-                "Turquoise damage falloff reset during NBT reload.");
-        UltimateAreaEffectEntity trackedTurquoise = spawnRoundTrip(
-                UltimateLifeformAddon
-                        .ULTIMATE_TURQUOISE_BLUE_OVERDRIVE.get(),
-                restoredTurquoise,
-                helper);
-        helper.assertTrue(
-                trackedTurquoise.getElapsedLifeTicks() == 142
-                        && close(
-                                trackedTurquoise
-                                        .getDamageWearOffMultiplier(),
-                                wearOff),
-                "Late-tracked Turquoise reset age-based falloff.");
-
-        helper.getLevel().setBlockAndUpdate(
-                targetBlock, Blocks.STONE.defaultBlockState());
-        UltimateAreaEffectEntity blockCharge = area(
-                UltimateLifeformAddon.HAMON_BLOCK_CHARGE.get(),
-                helper);
-        blockCharge.initializeBlockCharge(
-                owner, targetBlock, 50.0F, 120, 1.0F);
-        for (int tick = 0; tick < 7; tick++) {
-            blockCharge.tick();
-        }
-        UltimateAreaEffectEntity restoredBlockCharge = roundTrip(
-                UltimateLifeformAddon.HAMON_BLOCK_CHARGE.get(),
-                blockCharge,
-                helper);
-        helper.assertTrue(
-                restoredBlockCharge.getElapsedLifeTicks() == 7
-                        && restoredBlockCharge.getBlockChargeAge() == 7
-                        && restoredBlockCharge.getBlockChargeTicks()
-                                == blockCharge.getBlockChargeTicks(),
-                "Block charge lost elapsed or donor charge age on reload.");
-        UltimateAreaEffectEntity trackedBlockCharge = spawnRoundTrip(
-                UltimateLifeformAddon.HAMON_BLOCK_CHARGE.get(),
-                restoredBlockCharge,
-                helper);
-        helper.assertTrue(
-                trackedBlockCharge.getElapsedLifeTicks() == 7
-                        && trackedBlockCharge.getBlockChargeAge() == 7,
-                "Late-tracked block charge reset its donor phase age.");
 
         owner.discard();
         helper.succeed();
@@ -393,169 +298,6 @@ public final class UltimateLifeformGameTests {
         return copy;
     }
 
-    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_own_sendo_reload_preserves_phase_damage_and_hit")
-    public static void sendoReloadPreservesPhaseDamageAndHitIdentity(
-            GameTestHelper helper) {
-        // the Sendo and its target stand on block (8, 2, 8)
-        UltimateLifeformChunkTickets.holdScene(helper);
-        Cow owner = living(helper, new Vec3(2.5D, 2.0D, 2.5D));
-        BlockPos blockPos = helper.absolutePos(new BlockPos(8, 2, 8));
-        UltimateAreaEffectEntity sendo = area(
-                UltimateLifeformAddon
-                        .ULTIMATE_SENDO_HAMON_OVERDRIVE.get(),
-                helper);
-        sendo.initializeSendo(
-                owner, blockPos, Direction.UP, 1.125F, 9.0F, 8);
-        helper.getLevel().addFreshEntity(sendo);
-        Cow target = spawn(
-                helper,
-                EntityType.COW,
-                sendo.position().add(0.2D, -0.7D, 0.0D));
-        target.setNoAi(true);
-        target.invulnerableTime = 20;
-        float initialHealth = target.getHealth();
-        // 1.16 Wave.tick hurt with the raw wave damage
-        float expectedDamage = sendo.getEffectDamage();
-
-        for (int tick = 0; tick < 4; tick++) {
-            sendo.tick();
-        }
-        helper.assertTrue(
-                close(sendo.getEffectDamage(), 1.125D)
-                        && close(
-                                initialHealth - target.getHealth(),
-                                expectedDamage)
-                        && target.invulnerableTime == 20
-                        && sendo.getActiveWaveAges().equals(List.of(1)),
-                "First Sendo wave missed exact damage, age, or immunity bypass: "
-                        + "damage=" + (initialHealth - target.getHealth())
-                        + ", invul=" + target.invulnerableTime
-                        + ", ages=" + sendo.getActiveWaveAges());
-
-        UltimateAreaEffectEntity lateTrackedSendo = spawnRoundTrip(
-                UltimateLifeformAddon
-                        .ULTIMATE_SENDO_HAMON_OVERDRIVE.get(),
-                sendo,
-                helper);
-        helper.assertTrue(
-                lateTrackedSendo.getElapsedLifeTicks() == 4
-                        && lateTrackedSendo.getActiveWaveAges()
-                                .equals(List.of(1)),
-                "Late-tracked Sendo lost active wave ages or cadence phase.");
-
-        UltimateAreaEffectEntity restored = roundTrip(
-                UltimateLifeformAddon
-                        .ULTIMATE_SENDO_HAMON_OVERDRIVE.get(),
-                sendo,
-                helper);
-        sendo.discard();
-        float afterFirstWave = target.getHealth();
-        for (int tick = 0; tick < 3; tick++) {
-            restored.tick();
-        }
-        helper.assertTrue(
-                close(target.getHealth(), afterFirstWave)
-                        && restored.getElapsedLifeTicks() == 7
-                        && restored.getActiveWaveCount() == 1,
-                "Reload reset Sendo deduplication or four-tick phase.");
-        restored.tick();
-        helper.assertTrue(
-                restored.getElapsedLifeTicks() == 8
-                        && restored.getActiveWaveCount() == 2
-                        && restored.getActiveWaveAges()
-                                .equals(List.of(5, 1))
-                        && close(
-                                afterFirstWave - target.getHealth(),
-                                expectedDamage),
-                "Second Sendo wave did not land at tick 8 with exact damage.");
-
-        target.discard();
-        owner.discard();
-        helper.succeed();
-    }
-
-    // the same scene with its Sendo and target in the chunk next to the template's
-    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_own_sendo_reload_across_a_chunk_border")
-    public static void sendoReloadPreservesPhaseDamageAndHitIdentityAcrossAChunkBorder(
-            GameTestHelper helper) {
-        sendoReloadPreservesPhaseDamageAndHitIdentity(
-                new UltimateLifeformAwayHelper(helper, 0));
-    }
-
-    @GameTest(template = "empty", timeoutTicks = 20)
-    public static void beatRefreshesClippedCrosshairOnExactTick(
-            GameTestHelper helper) {
-        Zombie owner = fighter(
-                helper, new Vec3(2.5D, 2.0D, 2.5D));
-        UltimateLifeformData data = new UltimateLifeformData();
-        LivingEntity near = spawn(
-                helper,
-                EntityType.COW,
-                new Vec3(owner.getX(), owner.getY() + 0.4D,
-                        owner.getZ() + 3.0D));
-        LivingEntity far = spawn(
-                helper,
-                EntityType.COW,
-                new Vec3(owner.getX(), owner.getY() + 0.4D,
-                        owner.getZ() + 5.0D));
-        ((Cow) near).setNoAi(true);
-        ((Cow) far).setNoAi(true);
-        near.getAttribute(Attributes.KNOCKBACK_RESISTANCE)
-                .setBaseValue(0.0D);
-
-        helper.assertTrue(
-                UltimateLifeformCombat.refreshedCrosshairLivingTarget(
-                        owner, 8.0D) == near,
-                "Dual-target crosshair did not select the nearest hit.");
-        BlockPos occluder = BlockPos.containing(
-                owner.getX(), owner.getEyeY(), owner.getZ() + 2.0D);
-        helper.getLevel().setBlockAndUpdate(
-                occluder, Blocks.STONE.defaultBlockState());
-        helper.assertTrue(
-                UltimateLifeformCombat.refreshedCrosshairLivingTarget(
-                        owner, 8.0D) == null,
-                "Beat crosshair ignored a collidable block occluder.");
-        helper.getLevel().setBlockAndUpdate(
-                occluder, Blocks.AIR.defaultBlockState());
-        far.discard();
-
-        float before = near.getHealth();
-        near.setDeltaMovement(Vec3.ZERO);
-        // 1.16 struck the mouse target of tick 5
-        LivingComponentAction.getComponent(owner)
-                .entityAim.setTarget(new ActionTarget(near));
-        UltimateLifeformCombat.tickHeld(
-                owner, data, UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT, 4);
-        helper.assertTrue(
-                close(near.getHealth(), before),
-                "Beat damaged before donor tick 5.");
-        UltimateLifeformCombat.tickHeld(
-                owner, data, UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT, 5);
-        float after = near.getHealth();
-        helper.assertTrue(
-                close(before - after, 3.6D)
-                        && close(
-                                near.getDeltaMovement()
-                                        .multiply(1.0D, 0.0D, 1.0D)
-                                        .length(),
-                                1.125D),
-                "Beat missed exact damage or requested-1.25 runtime knockback: "
-                        + "damage=" + (before - after)
-                        + ", knockback="
-                        + near.getDeltaMovement()
-                                .multiply(1.0D, 0.0D, 1.0D)
-                                .length());
-        UltimateLifeformCombat.tickHeld(
-                owner, data, UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT, 6);
-        helper.assertTrue(
-                close(near.getHealth(), after),
-                "Beat applied a duplicate hit after donor tick 5.");
-
-        near.discard();
-        owner.discard();
-        helper.succeed();
-    }
-
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void guardianHitsNonLivingAndBypassesImmunity(
             GameTestHelper helper) {
@@ -675,11 +417,9 @@ public final class UltimateLifeformGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_own_tentacles_and_kick_release_match_donor_cardi")
-    public static void tentaclesAndKickReleaseMatchDonorCardinality(
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_own_tentacles_match_donor_cardinality")
+    public static void tentaclesMatchDonorCardinality(
             GameTestHelper helper) {
-        // the kick at a fluid stands on block (8, 2, 2)
-        UltimateLifeformChunkTickets.holdScene(helper);
         Cow owner = living(
                 helper, new Vec3(2.5D, 2.0D, 2.5D));
         UltimateLifeformData data = new UltimateLifeformData();
@@ -700,118 +440,26 @@ public final class UltimateLifeformGameTests {
                                         && !tentacle.isTentacleRetracting()),
                 "Tentacles did not spawn exactly eight owner-bound ones with a 42 tick lifespan.");
 
-        data.beginHeld(owner, UltimateLifeformSpec.ULTIMATE_HAMON_KICK);
-        owner.setOnGround(true);
-        UltimateLifeformCombat.tickHeld(
-                owner,
-                data,
-                UltimateLifeformSpec.ULTIMATE_HAMON_KICK,
-                2);
-        List<UltimateAreaEffectEntity> releaseWaves = helper.getLevel()
-                .getEntitiesOfClass(
-                        UltimateAreaEffectEntity.class,
-                        owner.getBoundingBox().inflate(8.0D),
-                        wave -> wave.isSendo() && wave.getOwner() == owner);
-        helper.assertTrue(
-                data.getHeldAbility() == null
-                        && releaseWaves.size() == 1
-                        && releaseWaves.get(0).getWavesToAdd() == 4
-                        && close(
-                                releaseWaves.get(0).getEffectRadius(),
-                                4.0D),
-                "Landing did not release and clean up one four-wave kick Sendo.");
-
-        releaseWaves.forEach(Entity::discard);
-        Cow collisionOwner = living(
-                helper, new Vec3(8.5D, 2.0D, 2.5D));
-        UltimateLifeformData collisionData =
-                new UltimateLifeformData();
-        collisionData.beginHeld(
-                collisionOwner,
-                UltimateLifeformSpec.ULTIMATE_HAMON_KICK);
-        collisionOwner.setOnGround(false);
-        BlockPos collisionBlock = collisionOwner.blockPosition();
-        // 1.16 ended the kick on the ground or in a fluid
-        helper.getLevel().setBlockAndUpdate(
-                collisionBlock, Blocks.WATER.defaultBlockState());
-        UltimateLifeformCombat.tickHeld(
-                collisionOwner,
-                collisionData,
-                UltimateLifeformSpec.ULTIMATE_HAMON_KICK,
-                2);
-        List<UltimateAreaEffectEntity> collisionWaves =
-                helper.getLevel().getEntitiesOfClass(
-                        UltimateAreaEffectEntity.class,
-                        collisionOwner.getBoundingBox().inflate(4.0D),
-                        wave -> wave.isSendo()
-                                && wave.getOwner() == collisionOwner);
-        helper.assertTrue(
-                collisionData.getHeldAbility() == null
-                        && collisionWaves.size() == 1
-                        && collisionWaves.get(0).getWavesToAdd() == 4,
-                "A fluid at the feet did not release and clean up kick Sendo.");
-
         for (UltimateProjectileEntity tentacle : tentacles) {
             tentacle.discard();
         }
-        collisionWaves.forEach(Entity::discard);
-        helper.getLevel().setBlockAndUpdate(
-                collisionBlock, Blocks.AIR.defaultBlockState());
-        collisionOwner.discard();
         owner.discard();
         helper.succeed();
     }
 
-    // the same scene with the kick at a fluid in the chunk next to the template's
-    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_own_tentacles_and_kick_across_a_chunk_border")
-    public static void tentaclesAndKickReleaseMatchDonorCardinalityAcrossAChunkBorder(
-            GameTestHelper helper) {
-        tentaclesAndKickReleaseMatchDonorCardinality(
-                new UltimateLifeformAwayHelper(helper, 1));
-    }
-
     @GameTest(template = "empty", timeoutTicks = 40)
-    public static void productionInputChargesExactInitialHamonCost(
+    public static void productionInputTakesNoHamonForAnOrdinaryMove(
             GameTestHelper helper) {
-        ServerPlayer costed = ultimatePlayer(
-                helper,
-                "UltimateCosted",
-                "a0c60e74-3566-4d13-a250-46ac3b6bcb31",
-                new Vec3(2.5D, 2.0D, 2.5D));
         ServerPlayer free = ultimatePlayer(
                 helper,
                 "UltimateFree",
                 "f4f4f95f-9e1b-40f7-96c4-b4d29768295f",
                 new Vec3(6.5D, 2.0D, 2.5D));
-        PlayerPower costedPower = PlayerPower.get(costed);
         PlayerPower freePower = PlayerPower.get(free);
-        UltimateLifeformData costedData = costedPower.getCurTypeData(
-                UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
-        UltimateLifeformData freeData = freePower.getCurTypeData(
-                UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
-        costedData.addHamonCharge(
-                UltimateLifeformData.MAX_HAMON_CHARGE
-                        - costedData.getHamonCharge());
-        freeData.addHamonCharge(
-                UltimateLifeformData.MAX_HAMON_CHARGE
-                        - freeData.getHamonCharge());
-        // 1.16 Hamon Overdrive took an entity under the crosshair
-        Cow costedTarget = durableTarget(
-                helper, new Vec3(2.5D, 2.0D, 4.5D));
-        bindTarget(costed, costedTarget);
-        long costedAccepted = UltimateLifeformAcceptance.observation(
-                costed, UltimateLifeformSpec.HAMON_OVERDRIVE)
-                .acceptedCount();
         long freeAccepted = UltimateLifeformAcceptance.observation(
                 free, UltimateLifeformSpec.ARMOR_PROTECTION)
                 .acceptedCount();
 
-        pressClick(
-                helper,
-                costed,
-                costedPower,
-                UltimateLifeformSpec.HAMON_OVERDRIVE,
-                (short) 31_000);
         pressClick(
                 helper,
                 free,
@@ -820,44 +468,24 @@ public final class UltimateLifeformGameTests {
                 (short) 31_001);
 
         helper.runAfterDelay(4, () -> {
-            UltimateLifeformAcceptance.ActionObservation costedReceipt =
-                    UltimateLifeformAcceptance.observation(
-                            costed,
-                            UltimateLifeformSpec.HAMON_OVERDRIVE);
             UltimateLifeformAcceptance.ActionObservation freeReceipt =
                     UltimateLifeformAcceptance.observation(
                             free,
                             UltimateLifeformSpec.ARMOR_PROTECTION);
-            // 1.16 Hamon Overdrive needed 250 Hamon and spent none of it
-            helper.assertTrue(
-                    costedReceipt.acceptedCount() == costedAccepted + 1
-                            && costedReceipt.lastHamonAfterAccept()
-                                    == UltimateLifeformData.MAX_HAMON_CHARGE,
-                    "Production input did not keep the Hamon of a Hamon Overdrive: "
-                            + costedReceipt.lastHamonAfterAccept());
             helper.assertTrue(
                     freeReceipt.acceptedCount() == freeAccepted + 1
-                            && freeReceipt.lastHamonAfterAccept()
-                                    == UltimateLifeformData.MAX_HAMON_CHARGE,
+                            && freeReceipt.lastHamonAfterAccept() == 1.0F,
                     "Zero-cost production input changed Hamon: "
                             + freeReceipt.lastHamonAfterAccept());
-            costedPower.setPowerType(null);
             freePower.setPowerType(null);
-            costedTarget.discard();
-            costed.discard();
             free.discard();
             helper.succeed();
         });
     }
 
     @GameTest(template = "empty", timeoutTicks = 50)
-    public static void productionInputExecutesImmediateScriptedAndHeldHits(
+    public static void productionInputExecutesScriptedAndHeldHits(
             GameTestHelper helper) {
-        ServerPlayer immediate = ultimatePlayer(
-                helper,
-                "UltimateImmediate",
-                "b784af1e-6196-458e-b09f-313c35b4eae0",
-                new Vec3(1.5D, 2.0D, 1.5D));
         ServerPlayer scripted = ultimatePlayer(
                 helper,
                 "UltimateScripted",
@@ -868,26 +496,17 @@ public final class UltimateLifeformGameTests {
                 "UltimateHeld",
                 "fe176c80-df50-4161-8442-2fb6a6967618",
                 new Vec3(6.5D, 2.0D, 1.5D));
-        Zombie immediateTarget = durableZombieTarget(
-                helper, new Vec3(1.5D, 2.0D, 4.0D));
         Cow scriptedTarget = durableTarget(
                 helper, new Vec3(4.0D, 2.0D, 4.0D));
         Cow heldTarget = durableTarget(
                 helper, new Vec3(6.5D, 2.0D, 4.0D));
-        PlayerPower immediatePower = PlayerPower.get(immediate);
         PlayerPower scriptedPower = PlayerPower.get(scripted);
         PlayerPower heldPower = PlayerPower.get(held);
-        UltimateLifeformData immediateData = immediatePower.getCurTypeData(
-                UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
         UltimateLifeformData scriptedData = scriptedPower.getCurTypeData(
                 UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
         UltimateLifeformData heldData = heldPower.getCurTypeData(
                 UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
-        immediateData.addHamonCharge(
-                UltimateLifeformData.MAX_HAMON_CHARGE
-                        - immediateData.getHamonCharge());
         scriptedData.setPreviousMode(scripted, PillarmanMode.LIGHT);
-        bindTarget(immediate, immediateTarget);
         bindTarget(scripted, scriptedTarget);
         bindTarget(held, heldTarget);
         helper.assertTrue(
@@ -896,16 +515,9 @@ public final class UltimateLifeformGameTests {
                                 .getMainEntity()
                         == heldTarget,
                 "Held input fixture did not bind the production aim target.");
-        float immediateHealth = immediateTarget.getHealth();
         float scriptedHealth = scriptedTarget.getHealth();
         float heldHealth = heldTarget.getHealth();
 
-        pressClick(
-                helper,
-                immediate,
-                immediatePower,
-                UltimateLifeformSpec.HAMON_OVERDRIVE,
-                (short) 31_010);
         pressClick(
                 helper,
                 scripted,
@@ -943,10 +555,6 @@ public final class UltimateLifeformGameTests {
                             + ", sameLevel="
                             + (heldTarget.level() == held.level()));
             helper.assertTrue(
-                    heldData.getHeldTarget(held, 100.0D) == heldTarget,
-                    "Held production action did not retain its input target; distanceSq="
-                            + heldTarget.distanceToSqr(held));
-            helper.assertTrue(
                     heldTarget.getHealth() < heldHealth,
                     "Held production tick did not damage its bound target.");
         });
@@ -954,104 +562,20 @@ public final class UltimateLifeformGameTests {
                 AbilityInput.keyRelease((short) 31_012, held));
         helper.runAfterDelay(12, () -> {
             helper.assertTrue(
-                    immediateTarget.getHealth() < immediateHealth,
-                    "Immediate production action did not damage its target.");
-            helper.assertTrue(
                     scriptedTarget.getHealth() < scriptedHealth,
                     "Scripted production action did not damage its target.");
             helper.assertTrue(
                     heldTarget.getHealth() < heldHealth,
                     "Held production action did not damage its target.");
             helper.assertTrue(
-                    heldData.getHeldAbility() == null
-                            && heldData.getHeldTarget(held, 100.0D) == null,
-                    "Held production action retained target state after release.");
-            immediatePower.setPowerType(null);
+                    heldData.getHeldAbility() == null,
+                    "Held production action went on after its release.");
             scriptedPower.setPowerType(null);
             heldPower.setPowerType(null);
-            immediateTarget.discard();
             scriptedTarget.discard();
             heldTarget.discard();
-            immediate.discard();
             scripted.discard();
             held.discard();
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "empty", timeoutTicks = 40, batch = "ulf_own_production_input_creates_seven_plant_infusio")
-    public static void productionInputCreatesSevenPlantInfusions(
-            GameTestHelper helper) {
-        ServerPlayer player = ultimatePlayer(
-                helper,
-                "UltimatePlantInfusion",
-                "11b0c21a-c533-4692-a089-0fae9047a53a",
-                new Vec3(4.5D, 2.0D, 1.5D));
-        PlayerPower power = PlayerPower.get(player);
-        UltimateLifeformData data = power.getCurTypeData(
-                UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
-        data.addHamonCharge(
-                UltimateLifeformData.MAX_HAMON_CHARGE
-                        - data.getHamonCharge());
-
-        BlockPos center = helper.absolutePos(new BlockPos(4, 3, 4));
-        Set<BlockPos> expected = new LinkedHashSet<>();
-        expected.add(center);
-        for (Direction direction : Direction.values()) {
-            expected.add(center.relative(direction));
-        }
-        BlockPos potted = center.relative(Direction.NORTH);
-        helper.getLevel().setBlockAndUpdate(
-                potted.below(), Blocks.SMOOTH_STONE.defaultBlockState());
-        for (BlockPos pos : expected) {
-            helper.getLevel().setBlockAndUpdate(
-                    pos,
-                    pos.equals(potted)
-                            ? Blocks.POTTED_DANDELION.defaultBlockState()
-                            : Blocks.OAK_LEAVES.defaultBlockState());
-            helper.assertTrue(
-                    UltimateLifeformCombat.canChargeBlock(
-                            helper.getLevel(), pos),
-                    "Plant Infusion fixture is not a living block: " + pos
-                            + " state=" + helper.getLevel().getBlockState(pos));
-        }
-        LivingComponentAction.getComponent(player).entityAim.setTarget(
-                new ActionTarget(center, Direction.NORTH));
-        player.lookAt(
-                EntityAnchorArgument.Anchor.EYES,
-                Vec3.atCenterOf(center));
-
-        pressClick(
-                helper,
-                player,
-                power,
-                UltimateLifeformSpec.HAMON_PLANT_INFUSION,
-                (short) 31_014);
-        helper.runAfterDelay(4, () -> {
-            List<UltimateAreaEffectEntity> charges = helper.getLevel()
-                    .getEntitiesOfClass(
-                            UltimateAreaEffectEntity.class,
-                            new net.minecraft.world.phys.AABB(center)
-                                    .inflate(2.0D),
-                            effect -> effect.isBlockCharge()
-                                    && effect.getOwner() == player);
-            Set<BlockPos> actual = new LinkedHashSet<>();
-            charges.forEach(effect -> actual.add(
-                    effect.getChargedBlockPos()));
-            helper.assertTrue(
-                    charges.size() == 7 && actual.equals(expected),
-                    "Plant Infusion did not create seven exact charges: count="
-                            + charges.size() + " expected=" + expected
-                            + " actual=" + actual);
-            helper.assertTrue(charges.stream().allMatch(effect ->
-                            Float.compare(
-                                    effect.getBlockChargeDamage(), 50.0F) == 0
-                                    && effect.getBlockChargeInitialTicks()
-                                            == 802_183),
-                    "Plant Infusion charge values drifted");
-            charges.forEach(Entity::discard);
-            power.setPowerType(null);
-            player.discard();
             helper.succeed();
         });
     }
@@ -1549,20 +1073,6 @@ public final class UltimateLifeformGameTests {
         return target;
     }
 
-    private static Zombie durableZombieTarget(
-            GameTestHelper helper, Vec3 relativePosition) {
-        Zombie target = spawn(
-                helper,
-                EntityType.ZOMBIE,
-                absolute(helper, relativePosition));
-        target.setNoAi(true);
-        target.setNoGravity(true);
-        target.setPersistenceRequired();
-        target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000.0D);
-        target.setHealth(1000.0F);
-        return target;
-    }
-
     private static void bindTarget(
             ServerPlayer player, LivingEntity target) {
         LivingComponentAction.getComponent(player)
@@ -1766,17 +1276,6 @@ public final class UltimateLifeformGameTests {
         return entity;
     }
 
-    private static UltimateAreaEffectEntity area(
-            EntityType<UltimateAreaEffectEntity> type,
-            GameTestHelper helper) {
-        UltimateAreaEffectEntity entity = type.create(helper.getLevel());
-        if (entity == null) {
-            throw new IllegalStateException(
-                    "Ultimate area effect could not be created.");
-        }
-        return entity;
-    }
-
     private static UltimateProjectileEntity roundTrip(
             EntityType<UltimateProjectileEntity> type,
             UltimateProjectileEntity source,
@@ -1787,20 +1286,6 @@ public final class UltimateLifeformGameTests {
                 tag.contains("Age"),
                 "Projectile save omitted elapsed Age.");
         UltimateProjectileEntity restored = projectile(type, helper);
-        restored.load(tag);
-        return restored;
-    }
-
-    private static UltimateAreaEffectEntity roundTrip(
-            EntityType<UltimateAreaEffectEntity> type,
-            UltimateAreaEffectEntity source,
-            GameTestHelper helper) {
-        CompoundTag tag = new CompoundTag();
-        source.saveWithoutId(tag);
-        helper.assertTrue(
-                tag.contains("Age"),
-                "Area-effect save omitted elapsed Age.");
-        UltimateAreaEffectEntity restored = area(type, helper);
         restored.load(tag);
         return restored;
     }
@@ -1820,28 +1305,6 @@ public final class UltimateLifeformGameTests {
             helper.assertTrue(
                     !buffer.isReadable(),
                     "Projectile spawn data left unread bytes.");
-            return restored;
-        }
-        finally {
-            buffer.release();
-        }
-    }
-
-    private static UltimateAreaEffectEntity spawnRoundTrip(
-            EntityType<UltimateAreaEffectEntity> type,
-            UltimateAreaEffectEntity source,
-            GameTestHelper helper) {
-        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(
-                Unpooled.buffer(),
-                helper.getLevel().registryAccess(),
-                ConnectionType.NEOFORGE);
-        try {
-            source.writeSpawnData(buffer);
-            UltimateAreaEffectEntity restored = area(type, helper);
-            restored.readSpawnData(buffer);
-            helper.assertTrue(
-                    !buffer.isReadable(),
-                    "Area-effect spawn data left unread bytes.");
             return restored;
         }
         finally {

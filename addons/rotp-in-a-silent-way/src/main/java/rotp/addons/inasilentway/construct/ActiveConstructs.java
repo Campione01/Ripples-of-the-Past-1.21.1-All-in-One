@@ -29,6 +29,7 @@ import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.addons.inasilentway.InASilentWayAddon;
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -115,8 +116,9 @@ public final class ActiveConstructs {
             return;
         }
         var path = new AABB(shot.position(), point);
-        if (!level.hasChunksAt(BlockPos.containing(path.minX, path.minY, path.minZ),
-                BlockPos.containing(path.maxX, path.maxY, path.maxZ))
+        if (path.maxY < level.getMinBuildHeight() || path.minY >= level.getMaxBuildHeight()
+                || !FinishedChunks.areReady(level, BlockPos.containing(path.minX, path.minY, path.minZ),
+                        BlockPos.containing(path.maxX, path.maxY, path.maxZ))
                 || level.clip(new ClipContext(shot.position(), point, ClipContext.Block.COLLIDER,
                         ClipContext.Fluid.NONE, shot)).getType() == HitResult.Type.BLOCK
                 || ProjectileUtil.getEntityHitResult(level, shot, shot.position(), point,

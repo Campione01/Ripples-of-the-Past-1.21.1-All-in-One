@@ -38,17 +38,17 @@ public final class TwohCorpseLimitsGameTests {
     private TwohCorpseLimitsGameTests() {}
 
     @GameTest(template = "empty")
-    public static void fullCorpseNeedsBothEyesAndAllTenIds(GameTestHelper helper) {
+    public static void fullCorpseNeedsBothEyesAndBothLegs(GameTestHelper helper) {
         if (!ModList.get().isLoaded("rotp_d4c")) {
             helper.succeed();
             return;
         }
         var player = user(helper);
-        for (var missing : Set.of(CorpsePower.LEFT_EYE, CorpsePower.RIGHT_EYE)) {
+        for (var missing : Set.of(CorpsePower.LEFT_EYE, CorpsePower.RIGHT_EYE, CorpsePower.LEFT_LEG, CorpsePower.RIGHT_LEG)) {
             var parts = new HashSet<>(CorpsePower.allPartIds());
             parts.remove(missing);
             publish(player, parts);
-            helper.assertValueEqual(CorpsePower.partIds(player).size(), 9, "Nine distinct effective parts");
+            helper.assertValueEqual(CorpsePower.partIds(player).size(), 10, "Ten distinct effective parts");
             var boss = TwohCorpseLimits.check(player, ERASE, new Params(0, "boss", 1));
             helper.assertTrue(boss.status() == Status.ALLOW, "Spine and three permits boss erase");
             var gated = TwohCorpseLimits.check(player, ERASE, PLAYER_ERASE);
@@ -58,7 +58,7 @@ public final class TwohCorpseLimitsGameTests {
         }
         publish(player, CorpsePower.allPartIds());
         helper.assertTrue(CorpsePower.hasAll(player) && TwohCorpseLimits.check(player, ERASE, PLAYER_ERASE).status() == Status.ALLOW,
-                "The ten distinct corpse identities enable player erase");
+                "The eleven distinct corpse identities enable player erase");
         helper.succeed();
     }
 
@@ -239,7 +239,7 @@ public final class TwohCorpseLimitsGameTests {
             boolean restricted = TwohCorpseLimits.restrictionsEnabled();
             if (restricted) {
                 publish(player, Set.of(TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("ears"),
-                        TwohCorpseLimits.part("head"), TwohCorpseLimits.part("legs")));
+                        TwohCorpseLimits.part("head"), CorpsePower.LEFT_LEG));
                 helper.assertValueEqual(TwohOverwriteChecks.check(player, living, order).code(), Code.CORPSE_PART_REQUIRED,
                         "Erasing a cow with four parts and no spine");
                 helper.assertTrue(TwohCorpseLimits.limitsFor(player, ERASE).gates().containsKey("creature"),

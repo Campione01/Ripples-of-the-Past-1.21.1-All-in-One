@@ -1,6 +1,7 @@
 package rotp.addons.oasis.client;
 
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 
 import javax.annotation.Nullable;
@@ -9,8 +10,10 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.EntityModelSet;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -41,16 +44,21 @@ public final class OasisSuitLayer extends RenderLayer<AbstractClientPlayer, Play
     private static final ResourceLocation SUIT = OasisAddon.id("textures/entity/stand/oasis.png");
     private static final ResourceLocation SUIT_SLIM = OasisAddon.id("textures/entity/stand/oasis_slim.png");
 
-    private final OasisSuitModel<AbstractClientPlayer> bare;
-    private final OasisSuitModel<AbstractClientPlayer> underLeggings;
+    private final OasisSuitModel<AbstractClientPlayer> sewn;
+    private final OasisSuitModel<AbstractClientPlayer> sewnUnderLeggings;
+    private final OasisSuitModel<AbstractClientPlayer> layered;
+    private final OasisSuitModel<AbstractClientPlayer> mud;
     private final boolean slim;
 
     public OasisSuitLayer(RenderLayerParent<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> parent,
-            OasisSuitModel<AbstractClientPlayer> bare, OasisSuitModel<AbstractClientPlayer> underLeggings, boolean slim) {
+            EntityModelSet models, boolean slim) {
         super(parent);
-        this.bare = bare;
-        this.underLeggings = underLeggings;
         this.slim = slim;
+        sewn = new OasisSuitModel<>(models.bakeLayer(slim ? OasisSuitModel.SLIM : OasisSuitModel.WIDE), slim);
+        sewnUnderLeggings = new OasisSuitModel<>(
+                models.bakeLayer(slim ? OasisSuitModel.SLIM_UNDER_LEGGINGS : OasisSuitModel.WIDE_UNDER_LEGGINGS), slim);
+        layered = new OasisSuitModel<>(models.bakeLayer(slim ? OasisSuitModel.SLIM_LAYERED : OasisSuitModel.WIDE_LAYERED), slim);
+        mud = new OasisSuitModel<>(models.bakeLayer(slim ? OasisSuitModel.SLIM_MUD : OasisSuitModel.WIDE_MUD), slim);
     }
 
     record Look(OasisControllerEntity stand, StandVisualContext context) {}
@@ -85,9 +93,31 @@ public final class OasisSuitLayer extends RenderLayer<AbstractClientPlayer, Play
         return skin != null ? skin.getTexture(texture) : texture;
     }
 
-    private VertexConsumer cloth(MultiBufferSource buffer, Look look) {
-        return AlphaMultiBufferSource.wrap(buffer, look.context().effectiveAlpha())
-                .getBuffer(ModRenderTypes.standTranslucent(picture(look, slim), look.context().classicOutline()));
+    /** Our own suit is sewn. Any other skin is drawn as a player's is and has its shapes in its second layer. */
+    private OasisSuitModel<AbstractClientPlayer> suit(Look look, boolean leggings) {
+        StandSkin skin = StandSkinsLoader.getInstance().getSkin(look.stand());
+        return skin != null && !skin.isDefault ? layered : leggings ? sewnUnderLeggings : sewn;
+    }
+
+    private RenderType cloth(Look look) {
+        return ModRenderTypes.standTranslucent(picture(look, slim), look.context().classicOutline());
+    }
+
+    private static VertexConsumer buffer(MultiBufferSource buffer, Look look, RenderType type, float alpha) {
+        return AlphaMultiBufferSource.wrap(buffer, look.context().effectiveAlpha() * alpha).getBuffer(type);
+    }
+
+    private static void wear(PlayerModel<AbstractClientPlayer> body, PlayerModel<AbstractClientPlayer> suit, boolean leggings) {
+        WornPose.copy(body, suit);
+        suit.hat.visible = suit.head.visible = body.head.visible;
+        suit.jacket.visible = suit.body.visible = body.body.visible;
+        suit.rightSleeve.visible = suit.rightArm.visible = body.rightArm.visible;
+        suit.leftSleeve.visible = suit.leftArm.visible = body.leftArm.visible;
+        suit.rightLeg.visible = body.rightLeg.visible;
+        suit.leftLeg.visible = body.leftLeg.visible;
+        // Leggings stand 0.4 off a leg, a second layer 0.45: it would come through.
+        suit.rightPants.visible = body.rightLeg.visible && !leggings;
+        suit.leftPants.visible = body.leftLeg.visible && !leggings;
     }
 
     @Override
@@ -101,15 +131,10 @@ public final class OasisSuitLayer extends RenderLayer<AbstractClientPlayer, Play
         // As the game asks before it draws a piece of armour.
         boolean leggings = wearer.getItemBySlot(EquipmentSlot.LEGS).getItem() instanceof ArmorItem piece
                 && piece.getEquipmentSlot() == EquipmentSlot.LEGS;
-        OasisSuitModel<AbstractClientPlayer> suit = leggings ? underLeggings : bare;
-        WornPose.copy(body, suit);
-        suit.head.visible = body.head.visible;
-        suit.body.visible = body.body.visible;
-        suit.rightArm.visible = body.rightArm.visible;
-        suit.leftArm.visible = body.leftArm.visible;
-        suit.rightLeg.visible = body.rightLeg.visible;
-        suit.leftLeg.visible = body.leftLeg.visible;
-        VertexConsumer cloth = cloth(buffer, look);
+        OasisSuitModel<AbstractClientPlayer> suit = suit(look, leggings);
+        wear(body, suit, leggings);
+        RenderType clothType = cloth(look);
+        VertexConsumer cloth = buffer(buffer, look, clothType, 1);
         int overlay = LivingEntityRenderer.getOverlayCoords(wearer, 0);
         suit.renderToBuffer(poseStack, cloth, light, overlay, 0xFFFFFFFF);
 
@@ -119,6 +144,13 @@ public final class OasisSuitLayer extends RenderLayer<AbstractClientPlayer, Play
             for (BarrageSwings.BarrageSwing swing : swings.barrageSwings) {
                 swing.poseAndRender(suit, poseStack, cloth, light, overlay, 0xFFFFFFFF, headPitch);
             }
+        }
+
+        List<GuardMud> films = GuardMud.on(look.stand(), wearer, partialTick);
+        if (!films.isEmpty()) {
+            wear(body, mud, leggings);
+            ModRenderTypes.drawLayersOver(clothType, () -> films.forEach(film -> mud.renderToBuffer(poseStack,
+                    buffer(buffer, look, RenderType.entityTranslucent(film.picture()), film.alpha()), light, overlay, 0xFFFFFFFF)));
         }
     }
 
@@ -130,10 +162,19 @@ public final class OasisSuitLayer extends RenderLayer<AbstractClientPlayer, Play
         if (look == null) {
             return;
         }
-        bare.setAllVisible(true);
-        FirstPersonModelLayer.setupForFirstPersonRender(ofAnyBody(bare), wearer, partialTick);
-        FirstPersonModelLayer.renderArmAndOuter(bare, side, poseStack, cloth(buffer, look), light, OverlayTexture.NO_OVERLAY,
-                0xFFFFFFFF, FirstPersonModelLayer.isRipplesAnimPlaying(bare));
+        RenderType clothType = cloth(look);
+        renderArm(suit(look, false), side, poseStack, buffer(buffer, look, clothType, 1), light, wearer, partialTick);
+        List<GuardMud> films = GuardMud.on(look.stand(), wearer, partialTick);
+        ModRenderTypes.drawLayersOver(clothType, () -> films.forEach(film -> renderArm(mud, side, poseStack,
+                buffer(buffer, look, RenderType.entityTranslucent(film.picture()), film.alpha()), light, wearer, partialTick)));
+    }
+
+    private static void renderArm(OasisSuitModel<AbstractClientPlayer> suit, HumanoidArm side, PoseStack poseStack, VertexConsumer to,
+            int light, LivingEntity wearer, float partialTick) {
+        suit.setAllVisible(true);
+        FirstPersonModelLayer.setupForFirstPersonRender(ofAnyBody(suit), wearer, partialTick);
+        FirstPersonModelLayer.renderArmAndOuter(suit, side, poseStack, to, light, OverlayTexture.NO_OVERLAY,
+                0xFFFFFFFF, FirstPersonModelLayer.isRipplesAnimPlaying(suit));
     }
 
     @SuppressWarnings("unchecked")

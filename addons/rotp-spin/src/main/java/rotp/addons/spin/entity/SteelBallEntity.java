@@ -3,6 +3,7 @@ package rotp.addons.spin.entity;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -70,6 +71,7 @@ import rotp.core.api.entity.TargetContact;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.Interplay;
+import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.JojoModUtil;
 
@@ -480,8 +482,10 @@ public final class SteelBallEntity extends AbstractArrow {
         Vec3 point = hit.getLocation().add(Vec3.atLowerCornerOf(hit.getDirection().getNormal()).scale(0.25));
         ItemEntity drop = new ItemEntity(level, point.x, point.y, point.z, new ItemStack(Items.IRON_NUGGET, count));
         drop.setDefaultPickUpDelay();
-        if (level.addFreshEntity(drop) && random.nextDouble() < SpinFriction.blockConsumeChance(count, SpinConfig.FRICTION_BULLET_NUGGETS_PER_BLOCK.get())) {
-            level.destroyBlock(pos, false, player);
+        if (level.addFreshEntity(drop)
+                && random.nextDouble() < SpinFriction.blockConsumeChance(count, SpinConfig.FRICTION_BULLET_NUGGETS_PER_BLOCK.get())
+                && level.destroyBlock(pos, false, player)) {
+            CrazyDRestoreTerrainAbility.rememberBrokenBlock(level, pos, state, Optional.empty(), List.of(new ItemStack(Items.IRON_BLOCK)));
         }
         level.playSound(null, pos, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.8F, 1.6F);
         setDeltaMovement(getDeltaMovement().scale(SpinConfig.FRICTION_BULLET_SPEED_RETENTION.get()));

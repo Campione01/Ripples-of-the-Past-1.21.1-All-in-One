@@ -38,6 +38,9 @@
 
   "message.darkbluemoon.no_scales": "没有鳞片可发射",
   "message.darkbluemoon.not_enough_space": "周围空间不足",
+  "message.darkbluemoon.no_barnacle_in_hand": "需要手持藤壶",
+  "message.darkbluemoon.not_enough_barnacles": "藤壶不足",
+  "message.darkbluemoon.no_water_nearby": "附近没有水",
 
 
   "darkbluemoon.configuration.darkbluemoon.chopWaterDamage": "手刃 - 水下伤害",

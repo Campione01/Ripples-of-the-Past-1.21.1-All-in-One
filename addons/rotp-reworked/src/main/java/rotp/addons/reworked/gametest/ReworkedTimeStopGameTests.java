@@ -3208,9 +3208,8 @@ public final class ReworkedTimeStopGameTests {
         private void start() {
             onceTicking(helper, () -> {
                 beyondTheStrikeRay();
-                fromTheUserUnderManualControl();
-                helper.assertTrue(wrong.isEmpty(), "1.16 StarPlatinumBlinkPunch struck what its own ray from the user "
-                        + "found: " + wrong);
+                fromTheSteeredStand();
+                helper.assertTrue(wrong.isEmpty(), "1.16 StarPlatinumBlinkPunch struck what its own ray found: " + wrong);
             });
         }
 
@@ -3234,9 +3233,10 @@ public final class ReworkedTimeStopGameTests {
             }
         }
 
-        // The Stand manually controlled 3 blocks east of its user, both looking south, a cow 4.5 blocks south of the
-        // user and none on the Stand's line: the Stand blinks, and the strike's ray from the user finds the cow.
-        private void fromTheUserUnderManualControl() {
+        // The Stand manually controlled 3 blocks east of its user, both looking south, each at a cow of its own 4.5 blocks
+        // ahead: the Stand blinks beside its cow, and the strike's ray finds that one. 1.16 cast it from the user; the
+        // owner, 2026-12-31: a steered Stand goes by its own look.
+        private void fromTheSteeredStand() {
             try (BlinkFixture fixture = new BlinkFixture(helper, "rejojo-sp-blink-ray-manual", true,
                     -BlinkFixture.OUT_OF_REACH_EAST)) {
                 EntityActionInstance punch = punchWithBlink(fixture);
@@ -3263,7 +3263,9 @@ public final class ReworkedTimeStopGameTests {
         private void blinkTheManuallyControlledStand(BlinkFixture fixture, EntityActionInstance punch, Vec3 standAt) {
             fixture.stand.setManuallyControlled(true);
             fixture.stand.moveTo(standAt.x, standAt.y, standAt.z, 0.0F, 0.0F);
-            fixture.stand.setYHeadRot(0.0F);
+            fixture.near.setPos(standAt.add(0.0D, 0.0D, BlinkFixture.FAR_SOUTH));
+            fixture.stand.lookAt(EntityAnchorArgument.Anchor.EYES, fixture.near.getBoundingBox().getCenter());
+            fixture.stand.setYHeadRot(fixture.stand.getYRot());
             helper.assertTrue(fixture.stand.isManuallyControlled() && fixture.stand.getCurStandAction() == punch,
                     "Setup: the Stand is not manually controlled with the punch running");
             Vec3 userBefore = fixture.user.position();
@@ -3274,15 +3276,17 @@ public final class ReworkedTimeStopGameTests {
             punch._tickAction();
             double userMoved = fixture.user.position().distanceTo(userBefore);
             double standMoved = Math.hypot(fixture.stand.getX() - standAt.x, fixture.stand.getZ() - standAt.z);
+            double toItsCow = fixture.stand.distanceTo(fixture.near);
             ActionTarget task = punch.getTaskTarget(helper.getLevel());
-            if (userMoved > 0.01D || standMoved < 3.0D || !near(fixture.stand.getY(), userBefore.y)
-                    || task.getEntity() != fixture.far) {
-                wrong.add("the Stand manually controlled 3 blocks east: 1.16 blinked the Stand and cast the strike's"
-                        + " ray from the user, which found the cow 4.5 blocks south and made it the task's; the user"
-                        + " moved " + userMoved + ", the Stand " + standMoved + ", the task holds " + task
-                        + " (the user's 5-block ray meets " + userRay + ", the Stand stands at "
-                        + fixture.stand.position().subtract(userBefore) + ", the cow at "
-                        + fixture.far.position().subtract(userBefore) + ", the punch struck " + punch.punchedTarget
+            helper.assertTrue(userRay.getMainEntity() == fixture.far, "Setup: the user does not look at a cow of their own: " + userRay);
+            if (userMoved > 0.01D || standMoved < 1.0D || toItsCow > 3.0D || !near(fixture.stand.getY(), userBefore.y)
+                    || task.getEntity() != fixture.near || fixture.farHits != 0) {
+                wrong.add("the Stand steered 3 blocks east of its user, each before a cow of its own: the Stand blinks beside"
+                        + " its cow, which the strike's ray from the Stand makes the task's; the user moved " + userMoved
+                        + ", the Stand " + standMoved + " (now " + toItsCow + " from its cow), the task holds " + task
+                        + ", the cow before the user took " + fixture.farHits + " Stand hits (the Stand stands at "
+                        + fixture.stand.position().subtract(userBefore) + ", its cow at "
+                        + fixture.near.position().subtract(userBefore) + ", the punch struck " + punch.punchedTarget
                         + ")");
             }
         }

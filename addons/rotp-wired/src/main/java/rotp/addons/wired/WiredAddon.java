@@ -12,6 +12,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -64,11 +65,16 @@ public final class WiredAddon {
     public static final DeferredHolder<EntityType<?>, EntityType<WiredHook>> POT_HOOK = hook("wired_pot_hook");
     static final DeferredHolder<AttachmentType<?>, AttachmentType<WiredData>> PORTAL =
             DATA.register("wired_portal", () -> AttachmentType.builder(WiredData::new).build());
+    static final DeferredHolder<AttachmentType<?>, AttachmentType<ItemStack>> BAIT =
+            DATA.register("wired_bait", () -> AttachmentType.builder(() -> ItemStack.EMPTY)
+                    .serialize(ItemStack.OPTIONAL_CODEC).build());
     static final DeferredHolder<SoundEvent, SoundEvent> SHOT = sound("wired_shot");
     static final DeferredHolder<SoundEvent, SoundEvent> START = sound("wired_reel_start");
     static final DeferredHolder<SoundEvent, SoundEvent> LOOP = sound("wired_reel_loop");
     static final DeferredHolder<SoundEvent, SoundEvent> SUMMON = sound("wired_summon");
     static final DeferredHolder<SoundEvent, SoundEvent> RECALL = sound("wired_unsummon");
+
+    public static SoundEvent reelLoop() { return LOOP.get(); }
 
     private static final DeferredHolder<AbilityType<?>, AbilityType<WiredAbility>> CAST = move("wired_hook", 8, 10);
     private static final DeferredHolder<AbilityType<?>, AbilityType<WiredAbility>> REEL = move("wired_reel", 0, 0);

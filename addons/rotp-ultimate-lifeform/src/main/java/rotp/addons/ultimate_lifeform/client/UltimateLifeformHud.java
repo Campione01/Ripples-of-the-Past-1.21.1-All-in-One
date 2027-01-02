@@ -11,6 +11,7 @@ import rotp.core.client.ui.hud_power.AbilityBars;
 import rotp.core.client.ui.hud_power.BarLook;
 import rotp.core.client.ui.hud_power.BarSprites;
 import rotp.core.client.ui.hud_power.Bars;
+import rotp.core.client.ui.hud_power.HeldEnergy;
 import rotp.core.client.ui.hud_power.HudElement;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.hud_power.SteelBars;
@@ -20,9 +21,12 @@ import rotp.core.compat.v1_21_4.missingmethods.ARGB;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformAcceptance.ClientReceipt;
+import rotp.addons.ultimate_lifeform.power.UltimateHamonForm;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+
+import java.util.Optional;
 
 import javax.annotation.Nullable;
 
@@ -33,6 +37,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * The Ultimate Lifeform's energy bar, drawn by the core's ability HUD where it draws the energy of the core's non-Stand
@@ -40,7 +45,7 @@ import net.minecraft.util.Mth;
  * (0xFFFF00, green - 0.2), the border's alpha following the charge ratio while the charge was above 0, and the bars
  * taken from ulf_overlay.png (its border gold) while charged. That is the classic look; the R775 look draws the bar as
  * the core's other energy bars (AbilityBars), in their row, in its own ivory, and the rims of all the user's bars gild
- * from the left with the charge.
+ * from the left with the charge. The charge is the share of the core's Hamon bar that is full.
  */
 public final class UltimateLifeformHud extends HudElement {
     public static final String NAME = "energy_ultimate_lifeform";
@@ -54,15 +59,16 @@ public final class UltimateLifeformHud extends HudElement {
     @Nullable private HudBox placed;
 
     public UltimateLifeformHud() {
-        super(NAME, 81, 28, Bars.HORIZONTAL_LENGTH + 8, Bars.HORIZONTAL_WIDTH);
+        super(NAME, CoreHudLayout.BAR_X, CoreHudLayout.classicEnergyY(false), Bars.HORIZONTAL_LENGTH + 8, Bars.HORIZONTAL_WIDTH);
     }
 
     /**
-     * The element's rectangle on a screen so many GUI units wide: the 1.16 bar at (81, 28) in the classic look, else in
-     * the core's energy row, {@code rowY} (PowerHud.AbilityHud#energyRowY), as long as the core's bars there.
+     * The element's rectangle on a screen so many GUI units wide, in the core's energy row in both looks, {@code rowY}
+     * (PowerHud.AbilityHud#energyRowY): the small bars of the powers held beside it stand under that row. The 1.16 bar in
+     * the classic look, else as long as the core's bars there.
      */
     public static HudBox place(boolean classic, int screenWidth, int rowY) {
-        return classic ? new HudBox(81, 28, Bars.HORIZONTAL_LENGTH + 8, Bars.HORIZONTAL_WIDTH)
+        return classic ? new HudBox(CoreHudLayout.BAR_X, rowY, Bars.HORIZONTAL_LENGTH + 8, Bars.HORIZONTAL_WIDTH)
                 : new HudBox(CoreHudLayout.BAR_X, rowY,
                         CoreHudLayout.SHAFT_X + CoreHudLayout.barLength(false, screenWidth), BarSprites.Shaft.WIDE.height());
     }
@@ -87,14 +93,23 @@ public final class UltimateLifeformHud extends HudElement {
         PowerHud.AbilityHud hud = PowerHud.abilityHUDInstance;
         if (hud != null && !hud.elements.containsKey(NAME)) {
             hud.addElement(new UltimateLifeformHud());
+            hud.addHeldEnergy(new HeldEnergy(UltimateLifeformAddon.ULTIMATE_LIFEFORM, BarSprites.Kind.LIFEFORM,
+                    BarSprites.ROUND_LIFEFORM, null, null, ENERGY_COLOR,
+                    player -> held(player).map(UltimateLifeformData::getEnergy).orElse(0.0F),
+                    player -> UltimateLifeformData.MAX_ENERGY));
             AbilityBars.gildBy(UltimateLifeformHud::charge);
         }
     }
 
     /** How far the user's Hamon charge gilds the rims of his bars, 0 to 1; 0 for everyone else and in the layout editor. */
     private static float charge() {
-        UltimateLifeformData data = data();
-        return data == null || previewing ? 0.0F : data.getHamonRatio();
+        Player player = Minecraft.getInstance().player;
+        return previewing || held(player).isEmpty() ? 0.0F : UltimateHamonForm.energyShare(player);
+    }
+
+    /** Of a user who holds this power, whichever of his powers is the chosen one. */
+    private static Optional<UltimateLifeformData> held(@Nullable Player player) {
+        return player != null ? PlayerPower.getPowerData(player, UltimateLifeformAddon.ULTIMATE_LIFEFORM) : Optional.empty();
     }
 
     // 1.16 BarsRendererMixin.changeColor: the border of every bar of an Ultimate Lifeform user's render (the Stand's
@@ -111,7 +126,7 @@ public final class UltimateLifeformHud extends HudElement {
     // The R775 look's thin bar (SteelBars) keeps its housing, whose rails gild from the left as the charge builds.
     public static void blitBorder(PoseStack pose, Minecraft mc, ResourceLocation empty, float x, float y, float length,
             float width, float z, int color) {
-        if (data() == null) {
+        if (held(mc.player).isEmpty()) {
             BlitFloat.blit(pose, mc, empty, x, y, length, width, z, color);
             return;
         }
@@ -157,8 +172,7 @@ public final class UltimateLifeformHud extends HudElement {
     @Override
     protected void initText() {
         tooltipText = new MultiLineScreenTooltip(
-                Component.translatable("rotp_ul.hud.energy", 0, 0).withStyle(ChatFormatting.BLACK),
-                Component.translatable("rotp_ul.hud.hamon", 0, 0).withStyle(ChatFormatting.DARK_GRAY));
+                Component.translatable("rotp_ul.hud.energy", 0, 0).withStyle(ChatFormatting.BLACK));
         tooltip.set(tooltipText);
     }
 
@@ -198,7 +212,7 @@ public final class UltimateLifeformHud extends HudElement {
         if (data == null) {
             return;
         }
-        drawBar(guiGraphics, Mth.clamp(data.getEnergyRatio(), 0.0F, 1.0F), data.getHamonRatio());
+        drawBar(guiGraphics, Mth.clamp(data.getEnergyRatio(), 0.0F, 1.0F), charge());
         UltimateLifeformClientAcceptance.recordPlayerVisual(Minecraft.getInstance().player, ClientReceipt.HUD);
     }
 
@@ -238,23 +252,17 @@ public final class UltimateLifeformHud extends HudElement {
             tooltipText.setTitle(Component.translatable("rotp_ul.hud.energy",
                     Math.round(data.getEnergy()), Math.round(UltimateLifeformData.MAX_ENERGY))
                     .withStyle(ChatFormatting.BLACK));
-            tooltipText.body.set(0, Component.translatable("rotp_ul.hud.hamon",
-                    data.getHamonCharge(), UltimateLifeformData.MAX_HAMON_CHARGE)
-                    .withStyle(ChatFormatting.DARK_GRAY));
             tooltipText.cachedTooltip = null;
         }
         super.checkTooltip(mouseX, mouseY, deltaTracker);
     }
 
+    // of the chosen power alone: beside another one the core draws the small bar handed in by ensureAdded
+    @Nullable
     private static UltimateLifeformData data() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null) {
-            return null;
-        }
-        PlayerPower power = PlayerPower.get(minecraft.player);
-        if (power == null || power.getPowerType() != UltimateLifeformAddon.ULTIMATE_LIFEFORM.get()) {
-            return null;
-        }
-        return PlayerPower.getPowerData(minecraft.player, UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElse(null);
+        Player player = Minecraft.getInstance().player;
+        return player != null
+                && PlayerPower.get(player).getPowerType() == UltimateLifeformAddon.ULTIMATE_LIFEFORM.get()
+                ? held(player).orElse(null) : null;
     }
 }

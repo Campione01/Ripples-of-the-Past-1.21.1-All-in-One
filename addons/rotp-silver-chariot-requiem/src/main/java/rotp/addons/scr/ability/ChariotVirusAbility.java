@@ -2,9 +2,12 @@ package rotp.addons.scr.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -13,7 +16,6 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
@@ -134,20 +136,6 @@ public final class ChariotVirusAbility
                     1.0D,
                     StandOffsetFromUser.Rotations.HEAD,
                     false);
-            if (!level().isClientSide()
-                    && performer instanceof StandEntity stand
-                    && ability
-                            instanceof ChariotVirusAbility virus) {
-                StandUtil.playStandEntitySound(
-                        stand,
-                        virus.mode == Mode.CHARIOT
-                                ? SilverChariotRequiemAddon
-                                        .SCR_YELLOW_VIRUS
-                                : SilverChariotRequiemAddon
-                                        .SCR_ABILITY_2,
-                        1.0F,
-                        1.0F);
-            }
         }
 
         @Override
@@ -194,6 +182,18 @@ public final class ChariotVirusAbility
             if (newPhase == ActionPhase.RECOVERY) {
                 setCooldown();
             }
+            else if (newPhase == ActionPhase.PERFORM && level().isClientSide()
+                    && performer instanceof StandEntity stand
+                    && ability instanceof ChariotVirusAbility virus) {
+                // the virus's clip ends with the held move
+                ClientsideSoundsHelper.playStandActionClip(
+                        (virus.mode == Mode.CHARIOT
+                                ? SilverChariotRequiemAddon
+                                        .SCR_YELLOW_VIRUS
+                                : SilverChariotRequiemAddon
+                                        .SCR_ABILITY_2).get(),
+                        stand, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+            }
         }
 
         private void setCooldown() {
@@ -234,7 +234,9 @@ public final class ChariotVirusAbility
             // 1.16 skipped targets frozen in stopped time (canUpdate)
             if (!(entity instanceof LivingEntity target)
                     || !target.isAlive()
-                    || TimeStopState.shouldFreezeOnServer(target)) {
+                    || TimeStopState.shouldFreezeOnServer(target)
+                    || PowerEffectImmunity.isProof(target, user, PowerClass.STAND,
+                            SilverChariotRequiemAddon.SILVER_CHARIOT_REQUIEM.getId(), PowerEffectImmunity.Kind.STATE)) {
                 continue;
             }
             if (mode == Mode.CHARIOT) {

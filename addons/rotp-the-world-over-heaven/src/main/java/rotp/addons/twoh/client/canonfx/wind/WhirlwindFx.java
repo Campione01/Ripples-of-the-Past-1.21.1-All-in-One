@@ -5,7 +5,6 @@ import java.util.Collections;
 import java.util.List;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
@@ -15,9 +14,9 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
-import rotp.addons.twoh.client.canonfx.FxClock;
 import rotp.addons.twoh.client.canonfx.CanonFxSounds;
 import rotp.addons.twoh.client.canonfx.FxDraw;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 import rotp.addons.twoh.fx.WhirlwindFxOptions;
 
 /**
@@ -38,23 +37,23 @@ public final class WhirlwindFx {
     static final double HELD_REACH = 0.35;
     static final double HELD_TOP = 1.6;
 
-    /**
-     * One whirlwind: where, its radius, lead-in and column ticks, its start (FxClock ticks), seed, ground colour, and
-     * whether it is a mini tornado.
-     */
-    public record Wind(Vec3 at, float radius, int lead, int live, long start, long seed, int dust, boolean mini) {}
+    /** One whirlwind: where, its radius, when it is seen, its seed, ground colour, and whether it is a mini tornado. */
+    public record Wind(Vec3 at, float radius, WindTime time, long seed, int dust, boolean mini) {
+        private Wind with(WindTime time) {
+            return new Wind(at, radius, time, seed, dust, mini);
+        }
+    }
 
     /** A body a mini tornado holds: its feet, half its width, how high its feet are over the cast point. */
     public record Held(Vec3 feet, float halfWidth, float lift) {}
 
     private static final List<Wind> WINDS = new ArrayList<>();
-    private static long playedUpTo = Long.MIN_VALUE;
 
     private WhirlwindFx() {}
 
     /** The message's entry point (A2). */
     public static void start(ClientLevel level, double x, double y, double z, WhirlwindFxOptions o) {
-        long now = FxClock.ticks(level);
+        long now = level.getGameTime();
         BlockPos below = BlockPos.containing(x, y - 0.5, z);
         BlockState state = level.getBlockState(below);
         int dust = state.isAir() ? FALLBACK_DUST : state.getMapColor(level, below).col;
@@ -62,45 +61,45 @@ public final class WhirlwindFx {
             dust = FALLBACK_DUST;
         }
         long seed = (long) Math.floor(x * 16) * 73856093L ^ (long) Math.floor(z * 16) * 19349663L ^ now;
-        WINDS.add(new Wind(new Vec3(x, y, z), o.radius(), o.leadTicks(), o.liveTicks(), now, seed, dust, o.mini()));
+        WINDS.add(new Wind(new Vec3(x, y, z), o.radius(), WindTime.cast(now, o.leadTicks(), o.liveTicks()), seed, dust, o.mini()));
     }
 
     public static void tick(ClientLevel level) {
-        long now = FxClock.ticks(level);
-        WINDS.removeIf(w -> now - w.start > w.lead + w.live + 2);
-        for (Wind w : WINDS) {
-            long rise = w.start + w.lead;
-            if (now == rise && rise > playedUpTo) {
-                CanonFxSounds.at(CanonFxSounds.WHIRLWIND, w.at, 1.0F);
+        long now = level.getGameTime();
+        WINDS.replaceAll(w -> w.with(w.time.at(now)));
+        WINDS.removeIf(w -> w.time.isOver(now));
+        WINDS.replaceAll(w -> {
+            if (!w.time.isToBeHeard(now)) {
+                return w;
             }
-        }
-        playedUpTo = now;
+            CanonFxSounds.at(CanonFxSounds.WHIRLWIND, w.at, 1.0F);
+            return w.with(w.time.afterHeard());
+        });
     }
 
-    public static void render(FxDraw.Ctx ctx, float now) {
+    public static void render(FxDraw.Ctx ctx, ClientLevel level, float partial) {
         if (WINDS.isEmpty()) {
             return;
         }
         int share = Math.min(WindShapes.MOTES, MOTE_CAP / WINDS.size());
         VertexConsumer out = ctx.translucent();
-        Minecraft mc = Minecraft.getInstance();
         for (Wind w : WINDS) {
-            float t = now - w.start;
+            float t = w.time.age(level.getGameTime(), partial);
+            int lead = w.time.lead();
             if (w.mini) {
-                if (mc.level != null && t >= w.lead) {
-                    mini(out, ctx, mc.level, w, t - w.lead, Math.min(MiniTornadoShapes.MOTES, share),
-                            held(mc.level, w, mc.getTimer().getGameTimeDeltaPartialTick(false)));
+                if (t >= lead) {
+                    mini(out, ctx, level, w, t - lead, Math.min(MiniTornadoShapes.MOTES, share), held(level, w, partial));
                 }
-            } else if (t < w.lead) {
+            } else if (t < lead) {
                 ring(out, ctx, w, t);
             } else {
-                column(out, ctx, w, t - w.lead, share);
+                column(out, ctx, w, t - lead, share);
             }
         }
     }
 
     private static void ring(VertexConsumer out, FxDraw.Ctx ctx, Wind w, float t) {
-        float rr = WindShapes.ringRadius(w.radius, t, w.lead);
+        float rr = WindShapes.ringRadius(w.radius, t, w.time.lead());
         float pulse = WindShapes.ringPulse(t);
         FxDraw.groundAnnulus(out, ctx, w.at.x, w.at.y + 0.02, w.at.z, rr - FxDraw.PX, rr + FxDraw.PX,
                 FxDraw.argb(WHITE, 0.85F * pulse));
@@ -114,7 +113,7 @@ public final class WhirlwindFx {
     }
 
     private static void column(VertexConsumer out, FxDraw.Ctx ctx, Wind w, float tc, int count) {
-        float fade = WindShapes.columnFade(tc, w.live);
+        float fade = WindShapes.columnFade(tc, w.time.live());
         if (fade <= 0.0F) {
             return;
         }
@@ -144,7 +143,7 @@ public final class WhirlwindFx {
      * ground and streaks up its sides; every mote thinned near the eye and lit by the world where it is.
      */
     private static void mini(VertexConsumer out, FxDraw.Ctx ctx, ClientLevel level, Wind w, float tc, int count, List<Held> held) {
-        float fade = MiniTornadoShapes.fade(tc, w.live);
+        float fade = MiniTornadoShapes.fade(tc, w.time.live());
         if (fade <= 0.0F) {
             return;
         }
@@ -219,7 +218,7 @@ public final class WhirlwindFx {
         List<Held> out = new ArrayList<>();
         AABB box = new AABB(w.at.x - 0.5, w.at.y, w.at.z - 0.5, w.at.x + 0.5, w.at.y + HELD_TOP + 0.5, w.at.z + 0.5);
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box)) {
-            Vec3 p = e.getPosition(partial);
+            Vec3 p = e.getPosition(FxShapes.drawnTick(e, partial));
             double lift = p.y - w.at.y;
             if (Math.abs(p.x - w.at.x) > HELD_REACH || Math.abs(p.z - w.at.z) > HELD_REACH || lift < MiniTornadoShapes.MIN_LIFT
                     || lift > HELD_TOP) {

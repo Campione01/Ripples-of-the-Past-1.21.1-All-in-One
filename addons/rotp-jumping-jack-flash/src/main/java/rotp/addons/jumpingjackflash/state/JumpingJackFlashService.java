@@ -7,6 +7,7 @@ import java.util.UUID;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 
 import rotp.addons.jumpingjackflash.JumpingJackFlashAddon;
@@ -35,7 +36,7 @@ public final class JumpingJackFlashService {
         if (stand == null) {
             return;
         }
-        Vec3 look = player.getLookAngle();
+        Vec3 look = ActionTargetRange.standLooker(stand, player).getLookAngle();
         for (int index = 0;
                 index < TrackingBulletEntity.VOLLEY_COUNT;
                 index++) {
@@ -72,9 +73,10 @@ public final class JumpingJackFlashService {
         }
         double range = SNOWBALL_TARGET_RANGE
                 * StandUserSize.stand(player).rangeScale();
+        LivingEntity looker = ActionTargetRange.standLooker(stand, player);
         ActionTarget aimed = HitResultUtil.clip(
-                player.getEyePosition(),
-                player.getLookAngle(),
+                looker.getEyePosition(),
+                looker.getLookAngle(),
                 range,
                 range,
                 player.level(),
@@ -95,12 +97,12 @@ public final class JumpingJackFlashService {
         snowball.setOwner(player);
         snowball.setTarget(target);
         Vec3 origin = stand.getEyePosition().add(
-                player.getLookAngle().scale(0.25D));
+                looker.getLookAngle().scale(0.25D));
         snowball.setPos(origin.x, origin.y, origin.z);
         snowball.shootFromRotation(
-                player,
-                player.getXRot(),
-                player.getYRot(),
+                looker,
+                looker.getXRot(),
+                looker.getYRot(),
                 0.0F,
                 TrackingSnowballEntity.SPEED,
                 1.0F);

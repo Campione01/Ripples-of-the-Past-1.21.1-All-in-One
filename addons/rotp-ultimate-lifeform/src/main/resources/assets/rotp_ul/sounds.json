@@ -1,12 +1,6 @@
 {
-  "ultimate_hamon_breath":{
-    "sounds": [ "rotp_ul:ultimate_hamon_breath" ]
-  },
   "ultimate_lifeform_scale_shot":{
     "sounds": [ "rotp_ul:ultimate_lifeform_scale_shot" ]
-  },
-  "ultimate_hamon_punch":{
-    "sounds": [ "rotp_ul:ultimate_hamon_punch" ]
   },
   "ultimate_lifeform_guardian_laser_charge":{
     "sounds": [ "rotp_ul:ultimate_lifeform_guardian_laser_charge" ]
@@ -34,9 +28,6 @@
   },
   "stamina_regeneration":{
     "sounds": [ "rotp_ul:stamina_regeneration" ]
-  },
-  "ultimate_hamon_barrage":{
-    "sounds": [ "rotp_ul:ultimate_hamon_barrage1", "rotp_ul:ultimate_hamon_barrage2", "rotp_ul:ultimate_hamon_barrage3", "rotp_ul:ultimate_hamon_barrage4", "rotp_ul:ultimate_hamon_barrage5" ]
   },
   "kars_absolute_immortality":{
     "sounds": [ "rotp_ul:kars/absolute_immortality" ]

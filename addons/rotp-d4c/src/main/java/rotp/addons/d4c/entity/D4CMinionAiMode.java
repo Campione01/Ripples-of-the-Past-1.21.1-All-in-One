@@ -2,6 +2,7 @@ package rotp.addons.d4c.entity;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.entity.player.Player;
 
 /** 1.16 minion AI modes (ag.bh/bk), stored per owner. */
 public final class D4CMinionAiMode {
@@ -40,14 +41,20 @@ public final class D4CMinionAiMode {
         return (sanitize(mode) + 1) % COUNT;
     }
 
+    /** @param ownerData the player's whole persistent data; the mode is in the part of it that outlives a death */
     public static int stored(CompoundTag ownerData) {
-        return ownerData.contains(OWNER_KEY, Tag.TAG_INT)
-                ? sanitize(ownerData.getInt(OWNER_KEY))
-                : DEFAULT;
+        CompoundTag kept = ownerData.getCompound(Player.PERSISTED_NBT_TAG);
+        // Saves from before have it beside that part.
+        CompoundTag holder = kept.contains(OWNER_KEY, Tag.TAG_INT) ? kept : ownerData;
+        return holder.contains(OWNER_KEY, Tag.TAG_INT) ? sanitize(holder.getInt(OWNER_KEY)) : DEFAULT;
     }
 
+    /** @param ownerData as in {@link #stored} */
     public static void store(CompoundTag ownerData, int mode) {
-        ownerData.putInt(OWNER_KEY, sanitize(mode));
+        CompoundTag kept = ownerData.getCompound(Player.PERSISTED_NBT_TAG);
+        kept.putInt(OWNER_KEY, sanitize(mode));
+        ownerData.put(Player.PERSISTED_NBT_TAG, kept);
+        ownerData.remove(OWNER_KEY);
     }
 
     // wait and follow never pick a target

@@ -6,8 +6,6 @@ import rotp.core.impl.powers.pillarman.PillarmanMode;
 
 public enum UltimateLifeformSpec {
     HEAVY_PUNCH("heavy_punch", 400, 0, 0, 0, 0, false, null),
-    HAMON_OVERDRIVE("hamon_overdrive", 0, 0, 125, 0, 0, false, null),
-    HAMON_OVERDRIVE_BEAT("hamon_overdrive_beat", 0, 0, 375, 0, 0, false, null),
     STONE_FORM("stone_form", 0, 0, 0, 0, 40, true, null),
     ENHANCED_SENSES("enhanced_senses", 0, 0.05F, 0, 0, 0, true, null),
     TENTACLES("tentacles", 300, 0, 0, 80, 0, false, null),
@@ -26,20 +24,12 @@ public enum UltimateLifeformSpec {
     DIVINE_SANDSTORM("divine_sandstorm", 0, 0, 0, 0, 40, true, PillarmanMode.WIND),
     ATMOSPHERIC_RIFT("atmospheric_rift", 0, 0, 0, 0, 40, true, PillarmanMode.WIND),
     ULTIMATE_HAMON_OVERDRIVE("ultimate_hamon_overdrive", 750, 0, 1000, 50, 10, true, null),
-    ULTIMATE_HAMON_SENDO_OVERDRIVE("ultimate_hamon_sendo_overdrive", 0, 0, 750, 100, 0, false, null),
     ULTIMATE_BARRAGE("ultimate_barrage", 0, 70, 0, 0, 0, true, null),
-    ULTIMATE_HAMON_BARRAGE("ultimate_hamon_barrage", 0, 70, 0, 0, 0, true, null),
-    ULTIMATE_HAMON_KICK("ultimate_hamon_kick", 1200, 0, 500, 100, 0, false, null),
-    ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE("ultimate_hamon_turquoise_blue_overdrive", 0, 0, 750, 75, 0, false, null),
-    HAMON_SHOCK("hamon_shock", 0, 0, 400, 0, 0, false, null),
-    HAMON_PLANT_INFUSION("hamon_plant_infusion", 0, 0, 500, 0, 0, false, null),
-    HAMON_ORGANISM_INFUSION("hamon_organism_infusion", 0, 0, 500, 0, 0, false, null),
     ULTIMATE_FLIGHT_DASH("ultimate_flight_dash", 100, 0, 0, 20, 0, false, null),
     SCALE_SHOT("scale_shot", 0, 40, 0, 200, 0, true, null),
     SCALE_SPLIT_SHOT("scale_split_shot", 800, 0, 0, 200, 0, false, null),
     BUNNY_SUMMON("bunny_summon", 400, 0, 0, 600, 20, true, null),
     ABSORPTION("absorption", 0, 0, 0, 120, 0, true, null),
-    HAMON_BREATH("hamon_breath", 0, 0, 0, 0, 0, true, null),
     PHANTOM_SUMMON("phantom_summon", 600, 0, 0, 600, 30, true, null),
     GUARDIAN_LASER("guardian_laser", 0, 20, 0, 0, 0, true, null),
     ARMOR_PROTECTION("armor_protection", 0, 0, 0, 20, 0, false, null),
@@ -49,8 +39,6 @@ public enum UltimateLifeformSpec {
     ENDERMAN_TELEPORT("enderman_teleport", 600, 0, 0, 100, 0, false, null),
     UNLIMITED_POWER("unlimited_power", 0, 0, 0, 2400, 0, true, null),
     ABSOLUTE_IMMORTALITY("absolute_immortality", 0, 0, 0, 2400, 0, true, null),
-    HYPNOTIZE("hypnotize", 0, 0, 50, 8000, 0, false, null),
-    HAMON_LIFE_MAGNETISM("hamon_life_magnetism", 200, 0, 300, 0, 0, false, null),
     WALL_CLIMBING("wall_climbing", 0, 100, 0, 0, 0, false, null);
 
     public final String id;
@@ -120,50 +108,33 @@ public enum UltimateLifeformSpec {
     }
 
     // the 040 actions that implemented IPlayerAction (UltimateLifeformHeavyPunch,
-    // HamonBeat, BladeSlash, BladeDash, ErraticBlazeKing,
-    // HamonUltimateOverdrive, HamonKick, HamonShock): perform set their
-    // continuous player action
+    // BladeSlash, BladeDash, ErraticBlazeKing, HamonUltimateOverdrive):
+    // perform set their continuous player action
     public boolean isPlayerAction() {
         return switch (this) {
             case HEAVY_PUNCH,
-                    HAMON_OVERDRIVE_BEAT,
                     BLADE_SLASH,
                     BLADE_DASH_ATTACK,
                     ERRATIC_BLAZE_KING,
-                    ULTIMATE_HAMON_OVERDRIVE,
-                    ULTIMATE_HAMON_KICK,
-                    HAMON_SHOCK -> true;
+                    ULTIMATE_HAMON_OVERDRIVE -> true;
             default -> false;
         };
     }
 
-    /*
-     * 1.16 replaceAction of UltimateLifeformHeavyPunch, UltimateLifeformBarrage and UltimateLifeformPlantInfusion: what
-     * the key or slot of this move does now, null for the move itself. The Beat was the shift variation of the Hamon
-     * Overdrive and the heavy punch had none, so without a charge the variation key still gave the heavy punch.
-     */
+    // 1.16 replaceAction of UltimateLifeformBarrage: what the key of this
+    // move does now, null for the move itself
     @Nullable
     public UltimateLifeformSpec contextVariation(
-            int hamonCharge, @Nullable PillarmanMode mode) {
-        return switch (this) {
-            case HEAVY_PUNCH -> hamonCharge > 0 ? HAMON_OVERDRIVE : null;
-            case HAMON_OVERDRIVE_BEAT -> hamonCharge > 0 ? null : HEAVY_PUNCH;
-            case ULTIMATE_BARRAGE -> mode == PillarmanMode.LIGHT
-                    ? BLADE_BARRAGE
-                    : hamonCharge > 0 ? ULTIMATE_HAMON_BARRAGE : null;
-            case HAMON_PLANT_INFUSION -> HAMON_ORGANISM_INFUSION;
-            default -> null;
-        };
+            @Nullable PillarmanMode mode) {
+        return this == ULTIMATE_BARRAGE && mode == PillarmanMode.LIGHT
+                ? BLADE_BARRAGE
+                : null;
     }
 
     // 1.16 shiftVariationOf: on the base's slot, under the variation key
     @Nullable
     public UltimateLifeformSpec slotVariationOf() {
         return switch (this) {
-            case HAMON_OVERDRIVE_BEAT -> HEAVY_PUNCH;
-            case ULTIMATE_HAMON_KICK -> ULTIMATE_BARRAGE;
-            case HYPNOTIZE -> HAMON_SHOCK;
-            case HAMON_LIFE_MAGNETISM -> HAMON_PLANT_INFUSION;
             case ULTIMATE_AGILITY -> EVASION;
             case BLADE_DASH_ATTACK -> BLADE_SLASH;
             case LIGHT_FLASH_DECOY -> LIGHT_FLASH;
@@ -183,12 +154,7 @@ public enum UltimateLifeformSpec {
         if (base != null) {
             return base;
         }
-        return switch (this) {
-            case HAMON_OVERDRIVE -> HEAVY_PUNCH;
-            case ULTIMATE_HAMON_BARRAGE, BLADE_BARRAGE -> ULTIMATE_BARRAGE;
-            case HAMON_ORGANISM_INFUSION -> HAMON_PLANT_INFUSION;
-            default -> this;
-        };
+        return this == BLADE_BARRAGE ? ULTIMATE_BARRAGE : this;
     }
 
     public boolean hasOwnSlot() {
@@ -226,11 +192,9 @@ public enum UltimateLifeformSpec {
 
     public int scriptedPerformTicks() {
         return switch (this) {
-            case HEAVY_PUNCH, HAMON_OVERDRIVE_BEAT -> 8;
+            case HEAVY_PUNCH -> 8;
             case BLADE_SLASH -> 20;
             case ERRATIC_BLAZE_KING -> 40;
-            case ULTIMATE_HAMON_KICK -> 10;
-            case HAMON_SHOCK -> 15;
             default -> 0;
         };
     }
@@ -244,7 +208,6 @@ public enum UltimateLifeformSpec {
             // 1.16 PillarmanAbsorption's constructor called holdType() after
             // the registration's holdType(400): no limit
             case ABSORPTION -> 0;
-            case ULTIMATE_HAMON_KICK -> 0;
             default -> scriptedPerformTicks();
         };
     }
@@ -264,8 +227,7 @@ public enum UltimateLifeformSpec {
     // changed nothing
     public float heldWalkSpeed() {
         return switch (this) {
-            case HAMON_OVERDRIVE_BEAT,
-                    STONE_FORM,
+            case STONE_FORM,
                     ENHANCED_SENSES,
                     ABSORPTION,
                     HEAVY_PUNCH,
@@ -276,15 +238,12 @@ public enum UltimateLifeformSpec {
                     LIGHT_FLASH_DECOY,
                     GIANT_CARTHWHEEL_PRISON,
                     SELF_DETONATION,
-                    ATMOSPHERIC_RIFT,
-                    HAMON_BREATH -> 0.0F;
+                    ATMOSPHERIC_RIFT -> 0.0F;
             case BLADE_BARRAGE,
                     DIVINE_SANDSTORM -> 0.2F;
             case ERRATIC_BLAZE_KING,
                     ULTIMATE_HAMON_OVERDRIVE -> 0.1F;
-            case ULTIMATE_BARRAGE,
-                    ULTIMATE_HAMON_BARRAGE -> 0.3F;
-            case HAMON_SHOCK -> 0.25F;
+            case ULTIMATE_BARRAGE -> 0.3F;
             case GUARDIAN_LASER -> 0.8F;
             default -> 1.0F;
         };
@@ -293,7 +252,6 @@ public enum UltimateLifeformSpec {
     public boolean requiresBothHandsFree() {
         return switch (this) {
             case HEAVY_PUNCH,
-                    HAMON_OVERDRIVE_BEAT,
                     ENHANCED_SENSES,
                     BLADE_SLASH,
                     BLADE_DASH_ATTACK,
@@ -306,14 +264,7 @@ public enum UltimateLifeformSpec {
                     DIVINE_SANDSTORM,
                     ATMOSPHERIC_RIFT,
                     ULTIMATE_HAMON_OVERDRIVE,
-                    ULTIMATE_HAMON_SENDO_OVERDRIVE,
-                    ULTIMATE_BARRAGE,
-                    ULTIMATE_HAMON_BARRAGE,
-                    ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE,
-                    HAMON_SHOCK,
-                    HAMON_PLANT_INFUSION,
-                    HAMON_ORGANISM_INFUSION,
-                    HYPNOTIZE -> true;
+                    ULTIMATE_BARRAGE -> true;
             default -> false;
         };
     }
@@ -321,14 +272,11 @@ public enum UltimateLifeformSpec {
     public boolean requiresMainHandFree() {
         return requiresBothHandsFree()
                 || switch (this) {
-                    case HAMON_OVERDRIVE,
-                            ULTIMATE_HAMON_KICK,
-                            ULTIMATE_FLIGHT_DASH,
+                    case ULTIMATE_FLIGHT_DASH,
                             BUNNY_SUMMON,
                             ABSORPTION,
                             PHANTOM_SUMMON,
-                            OVERWHELMING_DESPAIR,
-                            HAMON_LIFE_MAGNETISM -> true;
+                            OVERWHELMING_DESPAIR -> true;
                     default -> false;
                 };
     }
@@ -337,28 +285,11 @@ public enum UltimateLifeformSpec {
         return requiresBothHandsFree();
     }
 
-    // 1.16 UltimateLifeformAction.checkConditions compared the charge with
-    // the raw hamonCost field; hamonCost here is getHamonCost(), its half.
+    // Both of the core's Hamon energy. 1.16 UltimateLifeformAction
+    // .checkConditions compared the charge with the raw hamonCost field;
+    // hamonCost here is getHamonCost(), its half, which the start takes.
     public int hamonThreshold() {
         return hamonCost * 2;
-    }
-
-    // 1.16 took getHamonCost() only in the consumeEnergy overrides of these
-    // moves and in the kick's createContinuousActionInstance; the other
-    // Hamon moves needed the charge but spent none of it.
-    public int hamonSpentOnStart() {
-        return switch (this) {
-            case ULTIMATE_HAMON_OVERDRIVE,
-                    ULTIMATE_HAMON_SENDO_OVERDRIVE,
-                    ULTIMATE_HAMON_KICK,
-                    ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE,
-                    HYPNOTIZE -> hamonCost;
-            default -> 0;
-        };
-    }
-
-    public boolean consumesHamonOnStart() {
-        return hamonSpentOnStart() > 0;
     }
 
     // 1.16 UltimateLifeformActions .ignoresPerformerStun() (stone_form,
@@ -382,44 +313,21 @@ public enum UltimateLifeformSpec {
     public boolean resetsAttackStrengthOnPerform() {
         return switch (this) {
             case HEAVY_PUNCH,
-                    HAMON_OVERDRIVE,
                     SMALL_SANDSTORM,
-                    ULTIMATE_HAMON_OVERDRIVE,
-                    ULTIMATE_HAMON_SENDO_OVERDRIVE,
-                    ULTIMATE_HAMON_KICK,
-                    ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE,
-                    HAMON_PLANT_INFUSION,
-                    HAMON_ORGANISM_INFUSION -> true;
+                    ULTIMATE_HAMON_OVERDRIVE -> true;
             default -> false;
         };
     }
 
     public boolean usesUltimateHamon() {
-        return switch (this) {
-            case HAMON_OVERDRIVE,
-                    HAMON_OVERDRIVE_BEAT,
-                    ULTIMATE_HAMON_OVERDRIVE,
-                    ULTIMATE_HAMON_SENDO_OVERDRIVE,
-                    ULTIMATE_HAMON_BARRAGE,
-                    ULTIMATE_HAMON_KICK,
-                    ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE,
-                    HAMON_SHOCK,
-                    HAMON_PLANT_INFUSION,
-                    HAMON_ORGANISM_INFUSION,
-                    HAMON_BREATH,
-                    HYPNOTIZE,
-                    HAMON_LIFE_MAGNETISM -> true;
-            default -> false;
-        };
+        return this == ULTIMATE_HAMON_OVERDRIVE;
     }
 
     // 1.16 Action.Builder#shout: Kars' voice line, or null
     @Nullable
     public String legacyShout() {
         return switch (this) {
-            case HEAVY_PUNCH, BLADE_SLASH, BLADE_DASH_ATTACK, BUNNY_SUMMON,
-                    ULTIMATE_HAMON_KICK,
-                    ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE -> "kars_attack";
+            case HEAVY_PUNCH, BLADE_SLASH, BLADE_DASH_ATTACK, BUNNY_SUMMON -> "kars_attack";
             case SCALE_SHOT -> "kars_scale_shot";
             case UNLIMITED_POWER -> "kars_unlimited_power";
             case ABSOLUTE_IMMORTALITY -> "kars_absolute_immortality";
@@ -430,7 +338,6 @@ public enum UltimateLifeformSpec {
     // 1.16 SHIFT variations kept their shout while sneaking
     public boolean shoutsWhileSneaking() {
         return this == BLADE_DASH_ATTACK
-                || this == ULTIMATE_HAMON_KICK
                 || this == ABSOLUTE_IMMORTALITY;
     }
 

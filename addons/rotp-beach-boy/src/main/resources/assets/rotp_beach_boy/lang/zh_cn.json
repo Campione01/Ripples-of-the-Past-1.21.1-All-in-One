@@ -37,6 +37,7 @@
   "jojo.message.action_condition.beach_boy_reel_or_hook": "必须收回鱼钩或钩住敌人",
   "jojo.message.action_condition.beach_boy_need_hooked": "你需要先钩住一个目标",
   "jojo.message.action_condition.beach_boy_need_trap_target": "你需要对生物或方块使用",
+  "jojo.message.action_condition.beach_boy_no_room": "物品栏已满",
   "rotp_beach_boy.ability.beach_boy_whip": "挥舞",
   "rotp_beach_boy.ability.beach_boy_slash": "劈打",
   "rotp_beach_boy.ability.beach_boy_rip": "撕扯",

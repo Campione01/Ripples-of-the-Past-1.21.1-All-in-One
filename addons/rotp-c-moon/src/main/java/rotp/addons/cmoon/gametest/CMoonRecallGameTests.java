@@ -6,6 +6,8 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
@@ -15,6 +17,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.cmoon.CMoonAddon;
 import rotp.addons.cmoon.entity.CMoonStandEntity;
 import rotp.core.api.gravity.DirectionalGravityApi;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -45,10 +49,15 @@ public final class CMoonRecallGameTests {
             helper.assertTrue(CMoonStandEntity.current(actor.user) == first && first.isShiftActive(),
                     "Shift ended with the recall");
             helper.assertTrue(!first.isCounterActive(), "Gravity Counter went on with no Stand to hold its stance");
-            actor.user.removeEffect(CMoonAddon.CM_SHIFT);
+            helper.assertTrue(NativeGifts.takeBack(actor.user, CMoonAddon.CM_SHIFT.getId()), "setup: Shift gave no speed");
+            double plain = actor.user.getAttributeValue(Attributes.MOVEMENT_SPEED);
             EventHooks.fireEntityTickPost(actor.user);
-            helper.assertTrue(actor.user.hasEffect(CMoonAddon.CM_SHIFT),
-                    "the user's tick must keep Shift's effect up with the Stand recalled");
+            helper.assertTrue(Math.abs(actor.user.getAttributeValue(Attributes.MOVEMENT_SPEED) - plain * 1.2D) < 1.0E-6D
+                            && NativeGifts.level(actor.user, NativeGift.JUMP) == 2
+                            && !actor.user.hasEffect(CMoonAddon.CM_SHIFT) && !actor.user.hasEffect(MobEffects.JUMP),
+                    "the user's tick must keep Shift's speed up with the Stand recalled, and give no effects for it: "
+                            + plain + " -> " + actor.user.getAttributeValue(Attributes.MOVEMENT_SPEED) + ", "
+                            + actor.user.getActiveEffects());
             helper.assertTrue(DirectionalGravityApi.getDirection(actor.user) == direction,
                     "the changed gravity ended with the recall: " + DirectionalGravityApi.getDirection(actor.user));
 

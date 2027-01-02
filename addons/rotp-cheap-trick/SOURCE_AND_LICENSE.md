@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-cheap-trick`, mod id `cheaptrickaddon`, version `1.0.0-port.3`.
+- Module: `rotp-cheap-trick`, mod id `cheaptrickaddon`, version `1.0.0-port.4`.
 - Original 1.16.5 add-on: `Rotp-廉价把戏-1.16.5-1.0.0.jar` (Cheap Trick Addon (Ripples of the Past), mod id `cheaptrickaddon`), by Gocimenya; declared license: GNU GPL v3.0; SHA-256 `744862A88BAD3399E5A8006B15B2FE510B69242FCC54558AB33611C962F3721A`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-21 to 2026-12-28); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-21 to 2027-01-01); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -50,8 +50,9 @@ translations of all of it, with the Stand name 『廉价把戏』 / 『便宜把
   are kept. The MobCategory list accepts current enum names and an intentionally
   empty list. The option comments are translated from Russian to English.
 - The curse now uses the data-driven damage type `cheaptrickaddon:curse`.
-  Vanilla damage tags preserve lethal damage through armor, creative
-  invulnerability, effects and hurt cooldown. The death-message ID
+  Since R778 it is 120 % of the maximum health, through armor, effects and hurt
+  cooldown, but not through creative, a totem or a Stand that wards off a hit;
+  the donor killed by force. The death-message ID
   `cheaptrickaddon.curse` and both original translation keys remain.
 - World data uses the current `SavedData` API. The file name
   `cheaptrickaddon_carrier` and keys `Carrier`, `CarrierName` and `Transfers`
@@ -61,9 +62,12 @@ translations of all of it, with the Stand name 『廉价把戏』 / 『便宜把
 - The server still ranks eligible player gazes before mob gazes. Ineligible
   people no longer hide the next eligible observer. The ray uses the carrier's
   body yaw and actual standing/crouching/swimming/fall-flying pose, the observer's
-  eye and head look, and the vanilla visual block ray. Player transfer kills
-  the former carrier and counts once. A mob gaze kills the carrier and preserves
-  their curse through respawn.
+  eye and head look, and the vanilla visual block ray. A transfer
+  counts once, whether a player or a creature looked. The
+  donor left the curse with the player after a creature's look; it moves to the
+  creature since R775. Only creatures of human shape are observers since R778.
+- Since R778 Cheap Trick has a body of its own, on a back and off it, that can be
+  struck; the donor's was drawn only.
 - Mob retargeting uses the current mob targeting and brain memory APIs. The selected
   target and refreshed anger agree even when multiple players' radii overlap.
   Piglins and brutes use the 600-tick anger memory. Hoglins use their attack

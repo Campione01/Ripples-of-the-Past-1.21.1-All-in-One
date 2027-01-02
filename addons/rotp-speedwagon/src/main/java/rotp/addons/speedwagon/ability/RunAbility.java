@@ -1,5 +1,8 @@
 package rotp.addons.speedwagon.ability;
 
+import rotp.addons.speedwagon.SpeedwagonAddon;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -9,11 +12,12 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 
 public final class RunAbility extends SpeedwagonActionAbility {
+    private static final ResourceLocation RUN = SpeedwagonAddon.id("run");
+
     public RunAbility(
             AbilityType<?> abilityType, AbilityId abilityId) {
         super(
@@ -69,13 +73,8 @@ public final class RunAbility extends SpeedwagonActionAbility {
                     syncPhaseChanges();
                     return;
                 }
-                user.addEffect(new MobEffectInstance(
-                        MobEffects.MOVEMENT_SPEED,
-                        3,
-                        0,
-                        false,
-                        true,
-                        true));
+                // 1.16 Speed I, now the runner's by nature
+                NativeGifts.lend(user, RUN, NativeGift.SPEED, 1, 3);
                 if (ticksHeld % 5 == 0) {
                     runAbility.syncData(user);
                 }

@@ -24,6 +24,7 @@ import rotp.addons.wired.WiredPlatterBlock;
 import rotp.addons.wired.WiredView;
 import rotp.addons.wired.WiredViewTerrain;
 import rotp.core.client.ClientGlobals;
+import rotp.core.client.util.functions.ClientUtil;
 
 /** Render in the level's depth-tested pass. A local drawing unit on the water is one remote block. */
 @EventBusSubscriber(modid = WiredAddon.MOD_ID, value = Dist.CLIENT)
@@ -60,7 +61,7 @@ public final class WiredViewRenderer {
             Vec3 surface = data.surface();
             if (surface == null || camera.distanceToSqr(surface) > 64 * 64) continue;
             if (user instanceof Mob mob && data.usingCarriedPlatter()) {
-                surface = WiredRigWire.mobileSurface(mob, surface, partial);
+                surface = WiredRigWire.mobileSurface(mob, surface, ClientUtil.partialTick(mob));
             }
             if (vertices == null) vertices = buffers.getBuffer(type);
             stack.pushPose();

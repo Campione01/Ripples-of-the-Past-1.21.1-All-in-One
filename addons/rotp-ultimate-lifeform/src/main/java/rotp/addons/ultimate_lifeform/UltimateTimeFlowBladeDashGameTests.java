@@ -103,11 +103,12 @@ public final class UltimateTimeFlowBladeDashGameTests {
                     "Blade Dash at x" + rate + " changed its vanilla-unit horizontal launch: expected "
                             + expectedLaunch + ", observed " + launch);
 
-            // See the same self-motion packet a real player receives from the entity tracker.
+            // The player's own client leaps by itself, the tracker sends it no motion.
             new ServerEntity(bodies.level, user, 1, true, packet -> {}).sendChanges();
-            helper.assertTrue(bodies.deliverPackets()
-                            && horizontalGap(launch, bodies.twin.getDeltaMovement()) <= 0.0002,
-                    "Fixture: the tracker did not deliver the dash without horizontal clipping");
+            helper.assertTrue(!bodies.deliverPackets(), "The server sends the dashing player a motion");
+            UltimateLifeformCombat.leapBladeDash(bodies.twin);
+            helper.assertTrue(horizontalGap(launch, bodies.twin.getDeltaMovement()) <= 0.0002,
+                    "The dash on the player's own client is " + bodies.twin.getDeltaMovement() + ", on the server " + launch);
 
             Vec3 serverStart = user.position();
             Vec3 twinStart = bodies.twin.position();

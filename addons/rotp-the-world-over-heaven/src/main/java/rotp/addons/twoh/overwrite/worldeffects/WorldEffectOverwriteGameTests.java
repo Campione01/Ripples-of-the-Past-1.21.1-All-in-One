@@ -56,8 +56,6 @@ import rotp.core.subsystems.timestop.TimeStopState;
 public final class WorldEffectOverwriteGameTests {
     private static final ResourceLocation CANCEL_ID = TheWorldOverHeavenAddon.id("world_effect_cancel");
     private static final ResourceLocation ALTER_ID = TheWorldOverHeavenAddon.id("world_effect_alter");
-    private static final ResourceLocation COMPLETE = ResourceLocation.fromNamespaceAndPath(
-            "rotp_d4c", "complete_saint_corpse");
     private static final PowerSkillUnlocks.Owner TEST_UNLOCKS =
             PowerSkillUnlocks.register(TheWorldOverHeavenAddon.id("world_effects_gametest"));
     private static final ChunkPos FAR_AWAY = new ChunkPos(51158, 51158);
@@ -337,7 +335,7 @@ public final class WorldEffectOverwriteGameTests {
                                 == Code.CORPSE_ALL_NINE_REQUIRED, "A53: the left eye alone cannot alter a world effect");
                 grantComplete(helper, holder, 60);
                 var alter = WorldEffectOverwrites.quote(holder, lock, ALTER, 2);
-                helper.assertTrue(alter.equals(new Quote(Code.OK, 50)), "A53: all ten parts unlock dimension-wide alteration");
+                helper.assertTrue(alter.equals(new Quote(Code.OK, 50)), "A53: the whole corpse unlocks dimension-wide alteration");
                 holder.getInventory().clearContent();
                 scan(holder, 80);
                 helper.assertTrue(WorldEffectOverwrites.apply(holder, lock, ALTER, 2, ALTER_ID, alter.cost())
@@ -406,9 +404,9 @@ public final class WorldEffectOverwriteGameTests {
 
     static void grantComplete(GameTestHelper helper, TwohMockPlayer player, int tick) {
         if (TwohCorpseLimits.restrictionsEnabled()) {
-            player.getInventory().setItem(0, new ItemStack(BuiltInRegistries.ITEM.get(COMPLETE)));
-            scan(player, tick);
-            helper.assertTrue(CorpsePower.hasAll(player), "Fixture did not obtain all ten corpse parts");
+            TwohMockPlayer.carry(player, 0, CorpsePower.PART_IDS);
+            player.tickCount = tick;
+            helper.assertTrue(CorpsePower.hasAll(player), "Fixture did not obtain every corpse part");
         }
     }
 

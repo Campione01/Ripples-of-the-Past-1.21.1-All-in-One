@@ -1,6 +1,7 @@
 package rotp.addons.whitealbum.ability;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -9,7 +10,6 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.util.functions.DamageUtil;
@@ -67,11 +67,24 @@ public final class WhiteAlbumFreezeAbility
 
     private static final class FreezeAction
             extends EntityActionInstance {
-        private boolean soundPlayed;
-
         private FreezeAction(EntityActionType ability) {
             super(ability);
             userWalkSpeed = 1.0F;
+        }
+
+        @Override
+        public void onSetPhase(ActionPhase newPhase) {
+            // both clips are the held freeze's and end with it
+            if (level().isClientSide() && newPhase == ActionPhase.PERFORM
+                    && getPerformer()
+                            instanceof WhiteAlbumControllerEntity controller) {
+                ClientsideSoundsHelper.playStandActionClip(
+                        WhiteAlbumAddon.WA_FREEZE.get(),
+                        controller, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+                ClientsideSoundsHelper.playStandActionClip(
+                        WhiteAlbumAddon.USER_FREEZE.get(),
+                        controller, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+            }
         }
 
         @Override
@@ -93,20 +106,6 @@ public final class WhiteAlbumFreezeAbility
                             != controller) {
                 startRecovery();
                 return;
-            }
-
-            if (!soundPlayed) {
-                StandUtil.playStandEntitySound(
-                        controller,
-                        WhiteAlbumAddon.WA_FREEZE,
-                        1.0F,
-                        1.0F);
-                StandUtil.playStandEntitySound(
-                        controller,
-                        WhiteAlbumAddon.USER_FREEZE,
-                        1.0F,
-                        1.0F);
-                soundPlayed = true;
             }
 
             freezeAura(level, user, controller);

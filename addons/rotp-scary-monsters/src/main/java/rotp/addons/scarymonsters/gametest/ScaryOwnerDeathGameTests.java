@@ -557,6 +557,7 @@ public final class ScaryOwnerDeathGameTests {
 
     private static void ownerDeathReleasesTheOnlineCaptiveOfACamouflagedDinosaurBody(GameTestHelper helper) {
         try (PossessionFixture fixture = new PossessionFixture(helper, "SM1OwnerDeath", GameType.ADVENTURE)) {
+            fixture.floor();
             UUID dinosaurUuid = fixture.dinosaur.getUUID();
             ItemEntity stone = fixture.camouflage();
             fixture.assertCaptive("Camouflage");
@@ -1335,7 +1336,9 @@ public final class ScaryOwnerDeathGameTests {
         MobEffectInstance preview = MobEffectInstance.load(beforeConversion.copy());
         helper.assertTrue(preview != null && preview.hiddenEffect == null,
                 "Could not load the complete external effect preview");
-        MobEffectInstance proposal = new MobEffectInstance(MobEffects.INVISIBILITY, 6000);
+        // the possession's own is hidden, but leaves the icon and the particles of the player's as they are
+        MobEffectInstance proposal = new MobEffectInstance(MobEffects.INVISIBILITY, 6000, 0, false,
+                preview.isVisible(), preview.showIcon());
         ScaryMonstersOwnedEffects.setIdentity(proposal, installedIdentity);
         helper.assertTrue(preview.update(proposal), "The unusual flags did not exercise the normal effect merge");
         MobEffectInstance hidden = preview.hiddenEffect;
@@ -1348,6 +1351,10 @@ public final class ScaryOwnerDeathGameTests {
         CompoundTag expected = (CompoundTag) preview.save();
         helper.assertTrue(sameSavedState(expected, target.getEffect(MobEffects.INVISIBILITY).save()),
                 "Production conversion differs from the full normal merge preview, including flags, cures and identities");
+        MobEffectInstance worn = target.getEffect(MobEffects.INVISIBILITY);
+        MobEffectInstance before = MobEffectInstance.load(beforeConversion.copy());
+        helper.assertTrue(worn.isVisible() == before.isVisible() && worn.showIcon() == before.showIcon(),
+                "The possession changed how the player's own invisibility is shown: " + beforeConversion + " -> " + worn);
         // The original had no hidden chain; release removes only the verified newly owned layer.
         expected.remove("hidden_effect");
         LOGGER.info("M5_EXTERNAL_MERGE before={} merged={} expectedRelease={}",

@@ -23,41 +23,68 @@ public final class TwohCorpsePowerGameTests {
                 new Expected(false, 8, 8.0, 1.0, 400, 32, 8, 900,
                         3.0, 100, 2.5, 200, 0, 2400, 1200, 0.9));
         assertTableColumn(helper, new TwohCorpsePower(5, 2.0, 5),
-                new Expected(true, 18, 16.25, 0.70, 280, 72, 13, 1900,
-                        8.0, 200, 5.0, 400, 80, 800, 3200, 1.2));
-        assertTableColumn(helper, new TwohCorpsePower(9, 2.0, 5),
-                new Expected(true, 26, 21.25, 0.46, 184, 104, 17, 2700,
-                        12.0, 280, 7.0, 560, 120, 600, 4800, 1.44));
+                new Expected(true, 20, 17.1875, 0.655, 262, 78, 14, 2050,
+                        8.75, 215, 5.375, 430, 80, 600, 3500, 1.245));
         assertTableColumn(helper, new TwohCorpsePower(10, 2.0, 5),
-                new Expected(true, 28, 22.5, 0.40, 160, 112, 18, 2900,
-                        13.0, 300, 7.5, 600, 130, 600, 5200, 1.5));
-        assertTableColumn(helper, new TwohCorpsePower(9, 1.0, 5),
-                new Expected(true, 17, 15.625, 0.73, 292, 68, 12, 1800,
-                        7.5, 190, 4.75, 380, 120, 960, 3000, 1.17));
+                new Expected(true, 27, 21.811563, 0.433045, 173, 108, 17, 2790,
+                        12.449251, 289, 7.224625, 578, 117, 600, 4980, 1.466955));
+        assertTableColumn(helper, new TwohCorpsePower(11, 2.0, 5),
+                new Expected(true, 28, 22.514688, 0.399295, 160, 112, 18, 2902,
+                        13.011751, 300, 7.505875, 600, 123, 600, 5205, 1.500705));
+        assertTableColumn(helper, new TwohCorpsePower(11, 1.0, 5),
+                new Expected(true, 18, 16.257344, 0.699647, 280, 72, 13, 1901,
+                        8.005875, 200, 5.002938, 400, 123, 798, 3202, 1.200353));
+        helper.succeed();
+    }
+
+    // The owner, R778: no cap, each part adds less than the one before, and the first five add the most.
+    @GameTest(template = "empty", batch = "twohCorpsePower")
+    public static void everyPartAddsLessThanTheOneBefore(GameTestHelper helper) {
+        double[] effective = {0, 1.25, 2.45, 3.6, 4.7, 5.75, 6.65, 7.453571, 8.179378, 8.841143, 9.449251, 10.011751};
+        helper.assertValueEqual(effective.length, CorpsePower.PART_COUNT + 1, "Every count has its number here");
+        for (int parts = 0; parts < effective.length; parts++) {
+            assertNear(helper, TwohCorpsePower.effectiveParts(parts), effective[parts], parts + " parts count for");
+        }
+        for (int parts = 1; parts <= 20; parts++) {
+            double added = TwohCorpsePower.effectiveParts(parts) - TwohCorpsePower.effectiveParts(parts - 1);
+            double next = TwohCorpsePower.effectiveParts(parts + 1) - TwohCorpsePower.effectiveParts(parts);
+            helper.assertTrue(next > 0 && next < added, "Part " + (parts + 1) + " adds " + next + " after " + added);
+        }
+        for (double scale : new double[] {0.5, 1, 2, 4}) {
+            for (int parts = 1; parts <= CorpsePower.PART_COUNT; parts++) {
+                var less = new TwohCorpsePower(parts - 1, scale, 5);
+                var more = new TwohCorpsePower(parts, scale, 5);
+                helper.assertTrue(more.lightningBolts() >= less.lightningBolts() && more.markCapacity() >= less.markCapacity()
+                                && more.maxOverwritesPerTarget() >= less.maxOverwritesPerTarget()
+                                && more.hazeTicks() >= less.hazeTicks() && more.traceTicks() >= less.traceTicks()
+                                && more.cooldownTicks(400) <= less.cooldownTicks(400),
+                        "Part " + parts + " takes something away at scale " + scale);
+            }
+        }
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twohCorpsePower")
     public static void b30CorpsePowerFloorsAndFullPowerThreshold(GameTestHelper helper) {
-        var biggest = new TwohCorpsePower(10, 4.0, 5);
+        var biggest = new TwohCorpsePower(11, 4.0, 5);
         assertNear(helper, biggest.cooldownMultiplier(), 0.25, "Cooldown multiplier floor");
         assertNear(helper, biggest.overwriteChargeMultiplier(), 0.25, "Overwrite charge multiplier floor");
         helper.assertValueEqual(biggest.cooldownTicks(400), 100, "Cooldown floor in ticks");
 
-        for (int parts = 6; parts <= 10; parts++) {
+        for (int parts = 5; parts <= 11; parts++) {
             helper.assertValueEqual(new TwohCorpsePower(parts, 2.0, 5).passiveSoulIntervalTicks(2400), 600L,
                     "Passive soul interval floor at " + parts + " parts");
         }
 
         var below = new TwohCorpsePower(6, 2.0, 7);
         helper.assertTrue(!below.fullPower(), "Six parts reached a configured threshold of seven");
-        assertNear(helper, below.lightningDamage(), 14.0, "Non-red damage below the configured threshold");
+        assertNear(helper, below.lightningDamage(), 14.65, "Non-red damage below the configured threshold");
         helper.assertValueEqual(below.hazeTicks(), 0, "Haze below the threshold");
 
         var at = new TwohCorpsePower(7, 2.0, 7);
         helper.assertTrue(at.fullPower(), "Seven parts did not reach a configured threshold of seven");
-        assertNear(helper, at.lightningDamage(), 18.75, "Red damage at the configured threshold");
-        helper.assertValueEqual(at.hazeTicks(), 100, "Haze bonus counts parts above five");
+        assertNear(helper, at.lightningDamage(), 19.316964, "Red damage at the configured threshold");
+        helper.assertValueEqual(at.hazeTicks(), 97, "Haze bonus counts parts above five");
 
         var earlier = new TwohCorpsePower(4, 2.0, 4);
         helper.assertTrue(earlier.fullPower(), "Four parts did not reach a configured threshold of four");
@@ -88,7 +115,8 @@ public final class TwohCorpsePowerGameTests {
     }
 
     private static void assertNear(GameTestHelper helper, double actual, double expected, String label) {
-        helper.assertTrue(Math.abs(actual - expected) <= 1.0e-9, label + " expected " + expected + " but got " + actual);
+        // the expected numbers have six places, and the damage is a float
+        helper.assertTrue(Math.abs(actual - expected) <= 2.0e-6, label + " expected " + expected + " but got " + actual);
     }
 
     private record Expected(
@@ -99,7 +127,7 @@ public final class TwohCorpsePowerGameTests {
 
     @GameTest(template = "empty", batch = "twohA50CorpsePayload")
     public static void a50CorpsePartMaskUsesD4cOrder(GameTestHelper helper) {
-        List<String> names = List.of("ears", "left_eye", "head", "heart", "left_arm", "right_arm", "legs", "thorax", "spine", "right_eye");
+        List<String> names = List.of("ears", "left_eye", "head", "heart", "left_arm", "right_arm", "left_leg", "thorax", "spine", "right_eye", "right_leg");
         List<ResourceLocation> parts = names.stream()
                 .map(name -> ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_" + name))
                 .toList();
@@ -108,17 +136,16 @@ public final class TwohCorpsePowerGameTests {
             helper.assertValueEqual(CorpsePowerPayload.maskOf(Set.of(parts.get(bit))), 1 << bit,
                     "A50 part-mask bit for " + parts.get(bit));
         }
-        helper.assertValueEqual(CorpsePowerPayload.maskOf(Set.copyOf(parts)), 0x3ff, "A50 all ten part-mask bits");
+        helper.assertValueEqual(CorpsePowerPayload.maskOf(Set.copyOf(parts)), 0x7ff, "A50 all eleven part-mask bits");
         helper.assertValueEqual(CorpsePowerPayload.maskOf(Set.of()), 0, "A50 empty corpse part mask");
         helper.assertValueEqual(CorpsePowerPayload.RIGHT_ARM, 1 << 5, "A50 right-arm mask constant");
 
         var mixed = Set.of(parts.get(3), parts.get(8),
                 ResourceLocation.fromNamespaceAndPath("other_addon", "saint_corpse_right_arm"),
                 ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_tail"),
-                ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_eyes"),
-                ResourceLocation.fromNamespaceAndPath("rotp_d4c", "complete_saint_corpse"));
+                ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_legs"));
         helper.assertValueEqual(CorpsePowerPayload.maskOf(mixed), (1 << 3) | (1 << 8),
-                "A50 part mask ignores foreign, unknown, legacy and complete-corpse IDs");
+                "A50 part mask ignores foreign and unknown IDs and the pair of legs");
         helper.succeed();
     }
 
@@ -147,7 +174,7 @@ public final class TwohCorpsePowerGameTests {
     public static void b29CorpsePayloadsRoundTrip(GameTestHelper helper) {
         var buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            for (int parts : new int[] {0, 4, 5, 9, 10}) {
+            for (int parts : new int[] {0, 4, 5, 10, 11}) {
                 var expected = new CorpsePowerPayload(parts, parts >= 5);
                 CorpsePowerPayload.STREAM_CODEC.encode(buffer, expected);
                 helper.assertValueEqual(CorpsePowerPayload.STREAM_CODEC.decode(buffer),

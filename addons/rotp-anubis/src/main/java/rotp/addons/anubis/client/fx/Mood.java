@@ -328,7 +328,7 @@ public final class Mood {
 
     /** Where the blade leads them: to the one it wants, or straight ahead. */
     public Vec3 ledTo(float partialTick) {
-        Vec3 wanted = heartOf(wanted(), partialTick);
+        Vec3 wanted = heartOf(wanted());
         return wanted == null ? holder.getEyePosition(partialTick)
                 .add(Vec3.directionFromRotation(0, holder.getViewYRot(partialTick)).scale(LED_AHEAD_BLOCKS)) : wanted;
     }
@@ -354,18 +354,20 @@ public final class Mood {
 
     /** Where the one it pulls at stands; null when it does not pull. */
     @Nullable
-    public Vec3 pullsTo(float partialTick) {
-        return heartOf(pullsAt, partialTick);
+    public Vec3 pullsTo() {
+        return heartOf(pullsAt);
     }
 
     /** Where the one stands whose blow it has just learnt; null when nobody knows. */
     @Nullable
-    public Vec3 learntFrom(float partialTick) {
-        return heartOf(learntFrom, partialTick);
+    public Vec3 learntFrom() {
+        return heartOf(learntFrom);
     }
 
+    /** By their own partial tick: only one of the holder and them may stand in stopped time. */
     @Nullable
-    private static Vec3 heartOf(@Nullable LivingEntity being, float partialTick) {
-        return being == null || being.isRemoved() ? null : being.getPosition(partialTick).add(0, being.getBbHeight() * 0.6, 0);
+    private static Vec3 heartOf(@Nullable LivingEntity being) {
+        return being == null || being.isRemoved() ? null
+                : being.getPosition(FxTime.partialOf(being)).add(0, being.getBbHeight() * 0.6, 0);
     }
 }

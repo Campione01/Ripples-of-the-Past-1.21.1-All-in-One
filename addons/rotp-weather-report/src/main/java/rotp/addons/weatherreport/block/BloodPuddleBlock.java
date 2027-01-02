@@ -2,8 +2,10 @@ package rotp.addons.weatherreport.block;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
@@ -21,6 +23,8 @@ public class BloodPuddleBlock extends Block {
             IntegerProperty.create("stage", 0, 3);
     public static final DirectionProperty FACING =
             BlockStateProperties.HORIZONTAL_FACING;
+    private static final int MIN_DRYING_TICKS = 20 * 60;
+    private static final int MAX_DRYING_TICKS = 20 * 120;
 
     private static final VoxelShape SHAPE =
             Block.box(2.0D, 0.1D, 2.0D, 14.0D, 0.1D, 14.0D);
@@ -69,6 +73,39 @@ public class BloodPuddleBlock extends Block {
                 && !support.is(Blocks.CAVE_AIR)
                 && support.isFaceSturdy(
                         level, below, Direction.UP);
+    }
+
+    // 1.16's puddles stayed for ever: a fight at home left the floor red until each was dug up
+    @Override
+    protected void onPlace(
+            BlockState state,
+            Level level,
+            BlockPos position,
+            BlockState previous,
+            boolean movedByPiston) {
+        super.onPlace(state, level, position, previous, movedByPiston);
+        if (dries() && !previous.is(this)) {
+            level.scheduleTick(
+                    position,
+                    this,
+                    level.getRandom().nextIntBetweenInclusive(
+                            MIN_DRYING_TICKS, MAX_DRYING_TICKS));
+        }
+    }
+
+    @Override
+    protected void tick(
+            BlockState state,
+            ServerLevel level,
+            BlockPos position,
+            RandomSource random) {
+        if (dries()) {
+            level.removeBlock(position, false);
+        }
+    }
+
+    protected boolean dries() {
+        return true;
     }
 
     @Override

@@ -14,11 +14,11 @@ import net.minecraft.world.level.Level;
 final class GerVisuals {
     private GerVisuals() {}
 
+    /** The Stand that user has out on this client, null for none. */
     @Nullable
-    static StandVisualContext forOwnerUuid(
-            Level level,
-            UUID ownerUuid,
-            float partialTick) {
+    static StandEntity standOf(
+            @Nullable Level level,
+            @Nullable UUID ownerUuid) {
         Player owner = level != null && ownerUuid != null
                 ? level.getPlayerByUUID(ownerUuid)
                 : null;
@@ -32,9 +32,20 @@ final class GerVisuals {
                         instanceof StandEntity stand
                 ? stand
                 : null;
-        if (controller == null
-                || !controller.isAlive()
-                || controller.isRemoved()) {
+        return controller != null
+                && controller.isAlive()
+                && !controller.isRemoved()
+                ? controller
+                : null;
+    }
+
+    @Nullable
+    static StandVisualContext forOwnerUuid(
+            Level level,
+            UUID ownerUuid,
+            float partialTick) {
+        StandEntity controller = standOf(level, ownerUuid);
+        if (controller == null) {
             return null;
         }
         float lifecycleAlpha = controller.clientStuff != null

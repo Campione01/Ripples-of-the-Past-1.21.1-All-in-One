@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.joml.Matrix4f;
 
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.powersystem.standpower.StandPower;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -118,7 +119,7 @@ public final class SexPistolsTrajectoryPreviewRenderer {
                 if (motion.lengthSqr() < RevolverTrajectory.MIN_MOTION_SQR) {
                     continue;
                 }
-                var live = new RevolverTrajectory(bullet.position(), bullet.getPosition(partialTick),
+                var live = new RevolverTrajectory(bullet.position(), bullet.getPosition(ClientUtil.partialTick(bullet)),
                         motion, bullet.isNoGravity() ? 0 : bullet.ballisticGravity(), bullet.ballisticDrag(),
                         previewConfig.maxRicochetCount(), bullet.ricochetCount(), bullet);
                 LivingEntity shooter = bullet.getOwner();

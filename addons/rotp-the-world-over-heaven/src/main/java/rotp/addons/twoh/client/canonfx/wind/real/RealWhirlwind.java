@@ -49,13 +49,13 @@ public final class RealWhirlwind implements RealFxItem {
     private static final int[][] FACES = {{3, 7, 5, 1}, {6, 2, 0, 4}, {2, 3, 7, 6}, {4, 5, 1, 0}, {6, 7, 5, 4}, {3, 2, 0, 1}};
 
     /**
-     * One whirlwind as drawn: WhirlwindFx.Wind and the sky's light where it stands; for a mini tornado the bodies it holds,
-     * each {feet x, y, z relative to the cast point, half width, lift}.
+     * One whirlwind as drawn: WhirlwindFx.Wind at this age in ticks, and the sky's light where it stands; for a mini tornado
+     * the bodies it holds, each {feet x, y, z relative to the cast point, half width, lift}.
      */
-    public record Wind(double x, double y, double z, float radius, int lead, int live, long start, long seed,
+    public record Wind(double x, double y, double z, float radius, int lead, int live, float age, long seed,
                        RealFxLight.Sky sky, boolean mini, List<double[]> held) {
-        public Wind(double x, double y, double z, float radius, int lead, int live, long start, long seed, RealFxLight.Sky sky) {
-            this(x, y, z, radius, lead, live, start, seed, sky, false, List.of());
+        public Wind(double x, double y, double z, float radius, int lead, int live, float age, long seed, RealFxLight.Sky sky) {
+            this(x, y, z, radius, lead, live, age, seed, sky, false, List.of());
         }
     }
 
@@ -100,8 +100,8 @@ public final class RealWhirlwind implements RealFxItem {
                     held.add(new double[] {h.feet().x - w.at().x, h.feet().y - w.at().y, h.feet().z - w.at().z, h.halfWidth(), h.lift()});
                 }
             }
-            winds.add(new Wind(w.at().x, w.at().y, w.at().z, w.radius(), w.lead(), w.live(), w.start(), w.seed(),
-                    f.sky(w.at().add(0.0, 1.0, 0.0)), w.mini(), held));
+            winds.add(new Wind(w.at().x, w.at().y, w.at().z, w.radius(), w.time().lead(), w.time().live(),
+                    w.time().age(f.level().getGameTime(), f.partial()), w.seed(), f.sky(w.at().add(0.0, 1.0, 0.0)), w.mini(), held));
         }
         emit(f, winds, f.budget().maxWhirlwindVolumes());
     }
@@ -113,7 +113,7 @@ public final class RealWhirlwind implements RealFxItem {
         order.sort(Comparator.comparingDouble(w -> distance(w, cam)));
         int volumes = 0;
         for (Wind w : order) {
-            float t = f.now() - w.start();
+            float t = w.age();
             if (w.mini()) {
                 if (RealMiniTornado.emit(f, w, t, volumes < cap)) {
                     volumes++;
@@ -196,8 +196,8 @@ public final class RealWhirlwind implements RealFxItem {
             if (w.mini()) {
                 continue;
             }
-            List<RealWhirlwindMath.Cube> cubes = RealWhirlwindMath.debris(w.seed(), w.seed() * 31L, w.radius(), now - w.start(),
-                    w.lead(), w.live());
+            List<RealWhirlwindMath.Cube> cubes = RealWhirlwindMath.debris(w.seed(), w.seed() * 31L, w.radius(),
+                    w.time().age(level.getGameTime(), partial), w.time().lead(), w.time().live());
             if (cubes.isEmpty()) {
                 continue;
             }

@@ -1,7 +1,7 @@
 package rotp.addons.nutkingcall;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Comparator;
 import java.util.Map;
@@ -80,7 +80,10 @@ public final class NutKingCallService {
 
     // ---- Quick Assembly / Disassembly (1.16 NutKingCallQuickAssemblyAction) ----
 
-    /** A random craftable recipe, crafted from the inventory with a 10% failure and the result's tool worn 10-30%. */
+    /**
+     * A random craftable recipe that takes the stack in the main hand, crafted from it and the inventory with a 10%
+     * failure and the result's tool worn 10-30%. 1.16 took any recipe the inventory had the parts for.
+     */
     public static void assemble(Player player, Level level) {
         List<CraftingRecipe> craftable = new ArrayList<>();
         for (RecipeHolder<?> holder : level.getRecipeManager().getRecipes()) {
@@ -119,22 +122,18 @@ public final class NutKingCallService {
         }
     }
 
-    /** A random single item with a reversible recipe is taken apart; each ingredient may be lost, more so when worn. */
+    /**
+     * The single item in the main hand is taken apart if it has a reversible recipe; each ingredient may be lost, more so
+     * when worn. 1.16 took a random item of the inventory, worn armor included.
+     */
     public static void disassemble(Player player, Level level) {
         Inventory inventory = player.getInventory();
-        List<Integer> candidateSlots = new ArrayList<>();
-        for (int i = 0; i < inventory.getContainerSize(); i++) {
-            ItemStack stack = inventory.getItem(i);
-            if (!stack.isEmpty() && canDisassemble(stack, level)) {
-                candidateSlots.add(i);
-            }
-        }
-        if (candidateSlots.isEmpty()) {
+        int slot = inventory.selected;
+        ItemStack chosenStack = inventory.getItem(slot);
+        if (!canDisassemble(chosenStack, level)) {
             notifyPlayer(player, "no_disassemble");
             return;
         }
-        int slot = candidateSlots.get(RANDOM.nextInt(candidateSlots.size()));
-        ItemStack chosenStack = inventory.getItem(slot);
         for (RecipeHolder<?> holder : craftingRecipesById(level)) {
             if (!(holder.value() instanceof CraftingRecipe crafting)) {
                 continue;
@@ -212,7 +211,20 @@ public final class NutKingCallService {
         return false;
     }
 
-    // 1.16: every ingredient finds a stack with a unit left, and the recipe never makes more than it takes
+    /** The slots in the order ingredients are taken from them: the main hand's first. */
+    private static int[] slotsFromTheHandOn(Inventory inventory) {
+        int[] slots = new int[inventory.getContainerSize()];
+        slots[0] = inventory.selected;
+        int next = 1;
+        for (int i = 0; i < slots.length; i++) {
+            if (i != inventory.selected) {
+                slots[next++] = i;
+            }
+        }
+        return slots;
+    }
+
+    // every ingredient finds a stack with a unit left, one of them in the main hand, and the recipe never makes more than it takes
     private static boolean canCraft(Player player, CraftingRecipe recipe, Level level) {
         ItemStack result = recipe.getResultItem(level.registryAccess());
         if (result.isEmpty() || isStandProof(result)) {
@@ -229,13 +241,14 @@ public final class NutKingCallService {
             return false;
         }
         Inventory inventory = player.getInventory();
-        Map<Integer, Integer> available = new HashMap<>();
-        for (int i = 0; i < inventory.getContainerSize(); i++) {
+        Map<Integer, Integer> available = new LinkedHashMap<>();
+        for (int i : slotsFromTheHandOn(inventory)) {
             ItemStack stack = inventory.getItem(i);
             if (!stack.isEmpty()) {
                 available.put(i, stack.getCount());
             }
         }
+        boolean takesTheHand = false;
         for (Ingredient ingredient : ingredients) {
             if (ingredient.hasNoItems()) {
                 continue;
@@ -246,6 +259,7 @@ public final class NutKingCallService {
                     ItemStack stack = inventory.getItem(entry.getKey());
                     if (matchesAssemblyIngredient(stack, ingredient)) {
                         entry.setValue(entry.getValue() - 1);
+                        takesTheHand |= entry.getKey() == inventory.selected;
                         found = true;
                         break;
                     }
@@ -255,7 +269,7 @@ public final class NutKingCallService {
                 return false;
             }
         }
-        return true;
+        return takesTheHand;
     }
 
     private static boolean matchesAssemblyIngredient(ItemStack stack, Ingredient ingredient) {
@@ -268,7 +282,7 @@ public final class NutKingCallService {
             if (ingredient.hasNoItems()) {
                 continue;
             }
-            for (int i = 0; i < inventory.getContainerSize(); i++) {
+            for (int i : slotsFromTheHandOn(inventory)) {
                 ItemStack stack = inventory.getItem(i);
                 if (matchesAssemblyIngredient(stack, ingredient)) {
                     stack.shrink(1);

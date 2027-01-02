@@ -122,16 +122,7 @@ public final class TwohD4CCorpseGameTests {
                 }
                 player.removeData(absorbed);
                 inventory.clearContent();
-                verifyCompleteCorpsePublication(helper, player, held);
-                inventory.setItem(0, new ItemStack(corpseItem(helper, d4cId("saint_corpse_eye_bundle"))));
-                postPlayerTick(player, 160);
-                helper.assertValueEqual(CorpsePower.partIds(player), Set.of(leftEye, rightEye),
-                        "D4C did not publish both eyes from the eye bundle");
-                assertPower(helper, player, 2, false);
-                inventory.setItem(0, new ItemStack(corpseItem(helper, d4cId("saint_corpse_eyes"))));
-                postPlayerTick(player, 180);
-                helper.assertTrue(CorpsePower.partIds(player).isEmpty(), "Inert legacy eyes were published as a part");
-                assertPower(helper, player, 0, false);
+                verifyWholeCorpsePublication(helper, player, held);
             }
             else {
                 inventory.setItem(0, new ItemStack(Items.BONE));
@@ -143,21 +134,18 @@ public final class TwohD4CCorpseGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohD4CCorpse")
-    public static void splitEyesAndTheirWrappersKeepProtectionTags(GameTestHelper helper) {
+    public static void everyPartHasTheProtectionTags(GameTestHelper helper) {
         if (ModList.get().isLoaded(D4C)) {
             var parts = TagKey.create(Registries.ITEM, d4cId("saint_corpse_parts"));
             var standProof = TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
             var neverGivenLife = TagKey.create(Registries.ITEM,
                     ResourceLocation.fromNamespaceAndPath("jojo_ripples", "never_given_life"));
             var notCreatable = TagKey.create(Registries.ITEM, TheWorldOverHeavenAddon.id("overwrite/not_creatable"));
-            for (var name : List.of("saint_corpse_left_eye", "saint_corpse_right_eye", "saint_corpse_eye_bundle",
-                    "complete_saint_corpse")) {
-                var stack = new ItemStack(corpseItem(helper, d4cId(name)));
+            for (var id : TwohCorpsePartIdsGameTests.FULL_CORPSE) {
+                var stack = new ItemStack(corpseItem(helper, id));
                 helper.assertTrue(stack.is(parts) && stack.is(standProof) && stack.is(neverGivenLife)
-                                && stack.is(notCreatable), "Missing cross-module corpse protection for " + name);
+                                && stack.is(notCreatable), "Missing cross-module corpse protection for " + id);
             }
-            var obsolete = new ItemStack(corpseItem(helper, d4cId("saint_corpse_eyes")));
-            helper.assertFalse(obsolete.is(parts) || obsolete.is(standProof), "Legacy eyes cannot be valid corpse parts");
         }
         helper.succeed();
     }
@@ -262,19 +250,22 @@ public final class TwohD4CCorpseGameTests {
         helper.succeed();
     }
 
-    private static void verifyCompleteCorpsePublication(GameTestHelper helper, ServerPlayer player, AttachmentType<?> held) {
+    private static void verifyWholeCorpsePublication(GameTestHelper helper, ServerPlayer player, AttachmentType<?> held) {
         var inventory = player.getInventory();
-        inventory.setItem(0, new ItemStack(corpseItem(helper, d4cId("complete_saint_corpse"))));
+        int slot = 0;
+        for (var id : TwohCorpsePartIdsGameTests.FULL_CORPSE) {
+            inventory.setItem(slot++, new ItemStack(corpseItem(helper, id)));
+        }
         postPlayerTick(player, 120);
         Object published = player.getExistingDataOrNull(held);
         helper.assertValueEqual(published, TwohCorpsePartIdsGameTests.FULL_CORPSE,
-                "D4C did not publish the ten identities of the complete corpse");
-        assertPower(helper, player, 10, true);
+                "D4C did not publish the eleven identities of the whole corpse");
+        assertPower(helper, player, 11, true);
 
         inventory.clearContent();
         helper.assertTrue(inventory.isEmpty(), "The publication fixture still has a carried corpse");
         CorpsePower.refresh(player);
-        assertPower(helper, player, 10, true);
+        assertPower(helper, player, 11, true);
         helper.assertTrue(player.getExistingDataOrNull(held) == published,
                 "TWOH changed the D4C publication while reading it");
 

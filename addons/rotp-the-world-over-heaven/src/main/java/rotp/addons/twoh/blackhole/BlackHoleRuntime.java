@@ -622,9 +622,6 @@ public final class BlackHoleRuntime {
     static void velocity(Entity entity, Vec3 velocity) {
         entity.setDeltaMovement(velocity);
         entity.hasImpulse = true;
-        if (entity instanceof ServerPlayer) {
-            entity.hurtMarked = true;
-        }
     }
 
     static boolean hurt(LivingEntity victim, DamageSource source, float damage) {

@@ -7,6 +7,7 @@ import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.standpower.StandPower;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -84,7 +85,7 @@ public final class MandomUserLayer<
             return;
         }
         RenderState state = resolve(
-                user, event.getPartialTick());
+                user, ClientUtil.partialTick(user));
         if (state == null) {
             return;
         }

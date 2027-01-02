@@ -40,6 +40,7 @@ import rotp.addons.spin.ability.SpinLessonAbilities;
 import rotp.addons.spin.ability.SpinMountDash;
 import rotp.addons.spin.ability.SpinOpticalIllusion;
 import rotp.addons.spin.ability.SpinScan;
+import rotp.addons.spin.ability.SpinTechniqueEffects;
 import rotp.addons.spin.ability.SpinTechniques;
 import rotp.addons.spin.ability.SpinTechniques.BallTechnique;
 import rotp.addons.spin.breaker.BallBreakerAddon;
@@ -67,6 +68,7 @@ import rotp.addons.spin.power.SpinEnergy;
 import rotp.addons.spin.power.SpinPowerType;
 import rotp.addons.spin.world.SpinMasterSpawns;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.Ability;
@@ -240,6 +242,7 @@ public final class SpinAddon {
         SpinScan.register(bus);
         rotp.addons.spin.cholla.ChollaHarvestRules.register(bus);
         SpinTuskCompat.register(bus);
+        LateDefences.register(id("techniques"), SpinTechniqueEffects::pastTechniques);
         bus.addListener((FMLConstructModEvent event) ->
                 event.enqueueWork(() -> SteelBallEntity.setImpactHooks(BallBreakerAddon.impactHooks())));
         bus.addListener(SpinModEvents::registerAttributes);

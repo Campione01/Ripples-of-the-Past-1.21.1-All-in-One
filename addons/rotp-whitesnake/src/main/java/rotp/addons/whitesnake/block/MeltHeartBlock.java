@@ -1,10 +1,16 @@
 package rotp.addons.whitesnake.block;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.MobStandAI;
+import rotp.core.api.timestop.StoppedTime;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -23,7 +29,9 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.BaseEntityBlock;
@@ -35,6 +43,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -48,6 +57,8 @@ public final class MeltHeartBlock extends BaseEntityBlock {
             IntegerProperty.create("age", 0, 4);
     public static final MapCodec<MeltHeartBlock> CODEC =
             simpleCodec(MeltHeartBlock::new);
+    private static final int PATCH_GAP_BLOCKS = 2;
+    private static final int PATCH_MAX_BLOCKS = 1024;
 
     private static final VoxelShape[] SHAPE_BY_LAYER =
             new VoxelShape[9];
@@ -182,18 +193,63 @@ public final class MeltHeartBlock extends BaseEntityBlock {
         return WhitesnakeAddon.hasWhitesnakePower(user) ? StandPower.get(user) : null;
     }
 
-    // UF4-CG-D07: a creature's melt spares whom its Stand's own blows spare: its owner and his friends, and for a
-    // Stand-only creature (a maid) all but whom it may fight. A client knows no bonds and moves only its own player:
-    // there the melt lets through the players the server listed (MeltHeartBlockEntity#sparedPlayers).
+    // A player's melt spares him, his own creatures and his team. UF4-CG-D07: a creature's melt spares whom its Stand's
+    // own blows spare: its owner and his friends, and for a Stand-only creature (a maid) all but whom it may fight. A
+    // client knows no bonds and moves only its own player: there the melt lets through the players the server listed
+    // (MeltHeartBlockEntity#sparedPlayers).
     public static boolean spares(Level level, BlockPos position, LivingEntity living) {
         if (!(level instanceof ServerLevel)) {
             return level.getBlockEntity(position) instanceof MeltHeartBlockEntity melt && melt.sparesOnClient(living);
         }
-        if (!(owner(level, position) instanceof Mob creature)) {
+        LivingEntity user = owner(level, position);
+        if (user == null) {
             return false;
         }
-        return !DamageUtil.isNotFriendlyFire(creature, StandUtil.getStandUser(living))
+        LivingEntity being = StandUtil.getStandUser(living);
+        if (!(user instanceof Mob creature)) {
+            return being == user || user.isAlliedTo(being) || being.isAlliedTo(user);
+        }
+        return !DamageUtil.isNotFriendlyFire(creature, being)
                 || MobStandAI.standOnly(creature) && !MobStandAI.mayStandStrike(creature, living);
+    }
+
+    // its own user breaks one with an empty hand: the whole patch goes
+    @Override
+    public boolean onDestroyedByPlayer(
+            BlockState state,
+            Level level,
+            BlockPos position,
+            Player player,
+            boolean willHarvest,
+            FluidState fluid) {
+        if (level instanceof ServerLevel server
+                && player.getMainHandItem().isEmpty()
+                && player.getUUID().equals(ownerId(level, position))) {
+            clearPatch(server, position, player.getUUID());
+        }
+        return super.onDestroyedByPlayer(state, level, position, player, willHarvest, fluid);
+    }
+
+    // the drops fall scattered, so melt within PATCH_GAP_BLOCKS of melt is one patch
+    private static void clearPatch(ServerLevel level, BlockPos start, UUID owner) {
+        Set<BlockPos> patch = new HashSet<>();
+        Deque<BlockPos> open = new ArrayDeque<>();
+        patch.add(start);
+        open.add(start);
+        while (!open.isEmpty() && patch.size() < PATCH_MAX_BLOCKS) {
+            BlockPos from = open.remove();
+            for (BlockPos near : BlockPos.withinManhattan(from, PATCH_GAP_BLOCKS, PATCH_GAP_BLOCKS, PATCH_GAP_BLOCKS)) {
+                if (!patch.contains(near) && FinishedChunks.isReady(level, near) && owner.equals(ownerId(level, near))) {
+                    BlockPos found = near.immutable();
+                    patch.add(found);
+                    open.add(found);
+                }
+            }
+        }
+        patch.remove(start);
+        for (BlockPos melt : patch) {
+            level.removeBlock(melt, false);
+        }
     }
 
     @Override
@@ -210,9 +266,14 @@ public final class MeltHeartBlock extends BaseEntityBlock {
             return;
         }
 
+        // It sticks like a cobweb whether or not time goes on; both sides move a player by it.
         living.makeStuckInBlock(
                 state, new Vec3(0.8D, 0.75D, 0.8D));
-        if (level.isClientSide()) {
+        if (!(level instanceof ServerLevel server)) {
+            return;
+        }
+        LivingEntity user = owner(server, position);
+        if (user == null ? StoppedTime.isStillAt(server, new ChunkPos(position)) : StoppedTime.holds(user)) {
             return;
         }
         living.addEffect(new MobEffectInstance(

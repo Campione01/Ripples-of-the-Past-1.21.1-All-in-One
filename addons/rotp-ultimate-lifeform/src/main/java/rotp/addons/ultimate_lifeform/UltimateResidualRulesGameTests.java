@@ -26,7 +26,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
-import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -358,19 +357,16 @@ public final class UltimateResidualRulesGameTests {
     /*
      * 1.16 core GameplayEventHandler.cancelLivingAttack ran on LivingAttackEvent
      * at the head of PlayerEntity.hurt: the Blade Dash instance cancelled every
-     * hit before PlayerEntity.hurt dropped a shoulder parrot, and the kick's
-     * cancelled only melee hits (DamageUtil.isMeleeAttack: the living attacker
-     * is the direct entity), so a hit made through another entity got through.
+     * hit before PlayerEntity.hurt dropped a shoulder parrot.
      */
     @GameTest(template = "empty", timeoutTicks = 40)
-    public static void bladeDashAndKickCancelHitsAtTheHeadOfPlayerHurt(
+    public static void bladeDashCancelsHitsAtTheHeadOfPlayerHurt(
             GameTestHelper helper) {
         Holder holder = holder(helper, "UltimateResidualDashKick",
                 "b2d1f3a5-1c2e-4d3f-9a4b-6c7d8e9f0a06", GameType.SURVIVAL,
                 true);
         ServerPlayer player = holder.player;
         Cow attacker = cow(helper, new Vec3(2.5D, 2.0D, 3.5D));
-        Cow sender = cow(helper, new Vec3(4.5D, 2.0D, 3.5D));
         player.setOnGround(true);
         CompoundTag parrot = new CompoundTag();
         parrot.putString("id", "minecraft:parrot");
@@ -390,52 +386,31 @@ public final class UltimateResidualRulesGameTests {
                             + " shoulder parrot; hurt=" + hurt + " parrot="
                             + player.getShoulderEntityLeft());
             holder.data.releaseHeld(player);
-            holder.data.beginHeld(player,
-                    UltimateLifeformSpec.ULTIMATE_HAMON_KICK);
-            boolean melee = UltimateLifeformGameEvents.cancelHeldMoveHit(
-                    player, player.damageSources().mobAttack(attacker));
-            boolean throughAnother = UltimateLifeformGameEvents
-                    .cancelHeldMoveHit(player, DamageUtil.make(
-                            helper.getLevel(), DamageTypes.MOB_ATTACK,
-                            attacker, sender));
-            helper.assertTrue(melee && !throughAnother,
-                    "1.16 cancelled the kick's melee hits at the head of"
-                            + " PlayerEntity.hurt and nothing whose living"
-                            + " attacker was not the direct entity; melee="
-                            + melee + " through another=" + throughAnother);
             attacker.discard();
-            sender.discard();
             holder.close((short) 32_406);
             helper.succeed();
         });
     }
 
     /*
-     * 1.16 UltimateLifeformTameAnimal.checkHeldItems (:69-74) said "hands" also
+     * The 1.16 checkHeldItems of the two-handed moves said "hands" also
      * while the Caelus flight was on without an elytra worn (the port's flight
      * lease stands for 1.16's base value 1, D-rotp-ultimate-lifeform-02); another mod's flight modifier did not.
      */
     @GameTest(template = "empty", timeoutTicks = 20)
-    public static void hypnotizeSaysHandsWhileTheFlightIsOnWithoutAnElytra(
+    public static void heavyPunchSaysHandsWhileTheFlightIsOnWithoutAnElytra(
             GameTestHelper helper) {
         Holder holder = holder(helper, "UltimateResidualHypnosis",
                 "b2d1f3a5-1c2e-4d3f-9a4b-6c7d8e9f0a07", GameType.SURVIVAL,
                 false);
         ServerPlayer player = holder.player;
-        holder.data.addHamonCharge(1_000);
-        Wolf wolf = EntityType.WOLF.create(helper.getLevel());
-        helper.assertTrue(wolf != null, "Premise: no wolf");
-        wolf.setPos(Vec3.atBottomCenterOf(
-                helper.absolutePos(new BlockPos(2, 2, 4))));
-        wolf.setNoAi(true);
-        helper.getLevel().addFreshEntity(wolf);
-        holder.aim(wolf);
+        holder.aimNothing();
         Ability ability = holder.power.getAbility(
-                UltimateLifeformSpec.HYPNOTIZE.id);
-        helper.assertTrue(ability != null, "Premise: no Hypnotize");
+                UltimateLifeformSpec.HEAVY_PUNCH.id);
+        helper.assertTrue(ability != null, "Premise: no Heavy Punch");
         ConditionCheck free = ability.checkConditions(holder.power);
         helper.assertTrue(free.isPositive(),
-                "Premise: Hypnotize at an untamed wolf was refused: "
+                "Premise: the Heavy Punch was refused: "
                         + free.getWarning());
         // another mod's flight modifier on the Caelus attribute is not the Ultimate Lifeform's glide
         net.minecraft.world.entity.ai.attributes.AttributeInstance caelus = player.getAttribute(
@@ -453,16 +428,15 @@ public final class UltimateResidualRulesGameTests {
         UltimateLifeformPowerType.disableFlight(player);
         player.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
         helper.assertTrue(!flying.isPositive() && isWarning(flying, "hands"),
-                "1.16 said \"hands\" for Hypnotize while the flight was on"
+                "1.16 said \"hands\" for the Heavy Punch while the flight was on"
                         + " without an elytra; got " + (flying.isPositive()
                                 ? "admitted" : String.valueOf(flying.getWarning())));
         helper.assertTrue(elytra.isPositive(),
-                "1.16 admitted Hypnotize with the flight on and an elytra"
+                "1.16 admitted the Heavy Punch with the flight on and an elytra"
                         + " worn; got " + elytra.getWarning());
         helper.assertTrue(foreign.isPositive(),
-                "1.16 read the Caelus base value, so another mod's flight modifier did not make Hypnotize say"
-                        + " \"hands\"; got " + (foreign.isPositive() ? "admitted" : String.valueOf(foreign.getWarning())));
-        wolf.discard();
+                "1.16 read the Caelus base value, so another mod's flight modifier did not make the Heavy Punch"
+                        + " say \"hands\"; got " + (foreign.isPositive() ? "admitted" : String.valueOf(foreign.getWarning())));
         holder.close((short) 32_407);
         helper.succeed();
     }

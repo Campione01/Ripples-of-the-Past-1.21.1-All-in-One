@@ -14,6 +14,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.JojoModUtil;
 
 import rotp.addons.nutkingcall.entity.NutKingCallEntity;
@@ -31,7 +32,8 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * 1.16 NutKingCallFlyingKickAction: the Stand leaps from 2 blocks before its user along the look, 1 block a tick, kicks
- * everything around it and, on meeting a block, breaks the blocks before it.
+ * everything around it and, on meeting a block, breaks the blocks before it. One steered from afar leaps from where it
+ * is, along its own look.
  */
 public final class NutKingCallFlyingKickAbility extends StandEntityAbility {
     public static final int PERFORM_TICKS = 3;
@@ -106,7 +108,7 @@ public final class NutKingCallFlyingKickAbility extends StandEntityAbility {
             launched = true;
             stand.setFlyingKickHit(false);
             LivingEntity user = getPowerUser();
-            if (user == null) {
+            if (user == null || stand.isManuallyControlled()) {
                 return;
             }
             Vec3 look = user.getViewVector(1.0F).normalize();
@@ -148,7 +150,7 @@ public final class NutKingCallFlyingKickAbility extends StandEntityAbility {
                 return;
             }
             Level level = level();
-            Vec3 look = user.getViewVector(1.0F).normalize();
+            Vec3 look = ActionTargetRange.standLooker(stand, user).getViewVector(1.0F).normalize();
             Vec3 current = stand.position();
             Vec3 next = current.add(look.scale(DASH_STEP * StandUserSize.of(stand).reachScale()));
             BlockHitResult hit = level.clip(new ClipContext(

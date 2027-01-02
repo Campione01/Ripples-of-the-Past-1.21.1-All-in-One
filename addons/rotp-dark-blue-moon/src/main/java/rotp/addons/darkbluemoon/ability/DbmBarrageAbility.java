@@ -12,6 +12,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.LivingEntity;
@@ -81,7 +82,7 @@ public class DbmBarrageAbility extends StandEntityBarrageAbility {
             }
             if (!fired && getPhaseTick() >= CHARGE_TIME && inWater) {
                 fired = true;
-                Vec3 look = user.getLookAngle();
+                Vec3 look = ActionTargetRange.standLooker(stand, user).getLookAngle();
                 MiniTornadoEntity tornado = new MiniTornadoEntity(level, user, stand.position().add(look.scale(1.5)));
                 tornado.setDeltaMovement(look.scale(0.6));
                 level.addFreshEntity(tornado);

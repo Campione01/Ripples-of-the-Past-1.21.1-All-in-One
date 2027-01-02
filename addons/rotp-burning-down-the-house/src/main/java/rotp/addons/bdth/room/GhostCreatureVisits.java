@@ -179,7 +179,15 @@ public final class GhostCreatureVisits {
         if (source == null) {
             return;
         }
-        if (hidden.changeDimension(new DimensionTransition(source, visit.position(), Vec3.ZERO, visit.yaw(),
+        GhostRoomPreparation.prepareReturn(hidden, source, visit.position(),
+                () -> data.creatureVisit(visit.mob()) == visit,
+                () -> finishReturn(server, ghost, data, visit, hidden, source), () -> {});
+    }
+
+    private static boolean finishReturn(MinecraftServer server, ServerLevel ghost, GhostRoomWorldData data,
+            CreatureVisit visit, Mob hidden, ServerLevel source) {
+        Vec3 place = GhostRoomService.returnPlace(source, hidden, visit.position());
+        if (hidden.changeDimension(new DimensionTransition(source, place, Vec3.ZERO, visit.yaw(),
                 0.0F, DimensionTransition.PLACE_PORTAL_TICKET)) instanceof Mob returned) {
             returned.setNoAi(visit.noAi());
             returned.setInvulnerable(visit.invulnerable());
@@ -189,7 +197,9 @@ public final class GhostCreatureVisits {
             returned.setInvisible(visit.invisible());
             returned.heal(4.0F);
             clearVisit(server, ghost, data, visit);
+            return true;
         }
+        return false;
     }
 
     private static void clearVisit(MinecraftServer server, ServerLevel ghost, GhostRoomWorldData data, CreatureVisit visit) {

@@ -1,6 +1,7 @@
 package rotp.addons.weatherreport.ability;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -10,10 +11,10 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
@@ -81,17 +82,24 @@ public final class WeatherReportLightningAbility
         }
 
         @Override
+        public void onSetPhase(ActionPhase newPhase) {
+            super.onSetPhase(newPhase);
+            // the Stand's clip is the held charge's and ends with it
+            if (level().isClientSide() && newPhase == ActionPhase.BUTTON_CHARGE
+                    && getPerformer() instanceof StandEntity stand) {
+                ClientsideSoundsHelper.playStandActionClip(
+                        WeatherReportAddon
+                                .WEATHER_REPORT_LIGHTNING_CAST.get(),
+                        stand, this, ActionPhase.BUTTON_CHARGE, 1.0F, 1.0F);
+            }
+        }
+
+        @Override
         public void onActionSet(
                 EntityActionInstance previousAction) {
             super.onActionSet(previousAction);
             if (!level().isClientSide()
-                    && getPerformer() instanceof StandEntity stand) {
-                StandUtil.playStandEntitySound(
-                        stand,
-                        WeatherReportAddon
-                                .WEATHER_REPORT_LIGHTNING_CAST,
-                        1.0F,
-                        1.0F);
+                    && getPerformer() instanceof StandEntity) {
                 LivingEntity user = getPowerUser();
                 if (user != null) {
                     sayShoutOf(
@@ -199,7 +207,7 @@ public final class WeatherReportLightningAbility
     private static Vec3 targetPosition(
             LivingEntity user, StandEntity ownStand) {
         return WeatherReportAim.hitLocation(
-                user, RANGE * StandUserSize.stand(user).rangeScale(),
-                entity -> entity != ownStand);
+                ActionTargetRange.standLooker(ownStand, user), RANGE * StandUserSize.stand(user).rangeScale(),
+                entity -> entity != ownStand && entity != user);
     }
 }

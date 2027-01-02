@@ -129,7 +129,7 @@ public final class D4CInfiniteSpinGameTests {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             ServerPlayer user = player(helper);
             try {
-                user.getInventory().setItem(0, D4CWholeCorpseGameTests.issued(helper, registry, user));
+                D4CCorpseTestPlayers.issueWhole(helper, registry, user, 0);
                 Spin before = pulse(helper, user, hit(helper, shooter(helper), user));
                 D4CWholeCorpseGameTests.spendTheSpine(helper, user);
                 before.check(helper, user);
@@ -150,21 +150,45 @@ public final class D4CInfiniteSpinGameTests {
             var zombie = h.spawnWithNoFreeWill(EntityType.ZOMBIE, FEET);
             LivingEntity body = zombie;
             try {
-                zombie.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(D4CAddon.SAINT_CORPSE_LEGS.get()));
-                h.assertTrue(D4CNpcCustody.absorb(zombie, zombie.getMainHandItem()), "Could not take in the legs");
+                zombie.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_LEG.get()));
+                h.assertTrue(D4CNpcCustody.absorb(zombie, zombie.getMainHandItem()), "Could not take in the leg");
                 Spin spin = pulse(h, zombie, hit(h, shooter(h), zombie));
                 var drowned = zombie.convertTo(EntityType.DROWNED, true);
                 h.assertTrue(drowned != null && zombie.isRemoved() && !zombie.getUUID().equals(drowned.getUUID()),
                         "The conversion did not replace the body");
                 body = drowned;
                 h.assertTrue(Spin.read(zombie).step() == -1 && !hasEffect(zombie), "The old body kept the rotation");
-                h.assertTrue(D4CSaintCorpse.hasAbsorbed(body, D4CAddon.SAINT_CORPSE_LEGS.get()), "The legs stayed behind");
+                h.assertTrue(D4CSaintCorpse.hasAbsorbed(body, D4CAddon.SAINT_CORPSE_LEFT_LEG.get()), "The leg stayed behind");
                 NeoForge.EVENT_BUS.post(new EntityTickEvent.Post(body));
                 spin.check(h, body);
                 pulse(h, body, spin);
             } finally {
                 clear(body);
                 D4CSaintCorpse.setAbsorbed(body, Set.of());
+                body.discard();
+                D4CCorpseTestPlayers.discardCreated();
+            }
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "d4c_spin_turned_user", timeoutTicks = GameTestChunkTickets.WAIT_TICKS + 20)
+    public static void aUserOfD4CThatTurnsKeepsTheRotationWithTheStand(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            var zombie = h.spawnWithNoFreeWill(EntityType.ZOMBIE, FEET);
+            LivingEntity body = zombie;
+            try {
+                PowerClass.STAND.attachGet(zombie).setStand(D4CAddon.D4C.get());
+                Spin spin = pulse(h, zombie, hit(h, shooter(h), zombie));
+                body = zombie.convertTo(EntityType.DROWNED, true);
+                h.assertTrue(StandPower.get(body) != null && StandPower.get(body).getPowerType() == D4CAddon.D4C.get()
+                        && !StandPower.get(zombie).hasPower(), "The setup's D4C did not go over");
+                h.assertTrue(Spin.read(zombie).step() == -1 && !hasEffect(zombie), "The old body kept the rotation");
+                NeoForge.EVENT_BUS.post(new EntityTickEvent.Post(body));
+                spin.check(h, body);
+                pulse(h, body, spin);
+            } finally {
+                clear(body);
                 body.discard();
                 D4CCorpseTestPlayers.discardCreated();
             }

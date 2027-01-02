@@ -190,7 +190,7 @@ public final class GerNullificationGameTests {
                         GoldExperienceRequiemAddon.id("disabler"));
 
                 helper.assertTrue(!GerRtzRewindService.isRunning(other.user())
-                                && GoldExperienceRequiemAddon.playerState(other.user()).returnToZeroEndsAt() == 0L
+                                && GoldExperienceRequiemAddon.playerState(other.user()).returnToZeroSetAt() == 0L
                                 && other.power().getAbilityCooldown(GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME) == 0
                                 && other.power().getStamina() == other.power().getMaxStamina(),
                         "Another user's Return to Zero in range stayed lit, or took something as it went out");

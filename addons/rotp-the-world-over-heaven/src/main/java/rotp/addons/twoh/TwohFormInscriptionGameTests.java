@@ -50,11 +50,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 @PrefixGameTestTemplate(false)
 public final class TwohFormInscriptionGameTests {
     private static final long SOULS = 100_000;
-    private static final Set<ResourceLocation> ALL_PARTS = Set.of(
-            TwohCorpseLimits.part("ears"), TwohCorpseLimits.part("left_eye"), TwohCorpseLimits.part("head"),
-            TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("left_arm"), TwohCorpseLimits.part("right_arm"),
-            TwohCorpseLimits.part("legs"), TwohCorpseLimits.part("thorax"), TwohCorpseLimits.part("spine"),
-            TwohCorpseLimits.part("right_eye"));
+    private static final Set<ResourceLocation> ALL_PARTS = TwohCorpsePartIdsGameTests.FULL_CORPSE;
 
     private TwohFormInscriptionGameTests() {}
 
@@ -107,7 +103,7 @@ public final class TwohFormInscriptionGameTests {
             helper.assertValueEqual(scene.quote(page, target, itemless, 3).status(), Code.NOT_OWNED,
                     "Itemless matter cannot bypass the starter ownership rule");
             helper.assertValueEqual(scene.quote(page, front, fromNothing, 4).status(), Code.CORPSE_ALL_NINE_REQUIRED,
-                    "Starting with air and creating a block needs all ten parts");
+                    "Starting with air and creating a block needs every part");
         }
         helper.assertTrue(CorpsePower.partIds(scene.player).isEmpty(), "The single block fixture must have no corpse parts");
         scene.write(page, target, stone, 5);
@@ -118,7 +114,7 @@ public final class TwohFormInscriptionGameTests {
         if (TwohCorpseLimits.restrictionsEnabled()) scene.publishAllParts();
         scene.write(scene.open(), front, fromNothing, 6);
         helper.assertTrue(level.getBlockState(scene.block.west()).is(Blocks.DIRT),
-                "All ten parts must make the front block creation route usable");
+                "The whole corpse must make the front block creation route usable");
         helper.succeed();
     }
 

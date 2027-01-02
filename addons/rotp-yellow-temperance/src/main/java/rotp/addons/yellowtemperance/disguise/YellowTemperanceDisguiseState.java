@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 import io.netty.buffer.ByteBuf;
 
 import rotp.addons.yellowtemperance.YellowTemperanceAddon;
+import rotp.addons.yellowtemperance.effect.YellowTemperanceProtection;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -140,7 +141,7 @@ public record YellowTemperanceDisguiseState(
         YellowTemperanceDisguiseState old = of(user);
         put(user, NONE);
         DisguiseScaleService.reset(user);
-        user.removeEffect(YellowTemperanceAddon.PROTECTION);
+        YellowTemperanceProtection.end(user);
         if (user instanceof Player player) {
             if (old.mode() == DisguiseMode.PLAYER) {
                 player.refreshDisplayName();

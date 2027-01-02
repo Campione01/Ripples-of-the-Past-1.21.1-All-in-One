@@ -14,6 +14,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import rotp.core.api.client.render.WorldRenderBuffers;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.client.TuskSceneIndex;
 import rotp.addons.tusk.client.fx.PixelFx;
@@ -45,7 +46,6 @@ public final class ScratchCutSheet {
         }
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         Vec3 camera = event.getCamera().getPosition();
-        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         VertexConsumer consumer = null;
         for (NailAirBladeEntity sheet : TuskSceneIndex.sheets()) {
             if (!TuskSceneIndex.live(sheet) || !sheet.visualOnly()
@@ -60,7 +60,7 @@ public final class ScratchCutSheet {
             stack.pushPose();
             stack.translate(offset.x, offset.y, offset.z);
             NailAirBladeRenderer.scratchPlane(stack, sheet.scratchYaw());
-            draw(stack, consumer, sheet.scratchLength(), sheet.tickCount + partial);
+            draw(stack, consumer, sheet.scratchLength(), sheet.tickCount + ClientUtil.partialTick(sheet));
             stack.popPose();
         }
         if (consumer != null) {

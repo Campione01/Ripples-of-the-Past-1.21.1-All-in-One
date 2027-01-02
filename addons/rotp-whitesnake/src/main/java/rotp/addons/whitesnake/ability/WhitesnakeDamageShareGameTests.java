@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -204,6 +205,94 @@ public final class WhitesnakeDamageShareGameTests {
             cleanup.run();
             throw failure;
         }
+    }
+
+    /*
+     * A player's melt leaves his own dog and his team mate alone and blinds a wild cow; with an empty hand he breaks one
+     * and the patch goes, scattered drops too, while a melt far off and another user's stay.
+     */
+    @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", timeoutTicks = 40)
+    public static void aPlayersMeltSparesHisSideAndGoesByHisHand(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(2, 2, 2));
+        BlockPos gap = at.offset(2, 0, 0);
+        BlockPos anothers = at.offset(0, 0, 1);
+        BlockPos far = at.offset(0, 4, 0);
+        FakePlayer owner = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "ws-melt-hand"));
+        FakePlayer mate = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "ws-melt-mate"));
+        FakePlayer other = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "ws-melt-other"));
+        Wolf dog = EntityType.WOLF.create(level);
+        Cow cow = EntityType.COW.create(level);
+        var scoreboard = level.getScoreboard();
+        var team = scoreboard.addPlayerTeam("ws_melt_side");
+        try {
+            for (FakePlayer player : List.of(owner, mate, other)) {
+                player.setPos(at.getX() + 0.5D, at.getY(), at.getZ() + 0.5D);
+                player.setNoGravity(true);
+                level.addNewPlayer(player);
+            }
+            scoreboard.addPlayerToTeam(owner.getScoreboardName(), team);
+            scoreboard.addPlayerToTeam(mate.getScoreboardName(), team);
+            for (LivingEntity mob : List.of(dog, cow)) {
+                mob.setNoGravity(true);
+                mob.moveTo(at.getX() + 0.5D, at.getY(), at.getZ() + 0.5D, 0.0F, 0.0F);
+            }
+            dog.setNoAi(true);
+            cow.setNoAi(true);
+            dog.setTame(true, false);
+            dog.setOwnerUUID(owner.getUUID());
+            helper.assertTrue(level.addFreshEntity(dog) && level.addFreshEntity(cow), "Fixture: the dog or the cow was not added");
+            CreatureBonds.invalidate(dog);
+            for (FakePlayer player : List.of(owner, other)) {
+                StandPower power = PowerClass.STAND.attachGet(player);
+                power.setStand(WhitesnakeAddon.WHITESNAKE.get());
+                power.skipProgression();
+            }
+            for (BlockPos melt : List.of(at, gap, anothers, far)) {
+                level.setBlockAndUpdate(melt, WhitesnakeAddon.MELT_HEART_BLOCK.get().defaultBlockState());
+                ((MeltHeartBlockEntity) level.getBlockEntity(melt))
+                        .initialize(melt == anothers ? other.getUUID() : owner.getUUID());
+            }
+            BlockState melt = level.getBlockState(at);
+            melt.entityInside(level, at, dog);
+            melt.entityInside(level, at, mate);
+            helper.assertTrue(!dog.hasEffect(MobEffects.BLINDNESS) && !mate.hasEffect(MobEffects.BLINDNESS),
+                    "A player's melt blinded his own dog or his team mate");
+            helper.assertTrue(((MeltHeartBlockEntity) level.getBlockEntity(at)).sparedPlayers().contains(mate.getUUID())
+                            && !((MeltHeartBlockEntity) level.getBlockEntity(at)).sparedPlayers().contains(other.getUUID()),
+                    "The clients were not told that the melt spares the team mate alone");
+            meltDamage(level, melt, at, cow);
+            helper.assertTrue(cow.hasEffect(MobEffects.BLINDNESS), "A player's melt spared a wild cow");
+
+            owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+            helper.assertTrue(owner.gameMode.destroyBlock(at), "Fixture: the melt did not break");
+            helper.assertTrue(level.getBlockState(at).isAir() && meltAt(level, gap),
+                    "With something in the hand more than the one melt went");
+            level.setBlockAndUpdate(at, melt);
+            ((MeltHeartBlockEntity) level.getBlockEntity(at)).initialize(owner.getUUID());
+            owner.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            helper.assertTrue(owner.gameMode.destroyBlock(at), "Fixture: the melt did not break");
+            helper.assertTrue(level.getBlockState(at).isAir() && level.getBlockState(gap).isAir(),
+                    "The empty hand of its user did not clear the patch");
+            helper.assertTrue(meltAt(level, anothers) && meltAt(level, far),
+                    "The empty hand took another user's melt or one that is not of the patch");
+        }
+        finally {
+            for (BlockPos melt : List.of(at, gap, anothers, far)) {
+                level.removeBlock(melt, false);
+            }
+            dog.discard();
+            cow.discard();
+            scoreboard.removePlayerTeam(team);
+            for (FakePlayer player : List.of(owner, mate, other)) {
+                level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            }
+        }
+        helper.succeed();
+    }
+
+    private static boolean meltAt(ServerLevel level, BlockPos at) {
+        return level.getBlockState(at).is(WhitesnakeAddon.MELT_HEART_BLOCK.get());
     }
 
     // a fake player mounts nothing (FakePlayer#startRiding), and a new class would change the contract's class surface:

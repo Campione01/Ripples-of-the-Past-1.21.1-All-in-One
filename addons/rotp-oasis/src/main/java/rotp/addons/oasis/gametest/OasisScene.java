@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
@@ -16,6 +17,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.PacketSendListener;
@@ -31,6 +33,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -40,8 +43,11 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import rotp.addons.oasis.OasisAddon;
+import rotp.addons.oasis.OasisConfig;
 import rotp.addons.oasis.entity.OasisControllerEntity;
 import rotp.addons.oasis.ground.OwnGround;
 import rotp.addons.oasis.ground.Sunken;
@@ -74,7 +80,8 @@ final class OasisScene implements GameTestListener {
     final BlockPos feet;
     final Actor user;
     private final Map<Integer, List<Runnable>> script = new HashMap<>();
-    private final List<BlockPos> placed = new ArrayList<>();
+    private final Map<BlockPos, BlockState> placed = new HashMap<>();
+    private final boolean forcedChunk;
     private final List<Entity> spawned = new ArrayList<>();
     private final List<Actor> actors = new ArrayList<>();
     /** The test server starts without; a real one with. */
@@ -85,12 +92,26 @@ final class OasisScene implements GameTestListener {
     }
 
     OasisScene(GameTestHelper helper, Block ground) {
+        this(helper, ground, helper.getLevel(), helper.absolutePos(BlockPos.ZERO).getY() + 20);
+    }
+
+    OasisScene(GameTestHelper helper, Block ground, ServerLevel level, int feetY) {
         this.helper = helper;
-        level = helper.getLevel();
-        BlockPos base = helper.absolutePos(BlockPos.ZERO);
-        ChunkPos chunk = new ChunkPos(base);
-        feet = new BlockPos(chunk.getMiddleBlockX(), base.getY() + 20, chunk.getMiddleBlockZ());
+        this.level = level;
+        ChunkPos chunk = new ChunkPos(helper.absolutePos(BlockPos.ZERO));
+        feet = new BlockPos(chunk.getMiddleBlockX(), feetY, chunk.getMiddleBlockZ());
+        forcedChunk = level != helper.getLevel() && level.setChunkForced(chunk.x, chunk.z, true);
+        pvpBefore = level.getServer().isPvpAllowed();
         helper.testInfo.addListener(this);
+        // Only the test's own dimension has a prepared margin. A forced chunk still needs its ticking ring.
+        if (level != helper.getLevel()) {
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            level.getServer().managedBlock(() -> {
+                level.getChunkSource().pollTask();
+                return level.isPositionEntityTicking(feet) || System.nanoTime() >= until;
+            });
+            check(level.isPositionEntityTicking(feet), "The suit's chunk did not start ticking entities");
+        }
         for (int x = -HALF; x <= HALF; x++) {
             for (int z = -HALF; z <= HALF; z++) {
                 for (int y = 1; y <= DEEP; y++) {
@@ -98,10 +119,18 @@ final class OasisScene implements GameTestListener {
                 }
             }
         }
-        pvpBefore = level.getServer().isPvpAllowed();
         level.getServer().setPvpAllowed(true);
+        noMeltingByChance();
         user = new Actor(0, 0);
         user.takeStand();
+    }
+
+    // It takes health, which most scenes count. Never put back, for scenes run side by side; whoever tests it sets its own.
+    @SuppressWarnings("unchecked")
+    private static void noMeltingByChance() {
+        for (String key : List.of("melt.punchMeltChance", "melt.barrageMeltChance")) {
+            ((ModConfigSpec.ConfigValue<Double>) OasisConfig.SPEC.getValues().get(key)).set(0.0);
+        }
     }
 
     /** A floor of slabs over the whole slab of ground, with a storey of two blocks below it. */
@@ -143,12 +172,17 @@ final class OasisScene implements GameTestListener {
     }
 
     void place(BlockPos pos, Block block) {
-        placed.add(pos);
+        placed.putIfAbsent(pos.immutable(), level.getBlockState(pos));
         level.setBlock(pos, block.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
     }
 
     Actor player(double dx, double dz) {
         return new Actor(dx, dz);
+    }
+
+    /** Somebody who has left, as the game reads him at his next log-in from what it wrote as he left. */
+    Actor back(Actor gone) {
+        return new Actor(gone.player.getGameProfile(), null);
     }
 
     <M extends Mob> M mob(EntityType<M> type, double dx, double dz) {
@@ -193,8 +227,12 @@ final class OasisScene implements GameTestListener {
         @Nullable String kicked;
 
         Actor(double dx, double dz) {
-            GameProfile profile = new GameProfile(UUID.randomUUID(), "Oasis" + actors.size());
-            player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault()) {
+            this(new GameProfile(UUID.randomUUID(), "Oasis" + actors.size()), Vec3.atBottomCenterOf(feet).add(dx, 0, dz));
+        }
+
+        /** @param start where he begins; null if he comes back to where he was saved, on what he rode */
+        private Actor(GameProfile profile, @Nullable Vec3 start) {
+            player =new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault()) {
                 @Override
                 public void tick() {
                     super.tick();
@@ -205,8 +243,7 @@ final class OasisScene implements GameTestListener {
                     networkTicked = false;
                 }
             };
-            Vec3 place = Vec3.atBottomCenterOf(feet).add(dx, 0, dz);
-            client = new Player(level, feet, 0, profile) {
+            client =new Player(level, feet, 0, profile) {
                 @Override
                 public boolean isSpectator() {
                     return false;
@@ -240,6 +277,9 @@ final class OasisScene implements GameTestListener {
                     kicked = details.reason().getString();
                 }
             };
+            CompoundTag saved = start == null ? level.getServer().getPlayerList().load(player).orElse(null) : null;
+            check(start != null || saved != null, "He was not saved");
+            Vec3 place = start != null ? start : player.position();
             player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
             player.moveTo(place.x, place.y, place.z, 0, 0);
             player.setOnGround(true);
@@ -247,6 +287,12 @@ final class OasisScene implements GameTestListener {
             client.setOnGround(true);
             level.addNewPlayer(player);
             actors.add(this);
+            if (saved != null && saved.contains("RootVehicle")) {
+                Entity ridden = EntityType.loadEntityRecursive(saved.getCompound("RootVehicle").getCompound("Entity"), level,
+                        entity -> level.addWithUUID(entity) ? entity : null);
+                check(ridden != null && player.startRiding(ridden, true), "What he rode did not come back");
+                spawned.add(ridden);
+            }
         }
 
         StandPower power() {
@@ -279,6 +325,12 @@ final class OasisScene implements GameTestListener {
             AbilityInput.keyPress(KEY, ability, player, null, method, 0, result, ability.getAbilityId());
             AbilityInput.keyRelease(KEY, player);
             return result.isActionSuccess;
+        }
+
+        /** Whether the server would refuse a press of the key before the move is even asked, a cooldown for one. */
+        boolean isRefused(String name) {
+            var entry = power().recomputeAvailableMoves().getContextVariationContainer(power().getAbility(name));
+            return entry == null || !entry.conditionCheck.isPositive();
         }
 
         /** A press as the core takes it from the key. */
@@ -408,8 +460,14 @@ final class OasisScene implements GameTestListener {
             actor.channel.close();
         }
         spawned.forEach(Entity::discard);
-        for (BlockPos pos : placed) {
-            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        placed.forEach((pos, state) -> {
+            // A chest or a hopper would spill what it holds, and the next scene may stand in the same chunk.
+            Clearable.tryClear(level.getBlockEntity(pos));
+            level.setBlock(pos, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        });
+        if (forcedChunk) {
+            ChunkPos chunk = new ChunkPos(feet);
+            level.setChunkForced(chunk.x, chunk.z, false);
         }
     }
 

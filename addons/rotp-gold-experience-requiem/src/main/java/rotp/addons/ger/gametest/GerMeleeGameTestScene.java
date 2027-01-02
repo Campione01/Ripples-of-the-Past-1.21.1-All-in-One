@@ -48,6 +48,8 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.EventPriority;
@@ -85,8 +87,9 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
     static final short SPECIAL = 404;
     static final double EPS = 1.0E-4;
     private static final double FORCE_MARGIN = 3.0D;
-    /** Every fixture stands within 4 blocks of the origin; its own margin comes on top. */
-    private static final double PREPARED_REACH = 8.0D;
+    static final int WALL_BLOCKS_AWAY = 7;
+    /** Every fixture stands within 4 blocks of the origin, the farthest is a {@link #wallBefore wall}; its own margin comes on top. */
+    private static final double PREPARED_REACH = WALL_BLOCKS_AWAY + FORCE_MARGIN;
     /**
      * A newly forced chunk ticks entities only after its neighbour ring has
      * generated, which takes real time under load. Each waiting tick lasts at
@@ -119,9 +122,12 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
     private final List<Runnable> closers = new ArrayList<>();
     /** Every chunk the scene relies on, which it holds with its own ticket. */
     private final Set<ChunkPos> chunks = new LinkedHashSet<>();
+    private final List<Elsewhere> elsewhere = new ArrayList<>();
     private final UUID ticketId = UUID.randomUUID();
     private boolean prepared;
     private boolean closed;
+
+    private record Elsewhere(ServerLevel level, ChunkPos chunk) {}
 
     /** A player who just joined takes no damage for its first 60 ticks (ServerPlayer.spawnInvulnerableTime). */
     static boolean pastSpawnGrace(ServerPlayer player) {
@@ -470,7 +476,7 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
             for (int batches = actor.chunkBatches().getAndSet(0); batches > 0; batches--) {
                 user.connection.chunkSender.onChunkBatchReceivedByClient(64);
             }
-            level.getChunkSource().move(user);
+            user.serverLevel().getChunkSource().move(user);
         }
         // A connected player's living tick (and its dying) runs in its connection tick.
         for (Client client : clients) {
@@ -549,6 +555,21 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
         closers.add(closer);
     }
 
+    /**
+     * A wall {@value #WALL_BLOCKS_AWAY} blocks before whoever stands there and looks along +z, for a Life Shot to end on: without one it ends 150
+     * blocks away, in land the scene does not hold, and nothing takes shape in there.
+     */
+    void wallBefore(Vec3 shooter) {
+        BlockPos foot = BlockPos.containing(shooter).offset(0, 0, WALL_BLOCKS_AWAY);
+        force(Vec3.atBottomCenterOf(foot));
+        for (BlockPos pos : BlockPos.betweenClosed(foot.offset(-2, -1, 0), foot.offset(2, 4, 0))) {
+            BlockPos place = pos.immutable();
+            BlockState before = level.getBlockState(place);
+            level.setBlockAndUpdate(place, Blocks.STONE.defaultBlockState());
+            onClose(() -> level.setBlockAndUpdate(place, before));
+        }
+    }
+
     <T extends Event> void listen(Class<T> type, Consumer<T> listener) {
         listeners.add(listener);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, type, listener);
@@ -583,7 +604,15 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
         }
     }
 
-    /** Every chunk the scene relies on. */
+    /** The chunk of a place in another level, for a scene that sends somebody there. Before the sequence waits for its chunks. */
+    void forceElsewhere(ServerLevel other, Vec3 position) {
+        premise(!prepared, "a chunk of another level is held before the sequence waits for its chunks");
+        ChunkPos key = new ChunkPos(BlockPos.containing(position));
+        other.getChunkSource().addRegionTicket(TICKET, key, TICKET_RADIUS, ticketId);
+        elsewhere.add(new Elsewhere(other, key));
+    }
+
+    /** Every chunk of its own level the scene relies on. */
     List<ChunkPos> heldChunks() {
         return List.copyOf(chunks);
     }
@@ -596,6 +625,8 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
                 idle.add(chunk);
             }
         }
+        elsewhere.stream().filter(place -> !place.level().isPositionEntityTicking(place.chunk().getWorldPosition()))
+                .map(Elsewhere::chunk).forEach(idle::add);
         return idle;
     }
 
@@ -643,6 +674,8 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
         channels.forEach(channel -> cleanup.add(channel::finishAndReleaseAll));
         chunks.forEach(chunk -> cleanup.add(
                 () -> level.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_RADIUS, ticketId)));
+        elsewhere.forEach(place -> cleanup.add(
+                () -> place.level().getChunkSource().removeRegionTicket(TICKET, place.chunk(), TICKET_RADIUS, ticketId)));
         RuntimeException failure = null;
         for (Runnable step : cleanup) {
             try {

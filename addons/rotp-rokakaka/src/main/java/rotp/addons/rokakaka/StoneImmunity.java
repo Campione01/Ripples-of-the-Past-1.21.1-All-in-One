@@ -17,9 +17,9 @@ final class StoneImmunity {
     private StoneImmunity() {}
 
     static boolean applies(LivingEntity entity) {
-        var power = PlayerPower.getOptional(entity).map(PlayerPower::getPowerType).orElse(null);
-        if (power != null && JojoRegistries.PLAYER_POWER_TYPES_REG.getHolder(power.getId())
-                .map(holder -> holder.is(POWERS)).orElse(false)) return true;
+        var power = PlayerPower.getOptional(entity).orElse(null);
+        if (power != null && power.heldTypes().stream().anyMatch(type -> JojoRegistries.PLAYER_POWER_TYPES_REG
+                .getHolder(type.getId()).map(holder -> holder.is(POWERS)).orElse(false))) return true;
         var stand = StandPower.getOptional(entity).filter(StandPower::hasPower).map(StandPower::getPowerType).orElse(null);
         return stand != null && JojoRegistries.DEFAULT_STANDS_REG.getHolder(stand.getId())
                 .map(holder -> holder.is(STANDS)).orElse(false);

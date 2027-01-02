@@ -202,7 +202,8 @@ public final class BellActions {
             return;
         }
         spend(user, breath.move());
-        UUID batch = staged.size() > 1 && !material.isEmpty() ? UUID.randomUUID() : null;
+        // History follows the one payment through the first balloon until a sibling claims it.
+        UUID batch = staged.size() > 1 && !material.isEmpty() ? staged.getFirst().getUUID() : null;
         for (BalloonEntity balloon : staged) {
             balloon.shape(material, anchor, batch != null);
             BellState.track(user, balloon, batch);
@@ -224,9 +225,13 @@ public final class BellActions {
         if (inflating(user) && BellState.get(user).breath.move().equals(GUARD)) cancelBreath(user);
         if (!guarding(user)) return;
         BellState.get(user).guarding = false;
-        var speed = user.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null) speed.removeModifier(GUARD);
+        endGuardSpeed(user);
         BellState.sync(user);
+    }
+
+    private static boolean endGuardSpeed(LivingEntity user) {
+        var speed = user.getAttribute(Attributes.MOVEMENT_SPEED);
+        return speed != null && speed.removeModifier(GUARD);
     }
 
     private static void clearBreath(BellState state) {
@@ -255,6 +260,8 @@ public final class BellActions {
         }
         if (!BellState.present(user)) return;
         BellState state = BellState.get(user);
+        // a body put back to another moment has the state of then, which is never on guard
+        if (!state.guarding && endGuardSpeed(user)) BellState.sync(user);
         if (!owns || !user.isAlive() || ModStatusEffects.isStunned(user)) {
             cancelBreath(user);
             stopGuard(user);

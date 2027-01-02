@@ -159,7 +159,8 @@ public final class BlackHoleAbility extends StandEntityAbility {
             return null;
         }
         var stand = power.getSummonedStandEntity();
-        if (stand == null || !stand.isAlive() || stand.level() != user.level()) {
+        // the arms of the arms' mode are not enough
+        if (stand == null || !stand.isAlive() || stand.level() != user.level() || stand.isArmsOfMode()) {
             return null;
         }
         return !stand.isArmsOnlyMode() || (stand.showArm(InteractionHand.MAIN_HAND)

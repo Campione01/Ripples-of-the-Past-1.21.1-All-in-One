@@ -56,14 +56,26 @@ public final class DinosaurRiding {
      * with a use of its own on the dinosaur keeps the click. Server: mounts. Client: whether the server will, for the owner.
      */
     public static boolean mountOnClick(ScaryDinosaurEntity dinosaur, Player player, InteractionHand hand) {
-        if (hand != InteractionHand.MAIN_HAND || player.isShiftKeyDown() || keepsTheClick(player.getItemInHand(hand))) {
-            return false;
-        }
+        if (!isMountClick(player, hand)) return false;
         if (dinosaur.level().isClientSide()) return player.getUUID().equals(dinosaur.getSyncedOwner()) && rideable(dinosaur);
         if (!tryMount(dinosaur, player)) return false;
         dinosaur.getNavigation().stop();
         dinosaur.setTarget(null);
         return true;
+    }
+
+    private static boolean isMountClick(LivingEntity player, InteractionHand hand) {
+        return hand == InteractionHand.MAIN_HAND && !player.isShiftKeyDown() && !keepsTheClick(player.getItemInHand(hand));
+    }
+
+    /**
+     * Whether a right-click of this user, as they stand now, mounts their own dinosaur or opens its panel (DinosaurPanels):
+     * a bare hand always does one of the two. Both sides.
+     */
+    static boolean answersItsOwner(ScaryDinosaurEntity dinosaur, LivingEntity user) {
+        return user.getUUID().equals(dinosaur.getSyncedOwner())
+                && (user.getMainHandItem().isEmpty() && !dinosaur.isPlayerControlled()
+                        || isMountClick(user, InteractionHand.MAIN_HAND) && rideable(dinosaur));
     }
 
     /** Whether the held item, not the mount, answers a right-click on the dinosaur: food, a lead, a spawn egg, an item use. */
@@ -95,8 +107,11 @@ public final class DinosaurRiding {
                 || CreatureDisguise.isDisguised(dinosaur) || owner == null || seats(dinosaur).isEmpty()) return false;
         var kind = dinosaur.getKind();
         if (kind.id().equals(ScaryMonstersAddon.id("pteranodon")) && dinosaur.getDinosaurType() == ScaryDinosaurType.SMALL) return false;
-        return kind.list() == KindList.OBJECT ? dinosaur.sourceClasses().stream().anyMatch(SEATED_SOURCES::contains)
-                : kind.rideable();
+        return kind.list() == KindList.OBJECT ? dinosaur.hasSeatedSource() : kind.rideable();
+    }
+
+    static boolean hasSeat(Set<SourceClass> source) {
+        return source.stream().anyMatch(SEATED_SOURCES::contains);
     }
 
     static List<Vec3> seats(ScaryDinosaurEntity dinosaur) {

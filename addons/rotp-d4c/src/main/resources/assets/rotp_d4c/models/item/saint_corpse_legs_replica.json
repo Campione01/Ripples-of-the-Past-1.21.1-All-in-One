@@ -1,6 +1,0 @@
-{
-  "parent": "minecraft:item/generated",
-  "textures": {
-    "layer0": "rotp_d4c:item/saint_corpse_legs_replica"
-  }
-}

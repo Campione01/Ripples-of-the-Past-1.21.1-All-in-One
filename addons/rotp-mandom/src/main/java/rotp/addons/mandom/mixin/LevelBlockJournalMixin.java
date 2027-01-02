@@ -3,10 +3,14 @@ package rotp.addons.mandom.mixin;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 
+import rotp.addons.mandom.MandomTransfers;
 import rotp.addons.mandom.state.MandomJournalHolder;
 import rotp.addons.mandom.state.MandomRewindService;
 import rotp.addons.mandom.state.MandomRewindService.BlockPreimage;
+import rotp.core.api.history.ItemWatch;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.CompoundContainer;
+import net.minecraft.world.Container;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Level.class)
-public abstract class LevelBlockJournalMixin implements MandomJournalHolder {
+public abstract class LevelBlockJournalMixin implements MandomJournalHolder, ItemWatch.HopperLinks {
     @Unique
     private volatile Object rotpMandom$journal;
 
@@ -28,6 +32,19 @@ public abstract class LevelBlockJournalMixin implements MandomJournalHolder {
     @Override
     public void rotpMandom$setJournal(Object journal) {
         rotpMandom$journal = journal;
+    }
+
+    @Override
+    public boolean jojo_ripples$watchHoppers() {
+        return rotpMandom$journal != null && MandomRewindService.recording((Level) (Object) this);
+    }
+
+    @Override
+    public void jojo_ripples$hopperMoved(Container from, Container to, int slot) {
+        // Only the source slot could tell which half was emptied.
+        if (!(from instanceof CompoundContainer)) {
+            MandomTransfers.move(MandomTransfers.owner(from, 0), MandomTransfers.owner(to, slot));
+        }
     }
 
     @Inject(

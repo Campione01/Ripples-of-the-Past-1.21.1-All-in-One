@@ -12,6 +12,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 
 import rotp.addons.bastet.block.BastetOutletBlock;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -83,10 +84,15 @@ public final class BastetOutletAbility extends StandEntityAbility {
                 return;
             }
             switch (mode) {
-                case PLACE -> BastetOutletBlock.placeOutlet(level, player);
+                // 1.16 took the staminaCost whatever came of it, and said nothing
+                case PLACE -> {
+                    if (!BastetOutletBlock.placeOutlet(level, player)) {
+                        player.displayClientMessage(Component.translatable("bastet.message.no_room"), true);
+                        return;
+                    }
+                }
                 case REMOVE -> BastetOutletBlock.removeOutlets(level, player);
             }
-            // 1.16 StandEntityTask paid the staminaCost after standPerform, whatever came of it
             StandAbilityStamina.consume(ability, StandPower.get(user), mode.staminaCost, false);
         }
 

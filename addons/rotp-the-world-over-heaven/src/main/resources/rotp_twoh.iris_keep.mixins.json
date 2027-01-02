@@ -6,7 +6,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "HeavenIrisKeepMixin",
-    "HeavenIrisAliasMixin"
+    "HeavenIrisAliasMixin",
+    "HeavenIrisLevelMixin"
   ],
   "injectors": {
     "defaultRequire": 1

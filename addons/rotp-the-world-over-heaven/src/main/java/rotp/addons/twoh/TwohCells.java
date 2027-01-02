@@ -64,6 +64,7 @@ import rotp.addons.twoh.overwrite.undo.TimedItems;
 import rotp.addons.twoh.realm.RealmPricing;
 import rotp.core.api.entity.BossLikeEntities;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.history.items.ItemEvents;
 
 /** The cells of chests, things, bodies and bags as targets of the page: what stands against a write on them, its price, the write. */
 final class TwohCells {
@@ -425,8 +426,12 @@ final class TwohCells {
                 var source = step.from() < 0 ? ItemStack.EMPTY : bag.getItem(step.from());
                 if (!step.shown().is(step.cell()) || !CellLedger.keeps(player.server, was) || !CellLedger.keeps(player.server, next)
                         || way == Way.TAKEN && !Pockets.fits(bag, List.of(was))
-                        || way == Way.PUT && (!ItemStack.isSameItemSameComponents(source, next) || source.getCount() < next.getCount())
-                        || !step.cell().write(next)) continue;
+                        || way == Way.PUT && (!ItemStack.isSameItemSameComponents(source, next) || source.getCount() < next.getCount())) continue;
+                if (way == Way.TAKEN) step.cell().ref().holder().ifLeft(place -> {
+                    var level = player.serverLevel();
+                    ItemEvents.replayingBlockUse(player, level, place.pos(), level.getBlockState(place.pos()));
+                });
+                if (!step.cell().write(next)) continue;
                 if (way == Way.TAKEN) Pockets.give(bag, was);
                 if (way == Way.PUT) bag.removeItem(step.from(), next.getCount());
                 if (way == Way.PUT && holder.entity() instanceof Mob mob) keepFor(mob, step.cell().ref());

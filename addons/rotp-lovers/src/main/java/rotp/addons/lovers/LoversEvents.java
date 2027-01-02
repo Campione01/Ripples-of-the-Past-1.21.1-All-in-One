@@ -1,5 +1,6 @@
 package rotp.addons.lovers;
 
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -51,7 +52,7 @@ public final class LoversEvents {
         }
 
         LivingEntity target = LoversLinkService.validate(owner);
-        if (target == null) {
+        if (target == null || StoppedTime.holds(owner) || StoppedTime.holds(target)) {
             return amount;
         }
 

@@ -24,26 +24,7 @@ bool isMarked(float depth) {
     return bits == uint(MarkerA) || bits == uint(MarkerB);
 }
 
-// How much of this display pixel is the shell: its mask eroded by one pixel, so that an edge the upscaler moved never
-// eats a plate or a creature.
-float coverage(vec2 uv) {
-    if (UseMask == 0) return 1.0;
-    ivec2 last = ivec2(MaskSize) - 1;
-    vec2 p = uv * MaskSize - 0.5;
-    ivec2 c = ivec2(floor(p));
-    vec2 f = p - floor(p);
-    float m[16];
-    for (int j = 0; j < 4; j++) {
-        for (int i = 0; i < 4; i++) {
-            m[i + j * 4] = isMarked(texelFetch(Sampler0, clamp(c + ivec2(i - 1, j - 1), ivec2(0), last), 0).r) ? 1.0 : 0.0;
-        }
-    }
-    float e00 = min(min(min(m[0], m[1]), min(m[2], m[4])), min(min(m[5], m[6]), min(min(m[8], m[9]), m[10])));
-    float e10 = min(min(min(m[1], m[2]), min(m[3], m[5])), min(min(m[6], m[7]), min(min(m[9], m[10]), m[11])));
-    float e01 = min(min(min(m[4], m[5]), min(m[6], m[8])), min(min(m[9], m[10]), min(min(m[12], m[13]), m[14])));
-    float e11 = min(min(min(m[5], m[6]), min(m[7], m[9])), min(min(m[10], m[11]), min(min(m[13], m[14]), m[15])));
-    return mix(mix(e00, e10, f.x), mix(e01, e11, f.x), f.y);
-}
+#moj_import <jojo_ripples:cosmos_edge.glsl>
 
 uvec3 hash3(uvec3 v) {
     v = v * 1664525u + 1013904223u;
@@ -94,8 +75,13 @@ vec3 stars(vec3 d) {
 }
 
 void main() {
-    float cover = coverage(texCoord);
-    if (cover <= 0.0) discard;
+    float cover = voidCoverage(texCoord);
+    vec4 beside = withoutTheWall(texCoord, cover);
+    if (cover <= 0.0) {
+        if (beside.a <= 0.0) discard;
+        fragColor = beside;
+        return;
+    }
     vec4 far = InvViewProj * vec4(texCoord * 2.0 - 1.0, 1.0, 1.0);
     vec3 d = normalize(far.xyz / far.w);
     vec3 h = normalize(HoleDir);
@@ -144,5 +130,5 @@ void main() {
     color += vec3(0.05, 0.02, 0.08) * Hole * exp(-theta * 2.5);
 
     color = 1.0 - exp(-color * 1.4);
-    fragColor = vec4(color, cover);
+    fragColor = beside.a > 0.0 ? vec4(mix(beside.rgb, color, cover), 1.0) : vec4(color, cover);
 }

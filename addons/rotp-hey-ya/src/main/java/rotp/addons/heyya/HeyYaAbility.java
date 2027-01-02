@@ -43,7 +43,8 @@ public final class HeyYaAbility extends Ability {
         ConditionCheck stun = checkPerformerStun(context);
         if (!stun.isPositive()) return stun;
         if (!(context instanceof StandPower power) || !power.isSummoned()) {
-            return ConditionCheck.createNegative(Component.translatable("rotp_heyya.message.summon"));
+            // the core calls it for the press and asks again (StandCalledByPress)
+            return ConditionCheck.NEGATIVE;
         }
         if (name().equals("lucky_break") && !power.getUser().level().isClientSide()
                 && FortuneWrites.misfortune(power.getUser())) return ConditionCheck.NEGATIVE;
@@ -115,21 +116,23 @@ public final class HeyYaAbility extends Ability {
         long now = player.level().getGameTime();
         long lastCue = Math.max(Math.max(state.pingAt(), state.cheerAt()), state.luckAt());
         if (now - lastCue < 40) return;
-        String key = whisperKey(player, spoken);
-        if (key.isEmpty()) return;
-        if (!key.equals("treasure")) spoken.add(key);
+        String key = momentKey(player, spoken);
+        if (!key.isEmpty()) spoken.add(key);
+        else if (Foresight.tellOfTreasure(player)) key = "treasure";
+        else return;
         AdviceState.whispered(player, key);
     }
 
     static String whisperKey(ServerPlayer player) {
-        return whisperKey(player, Set.of());
+        String key = momentKey(player, Set.of());
+        return key.isEmpty() && Foresight.nearTreasure(player) ? "treasure" : key;
     }
 
-    private static String whisperKey(ServerPlayer player, Set<String> spoken) {
+    private static String momentKey(ServerPlayer player, Set<String> spoken) {
         if (lowHealth(player) && !spoken.contains("courage")) return "courage";
         if (player.getVehicle() instanceof LivingEntity mount && mount.getKnownMovement().horizontalDistanceSqr() > .04
                 && !spoken.contains("gallop")) return "gallop";
-        return Foresight.nearTreasure(player) ? "treasure" : "";
+        return "";
     }
 
     private static boolean lowHealth(ServerPlayer player) {

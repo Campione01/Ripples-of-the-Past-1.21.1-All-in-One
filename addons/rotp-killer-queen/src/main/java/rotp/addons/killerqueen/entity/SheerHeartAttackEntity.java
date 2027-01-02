@@ -25,7 +25,6 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -537,11 +536,6 @@ public final class SheerHeartAttackEntity extends Monster
     @Override
     public boolean isInvulnerableTo(DamageSource source) {
         return true;
-    }
-
-    @Override
-    protected SoundEvent getAmbientSound() {
-        return KillerQueenAddon.SHEER_HEART.get();
     }
 
     @Override

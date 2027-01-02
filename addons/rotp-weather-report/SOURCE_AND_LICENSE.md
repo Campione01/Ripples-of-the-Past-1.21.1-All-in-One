@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-weather-report`, mod id `rotp_wr`, version `1.4.1-port.38`.
+- Module: `rotp-weather-report`, mod id `rotp_wr`, version `1.4.1-port.39`.
 - Original 1.16.5 add-on: `RotP-天气预报-1.4.1.jar` (RotP Weather Report, mod id `rotp_wr`), by HK47bot, StandoByte; declared license: GNU GPL v3.0; SHA-256 `88F5A79BDDB3562E3C5528BD3167AA777B55A64059AF182C4C25D8F17EDFF3BE`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-29); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2027-01-01); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -31,8 +31,8 @@ charged-heavy, guard, grab, grab-throw, grab-punch, grab-barrage, and
 grab-heavy control chains in both control schemes. Reachable legacy behavior
 also includes the aerodynamic-friction finisher, authenticated vanilla weather selection,
 both cloud-shield forms, warm/cold wind, the weather-scaled lightning strike,
-the owner-bound extending icicle, core bleeding integration, persistent blood
-puddles and spikes, bounded pufferfish rain, the cloud-shield user voice, and
+the owner-bound extending icicle, core bleeding integration, blood puddles
+(dry after one to two minutes in this port) and persistent blood spikes, bounded pufferfish rain, the cloud-shield user voice, and
 the two rain droplets emitted around the Stand each rainy client tick.
 
 Cloud protection is an uncurable target-owned effect. Its visuals use

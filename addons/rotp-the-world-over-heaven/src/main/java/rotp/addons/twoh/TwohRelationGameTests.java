@@ -141,7 +141,7 @@ public final class TwohRelationGameTests {
         look.undo(zombie);
         TwohMockPlayer.holdParts(another, CorpsePower.PART_COUNT - 1);
         look.write(zombie, "grudge.named", both, look.quote(zombie, look.order("grudge.named", both)).souls());
-        helper.assertTrue(another.getTarget() == other, "With nine parts it goes for " + another.getTarget());
+        helper.assertTrue(another.getTarget() == other, "With a part less it goes for " + another.getTarget());
         helper.succeed();
     }
 

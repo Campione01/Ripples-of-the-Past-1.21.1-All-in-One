@@ -20,6 +20,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import rotp.addons.inasilentway.construct.SoundMedium;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -185,7 +186,7 @@ public final class SoundMark extends Entity implements rotp.core.customobjects.E
     }
 
     private boolean trigger(LivingEntity user, LivingEntity target, Entity shot, Entity contact) {
-        if (level().getGameTime() < nextContact || !target.isAlive() || target.isSpectator()
+        if (level().getGameTime() < nextContact || StoppedTime.holds(user) || !target.isAlive() || target.isSpectator()
                 || !SoundBank.get(user).has(sound())
                 || StandUtil.getStandUser(target) == user || target == user.getVehicle()
                 || SoundKind.friendly(user, target) || !SoundKind.canHit(user, target) || !affordable(user)) return false;
@@ -233,24 +234,24 @@ public final class SoundMark extends Entity implements rotp.core.customobjects.E
         }
     }
 
-    void detonate(LivingEntity user) {
-        // A remote discharge spends the stamp, even on an empty surface.
+    void detonate(LivingEntity user, Entity target) {
         nextContact = Long.MAX_VALUE;
-        if ((sound() == SoundKind.RESONATE || sound() == SoundKind.SHATTER) && SoundBank.get(user).has(sound())) {
-            if (affordable(user)) {
-                Entity host = body == null ? null : ((ServerLevel) level()).getEntity(body);
-                Vec3 center = host == null ? position() : host.position();
-                float scale = SoundMedium.at(level(), block == null ? BlockPos.containing(center) : block).damage();
-                sound().pulse(user, this, center, scale);
-                payForRelease(user);
-            }
-            SoundTraps.remove(user, this);
-            return;
+        if (target == this) {
+            Entity host = body == null ? null : ((ServerLevel) level()).getEntity(body);
+            Vec3 center = host == null ? position() : host.position();
+            float scale = SoundMedium.at(level(), block == null ? BlockPos.containing(center) : block).damage();
+            sound().pulse(user, this, center, scale);
+            payForRelease(user);
+        } else {
+            fire(user, target, null);
         }
-        if (!affordable(user)) {
-            SoundTraps.remove(user, this);
-            return;
-        }
+        SoundTraps.remove(user, this);
+    }
+
+    Entity detonationTarget(LivingEntity user) {
+        if (!SoundBank.get(user).has(sound())) return null;
+        // A pulse originates at the mark even without a nearby body.
+        if (sound() == SoundKind.RESONATE || sound() == SoundKind.SHATTER) return this;
         Entity nearest = null;
         double distance = Double.MAX_VALUE;
         for (var hit : TargetContacts.partContacts(level(), getBoundingBox().inflate(1.5 * StandUserSize.stand(user).moveSizeScale()), position(),
@@ -267,8 +268,7 @@ public final class SoundMark extends Entity implements rotp.core.customobjects.E
                 distance = distanceToSqr(hit.contact());
             }
         }
-        if (nearest != null && SoundBank.get(user).has(sound())) fire(user, nearest, null);
-        SoundTraps.remove(user, this);
+        return nearest;
     }
 
     @Override

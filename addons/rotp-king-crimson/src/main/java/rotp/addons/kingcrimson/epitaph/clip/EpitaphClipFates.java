@@ -80,13 +80,33 @@ public final class EpitaphClipFates {
         private final int session;
         private final MinecraftServer server;
         private final @Nullable LedgerSession fate;
+        /** Whether it shows what is done to the caster, and not what the one he pointed at does. */
+        private final boolean aboutHim;
+        /** The server tick by which it has been played to its end. */
+        private final int until;
         private boolean showing = true;
 
-        private Entry(ServerPlayer caster, int session, @Nullable LedgerSession fate) {
+        private Entry(ServerPlayer caster, int session, @Nullable LedgerSession fate, EpitaphClip clip, boolean aboutHim) {
             this.caster = caster.getUUID();
             this.session = session;
             this.server = caster.server;
             this.fate = fate;
+            this.aboutHim = aboutHim;
+            this.until = caster.server.getTickCount() + EpitaphClipView.playedAfter(clip.length());
+        }
+
+        // for so long what ends a clip finds it here: while its fate waits, and while it plays when it fixes nothing
+        private boolean running() {
+            return fate != null ? fate.running() : showing && server.getTickCount() < until;
+        }
+
+        private @Nullable ServerPlayer player() {
+            for (var level : server.getAllLevels()) {
+                if (level.getEntity(caster) instanceof ServerPlayer player) {
+                    return player;
+                }
+            }
+            return null;
         }
 
         private void closePresentation(EpitaphClipPayload.Reason reason) {
@@ -97,12 +117,10 @@ public final class EpitaphClipFates {
             }
             showing = false;
             EpitaphClipSlowdown.endFor(session);
-            for (var level : server.getAllLevels()) {
-                if (level.getEntity(caster) instanceof ServerPlayer player && player.isAlive()
-                        && !player.hasDisconnected() && player.connection != null) {
-                    PacketDistributor.sendToPlayer(player, EpitaphClipPayload.end(session, reason));
-                    return;
-                }
+            // one who has died is told as well: else it would play on behind his death screen
+            ServerPlayer player = player();
+            if (player != null && !player.hasDisconnected() && player.connection != null) {
+                PacketDistributor.sendToPlayer(player, EpitaphClipPayload.end(session, reason));
             }
         }
     }
@@ -117,10 +135,36 @@ public final class EpitaphClipFates {
         return rotp.core.api.fate.ApplyRequest.plain().voidingAtBarrier();
     }
 
-    public static void add(ServerPlayer caster, int session, @Nullable LedgerSession fate, EpitaphClip clip) {
+    /**
+     * A clip was decided now and is about to play.
+     *
+     * @param fate what it fixes; null when that is nothing
+     * @param aboutHim whether it shows what is done to the caster; else it is about the one he pointed at
+     */
+    public static void add(ServerPlayer caster, int session, @Nullable LedgerSession fate, EpitaphClip clip, boolean aboutHim) {
         if (clip.length() > 0) {
-            RUNNING.add(new Entry(caster, session, fate));
+            RUNNING.add(new Entry(caster, session, fate, clip, aboutHim));
         }
+    }
+
+    /**
+     * Calls off the clip that plays for this caster when it is about the one he pointed at, for what comes for himself is to
+     * be shown now. What it fixed of him stays. Whether it was called off.
+     */
+    public static boolean giveWay(ServerPlayer caster) {
+        Entry playing = null;
+        for (Entry entry : RUNNING) {
+            if (entry.server == caster.server && entry.caster.equals(caster.getUUID())) {
+                // the one decided last is the one that plays
+                playing = entry;
+            }
+        }
+        if (playing == null || playing.aboutHim) {
+            return false;
+        }
+        playing.closePresentation(EpitaphClipPayload.Reason.CANCELLED);
+        dropMark(caster.server, caster.getUUID());
+        return true;
     }
 
     /** The caster's vision plays for so many server ticks from now: the face stays on him meanwhile. */
@@ -214,14 +258,33 @@ public final class EpitaphClipFates {
                 dropMark(server, mark.caster);
             }
         }
+        endForThoseWhoCannotForesee(server);
         for (Iterator<Entry> each = RUNNING.iterator(); each.hasNext();) {
             Entry entry = each.next();
-            if (entry.server != server || entry.fate != null && entry.fate.running()) {
+            if (entry.server != server || entry.running()) {
                 continue;
             }
             each.remove();
+            // one that fixed nothing has been played: he is not told, for his countdown still runs
             if (entry.fate != null) {
                 entry.closePresentation(EpitaphClipPayload.Reason.COMPLETE);
+            }
+        }
+    }
+
+    // Whatever took his life or King Crimson from him, for not everything that does says so: in Requiem's endless death the
+    // death of the game is called off. What was fixed of one who only lost his Stand stays.
+    private static void endForThoseWhoCannotForesee(MinecraftServer server) {
+        for (Entry entry : List.copyOf(RUNNING)) {
+            ServerPlayer player = entry.server == server && entry.showing ? entry.player() : null;
+            if (player == null) {
+                continue;
+            }
+            if (player.isDeadOrDying()) {
+                endFor(player, KingCrimsonAddon.id("caster_died"));
+            } else if (!KingCrimsonAddon.isKingCrimsonUser(player)) {
+                entry.closePresentation(EpitaphClipPayload.Reason.CANCELLED);
+                dropMark(server, entry.caster);
             }
         }
     }

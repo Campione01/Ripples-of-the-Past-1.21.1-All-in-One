@@ -85,8 +85,7 @@ public final class InstructorEntity extends Mob implements Npc {
     public void ensureSpeedwagonPower() {
         PlayerPower power =
                 PowerClass.PLAYER_POWER.attachGet(this);
-        if (power.getPowerType()
-                != SpeedwagonAddon.SPEEDWAGON.get()) {
+        if (!power.holds(SpeedwagonAddon.SPEEDWAGON)) {
             power.setPowerType(
                     SpeedwagonAddon.SPEEDWAGON.get());
         }

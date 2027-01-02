@@ -10,6 +10,7 @@ import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.kraftwork.KraftWorkAddon;
 import rotp.addons.kraftwork.state.KraftWorkLockService;
@@ -240,11 +241,12 @@ public final class KraftWorkProjectileFactory {
     private static void prepareForPlacement(ServerLevel level, LivingEntity user,
             Projectile projectile, ItemStack one, int index) {
         projectile.setOwner(user);
-        projectile.setPos(placedPosition(user, projectile));
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        projectile.setPos(placedPosition(user, looker, projectile));
         projectile.shootFromRotation(
-                user,
-                user.getXRot(),
-                user.getYRot(),
+                looker,
+                looker.getXRot(),
+                looker.getYRot(),
                 0.0F,
                 initialSpeed(level, projectile, one),
                 inaccuracy(projectile, index));
@@ -360,20 +362,20 @@ public final class KraftWorkProjectileFactory {
     // :528). Molotovs, clackers and the knives thrown unsneaking from
     // Resolve 3 kept their constructor's spot (:294-300, :320, :403).
     private static Vec3 placedPosition(
-            LivingEntity user, Projectile projectile) {
+            LivingEntity user, LivingEntity looker, Projectile projectile) {
         if (projectile instanceof MolotovEntity
                 || projectile instanceof ClackersEntity
                 || projectile instanceof KnifeEntity
                         && throwsKnivesInFlight(user)) {
-            return new Vec3(user.getX(), user.getEyeY() - 0.1F,
-                    user.getZ());
+            return new Vec3(looker.getX(), looker.getEyeY() - 0.1F,
+                    looker.getZ());
         }
-        Vec3 view = user.getViewVector(1.0F);
-        double y = user.getY(0.5D) + 0.5D;
+        Vec3 view = looker.getViewVector(1.0F);
+        double y = looker.getY(0.5D) + 0.5D;
         if (projectile instanceof BladeHatEntity
                 || projectile instanceof ThrownTrident) {
-            return new Vec3(user.getX(), y,
-                    user.getZ() + view.z * 0.75D);
+            return new Vec3(looker.getX(), y,
+                    looker.getZ() + view.z * 0.75D);
         }
         double forward = projectile instanceof SmallFireball
                 ? 0.3F + 0.5D
@@ -383,8 +385,8 @@ public final class KraftWorkProjectileFactory {
                                         instanceof KraftWorkItemProjectile)
                         ? 0.75D
                         : 0.5D;
-        return new Vec3(user.getX() + view.x * forward, y,
-                user.getZ() + view.z * forward);
+        return new Vec3(looker.getX() + view.x * forward, y,
+                looker.getZ() + view.z * forward);
     }
 
     private static boolean throwsKnivesInFlight(LivingEntity user) {
@@ -430,7 +432,7 @@ public final class KraftWorkProjectileFactory {
         }
         if (item.is(Items.FIRE_CHARGE)) {
             return new SmallFireball(
-                    level, user, user.getLookAngle());
+                    level, user, ActionTargetRange.standLooker(user).getLookAngle());
         }
         // 1.16 :413: shot at an angle, so released it flies on along its
         // shot; the user-attached rocket would be pulled back to the user

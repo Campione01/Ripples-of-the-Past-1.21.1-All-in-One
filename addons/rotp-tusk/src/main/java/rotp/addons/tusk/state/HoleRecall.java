@@ -5,7 +5,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -24,6 +23,8 @@ import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.entity.SurfacePath;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -122,13 +123,13 @@ public final class HoleRecall {
 
     public static Vec3 destination(LivingEntity user, Entity target, NailHoleEntity entry) {
         Level level = user.level();
-        double radius = Math.max(1.15 + target.getBbWidth() / 2.0F, (user.getBbWidth() + target.getBbWidth()) / 2.0F + 0.2);
-        EntityDimensions dimensions = target instanceof Player ? EntityType.PLAYER.getDimensions() : target.getDimensions(Pose.STANDING);
+        EntityDimensions dimensions = target.getDimensions(Pose.STANDING);
+        double radius = Math.max(1.15 + dimensions.width() / 2.0F, (user.getBbWidth() + dimensions.width()) / 2.0F + 0.2);
         for (double extra : new double[]{0.0, 0.75, 1.5}) {
             for (int direction = 0; direction < 8; direction++) {
                 double angle = direction * Math.PI / 4.0;
                 Vec3 candidate = entry.position().add(Math.sin(angle) * (radius + extra), 0.3, Math.cos(angle) * (radius + extra));
-                if (!level.hasChunkAt(BlockPos.containing(candidate))) {
+                if (!FinishedChunks.isReady(level, BlockPos.containing(candidate))) {
                     continue;
                 }
                 BlockHitResult ground = level.clip(new ClipContext(candidate, candidate.add(0.0, -2.0, 0.0),
@@ -136,10 +137,12 @@ public final class HoleRecall {
                 if (ground.getType() != HitResult.Type.BLOCK || ground.getDirection() != Direction.UP) {
                     continue;
                 }
-                Vec3 pos = new Vec3(candidate.x, ground.getLocation().y + 0.02, candidate.z);
+                Vec3 surface = ground.getLocation();
+                Vec3 pos = surface.add(0.0, 0.02, 0.0);
                 AABB box = dimensions.makeBoundingBox(pos);
                 if (SurfacePath.distanceToBox(entry.position(), box) > 1.05 && !box.intersects(user.getBoundingBox())
-                        && level.getWorldBorder().isWithinBounds(box) && level.noCollision(target, box) && !level.containsAnyLiquid(box)) {
+                        && StandingPlaces.canStand(level, target, dimensions, surface, target.getY())
+                        && StandingPlaces.isClear(level, target, dimensions, pos, target.getY())) {
                     return pos;
                 }
             }

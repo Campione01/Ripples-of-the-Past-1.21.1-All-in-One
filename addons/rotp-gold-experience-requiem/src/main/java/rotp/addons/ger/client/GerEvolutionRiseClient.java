@@ -88,7 +88,11 @@ final class GerEvolutionRiseClient {
         if (rise == null || event.getEntity() != Minecraft.getInstance().player) {
             return;
         }
-        Input input = event.getInput();
+        holdStill(event.getInput());
+    }
+
+    /** They walk, jump and crouch no more. */
+    static void holdStill(Input input) {
         input.up = false;
         input.down = false;
         input.left = false;

@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 
 import rotp.addons.yellowtemperance.YellowTemperanceAddon;
 import rotp.addons.yellowtemperance.disguise.YellowTemperanceDisguiseState;
+import rotp.core.client.util.functions.ClientUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -36,8 +37,6 @@ public final class YellowTemperanceBesideStandEvents {
         if (level == null) {
             return;
         }
-        float partialTick =
-                event.getPartialTick().getGameTimeDeltaPartialTick(false);
         PoseStack poseStack = event.getPoseStack();
         Vec3 camera = event.getCamera().getPosition();
         MultiBufferSource buffer = minecraft.renderBuffers().bufferSource();
@@ -45,7 +44,7 @@ public final class YellowTemperanceBesideStandEvents {
             if (YellowTemperanceDisguiseState.of(player)
                     .besideStand().isPresent()) {
                 YellowTemperanceDisguiseLayer.renderBesideStand(
-                        player, poseStack, buffer, camera, partialTick);
+                        player, poseStack, buffer, camera, ClientUtil.partialTick(player));
             }
         }
     }

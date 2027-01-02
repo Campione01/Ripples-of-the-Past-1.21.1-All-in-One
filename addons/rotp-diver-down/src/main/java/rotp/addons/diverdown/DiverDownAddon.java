@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.BiFunction;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.power.ModStandAbilities;
@@ -302,6 +303,9 @@ public final class DiverDownAddon {
         STAND_TYPES.register(modEventBus);
         ResolveCounter.addAttackerResolveMultTier(
                 id("diver_down"), ATTACKER_RESOLVE_MULT_TIER);
+        LateDefences.register(
+                id(INSIDE_PROTECTION_NAME),
+                DiverDownGameEvents::pastInsideProtection);
         modEventBus.addListener(
                 DiverDownGameEvents::registerAttributes);
         modEventBus.addListener(DiverDownAddon::markSkillsThroughWalls);

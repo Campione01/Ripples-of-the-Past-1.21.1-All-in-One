@@ -17,6 +17,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -35,7 +36,8 @@ public final class WiredData {
     private Vec3 surface, exit;
     private WiredPackets.State last;
     private LivingEntity clientUser;
-    private int reelTicks;
+    // the client's winch loop (WiredReelSound), untyped as this class is the server's too
+    private Object reelSound;
     private ItemStack carriedPlatter = ItemStack.EMPTY;
     private ItemStack feather = ItemStack.EMPTY;
 
@@ -51,6 +53,9 @@ public final class WiredData {
         carriedPlatter = ItemStack.EMPTY;
         feather = ItemStack.EMPTY;
     }
+
+    public Object reelSound() { return reelSound; }
+    public void reelSound(Object sound) { reelSound = sound; }
 
     public ItemStack carriedPlatter() { return carriedPlatter; }
     ItemStack feather() { return feather; }
@@ -134,6 +139,8 @@ public final class WiredData {
     boolean held(int slot) { return directions[slot] != 0; }
 
     void start(LivingEntity user) {
+        // The mark can restore a paid sample, but the link itself ends on recall.
+        if (!active && user.hasData(WiredAddon.BAIT.get())) session.clear(user);
         if (user instanceof Mob) equip();
         active = true;
         publish(user);
@@ -146,19 +153,14 @@ public final class WiredData {
             if (exit != null) WiredView.tick(player, surface, exit);
             else if (last != null && last.exit() != null) WiredView.clear(player);
         }
-        boolean winding = false;
         for (int slot = 0; slot < 2; slot++) {
             WiredHook hook = hook(slot);
             if (hook == null) {
                 if (hooks[slot] != null) release(slot);
             } else if (held(slot)) {
                 hook.reel(directions[slot]);
-                winding |= hook.reeling();
             }
         }
-        if (winding) {
-            if (reelTicks++ % 12 == 0) WiredAbility.play(user, WiredAddon.LOOP.get());
-        } else reelTicks = 0;
         publish(user);
     }
 
@@ -168,7 +170,6 @@ public final class WiredData {
         session.clear(user);
         release(0);
         release(1);
-        reelTicks = 0;
         if (user instanceof ServerPlayer player) WiredView.clear(player);
         publish(user);
     }
@@ -184,6 +185,7 @@ public final class WiredData {
         for (int slot = 0; slot < 2; slot++) {
             if (!deployed(slot)) directions[slot] = 0;
         }
+        rotp.addons.wired.client.WiredReelSound.update(user, this);
     }
 
     private WiredPackets.State snapshot(LivingEntity user) {
@@ -208,6 +210,21 @@ public final class WiredData {
                 && user.hasData(WiredAddon.PORTAL.get()) && of(user).active()) {
             PacketDistributor.sendToPlayer(watcher, of(user).snapshot(user));
         }
+    }
+
+    @SubscribeEvent
+    static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) returnBait(player);
+    }
+
+    @SubscribeEvent
+    static void stopping(ServerStoppingEvent event) {
+        event.getServer().getPlayerList().getPlayers().forEach(WiredData::returnBait);
+    }
+
+    // Pay before the player is saved. Leaving the level happens after that save.
+    private static void returnBait(ServerPlayer player) {
+        if (player.hasData(WiredAddon.BAIT.get())) of(player).session.clear(player);
     }
 
     @SubscribeEvent

@@ -18,6 +18,7 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.shadowtheworld.ShadowTheWorldAddon;
@@ -101,7 +102,7 @@ public final class ShadowSuperHeavyAbility
                 return;
             }
 
-            Vec3 forward = user.getLookAngle().normalize();
+            Vec3 forward = ActionTargetRange.standLooker(stand, user).getLookAngle().normalize();
             StandUserSize.Snapshot size = StandUserSize.of(stand);
             double dash = Math.min(
                     5.0D * size.reachScale(),

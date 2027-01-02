@@ -16,7 +16,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 
 public final class EchoesChatService {
-    private static final int ACTIVE_TALK_COOLDOWN_TICKS = 1200;
+    // 016 let a minute pass; every couple of minutes a line of its own covered what other players wrote.
+    public static final int ACTIVE_TALK_COOLDOWN_TICKS = 12000;
 
     // 016 EchoAutoActionHandler.COUNTER_LINES, EchoAIHandler.ACTIVE_TALKS and SoundCooldownHelper.SHIT_PHRASES; the lines
     // are in the lang files, so each player reads his own language

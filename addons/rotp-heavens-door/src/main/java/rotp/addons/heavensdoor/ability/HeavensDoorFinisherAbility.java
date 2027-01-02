@@ -9,9 +9,7 @@ import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 
 import rotp.addons.heavensdoor.HeavensDoorAddon;
 import rotp.addons.heavensdoor.state.BookState;
-import rotp.addons.heavensdoor.state.BookStateRules;
 import rotp.addons.heavensdoor.state.BookStateService;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 
 public final class HeavensDoorFinisherAbility
@@ -42,7 +40,7 @@ public final class HeavensDoorFinisherAbility
         LivingEntity authorized = user != null
                 && user.level().isClientSide()
                         ? clientSnapshotTarget(user, target)
-                        : BookStateService.authorizedTarget(user, target);
+                        : BookStateService.ownedBook(user, target);
         return authorized != null
                 ? ConditionCheck.POSITIVE
                 : ConditionCheck.createNegative(
@@ -60,8 +58,6 @@ public final class HeavensDoorFinisherAbility
                 || !owner.isAlive()
                 || !target.isAlive()
                 || HeavensDoorAddon.controller(owner) == null
-                || owner.distanceToSqr(target)
-                        > Mth.square(BookStateRules.actionRange(owner))
                 || !target.hasData(HeavensDoorAddon.BOOK_STATE)) {
             return null;
         }

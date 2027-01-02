@@ -1,6 +1,7 @@
 {
-  "parent": "minecraft:item/generated",
+  "parent": "rotp_d4c:item/saint_corpse_heart",
   "textures": {
-    "layer0": "rotp_d4c:item/saint_corpse_heart_replica"
+    "all": "rotp_d4c:item/saint_corpse_heart_replica",
+    "particle": "rotp_d4c:item/saint_corpse_heart_replica"
   }
 }

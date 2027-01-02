@@ -192,15 +192,20 @@ class TwohAuthorScene implements GameTestListener {
 
     /** His Stand comes, is touched and chosen on the page for the erasing, whatever comes of that. */
     void orderStandErased(ServerPlayer user) {
+        orderOnStand(user, "stand_erase");
+    }
+
+    /** The same for another operation on a Stand, and for a creature that has one. */
+    void orderOnStand(LivingEntity user, String operation) {
         var power = StandPower.get(user);
-        var erased = power.getPowerType();
-        helper.assertTrue(erased.summon(user, power), "The victim's Stand did not come");
+        var written = power.getPowerType();
+        helper.assertTrue(written.summon(user, power), "The victim's Stand did not come");
         var blow = DamageUtil.make(level, ModDamageTypes.STAND_ATTACK, StandPower.get(author()).getSummonedStandEntity());
         helper.assertTrue(StandOverwriteMarks.record(author(), power.getSummonedStandEntity(), blow), "Could not mark the Stand");
         var page = page();
-        var row = page.stands().stream().filter(stand -> stand.standId().equals(erased.getId())).findFirst().orElse(null);
+        var row = page.stands().stream().filter(stand -> stand.standId().equals(written.getId())).findFirst().orElse(null);
         helper.assertTrue(row != null, "The page does not show the Stand");
-        press(page, new TargetRef(TargetKind.STAND, row.row()), order("stand_erase"));
+        press(page, new TargetRef(TargetKind.STAND, row.row()), order(operation));
     }
 
     void hold(Arrow arrow) {

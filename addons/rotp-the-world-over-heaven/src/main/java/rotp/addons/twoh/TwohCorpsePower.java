@@ -4,6 +4,14 @@ import net.minecraft.world.entity.LivingEntity;
 
 /** Corpse bonuses for one part count and server configuration. */
 public record TwohCorpsePower(int parts, double scale, int fullPowerParts) {
+    // Owner, 2026-12-30: nothing caps his strength, each further part adds less than the one before, and the first five
+    // the most. The k-th part weighs FIRST - LESS_EACH * k up to MOST_WEIGHT_PARTS, then AFTER / (1 + FADING * (k - 6)).
+    private static final int MOST_WEIGHT_PARTS = 5;
+    private static final double WEIGHT_FIRST = 1.30;
+    private static final double WEIGHT_LESS_EACH = 0.05;
+    private static final double WEIGHT_AFTER = 0.90;
+    private static final double WEIGHT_FADING = 0.12;
+
     private static final int TICKS_PER_SECOND = 20;
     private static final int UNSCALED_BONUS_PARTS = 5;
     private static final int LIGHTNING_BOLTS_PER_PART = 1;
@@ -34,12 +42,22 @@ public record TwohCorpsePower(int parts, double scale, int fullPowerParts) {
                 TwohConfig.value(TwohConfig.CORPSE_POWER_SCALE), TwohConfig.value(TwohConfig.FULL_POWER_PARTS));
     }
 
+    /** What so many parts count for wherever each of them adds strength: 0 for none, 5.75 at five, 10.01 at eleven. */
+    public static double effectiveParts(int parts) {
+        double sum = 0;
+        for (int part = 1; part <= parts; part++) {
+            sum += part <= MOST_WEIGHT_PARTS ? WEIGHT_FIRST - WEIGHT_LESS_EACH * part
+                    : WEIGHT_AFTER / (1 + WEIGHT_FADING * (part - MOST_WEIGHT_PARTS - 1));
+        }
+        return sum;
+    }
+
     public boolean fullPower() {
         return parts >= fullPowerParts;
     }
 
     public double scaled(double base, double perPart) {
-        return base + perPart * parts * scale;
+        return base + perPart * effectiveParts(parts) * scale;
     }
 
     public int lightningBolts() {
@@ -68,7 +86,7 @@ public record TwohCorpsePower(int parts, double scale, int fullPowerParts) {
     }
 
     public int maxOverwritesPerTarget() {
-        return (int) Math.floor(scaled(BASE_MAX_OVERWRITES_PER_TARGET, OVERWRITES_PER_TARGET_PER_PART));
+        return scaledWhole(BASE_MAX_OVERWRITES_PER_TARGET, OVERWRITES_PER_TARGET_PER_PART);
     }
 
     public int realmFreeTicks() {
@@ -92,7 +110,7 @@ public record TwohCorpsePower(int parts, double scale, int fullPowerParts) {
     }
 
     public int hazeTicks() {
-        return fullPower() ? BASE_HAZE_TICKS + extraParts() * HAZE_TICKS_PER_EXTRA_PART : 0;
+        return fullPower() ? (int) Math.round(BASE_HAZE_TICKS + extraParts() * HAZE_TICKS_PER_EXTRA_PART) : 0;
     }
 
     public long passiveSoulIntervalTicks(long base) {
@@ -107,8 +125,8 @@ public record TwohCorpsePower(int parts, double scale, int fullPowerParts) {
         return scaled(BASE_WHIRLWIND_LIFT, WHIRLWIND_LIFT_PER_PART);
     }
 
-    private int extraParts() {
-        return Math.max(0, parts - UNSCALED_BONUS_PARTS);
+    private double extraParts() {
+        return Math.max(0, effectiveParts(parts) - effectiveParts(UNSCALED_BONUS_PARTS));
     }
 
     private int scaledWhole(double base, double perPart) {

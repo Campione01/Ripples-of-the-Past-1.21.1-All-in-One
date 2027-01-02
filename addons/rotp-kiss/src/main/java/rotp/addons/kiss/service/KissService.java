@@ -6,6 +6,7 @@ import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.kiss.KissAddon;
 import rotp.addons.kiss.entity.KissBombEntity;
@@ -78,12 +79,13 @@ public final class KissService {
                 || target == null) {
             return;
         }
+        LivingEntity looker = ActionTargetRange.standLooker(stand, owner);
         Entity aimed = target.getMainEntity();
         if (aimed instanceof LivingEntity living
                 && living != owner
                 && !(living instanceof StandEntity)
                 && living.isAlive()
-                && owner.distanceToSqr(living)
+                && looker.distanceToSqr(living)
                         <= directStickerRange(owner) * directStickerRange(owner)) {
             KissStickerEntity marker = new KissStickerEntity(
                     KissAddon.STICKER_ENTITY.get(), level);
@@ -96,7 +98,7 @@ public final class KissService {
         if (target.getType() == ActionTarget.TargetType.BLOCK
                 && blockPos != null
                 && !level.getBlockState(blockPos).isAir()) {
-            HitResult picked = owner.pick(directStickerRange(owner), 1.0F, false);
+            HitResult picked = looker.pick(directStickerRange(owner), 1.0F, false);
             if (!(picked instanceof BlockHitResult blockHit)
                     || picked.getType() != HitResult.Type.BLOCK
                     || !blockPos.equals(blockHit.getBlockPos())) {

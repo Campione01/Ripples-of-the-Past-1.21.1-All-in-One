@@ -512,7 +512,7 @@ public final class LittleFeetGameTests {
         new LittleFeetChunkTickets(helper).hold(
                 helper.absoluteVec(new Vec3(-2.0D, 0.0D, -2.0D)),
                 helper.absoluteVec(new Vec3(5.0D, 0.0D, 5.0D)));
-        ServerPlayer player = placedServerPlayer(helper);
+        ServerPlayer player = placedServerPlayer(helper, "lf-empty-bar");
         StandPower power = StandPower.get(player);
         helper.assertTrue(power != null,
                 "The mock player has no Stand power attachment.");
@@ -1281,9 +1281,9 @@ public final class LittleFeetGameTests {
         }
     }
 
-    private static ServerPlayer placedServerPlayer(GameTestHelper helper) {
+    static ServerPlayer placedServerPlayer(GameTestHelper helper, String name) {
         GameProfile profile = new GameProfile(
-                UUID.randomUUID(), "lf-empty-bar");
+                UUID.randomUUID(), name);
         CommonListenerCookie cookie =
                 CommonListenerCookie.createInitial(profile, false);
         ServerPlayer player = new ServerPlayer(

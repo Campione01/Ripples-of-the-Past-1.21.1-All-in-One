@@ -173,7 +173,7 @@ public final class HeavensDoorEvents {
                     stand, event.getEntity(), event);
             addHitResolve(stand, event);
             LivingEntity owner = stand.getUser();
-            LivingEntity target = BookStateService.authorizedTarget(
+            LivingEntity target = BookStateService.ownedBook(
                     owner, event.getEntity());
             if (target != null && isFinisher(stand)) {
                 applyFinisherCommand(stand, target);

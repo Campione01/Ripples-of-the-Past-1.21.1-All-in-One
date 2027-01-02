@@ -61,7 +61,7 @@ public final class D4CDeathRescueGameTests {
                 try {
                     helper.assertTrue(player.server.overworld().getGameTime() < D4CConfig.rescueCooldownTicks(),
                             "setup: the world is older than the cooldown");
-                    player.getInventory().setItem(BAG_SLOT, issued(helper, registry, player, D4CAddon.SAINT_CORPSE_LEGS.get()));
+                    player.getInventory().setItem(BAG_SLOT, issued(helper, registry, player, D4CAddon.SAINT_CORPSE_LEFT_LEG.get()));
                     player.setHealth(7.0F);
                     strike(player, player.damageSources().generic());
                     helper.assertTrue(player.isAlive() && player.getHealth() == 7.0F,
@@ -90,7 +90,7 @@ public final class D4CDeathRescueGameTests {
             ServerPlayer giver = D4CCorpseTestPlayers.silent(helper, "d4c-rescue-giver", BESIDE);
             var husk = helper.spawnWithNoFreeWill(EntityType.HUSK, HOLDER);
             try {
-                for (Item part : List.of(D4CAddon.SAINT_CORPSE_LEGS.get(), D4CAddon.SAINT_CORPSE_THORAX.get(),
+                for (Item part : List.of(D4CAddon.SAINT_CORPSE_LEFT_LEG.get(), D4CAddon.SAINT_CORPSE_THORAX.get(),
                         D4CAddon.SAINT_CORPSE_RIGHT_ARM.get())) {
                     ItemStack stack = issued(helper, registry, giver, part);
                     registry.moveOriginal(registry.instance(part, stack.get(D4CSaintCorpse.TOKEN.get())), husk, stack);
@@ -146,13 +146,13 @@ public final class D4CDeathRescueGameTests {
             ServerPlayer owner = D4CCorpseTestPlayers.silent(helper, "d4c-rescue-owner", BESIDE);
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-rescue-fake", HOLDER);
             try {
-                Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
-                ItemStack original = issued(helper, registry, owner, legs);
+                Item leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
+                ItemStack original = issued(helper, registry, owner, leg);
                 owner.getInventory().setItem(BAG_SLOT, original);
-                player.getInventory().setItem(BAG_SLOT, new ItemStack(legs));
+                player.getInventory().setItem(BAG_SLOT, new ItemStack(leg));
                 strike(player, player.damageSources().generic());
                 helper.assertTrue(player.isDeadOrDying(), "a replica paid for a death");
-                helper.assertTrue(registry.instances(legs).size() == 1 && registry.activeStack(original),
+                helper.assertTrue(registry.instances(leg).size() == 1 && registry.activeStack(original),
                         "the original is not its owner's any more");
             }
             finally {
@@ -168,9 +168,9 @@ public final class D4CDeathRescueGameTests {
         enforced(helper, registry -> {
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-rescue-again", HOLDER);
             try {
-                player.getInventory().setItem(BAG_SLOT, issued(helper, registry, player, D4CAddon.SAINT_CORPSE_LEGS.get()));
+                player.getInventory().setItem(BAG_SLOT, issued(helper, registry, player, D4CAddon.SAINT_CORPSE_LEFT_LEG.get()));
                 strike(player, player.damageSources().generic());
-                helper.assertTrue(player.isAlive(), "setup: the legs did not save them");
+                helper.assertTrue(player.isAlive(), "setup: the leg did not save them");
                 strike(player, player.damageSources().generic());
                 helper.assertTrue(player.isDeadOrDying(), "setup: they did not die");
                 player.discard();
@@ -196,7 +196,7 @@ public final class D4CDeathRescueGameTests {
             Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, HOLDER);
             Mob drowned = zombie;
             try {
-                intoHand(helper, registry, giver, zombie, InteractionHand.MAIN_HAND, D4CAddon.SAINT_CORPSE_LEGS.get());
+                intoHand(helper, registry, giver, zombie, InteractionHand.MAIN_HAND, D4CAddon.SAINT_CORPSE_LEFT_LEG.get());
                 intoHand(helper, registry, giver, zombie, InteractionHand.OFF_HAND, D4CAddon.SAINT_CORPSE_THORAX.get());
                 strike(zombie, zombie.damageSources().generic());
                 helper.assertTrue(zombie.isAlive() && D4CNpcCustody.countParts(zombie) == 1, "setup: no part saved the zombie");
@@ -224,16 +224,16 @@ public final class D4CDeathRescueGameTests {
         });
 
         // Outside enforced() uniqueness is off here, and no registry entry stands for the part.
-        Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+        Item leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
         Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, HOLDER);
         Mob drowned = zombie;
         try {
-            zombie.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(legs));
-            zombie.getMainHandItem().set(DataComponents.CUSTOM_NAME, Component.literal("Named legs"));
+            zombie.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(leg));
+            zombie.getMainHandItem().set(DataComponents.CUSTOM_NAME, Component.literal("Named leg"));
             helper.assertTrue(D4CNpcCustody.absorb(zombie, zombie.getMainHandItem()), "setup: the plain part was not taken in");
             drowned = drown(helper, zombie);
-            helper.assertTrue(D4CNpcCustody.countParts(drowned) == 1 && D4CNpcCustody.plain(drowned, legs)
-                            && D4CNpcCustody.fromBody(drowned, legs).has(DataComponents.CUSTOM_NAME) && fallen(drowned).isEmpty(),
+            helper.assertTrue(D4CNpcCustody.countParts(drowned) == 1 && D4CNpcCustody.plain(drowned, leg)
+                            && D4CNpcCustody.fromBody(drowned, leg).has(DataComponents.CUSTOM_NAME) && fallen(drowned).isEmpty(),
                     "with uniqueness off the part did not go on as it was: " + D4CSaintCorpse.absorbed(drowned));
         }
         finally {
@@ -249,19 +249,19 @@ public final class D4CDeathRescueGameTests {
             T before = helper.spawnWithNoFreeWill(kind, HOLDER);
             Mob after = before;
             try {
-                Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
-                Component name = Component.literal("Named legs");
-                intoHand(helper, registry, giver, before, InteractionHand.MAIN_HAND, legs);
+                Item leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
+                Component name = Component.literal("Named leg");
+                intoHand(helper, registry, giver, before, InteractionHand.MAIN_HAND, leg);
                 before.getMainHandItem().set(DataComponents.CUSTOM_NAME, name);
                 helper.assertTrue(D4CNpcCustody.absorb(before, before.getMainHandItem()), "setup: not taken in by " + before);
 
                 after = turn.apply(before);
-                var entry = registry.body(legs, after.getUUID());
-                helper.assertTrue(entry != null && registry.instances(legs).size() == 1 && fallen(after).isEmpty()
+                var entry = registry.body(leg, after.getUUID());
+                helper.assertTrue(entry != null && registry.instances(leg).size() == 1 && fallen(after).isEmpty()
                                 && D4CNpcCustody.countParts(after) == 1 && D4CSaintCorpse.absorbed(before).isEmpty(),
-                        "the part of " + before + " is not in " + after + ": " + registry.instances(legs).getFirst().holderKind()
+                        "the part of " + before + " is not in " + after + ": " + registry.instances(leg).getFirst().holderKind()
                                 + ", fallen " + fallen(after));
-                helper.assertTrue(name.equals(D4CNpcCustody.fromBody(after, legs).get(DataComponents.CUSTOM_NAME)),
+                helper.assertTrue(name.equals(D4CNpcCustody.fromBody(after, leg).get(DataComponents.CUSTOM_NAME)),
                         "the part lost its name on the way");
                 strike(after, after.damageSources().generic());
                 helper.assertTrue(after.isAlive(), "the part did not pay for the death of " + after);
@@ -287,24 +287,24 @@ public final class D4CDeathRescueGameTests {
 
     private static void paysFarAway(GameTestHelper helper, Function<Zombie, Mob> turn) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
             Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, HOLDER);
             Mob holder = zombie;
             try {
                 zombie.setNoGravity(true);
                 zombie.setCanPickUpLoot(true);
-                layDown(helper, zombie, legs);
-                UUID token = registry.entry(legs).token();
+                layDown(helper, zombie, leg);
+                UUID token = registry.entry(leg).token();
                 zombie.tick();
-                helper.assertTrue(zombie.getMainHandItem().is(legs) && fallen(zombie).isEmpty(), "setup: the zombie did not pick it up");
+                helper.assertTrue(zombie.getMainHandItem().is(leg) && fallen(zombie).isEmpty(), "setup: the zombie did not pick it up");
                 zombie.tick();
 
                 holder = turn.apply(zombie);
-                registry.entry(legs).pos = NOT_LOADED;
+                registry.entry(leg).pos = NOT_LOADED;
                 strike(holder, holder.damageSources().generic());
                 helper.assertTrue(holder.isAlive(), "the original in its hand did not pay for the death of " + holder);
                 onTheGround(helper, holder, 1);
-                helper.assertTrue(token.equals(registry.entry(legs).token()), "another original fell than the one it had found");
+                helper.assertTrue(token.equals(registry.entry(leg).token()), "another original fell than the one it had found");
                 strike(holder, holder.damageSources().generic());
                 helper.assertTrue(holder.isDeadOrDying(), holder + " was saved twice");
             }
@@ -318,16 +318,16 @@ public final class D4CDeathRescueGameTests {
     @GameTest(template = "empty", batch = "d4c_death_rescue_booked")
     public static void theRegistryJudgesWhatACreatureCarries(GameTestHelper helper) {
         enforced(helper, registry -> {
-            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            Item leg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
             Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, HOLDER);
             Zombie other = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, HOLDER);
             Allay allay = helper.spawnWithNoFreeWill(EntityType.ALLAY, HOLDER);
             var rule = D4CAddon.id("gametest_foreseen");
             try {
-                ItemEntity drop = layDown(helper, zombie, legs);
+                ItemEntity drop = layDown(helper, zombie, leg);
                 ItemStack original = drop.getItem();
                 drop.discard();
-                var entry = registry.entry(legs);
+                var entry = registry.entry(leg);
 
                 EntitySimulations.register(rule, entity -> entity == zombie);
                 changeHand(zombie, original);

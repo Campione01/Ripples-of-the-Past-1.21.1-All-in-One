@@ -1,5 +1,6 @@
 package rotp.addons.littlefeet.ability;
 
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.entityaction.ActionPhase;
@@ -7,6 +8,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
@@ -64,6 +66,22 @@ public final class LittleFeetSlowSelfScaleAbility
         }
 
         @Override
+        public void onSetPhase(ActionPhase newPhase) {
+            // 1.16: the clip is the held move's and ends with it
+            if (level().isClientSide() && newPhase == ActionPhase.PERFORM
+                    && getPerformer() instanceof StandEntity stand) {
+                ClientsideSoundsHelper.playStandActionClip(
+                        (shrinking
+                                ? LittleFeetAddon
+                                        .LITTLE_FEET_SLOW_SELF_SHRINK
+                                : LittleFeetAddon
+                                        .LITTLE_FEET_SLOW_SELF_GROW)
+                                .get(),
+                        stand, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+            }
+        }
+
+        @Override
         public void actionPerformStart() {
             if (level().isClientSide()) {
                 return;
@@ -75,15 +93,6 @@ public final class LittleFeetSlowSelfScaleAbility
                 return;
             }
             activated = true;
-            getPerformer().playSound(
-                    (shrinking
-                            ? LittleFeetAddon
-                                    .LITTLE_FEET_SLOW_SELF_SHRINK
-                            : LittleFeetAddon
-                                    .LITTLE_FEET_SLOW_SELF_GROW)
-                            .get(),
-                    1.0F,
-                    1.0F);
             LittleFeetScaleService.changeSelfSlowly(
                     user, shrinking);
             // 1.16 StandEntityTask paid after the perform with the result

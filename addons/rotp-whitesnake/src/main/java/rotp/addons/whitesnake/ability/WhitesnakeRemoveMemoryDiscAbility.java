@@ -3,6 +3,7 @@ package rotp.addons.whitesnake.ability;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -240,9 +241,10 @@ public final class WhitesnakeRemoveMemoryDiscAbility
         if (pressedBlock) {
             return ActionTarget.EMPTY;
         }
+        LivingEntity looker = ActionTargetRange.standLooker(user);
         target = HitResultUtil.clip(
-                user.getEyePosition(),
-                user.getLookAngle(),
+                looker.getEyePosition(),
+                looker.getLookAngle(),
                 targetRange(user),
                 targetRange(user),
                 level,
@@ -270,7 +272,7 @@ public final class WhitesnakeRemoveMemoryDiscAbility
             return false;
         }
         return living.getBoundingBox().distanceToSqr(
-                user.getEyePosition()) <= Mth.square(targetRange(user));
+                ActionTargetRange.standLooker(user).getEyePosition()) <= Mth.square(targetRange(user));
     }
 
     private static double targetRange(LivingEntity user) {
@@ -369,14 +371,16 @@ public final class WhitesnakeRemoveMemoryDiscAbility
             if (getPerformer() instanceof StandEntity stand) {
                 standBeforeTarget(stand, getPowerUser(), getTarget(level()));
             }
-            // 1.16 standSound(WINDUP, PUCCI_REMOVE_DISK): a Stand sound.
-            if (!level().isClientSide()
+        }
+
+        @Override
+        public void onSetPhase(ActionPhase newPhase) {
+            // 1.16 standSound(WINDUP, PUCCI_REMOVE_DISK): a Stand sound, gone with the hold that is let go
+            if (level().isClientSide() && newPhase == ActionPhase.WINDUP
                     && getPerformer() instanceof StandEntity stand) {
-                StandUtil.playStandEntitySound(
-                        stand,
+                ClientsideSoundsHelper.playStandActionClip(
                         WhitesnakeAddon.PUCCI_REMOVE_DISK.get(),
-                        1.0F,
-                        1.0F);
+                        stand, this, ActionPhase.WINDUP, 1.0F, 1.0F);
             }
         }
 

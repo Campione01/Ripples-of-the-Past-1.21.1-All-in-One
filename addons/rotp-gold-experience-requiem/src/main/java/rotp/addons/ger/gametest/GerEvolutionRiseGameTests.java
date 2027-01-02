@@ -224,7 +224,8 @@ public final class GerEvolutionRiseGameTests {
                     return false;
                 }
                 scene.premise(user.hurt(scene.level.damageSources().generic(), 1000) && !user.isAlive(), "the user dies");
-                ended(Outcome.SPENT);
+                ended(Outcome.RETURNED);
+                scene.owned.addAll(arrowDrops());
                 require(state.rise() == null && user.getAttributeValue(NeoForgeMod.CREATIVE_FLIGHT) == 0.0D,
                         "the dead user is still held");
                 return true;

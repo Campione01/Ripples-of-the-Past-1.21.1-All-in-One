@@ -23,6 +23,7 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.DamageUtil;
 
@@ -97,12 +98,13 @@ final class SandTrail {
                     level.sendParticles(TombOfTheBoomAddon.IRON_SAND.get(), p.x, p.y + 0.10, p.z, 2, spread, 0.03, spread, 0);
                 }
             }
+            if (StoppedTime.holds(user)) return true;
             // One broad-phase query per continuous path. Test the actual segments around corners.
             for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, bounds.inflate(width, height, width))) {
                 if (!enemy(user, target)) continue;
                 AABB contact = target.getBoundingBox().inflate(width, height, width);
                 if (steps.stream().anyMatch(step -> step.crosses(contact))
-                        && !PowerEffectImmunity.isImmune(target, user, PowerEffectImmunity.Kind.CONTROL)) {
+                        && !PowerEffectImmunity.isProof(target, user, PowerEffectImmunity.Kind.CONTROL)) {
                     state.slow(target, user, now);
                 }
             }

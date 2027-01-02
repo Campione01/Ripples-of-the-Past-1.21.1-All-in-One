@@ -47,5 +47,6 @@ public final class DarkBlueMoonClientEvents {
     @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> MarkerRenderer.registerMarkerRenderer(new BarnacleTrapMarker(Minecraft.getInstance())));
+        NightVisionSlot.register(() -> Minecraft.getInstance().player);
     }
 }

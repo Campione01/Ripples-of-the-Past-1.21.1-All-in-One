@@ -26,6 +26,8 @@ import rotp.core.api.history.BlockCopy;
 import rotp.core.api.history.ProofItems;
 import rotp.core.api.history.WorldCopies;
 import rotp.core.api.rollback.AtomicRollbackJournal;
+import rotp.core.api.stand.StandUniquenessApi;
+import rotp.core.subsystems.history.HistoryRuntime;
 
 /** Carries a settled rewind out whole, or takes back all of it. */
 final class MandomRewindCommit {
@@ -45,6 +47,7 @@ final class MandomRewindCommit {
     // Given out only once nothing takes the rewind back: what lies on the ground would then be there twice.
     private final Map<ServerPlayer, List<ItemStack>> displaced = new LinkedHashMap<>();
     private final List<Laid> laid = new ArrayList<>();
+    private List<Runnable> transfers = List.of();
 
     MandomRewindCommit(ServerLevel level, MandomLevelHistory history, MandomRewindPlan plan, LivingEntity user,
             @Nullable LivingEntity performer) {
@@ -56,8 +59,7 @@ final class MandomRewindCommit {
     }
 
     /** @return false if a step failed: then everything is as it was, and the log says what was not */
-    boolean run(boolean restoreDayTime) {
-        long tick = history.stamp(level.getGameTime());
+    boolean run(boolean restoreDayTime, long tick) {
         long dayTime = level.getDayTime();
         AtomicRollbackJournal.Entry blocks = plan.blocks().asJournalEntry("mandom_rewind_blocks");
         MandomRewindService.enterApply();
@@ -94,7 +96,9 @@ final class MandomRewindCommit {
             }
             plan.entities().forEach(this::sync);
             // The cast is a change on every other user's timeline.
-            history.committed(level, plan, replaced, tick);
+            var inverse = history.transfers.inverse(plan.targetTick(), plan.retained());
+            transfers = MandomReturnedItems.stage(level, plan, replaced, inverse);
+            history.committed(level, plan, replaced, tick, inverse);
             return true;
         }
         catch (RuntimeException exception) {
@@ -114,6 +118,9 @@ final class MandomRewindCommit {
         MandomEntitySnapshot target = mutation.target();
         switch (mutation.operation()) {
             case RESTORE -> {
+                if (live instanceof LivingEntity being) {
+                    StandUniquenessApi.comesBack(being);
+                }
                 List<ItemStack> over = target.copy() != null
                         ? MandomEntityRestore.putBack(level, live, mutation.present(), target, isPerforming(live))
                         : MandomEntityRestore.applyEntitySnapshot(level, live, target);
@@ -210,6 +217,15 @@ final class MandomRewindCommit {
     /** The surroundings hear of the blocks, and what has no place any more is given back or lies down. */
     void finish() {
         String failed = "Mandom rewind committed, but could not {}";
+        HistoryRuntime sessions = HistoryRuntime.of(level.getServer());
+        for (Entity back : made) {
+            plan.turnedBack().forEach((body, before) -> {
+                if (sessions != null && before.equals(back.getUUID())) {
+                    attempt(failed, "tell the marks that " + body + " is " + before + " again", () -> sessions.goesOnAs(body, back));
+                }
+            });
+        }
+        for (Runnable transfer : transfers) attempt(failed, "record a returned stack", transfer);
         attempt(failed, "tell the neighbours of the restored blocks", plan.blocks()::commit);
         attempt(failed, "fit the blocks at its edge to the restored ones", this::fitEdge);
         displaced.forEach((player, stacks) -> attempt(failed, "give " + player.getUUID() + " back all of " + stacks,

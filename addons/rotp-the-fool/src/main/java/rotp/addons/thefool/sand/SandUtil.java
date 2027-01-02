@@ -12,7 +12,10 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.event.EventHooks;
+import rotp.addons.thefool.TheFoolConfig;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.powersystem.Power;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -23,7 +26,10 @@ public final class SandUtil {
 
     private SandUtil() {}
 
-    public static ConditionCheck requireSand(LivingEntity user, int units) {
+    public static ConditionCheck requireSand(Power<?> context, int moveCost) {
+        LivingEntity user = context.getUser();
+        // A punch pays before the new body joins the level, a sand attack after it joins.
+        int units = moveCost + (context instanceof StandPower power && !power.isSummoned() ? TheFoolConfig.COMMON.costSummon.get() : 0);
         if (units <= 0 || SandManager.isFree(user)) {
             return ConditionCheck.POSITIVE;
         }
@@ -39,14 +45,14 @@ public final class SandUtil {
         return enough ? ConditionCheck.POSITIVE : ConditionCheck.createNegative(Component.translatable(MSG_NO_ABILITY_SAND, units));
     }
 
-    public static ConditionCheck requireStamina(StandPower power, float stamina) {
-        return stamina <= 0 || StandAbilityStamina.canPay(power, stamina) ? ConditionCheck.POSITIVE
+    public static ConditionCheck requireStamina(Ability ability, StandPower power, float stamina) {
+        return stamina <= 0 || StandAbilityStamina.canPay(ability, power, stamina, false) ? ConditionCheck.POSITIVE
                 : ConditionCheck.createNegative(Component.translatable(MSG_NO_STAMINA));
     }
 
-    public static ConditionCheck requireBoth(LivingEntity user, StandPower power, int units, float stamina) {
-        ConditionCheck sand = requireSand(user, units);
-        return !sand.isPositive() ? sand : requireStamina(power, stamina);
+    public static ConditionCheck requireBoth(Ability ability, StandPower power, int units, float stamina) {
+        ConditionCheck sand = requireSand(power, units);
+        return !sand.isPositive() ? sand : requireStamina(ability, power, stamina);
     }
 
     /** Whether the owner may put a sand construct there: a player where he may build, a mob where mobs may grief. */

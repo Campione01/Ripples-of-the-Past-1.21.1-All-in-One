@@ -39,6 +39,8 @@ import rotp.addons.kingcrimson.epitaph.record.ActorKey;
 import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
 import rotp.addons.kingcrimson.epitaph.replay.EpitaphProtectedItems;
 import rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor;
+import rotp.core.api.damage.LateDefences;
+import rotp.core.api.power.NativeGifts;
 
 /**
  * A hit inside a room. It follows LivingEntity.hurt step by step, on the phantom alone and without the events of a
@@ -77,7 +79,7 @@ public final class SandboxDamage {
             return false;
         }
         if (victim.isInvulnerableTo(source) || victim.isDeadOrDying()
-                || source.is(DamageTypeTags.IS_FIRE) && victim.hasEffect(MobEffects.FIRE_RESISTANCE)) {
+                || source.is(DamageTypeTags.IS_FIRE) && NativeGifts.isFireProof(victim)) {
             return false;
         }
         Stack<DamageContainer> hits = ((LivingStateAccessor) victim).kingCrimson$damageContainers();
@@ -192,7 +194,7 @@ public final class SandboxDamage {
         return !blocked || amount > 0.0F;
     }
 
-    // LivingEntity.actuallyHurt and the player's own, without the damage events.
+    // LivingEntity.actuallyHurt and the player's own, without the damage events; what Resolve takes off there is reckoned.
     private static void lose(LivingEntity victim, DamageSource source, DamageContainer hit) {
         if (victim.isInvulnerableTo(source)) {
             return;
@@ -200,6 +202,7 @@ public final class SandboxDamage {
         LivingStateAccessor state = (LivingStateAccessor) victim;
         hit.setReduction(DamageContainer.Reduction.ARMOR, hit.getNewDamage() - state.kingCrimson$afterArmor(source, hit.getNewDamage()));
         state.kingCrimson$afterMagic(source, hit.getNewDamage());
+        hit.setNewDamage(LateDefences.past(victim, source, hit.getNewDamage()));
         float absorbed = Math.min(victim.getAbsorptionAmount(), hit.getNewDamage());
         hit.setReduction(DamageContainer.Reduction.ABSORPTION, absorbed);
         victim.setAbsorptionAmount(Math.max(0.0F, victim.getAbsorptionAmount() - absorbed));

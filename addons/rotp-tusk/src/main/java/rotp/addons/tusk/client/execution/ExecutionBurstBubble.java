@@ -36,6 +36,7 @@ import rotp.addons.tusk.client.fx.ShaderPacks;
 import rotp.addons.tusk.client.fx.TuskRenderTypes;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.util.ExecutionCombatTiming;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * 0.8.0 ExecutionBurstBubble, on a pixel grid: a pink shell closes round the victim while the drill turns in it, and
@@ -182,7 +183,7 @@ public final class ExecutionBurstBubble {
             return;
         }
         active.add(stand.getUUID());
-        Vec3 p = victim.getPosition(partial).add(0.0, victim.getBbHeight() * 0.5, 0.0);
+        Vec3 p = victim.getPosition(ClientUtil.partialTick(victim)).add(0.0, victim.getBbHeight() * 0.5, 0.0);
         float size = initialRadius(victim.getBbHeight(), victim.getBbWidth());
         Shell shell = SHELLS.computeIfAbsent(stand.getUUID(), id -> new Shell(p, size, now - (cue - start)));
         if (shell.burst < 0.0) {

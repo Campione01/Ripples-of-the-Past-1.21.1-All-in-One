@@ -60,11 +60,11 @@ public final class SoulRowHoverGameTests {
 
     @GameTest(template = "empty", batch = "twoh_soul_row_hover")
     public static void theRowIsWhereThePlayerSawItInR773f2(GameTestHelper helper) {
+        // four pixels further right than that session saw them: the Corpse has an eleventh part since R778
         SoulRowMeasure row = SoulRowMeasure.of(32, true, true, 0);
-        helper.assertValueEqual(X + row.signX(), 175, "the marks-off sign's left edge, as the session saw it");
-        helper.assertValueEqual(X + row.pipsX() + CorpsePower.pipX(CorpsePower.PARTS - 1), 168,
-                "the last pip's left edge, as the session saw it");
-        helper.assertTrue(X + row.width() >= 175 + SoulRowMeasure.SIGN_SIZE,
+        helper.assertValueEqual(X + row.signX(), 179, "the marks-off sign's left edge");
+        helper.assertValueEqual(X + row.pipsX() + CorpsePower.pipX(CorpsePower.PARTS - 1), 172, "the last pip's left edge");
+        helper.assertTrue(X + row.width() >= 179 + SoulRowMeasure.SIGN_SIZE,
                 "the row ends before its own sign: " + row);
         helper.succeed();
     }

@@ -5,6 +5,9 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -21,123 +24,191 @@ import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.core.util.mod.LogOnce;
+import rotp.addons.kingcrimson.client.KingCrimsonAfterimageHalo;
+import rotp.addons.kingcrimson.client.KingCrimsonAfterimageRenderer;
 import rotp.addons.kingcrimson.epitaph.PhantomNearCamera;
 import rotp.addons.kingcrimson.epitaph.api.FateVisions;
 
 /**
- * How a phantom looks. An entity is drawn by its own renderer through this: at full brightness, each texel pulled
- * most of the way to white and then tinted, a little short of opaque, and once more slightly larger and added on top
- * in the glow colour, for the rim. One class and one set of numbers, so that another look is another preset. The
- * numbers of the foreseen future are a first choice, to be set by looking.
+ * How a phantom looks: an entity is drawn by its own renderer through this, at full brightness, by day and by night. Epitaph's
+ * foreseen future is a red afterimage of a Time Erase, body and halo (the owner, 2026-12-31), and has no numbers here; the gold
+ * of a vision of fate is painted.
  */
 @OnlyIn(Dist.CLIENT)
-public final class PhantomLook {
+public abstract class PhantomLook {
     private static final Logger LOGGER = LogUtils.getLogger();
-    /** Epitaph: a bright pink-white copy with a magenta rim, unlike the dark crimson afterimage at a glance. */
-    public static final PhantomLook EPITAPH_FUTURE = new PhantomLook(1.0F, 0.80F, 0.93F, 0.88F, 0.8F, 1.0F, 0.22F, 0.75F, 0.5F, 1.06F);
-    /** A vision of fate (FateVisions.Look.GOLD): Epitaph's copy in gold, with an amber rim. */
-    public static final PhantomLook FATE_GOLD = new PhantomLook(1.0F, 0.84F, 0.35F, 0.88F, 0.8F, 1.0F, 0.55F, 0.05F, 0.5F, 1.06F);
+    /** Epitaph, in a clip and in the world. */
+    public static final PhantomLook EPITAPH_FUTURE = new Afterimage();
+    /** A vision of fate (FateVisions.Look.GOLD): a gold copy with an amber rim. */
+    public static final PhantomLook FATE_GOLD = new Painted(1.0F, 0.84F, 0.35F, 0.88F, 0.8F, 1.0F, 0.55F, 0.05F, 0.5F, 1.06F);
 
     /** The preset of a look; null is Epitaph's own. */
     public static PhantomLook of(@Nullable FateVisions.Look look) {
         return look == FateVisions.Look.GOLD ? FATE_GOLD : EPITAPH_FUTURE;
     }
 
-    private final float red;
-    private final float green;
-    private final float blue;
-    private final float alpha;
-    private final int whiteOverlayU;
-    private final float glowRed;
-    private final float glowGreen;
-    private final float glowBlue;
-    private final float glowScale;
-    /** The rim colour at full strength: the colour of the outline over the camera. */
-    private final int outlineRgb;
-
-    private PhantomLook(float red, float green, float blue, float alpha, float whiten, float glowRed, float glowGreen,
-            float glowBlue, float glowStrength, float glowScale) {
-        this.red = red;
-        this.green = green;
-        this.blue = blue;
-        this.alpha = alpha;
-        // The overlay the game flashes a creeper white with: the further along its row, the whiter.
-        this.whiteOverlayU = OverlayTexture.u(whiten);
-        this.glowRed = glowRed * glowStrength;
-        this.glowGreen = glowGreen * glowStrength;
-        this.glowBlue = glowBlue * glowStrength;
-        this.glowScale = glowScale;
-        this.outlineRgb = channel(glowRed) << 16 | channel(glowGreen) << 8 | channel(glowBlue);
-    }
+    private PhantomLook() {}
 
     /** What becomes of the faces of a phantom over the camera (PhantomNearCamera). */
     public enum Near {
         /** Drawn as any other. */
         KEEP,
-        /** Drawn into the outline buffer alone, in the rim colour: a phantom over the camera in first person. */
+        /** Drawn into the outline buffer alone, in the colour of the rim or the halo: a phantom over the camera in first person. */
         OUTLINE,
         /** Not drawn: a phantom over the eye of the future in a clip, where no outline pass follows. */
         DROP
     }
 
-    /** Draws the entity at the origin of the pose, as its renderer draws it, in this look. */
-    public void draw(EntityRenderer<? super Entity> renderer, Entity entity, float yaw, float partialTick, PoseStack pose,
-            MultiBufferSource buffer) {
-        draw(renderer, entity, yaw, partialTick, pose, buffer, Near.KEEP);
+    /** Draws the entity at the origin of the pose in this look, with the faces over the camera drawn as the near rule says. */
+    public abstract void draw(EntityRenderer<? super Entity> renderer, Entity entity, float yaw, float partialTick, PoseStack pose,
+            MultiBufferSource buffer, Near near);
+
+    /** A particle made by a phantom takes the colour of the look. */
+    public abstract void tint(Particle particle);
+
+    /** Whether the halo of the afterimages (KingCrimsonAfterimageHalo) lies around what is drawn in this look: whoever draws it asks for that. */
+    abstract boolean hasHalo();
+
+    /** Draws the entity where it stands, seen from this eye, on a pose of its own. */
+    void drawFrom(Vec3 eye, Entity entity, float partialTick, MultiBufferSource buffer, Near near) {
+        EntityRenderer<? super Entity> renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity);
+        Vec3 at = entity.getPosition(partialTick).subtract(eye).add(renderer.getRenderOffset(entity, partialTick));
+        PoseStack pose = new PoseStack();
+        pose.translate(at.x, at.y, at.z);
+        draw(renderer, entity, Mth.lerp(partialTick, entity.yRotO, entity.getYRot()), partialTick, pose, buffer, near);
     }
 
-    /** The same, with the faces over the camera drawn as the near rule says. */
-    public void draw(EntityRenderer<? super Entity> renderer, Entity entity, float yaw, float partialTick, PoseStack pose,
-            MultiBufferSource buffer, Near near) {
-        ResourceLocation texture = textureOf(renderer, entity);
-        RenderType translucent = texture != null ? RenderType.entityTranslucent(texture) : null;
-        RenderType[] opaque = texture != null ? opaqueTypes(texture) : new RenderType[0];
-        Outline outline = near == Near.OUTLINE && texture != null ? new Outline(texture, outlineRgb) : null;
-        Near bodyNear = near == Near.OUTLINE && outline == null ? Near.DROP : near;
-        // The splits of this draw: what they hold is given on before the next buffer is asked for, and at the end.
-        List<NearCameraSplit> splits = new ArrayList<>();
-        try {
-            renderer.render(entity, yaw, partialTick, pose, type -> {
-                finish(splits);
-                RenderType used = translucent != null && isOneOf(type, opaque) ? translucent : type;
-                return split(new Tinted(buffer.getBuffer(used), red, green, blue, alpha, whiteOverlayU, OverlayTexture.v(false)),
-                        used, bodyNear, outline, splits);
-            }, LightTexture.FULL_BRIGHT);
-            finish(splits);
-            if (texture == null) {
-                return;
-            }
-            // The rim: the body alone again, a little larger about its middle, added on in the glow colour.
-            RenderType glow = RenderType.eyes(texture);
-            float middle = entity.getBbHeight() * 0.5F;
-            pose.pushPose();
+    /** The afterimage of a Time Erase, as KingCrimsonAfterimageRenderer draws it: all of its numbers are there and in its halo. */
+    private static final class Afterimage extends PhantomLook {
+        @Override
+        public void draw(EntityRenderer<? super Entity> renderer, Entity entity, float yaw, float partialTick, PoseStack pose,
+                MultiBufferSource buffer, Near near) {
+            ResourceLocation texture = near == Near.OUTLINE ? textureOf(renderer, entity) : null;
+            Outline outline = texture != null ? new Outline(texture, rgb(KingCrimsonAfterimageHalo.CRIMSON)) : null;
+            Near bodyNear = near == Near.OUTLINE && outline == null ? Near.DROP : near;
+            List<NearCameraSplit> splits = new ArrayList<>();
             try {
-                pose.translate(0.0F, middle, 0.0F);
-                pose.scale(glowScale, glowScale, glowScale);
-                pose.translate(0.0F, -middle, 0.0F);
-                // Over the camera the rim is no rim: those faces of it are left out.
-                Near rimNear = near == Near.KEEP ? Near.KEEP : Near.DROP;
-                renderer.render(entity, yaw, partialTick, pose, type -> {
+                KingCrimsonAfterimageRenderer.drawRed(renderer, entity, yaw, partialTick, pose, type -> {
                     finish(splits);
-                    return type == translucent || isOneOf(type, opaque)
-                            ? split(new Tinted(buffer.getBuffer(glow), glowRed, glowGreen, glowBlue, 1.0F, 0, OverlayTexture.v(false)),
-                                    glow, rimNear, null, splits)
-                            : NoVertices.INSTANCE;
+                    return split(Tinted.lit(buffer.getBuffer(type)), type, bodyNear, outline, splits);
                 }, LightTexture.FULL_BRIGHT);
                 finish(splits);
             }
             finally {
-                pose.popPose();
+                if (outline != null) {
+                    outline.restore();
+                }
             }
         }
-        finally {
-            if (outline != null) {
-                outline.restore();
+
+        @Override
+        public void tint(Particle particle) {
+            KingCrimsonAfterimageRenderer.redden(particle);
+        }
+
+        @Override
+        boolean hasHalo() {
+            return true;
+        }
+    }
+
+    /**
+     * Each texel pulled most of the way to white and then tinted, a little short of opaque, and once more slightly larger and
+     * added on top in the glow colour, for the rim. One set of numbers a colour.
+     */
+    private static final class Painted extends PhantomLook {
+        private final float red;
+        private final float green;
+        private final float blue;
+        private final float alpha;
+        private final int whiteOverlayU;
+        private final float glowRed;
+        private final float glowGreen;
+        private final float glowBlue;
+        private final float glowScale;
+        /** The rim colour at full strength: the colour of the outline over the camera. */
+        private final int outlineRgb;
+
+        private Painted(float red, float green, float blue, float alpha, float whiten, float glowRed, float glowGreen,
+                float glowBlue, float glowStrength, float glowScale) {
+            this.red = red;
+            this.green = green;
+            this.blue = blue;
+            this.alpha = alpha;
+            // The overlay the game flashes a creeper white with: the further along its row, the whiter.
+            this.whiteOverlayU = OverlayTexture.u(whiten);
+            this.glowRed = glowRed * glowStrength;
+            this.glowGreen = glowGreen * glowStrength;
+            this.glowBlue = glowBlue * glowStrength;
+            this.glowScale = glowScale;
+            this.outlineRgb = rgb(new Vector3f(glowRed, glowGreen, glowBlue));
+        }
+
+        @Override
+        public void draw(EntityRenderer<? super Entity> renderer, Entity entity, float yaw, float partialTick, PoseStack pose,
+                MultiBufferSource buffer, Near near) {
+            ResourceLocation texture = textureOf(renderer, entity);
+            RenderType translucent = texture != null ? RenderType.entityTranslucent(texture) : null;
+            RenderType[] opaque = texture != null ? opaqueTypes(texture) : new RenderType[0];
+            Outline outline = near == Near.OUTLINE && texture != null ? new Outline(texture, outlineRgb) : null;
+            Near bodyNear = near == Near.OUTLINE && outline == null ? Near.DROP : near;
+            // The splits of this draw: what they hold is given on before the next buffer is asked for, and at the end.
+            List<NearCameraSplit> splits = new ArrayList<>();
+            try {
+                renderer.render(entity, yaw, partialTick, pose, type -> {
+                    finish(splits);
+                    RenderType used = translucent != null && isOneOf(type, opaque) ? translucent : type;
+                    return split(new Tinted(buffer.getBuffer(used), red, green, blue, alpha, whiteOverlayU, OverlayTexture.v(false)),
+                            used, bodyNear, outline, splits);
+                }, LightTexture.FULL_BRIGHT);
+                finish(splits);
+                if (texture == null) {
+                    return;
+                }
+                // The rim: the body alone again, a little larger about its middle, added on in the glow colour.
+                RenderType glow = RenderType.eyes(texture);
+                float middle = entity.getBbHeight() * 0.5F;
+                pose.pushPose();
+                try {
+                    pose.translate(0.0F, middle, 0.0F);
+                    pose.scale(glowScale, glowScale, glowScale);
+                    pose.translate(0.0F, -middle, 0.0F);
+                    // Over the camera the rim is no rim: those faces of it are left out.
+                    Near rimNear = near == Near.KEEP ? Near.KEEP : Near.DROP;
+                    renderer.render(entity, yaw, partialTick, pose, type -> {
+                        finish(splits);
+                        return type == translucent || isOneOf(type, opaque)
+                                ? split(new Tinted(buffer.getBuffer(glow), glowRed, glowGreen, glowBlue, 1.0F, 0, OverlayTexture.v(false)),
+                                        glow, rimNear, null, splits)
+                                : NoVertices.INSTANCE;
+                    }, LightTexture.FULL_BRIGHT);
+                    finish(splits);
+                }
+                finally {
+                    pose.popPose();
+                }
             }
+            finally {
+                if (outline != null) {
+                    outline.restore();
+                }
+            }
+        }
+
+        @Override
+        public void tint(Particle particle) {
+            particle.setColor(red, green, blue);
+        }
+
+        @Override
+        boolean hasHalo() {
+            return false;
         }
     }
 
@@ -157,6 +228,10 @@ public final class PhantomLook {
         for (NearCameraSplit split : splits) {
             split.finish();
         }
+    }
+
+    private static int rgb(Vector3fc colour) {
+        return channel(colour.x()) << 16 | channel(colour.y()) << 8 | channel(colour.z());
     }
 
     private static int channel(float value) {
@@ -194,11 +269,6 @@ public final class PhantomLook {
         }
     }
 
-    /** A particle made by a phantom takes the colour of the look. */
-    public void tint(Particle particle) {
-        particle.setColor(red, green, blue);
-    }
-
     @Nullable
     private static ResourceLocation textureOf(EntityRenderer<? super Entity> renderer, Entity entity) {
         try {
@@ -228,8 +298,9 @@ public final class PhantomLook {
         return false;
     }
 
-    // Every vertex with its colour multiplied, its overlay the white one and its light full.
+    // Every vertex with its colour multiplied, its overlay the white one (its own with OWN_OVERLAY) and its light full.
     private static final class Tinted implements VertexConsumer {
+        private static final int OWN_OVERLAY = -1;
         private final VertexConsumer delegate;
         private final float red;
         private final float green;
@@ -246,6 +317,11 @@ public final class PhantomLook {
             this.alpha = alpha;
             this.overlayU = overlayU;
             this.overlayV = overlayV;
+        }
+
+        /** The vertices as they come, at full light: some renderers (a falling block's) take the light of the place instead of what they are given. */
+        private static Tinted lit(VertexConsumer delegate) {
+            return new Tinted(delegate, 1.0F, 1.0F, 1.0F, 1.0F, OWN_OVERLAY, OWN_OVERLAY);
         }
 
         private int tinted(int color) {
@@ -273,7 +349,11 @@ public final class PhantomLook {
 
         @Override
         public VertexConsumer setUv1(int u, int v) {
-            delegate.setUv1(overlayU, overlayV);
+            if (overlayU == OWN_OVERLAY) {
+                delegate.setUv1(u, v);
+            } else {
+                delegate.setUv1(overlayU, overlayV);
+            }
             return this;
         }
 
@@ -292,8 +372,8 @@ public final class PhantomLook {
         @Override
         public void addVertex(float x, float y, float z, int color, float u, float v, int packedOverlay, int packedLight,
                 float normalX, float normalY, float normalZ) {
-            delegate.addVertex(x, y, z, tinted(color), u, v, OverlayTexture.pack(overlayU, overlayV), LightTexture.FULL_BRIGHT,
-                    normalX, normalY, normalZ);
+            delegate.addVertex(x, y, z, tinted(color), u, v, overlayU == OWN_OVERLAY ? packedOverlay : OverlayTexture.pack(overlayU, overlayV),
+                    LightTexture.FULL_BRIGHT, normalX, normalY, normalZ);
         }
     }
 

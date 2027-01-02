@@ -92,7 +92,7 @@ public final class TwohEraseAreaGameTests {
         var boss = scene.add(EntityType.ELDER_GUARDIAN, -2, 0, -2);
         try {
             var bound = living(centre);
-            scene.parts("ears", "left_eye", "legs", "heart");
+            scene.parts("ears", "left_eye", "left_leg", "heart");
             if (TwohCorpseLimits.restrictionsEnabled()) {
                 helper.assertValueEqual(TwohOverwriteChecks.check(scene.writer, bound, erase("sphere8")).code(),
                         Code.CORPSE_PART_REQUIRED, "An area without the spine");

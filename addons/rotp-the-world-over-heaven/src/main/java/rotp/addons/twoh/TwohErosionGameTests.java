@@ -50,9 +50,6 @@ public final class TwohErosionGameTests {
     private static final String DEATH_KEY = "death.attack.rotp_twoh.erosion";
     private static final String CLAIM_KEY = "rotp_d4c:corpse_claim";
     private static final String CORPSE_NAME = "A54 erosion corpse";
-    private static final List<ResourceLocation> PARTS = List.of(
-            "ears", "left_eye", "head", "heart", "left_arm", "right_arm", "legs", "thorax", "spine", "right_eye"
-    ).stream().map(name -> d4c("saint_corpse_" + name)).toList();
 
     private TwohErosionGameTests() {}
 
@@ -116,14 +113,14 @@ public final class TwohErosionGameTests {
     @GameTest(template = "empty", batch = "twohA54ErosionTiers")
     public static void a54ErosionUsesAllFourTiersAndSnapshotsTheLatestTouch(GameTestHelper helper) {
         var defaults = TwohErosion.Settings.DEFAULTS;
-        int[] tiers = {1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 5};
+        int[] tiers = {1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 5};
         for (int parts = 0; parts < tiers.length; parts++) {
             helper.assertValueEqual(defaults.damagePercent(parts), (double) tiers[parts],
                     "A54 configured percentage points at " + parts + " parts");
         }
 
         var caster = caster(helper);
-        int[] counts = CorpsePower.hasD4cPublication() ? new int[] {0, 1, 4, 8, 9, 10} : new int[] {0};
+        int[] counts = CorpsePower.hasD4cPublication() ? new int[] {0, 1, 4, 9, 10, 11} : new int[] {0};
         var victims = new ArrayList<Mob>(counts.length);
         for (int index = 0; index < counts.length; index++) {
             publishParts(helper, caster, counts[index]);
@@ -141,7 +138,7 @@ public final class TwohErosionGameTests {
         });
         helper.runAfterDelay(20, () -> {
             if (counts.length > 1) {
-                publishParts(helper, caster, 10);
+                publishParts(helper, caster, 11);
                 TwohErosion.apply(caster, victims.getFirst(), null);
                 publishParts(helper, caster, 0);
             }
@@ -441,7 +438,7 @@ public final class TwohErosionGameTests {
                 d4c("held_saint_corpse"));
         if (publication != null) {
             // Feed the D4C publication exactly as produced by its own tested inventory scan.
-            caster.setData(publication, Set.copyOf(PARTS.subList(0, count)));
+            caster.setData(publication, Set.copyOf(CorpsePower.PART_IDS.subList(0, count)));
         }
         CorpsePower.refresh(caster);
         helper.assertValueEqual(CorpsePower.parts(caster), count, "A54 D4C fixture part snapshot");

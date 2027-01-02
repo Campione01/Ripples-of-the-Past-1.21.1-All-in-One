@@ -174,7 +174,7 @@ public final class ZombieSummonReplacementAbility
                     .orElse(null);
             if (zombie == null) {
                 if (noPreviousPower) {
-                    power.setPowerType(null);
+                    power.takePower(ModPlayerPowers.ZOMBIE.get());
                 }
                 continue;
             }

@@ -13,7 +13,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -67,7 +67,7 @@ public final class D4CLoveTrainMandomGameTests {
             helper.assertTrue(D4CAddon.D4C.get().summon(player, power), "D4C was not summoned");
             stand = power.getSummonedStandEntity();
             stand.summonLockTicks = 0;
-            player.getInventory().setItem(0, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+            D4CCorpseTestPlayers.giveWhole(player, 0);
             power.tick();
             if (charging) {
                 var ability = power.getAbility("love_train");
@@ -130,6 +130,9 @@ public final class D4CLoveTrainMandomGameTests {
                             && player.hasEffect(D4CAddon.LOVE_TRAIN) == running
                             && stand.hasEffect(D4CAddon.LOVE_TRAIN) == running && !player.hasEffect(MobEffects.WEAKNESS),
                     "the loan, user and summoned Stand disagree, or Weakness returned");
+            helper.assertTrue(!player.getAttribute(Attributes.ATTACK_DAMAGE).hasModifier(
+                            ResourceLocation.withDefaultNamespace("effect.weakness")),
+                    "without Weakness its loss of strength is on the player, for good");
         }
 
         private void close() {

@@ -566,12 +566,12 @@ public final class CreamAddon {
                     .addToHotbar(
                             CREAM_EAT_ITEM_NAME,
                             0,
-                            InputMethod.CLICK)
+                            InputMethod.HOLD)
                     .addHotbarSlotVariation(
                             CREAM_EAT_ITEM_STACK_NAME,
                             CREAM_EAT_ITEM_NAME,
                             InputKey.Modifier.SHIFT,
-                            InputMethod.CLICK)
+                            InputMethod.HOLD)
                 .finalizeControlScheme()
                 .makeControlScheme("keybinds")
                     .bind(

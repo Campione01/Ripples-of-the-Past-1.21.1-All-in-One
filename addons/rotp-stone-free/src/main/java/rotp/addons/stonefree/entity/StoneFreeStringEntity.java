@@ -1,5 +1,6 @@
 package rotp.addons.stonefree.entity;
 
+import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.interplay.Elements;
 import net.minecraft.world.damagesource.DamageTypes;
 
@@ -19,9 +20,12 @@ import rotp.core.mechanics.ImmobilizeEffect;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
+import rotp.core.subsystems.target.ActionTargetRange;
+import rotp.core.subsystems.target.StandPrecisionRay;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
+import rotp.core.util.functions.MathUtil;
 
 import rotp.addons.stonefree.StoneFreeAddon;
 import rotp.addons.stonefree.StoneFreeServices;
@@ -54,6 +58,7 @@ import net.neoforged.neoforge.event.EventHooks;
 public final class StoneFreeStringEntity
         extends OwnerBoundProjectileEntity {
     public static final double STRING_RANGE = 24.0D;
+    private static final double STEERED_AIM_BLOCKS = 64.0D;
     public static final double GRAPPLE_FLIGHT_SPEED = 4.0D;
     public static final double GRAPPLE_PULL_SPEED = 2.0D;
     public static final double ENTITY_GRAPPLE_PULL_SPEED = 1.5D;
@@ -505,9 +510,10 @@ public final class StoneFreeStringEntity
      * Donor user strings are shot by the user, not by the Stand: they start at the user's hand and
      * follow the user's own look. Keeping the Stand controller as the owner (stamina, damage
      * attribution) but aiming from the user stops a Stand idling beside the user from shifting the
-     * string's origin and path onto nearby blocks.
+     * string's origin and path onto nearby blocks. Null when nobody of them is here; both sides.
      */
-    private LivingEntity aimSource() {
+    @Nullable
+    public LivingEntity aimSource() {
         LivingEntity user = kind().isUserString() ? resolveUser() : null;
         return user != null ? user : getOwner();
     }
@@ -595,6 +601,9 @@ public final class StoneFreeStringEntity
                     discard();
                 }
             }
+        }
+        else if (kind() == Kind.USER_GRAPPLE) {
+            pullGrapplingUser(resolveUser());
         }
         else if (kind() == Kind.STAND_GRAPPLE) {
             dragStandGrappleCatch();
@@ -730,24 +739,11 @@ public final class StoneFreeStringEntity
             discard();
             return;
         }
-        if (attached != null) {
-            if (kind() == Kind.USER_GRAPPLE) {
-                // 1.16 SFUGrapplingStringEntity: the user is pulled to the
-                // string's end on its catch, at the catch's middle; the
-                // string also lets go once the two stand within two blocks.
-                if (completeUserGrapple(
-                        user.getRootVehicle(),
-                        position().subtract(user.position()),
-                        ENTITY_GRAPPLE_PULL_SPEED)) {
-                    return;
-                }
-                if (attached.position().distanceToSqr(user.position())
-                        < STOP_DISTANCE * STOP_DISTANCE) {
-                    discard();
-                    return;
-                }
-            }
-            else if (kind() == Kind.STAND_GRAPPLE) {
+        if (kind() == Kind.USER_GRAPPLE) {
+            pullGrapplingUser(user);
+        }
+        else if (attached != null) {
+            if (kind() == Kind.STAND_GRAPPLE) {
                 dragStandGrappleCatch();
             }
             else if (entityData.get(BINDING)) {
@@ -764,14 +760,6 @@ public final class StoneFreeStringEntity
                 }
             }
         }
-        else if (kind() == Kind.USER_GRAPPLE
-                && isAttachedToBlock()) {
-            completeUserGrapple(
-                    user.getRootVehicle(),
-                    Vec3.atCenterOf(getBlockAttachedTo())
-                            .subtract(user.position()),
-                    GRAPPLE_PULL_SPEED);
-        }
     }
 
     // Not in 1.16, whose Stand bind string only stayed on its catch.
@@ -785,7 +773,8 @@ public final class StoneFreeStringEntity
                 false));
         LivingEntity owner = getOwner();
         if (owner != null
-                && attached.distanceToSqr(owner) > 4.0D) {
+                && attached.distanceToSqr(owner) > 4.0D
+                && !SteeredMotion.isProof(attached, resolveUser())) {
             pullEntity(
                     attached,
                     owner.position()
@@ -867,7 +856,10 @@ public final class StoneFreeStringEntity
         if (!isBarrierAttached() || user == null) {
             return;
         }
-        target.setDeltaMovement(Vec3.ZERO);
+        if (!level().isClientSide()
+                || !SteeredMotion.isProof(target, user)) {
+            target.setDeltaMovement(Vec3.ZERO);
+        }
         if (level().isClientSide()
                 || target == StoneFreeServices.controller(user)
                 || isBarrierAlerted()) {
@@ -885,30 +877,42 @@ public final class StoneFreeStringEntity
 
     // 1.16 SFUBarrierEntity.isStand
     private static boolean isStandBody(Entity entity) {
-        return entity instanceof LivingEntity living
-                && (living instanceof StandEntity
-                        || living.hasEffect(
-                                ModStatusEffects.INTEGRATED_STAND));
+        return entity instanceof StandEntity || DamageUtil.hasIntegratedStand(entity);
     }
 
     /**
-     * 1.16 SFUGrapplingStringEntity.moveToBlockAttached and moveToEntityAttached: more than two blocks from the
-     * string's end the user's motion is set outright; within two blocks the string lets go and leaves that motion
-     * as it is. The user is never one of the dragged entities, whose motion the string clears.
+     * 1.16 SFUGrapplingStringEntity.moveToBlockAttached and moveToEntityAttached, on both sides as there: more than two
+     * blocks from the string's end (on a catch its middle) the user's motion is set outright; within two blocks, of the
+     * catch's feet too, the string lets go and leaves that motion as it is. The user is never one of the dragged
+     * entities, whose motion the string clears.
      */
-    private boolean completeUserGrapple(
-            Entity target, Vec3 direction, double speed) {
-        if (direction.lengthSqr() > STOP_DISTANCE * STOP_DISTANCE) {
-            target.setDeltaMovement(
-                    direction.normalize().scale(speed));
-            target.fallDistance = 0.0F;
-            target.hurtMarked = true;
-            return false;
+    private void pullGrapplingUser(@Nullable LivingEntity user) {
+        LivingEntity attached = getEntityAttachedTo();
+        if (user == null || attached == null && !isAttachedToBlock()) {
+            return;
         }
-        discard();
-        return true;
+        Vec3 toEnd = (attached != null
+                ? position()
+                : Vec3.atCenterOf(getBlockAttachedTo()))
+                .subtract(user.position());
+        boolean atEnd = toEnd.lengthSqr() <= STOP_DISTANCE * STOP_DISTANCE;
+        if (!atEnd) {
+            Entity pulled = user.getRootVehicle();
+            SteeredMotion.set(pulled, toEnd.normalize().scale(
+                    attached != null
+                            ? ENTITY_GRAPPLE_PULL_SPEED
+                            : GRAPPLE_PULL_SPEED));
+            pulled.fallDistance = 0.0F;
+        }
+        if (!level().isClientSide()
+                && (atEnd || attached != null
+                        && attached.position().distanceToSqr(user.position())
+                                < STOP_DISTANCE * STOP_DISTANCE)) {
+            discard();
+        }
     }
 
+    // The bind's: the server's alone, so a player hears of it.
     private boolean pullEntity(
             Entity target, Vec3 direction, double speed) {
         if (direction.lengthSqr()
@@ -962,6 +966,9 @@ public final class StoneFreeStringEntity
     // 1.16 doDragEntity: an effect that resets its bearer's motion every
     // tick would undo a pull, so that bearer is moved outright.
     private void dragEntity(Entity entity, Vec3 pull) {
+        if (SteeredMotion.isProof(entity, resolveUser())) {
+            return;
+        }
         if (entity instanceof LivingEntity living) {
             for (Holder<MobEffect> effect
                     : living.getActiveEffectsMap().keySet()) {
@@ -973,16 +980,35 @@ public final class StoneFreeStringEntity
             }
         }
         entity.setDeltaMovement(pull);
-        entity.hurtMarked = true;
+        SteeredMotion.tellClients(entity);
+        SteeredMotion.tellWhoeverBelievesToBeProof(entity, resolveUser());
         draggedEntities.add(entity);
     }
 
     private void clearDraggedMotion() {
+        boolean pulledByServerAlone =
+                kind() == Kind.STAND_STRING && !capture;
         draggedEntities.forEach(entity -> {
+            if (SteeredMotion.isProof(entity, resolveUser())) {
+                return;
+            }
             entity.setDeltaMovement(Vec3.ZERO);
-            entity.hurtMarked = true;
+            if (pulledByServerAlone) {
+                entity.hurtMarked = true;
+            }
+            else {
+                SteeredMotion.tellClients(entity);
+            }
         });
         draggedEntities.clear();
+    }
+
+    // 1.16 OwnerBoundProjectileEntity.onRemovedFromWorld, on both sides: a
+    // client takes an entity out of its level without a call of remove.
+    @Override
+    public void onRemovedFromLevel() {
+        super.onRemovedFromLevel();
+        clearDraggedMotion();
     }
 
     @Override
@@ -1042,7 +1068,16 @@ public final class StoneFreeStringEntity
             }
             return;
         }
-        setRot(owner.getYRot(), owner.getXRot());
+        Vec3 origin = boundOrigin(owner);
+        float yaw = owner.getYRot();
+        float pitch = owner.getXRot();
+        if (kind().isUserString() && ActionTargetRange.standLooker(owner) instanceof StandEntity steered) {
+            // The user's own string still leaves their hand, for what they see through the Stand.
+            Vec3 way = StandPrecisionRay.steeredCrosshairPoint(steered, STEERED_AIM_BLOCKS).subtract(origin);
+            yaw = MathUtil.yRotDegFromVec(way);
+            pitch = MathUtil.xRotDegFromVec(way);
+        }
+        setRot(yaw, pitch);
         float speed = boundMovementSpeed();
         int holdTicks = boundTimeAtFullLength();
         double factor = boundSpeedFactor();
@@ -1074,10 +1109,10 @@ public final class StoneFreeStringEntity
             return;
         }
         extensionDistance = distance;
-        setStaticPosition(boundOrigin(owner).add(
+        setStaticPosition(origin.add(
                 Vec3.directionFromRotation(
-                                owner.getXRot() + boundXRotOffset((float) age),
-                                owner.getYRot() + boundYRotOffset((float) age))
+                                pitch + boundXRotOffset((float) age),
+                                yaw + boundYRotOffset((float) age))
                         .scale(distance)));
     }
 
@@ -1153,12 +1188,12 @@ public final class StoneFreeStringEntity
             extensionDistance += GRAPPLE_FLIGHT_SPEED;
         }
         LivingEntity aim = aimSource();
-        setStaticPosition(
-                getOriginPoint(1.0F).add(
-                        Vec3.directionFromRotation(
-                                        aim.getXRot(),
-                                        aim.getYRot())
-                                .scale(extensionDistance)));
+        Vec3 hand = boundOrigin(aim);
+        // 1.16 flew beside the crosshair, past a single block under it:
+        // a deliberate difference
+        Vec3 direction = directionToCrosshair(
+                aim, hand, GRAPPLE_FLIGHT_SPEED * ticksLifespan());
+        setStaticPosition(hand.add(direction.scale(extensionDistance)));
     }
 
     private Vec3 dynamicUserEndpoint() {
@@ -1435,16 +1470,15 @@ public final class StoneFreeStringEntity
         if (owner != null) {
             return owner;
         }
-        if (!(level() instanceof ServerLevel level)) {
-            return null;
-        }
         Optional<UUID> userId = entityData.get(USER_UUID);
         if (userId.isEmpty()) {
             return null;
         }
-        Entity entity = level.getEntity(userId.get());
+        Entity entity = level() instanceof ServerLevel level
+                ? level.getEntity(userId.get())
+                : null;
         if (entity == null) {
-            entity = level.getPlayerByUUID(userId.get());
+            entity = level().getPlayerByUUID(userId.get());
         }
         return entity instanceof LivingEntity living
                 ? living

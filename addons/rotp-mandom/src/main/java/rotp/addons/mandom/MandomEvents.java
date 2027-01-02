@@ -1,5 +1,6 @@
 package rotp.addons.mandom;
 
+import rotp.core.api.creature.CreatureTurnedEvent;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModItems;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -83,6 +84,11 @@ public final class MandomEvents {
     @SubscribeEvent
     public static void onEffectExpired(MobEffectEvent.Expired event) {
         MandomRewindService.entityChanged(event.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void onTurned(CreatureTurnedEvent event) {
+        MandomRewindService.turned(event.getFrom(), event.getInto());
     }
 
     @SubscribeEvent

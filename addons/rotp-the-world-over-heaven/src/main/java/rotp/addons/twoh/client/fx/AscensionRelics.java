@@ -2,6 +2,7 @@ package rotp.addons.twoh.client.fx;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -10,13 +11,13 @@ import net.neoforged.api.distmarker.OnlyIn;
 /**
  * The rite of the whole Saint's Corpse (ADDENDUM-55 section 5, ruling 6; REALM-FX.md 11.5), the choreography both looks
  * share, as a function of the clip's tick: the heart offered on the right palm at tick 4 (growing in three steps over 3
- * ticks), raised and glowing from tick 19; the other nine parts appearing every 2 ticks from 19 on a ring of 1.7 blocks
+ * ticks), raised and glowing from tick 19; the other parts appearing every 2 ticks from 19 on a ring of 1.7 blocks
  * around the raised hand's height, leaning 18 degrees toward the user's front, turning from half a turn to a turn a
  * second; from 40 they spiral into the chest and from 43 the heart follows them out of the raised hand, all gone at 47.5;
  * at 48 the press with the flash; at 51 the burst. The parts are the corpse's own items ({@link CorpseRelicItems}, drawn by
  * AscensionClassic); each is in a ball of golden light.
  * The awakening of the Stand has the flash alone. Positions come from the baked clip (AscensionPalms). Reference:
- * realm/tools/realm55_ascension.py (held_state, orbit_states, chest_world, screen_flash).
+ * realm/tools/realm55_ascension.py (held_state, orbit_states, chest_world, spin_matrix, screen_flash).
  */
 @OnlyIn(Dist.CLIENT)
 public final class AscensionRelics {
@@ -25,7 +26,7 @@ public final class AscensionRelics {
     public static final int T_HELD_END = 40;
     /** The heart leaves the raised hand, before the arm comes down. */
     private static final int T_HEART_LEAVES = 43;
-    /** All ten parts are in the breast. */
+    /** All parts are in the breast. */
     private static final double T_PARTS_IN = 47.5;
     /** The arms are on their way to cross before the breast, which they do until the burst. An awakening begins here. */
     public static final int T_ARMS_CROSS = 44;
@@ -34,24 +35,27 @@ public final class AscensionRelics {
     /** The user's own aura breaks out with the burst, larger than usual, and is its usual self again at this tick. */
     public static final int T_AURA_USUAL = 70;
     private static final double AURA_OUT_TICKS = 2.0;
-    public static final int RELICS = 10;
+    public static final int RELICS = CorpseRelicItems.PARTS.size();
     /** The largest side of the heart, of the other parts, and of the eyes and ears, in blocks. */
     private static final double HEART_BLOCKS = 0.5;
     private static final double PART_BLOCKS = 0.45;
     private static final double SMALL_PART_BLOCKS = 0.35;
+    /**
+     * The largest side of spine, arms and legs, in heads: nearer to a body's proportions, for no longer than the head they
+     * are thin sticks. Their light stays that of the other parts, or the balls on the ring would run into each other.
+     */
+    private static final double LONG_PART_HEADS = 1.6;
+    private static final Set<String> LONG_PARTS = Set.of("spine", "left_arm", "right_arm", "left_leg", "right_leg");
     /** The heart's way into the breast bends toward this point, seen from the breast: straight it would go through the face. */
     private static final double HEART_BY_RIGHT_BLOCKS = 0.40;
     private static final double HEART_BY_UP_BLOCKS = 0.75;
     private static final double HEART_BY_BEFORE_BLOCKS = 0.95;
-    /** Both eyes and the ears are the last of {@link CorpseRelicItems}. */
-    private static final int FIRST_SMALL_PART = 7;
-    private static final int LEFT_EYE = 7;
-    private static final int RIGHT_EYE = 8;
-    /** So far a part rocks to each side. */
-    private static final double ROCK_DEGREES = 25.0;
+    private static final int LEFT_EYE = CorpseRelicItems.PARTS.indexOf("left_eye");
+    private static final int RIGHT_EYE = CorpseRelicItems.PARTS.indexOf("right_eye");
+    private static final int FIRST_SMALL_PART = LEFT_EYE;
     /** So far behind the middle of a part, in its largest sides, nothing of its light lies on the part itself. */
     private static final double LIGHT_BEHIND = 0.6;
-    /** So far behind a part runs the realistic light of its way. */
+    /** At least so far behind a part runs the realistic light of its way. */
     private static final double TRAIL_BEHIND_BLOCKS = 0.28;
     /** Realistic: how strong the balls of light round the parts are. */
     private static final double BALL_STRENGTH = 0.45;
@@ -79,7 +83,7 @@ public final class AscensionRelics {
     /** An eye is pale gold itself: with a weaker ball its outline is seen. */
     private static final Disc[] EYE_BALL_DISCS = {BALL_FADE,
         new Disc(0.8333, 0xFFC400, 0.09F, 0.25F), new Disc(0.6917, 0xFFC400, 0.12F, 0.27F)};
-    /** Pixels: so much of its strength a ball has lost when its part goes into the breast, where all ten lie over each other. */
+    /** Pixels: so much of its strength a ball has lost when its part goes into the breast, where all lie over each other. */
     private static final double BALL_PIXEL_WANES = 0.7;
     public static final double ORBIT_R = 1.7;
     public static final double ORBIT_UP = 28.0;
@@ -118,8 +122,11 @@ public final class AscensionRelics {
      */
     public record Held(Vec3 pos, double size, double glow, double grow, double gone) {}
 
-    /** One of the other nine: its index (1..9), where, size, glow, its angle on the ring and the ring's radius now. */
-    public record Orbiting(int index, Vec3 pos, double size, double glow, double angle, double radius) {}
+    /**
+     * One of the others: its index (from 1), where, the size its light goes by, its largest side in blocks, glow, its angle on
+     * the ring and the ring's radius now.
+     */
+    public record Orbiting(int index, Vec3 pos, double size, double length, double glow, double angle, double radius) {}
 
     public static Held held(double tick, Pose pose) {
         if (tick < T_OFFER || tick >= T_PARTS_IN) {
@@ -182,8 +189,9 @@ public final class AscensionRelics {
             double lz = Math.sin(ang) * r * Math.cos(tilt);
             Vec3 center = center0.scale(1.0 - ease).add(cw.scale(ease));
             Vec3 p = center.add(left.scale(lx)).add(0.0, ly, 0.0).add(front.scale(lz));
-            double size = k + 1 >= FIRST_SMALL_PART ? SMALL_PART_BLOCKS : PART_BLOCKS;
-            out.add(new Orbiting(k + 1, p, size * grow * (1.0 - 0.5 * ease), 0.6 + 0.6 * ease, ang, r));
+            double size = (k + 1 >= FIRST_SMALL_PART ? SMALL_PART_BLOCKS : PART_BLOCKS) * grow * (1.0 - 0.5 * ease);
+            double length = LONG_PARTS.contains(CorpseRelicItems.PARTS.get(k + 1)) ? size * LONG_PART_HEADS : size;
+            out.add(new Orbiting(k + 1, p, size, length, 0.6 + 0.6 * ease, ang, r));
         }
         return out;
     }
@@ -231,20 +239,15 @@ public final class AscensionRelics {
      */
     public record Relic(int index, Vec3 at, double size, double[] turned) {}
 
-    /**
-     * The parts there are at the clip's tick.
-     *
-     * @param eye   the camera, toward which the parts show their picture
-     * @param steps the heart grows in three steps, as the pixel look has it
-     */
-    public static List<Relic> relics(double tick, Pose pose, Vec3 eye, boolean steps) {
+    /** The parts there are at the clip's tick. {@code steps}: the heart grows in three steps, as the pixel look has it. */
+    public static List<Relic> relics(double tick, Pose pose, boolean steps) {
         List<Relic> out = new ArrayList<>();
         Held h = held(tick, pose);
         if (h != null) {
-            out.add(new Relic(0, h.pos(), steps ? steppedSize(h) : h.size(), turned(tick / 20.0, 1, h.pos(), eye)));
+            out.add(new Relic(0, h.pos(), steps ? steppedSize(h) : h.size(), spin(tick / 20.0, 1)));
         }
         for (Orbiting o : orbit(tick, pose)) {
-            out.add(new Relic(o.index(), o.pos(), o.size(), turned(tick / 20.0, o.index(), o.pos(), eye)));
+            out.add(new Relic(o.index(), o.pos(), o.length(), spin(tick / 20.0, o.index())));
         }
         return out;
     }
@@ -272,12 +275,14 @@ public final class AscensionRelics {
         return part.index() == LEFT_EYE || part.index() == RIGHT_EYE;
     }
 
-    /** The ball round a part in pixels: added light and thin gold, both behind the part and as large as seen at it. */
-    private static void addPixelBall(List<Prim> out, Vec3 at, Vec3 eye, double size, double strength, boolean ofEye) {
+    /**
+     * The ball round a part in pixels: added light and thin gold, both {@code back} blocks behind the part's middle and as
+     * large as seen at it.
+     */
+    private static void addPixelBall(List<Prim> out, Vec3 at, Vec3 eye, double size, double back, double strength, boolean ofEye) {
         double far = at.distanceTo(eye);
         // from within the ball there is nothing to see of it
         if (far <= BALL_PIXEL_RADIUS * size) return;
-        double back = LIGHT_BEHIND * size;
         double wide = 2.0 * BALL_PIXEL_RADIUS * size * (1.0 + back / far);
         Vec3 behind = behind(at, eye, back);
         out.add(Prim.sprite(ofEye ? Kind.EYE_BALL_LIGHT : Kind.BALL_LIGHT, behind, wide, strength));
@@ -291,13 +296,9 @@ public final class AscensionRelics {
         return far < 1e-3 ? at : at.add(ray.scale(blocks / far));
     }
 
-    /**
-     * How a part at {@code at} is turned at t seconds (row-major 3 x 3): its front to the eye, level, rocking about y and x,
-     * a fixed lean about z. The parts are flat pictures, turned all the way round they would be seen from their edge.
-     */
-    public static double[] turned(double t, int seed, Vec3 at, Vec3 eye) {
-        double toEye = Math.toDegrees(Math.atan2(eye.x - at.x, eye.z - at.z));
-        double[] a = axis('y', toEye + ROCK_DEGREES * Math.sin(0.9 * t + seed));
+    /** Its slow tumble at t seconds (row-major 3 x 3): turn about y, rock about x, a fixed lean about z. */
+    public static double[] spin(double t, int seed) {
+        double[] a = axis('y', 40.0 * t + seed * 47.0);
         double[] b = axis('x', 18.0 * Math.sin(0.9 * t + seed));
         double[] c = axis('z', 12.0 * seed);
         return mul(mul(a, b), c);
@@ -376,7 +377,8 @@ public final class AscensionRelics {
         Held h = rite ? held(tick, pose) : null;
         if (h != null) {
             double back = LIGHT_BEHIND * h.size();
-            addPixelBall(out, h.pos(), eye, steppedSize(h), 1.0 - BALL_PIXEL_WANES * h.gone(), false);
+            double stepped = steppedSize(h);
+            addPixelBall(out, h.pos(), eye, stepped, LIGHT_BEHIND * stepped, 1.0 - BALL_PIXEL_WANES * h.gone(), false);
             for (int i = 0; i < 10; i++) {
                 double age = ((tick + i * 1.7) % 10.0) / 10.0;
                 Vec3 p = h.pos().add(-0.25 + 0.5 * hash2(i, 0, 301), age * 0.9, -0.25 + 0.5 * hash2(i, 1, 301));
@@ -385,8 +387,8 @@ public final class AscensionRelics {
             }
         }
         for (Orbiting o : rite ? orbit(tick, pose) : List.<Orbiting>of()) {
-            double back = LIGHT_BEHIND * o.size();
-            addPixelBall(out, o.pos(), eye, o.size(), 1.0 - BALL_PIXEL_WANES * (1.0 - o.radius() / ORBIT_R), isEye(o));
+            double back = LIGHT_BEHIND * o.length();
+            addPixelBall(out, o.pos(), eye, o.size(), back, 1.0 - BALL_PIXEL_WANES * (1.0 - o.radius() / ORBIT_R), isEye(o));
             for (int i = 1; i <= 3; i++) {
                 out.add(Prim.mote(behind(onRing(o, o.angle() - 0.16 * i, pose), eye, back), 2.0 * PX, GOLD, 0.7 - 0.2 * i));
             }
@@ -428,9 +430,10 @@ public final class AscensionRelics {
             addBall(out, o.pos(), o.size(), o.glow(), isEye(o));
             List<Vec3> pts = new ArrayList<>();
             double[] inten = new double[9];
+            double back = Math.max(TRAIL_BEHIND_BLOCKS, LIGHT_BEHIND * o.length());
             for (int i = 0; i < 9; i++) {
-                pts.add(behind(onRing(o, o.angle() - 0.09 * i, pose), eye, TRAIL_BEHIND_BLOCKS));
-                // it begins where the part ends
+                pts.add(behind(onRing(o, o.angle() - 0.09 * i, pose), eye, back));
+                // it begins where the part ends, or behind a long one
                 inten[i] = i < 2 ? 0.0 : 1.0 - i / 9.0;
             }
             out.add(Prim.ribbon(pts, inten, GOLD_HI, 1.4 * o.glow(), 0.012, GOLD, 0.35 * o.glow(), 0.06));

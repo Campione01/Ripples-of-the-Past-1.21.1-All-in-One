@@ -1,9 +1,8 @@
 package rotp.addons.stone_legacy.ability;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
 import rotp.core.client.sound.ClientsideSoundsHelper;
-import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.init.ModSoundEvents;
-import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -14,23 +13,26 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
-import rotp.core.impl.powers.hamon.HamonBlastExplosion;
-import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.abilities.HamonBreathAbility;
+import rotp.core.impl.powers.hamon.sunburst.SunburstBody;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 
 import javax.annotation.Nullable;
 
 import rotp.addons.stone_legacy.StoneLegacyAddon;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.Vec3;
 
+/**
+ * A Pillar Man who once knew Hamon breathes it on purpose. The breath does to his body what any undead body's own Hamon does
+ * (the core's SunburstState): held to the end, it burns him open and bursts him, which also ends this action.
+ */
 public final class PillarmanHamonSuicideAbility
         extends EntityActionAbility {
-    public static final int HOLD_TO_FIRE_TICKS = 100;
+    public static final int HOLD_TO_FIRE_TICKS = SunburstBody.PILLAR_MAN.breathTicks();
+    /** 1.16 gave his blast 6 points of Hamon damage whatever his Hamon was: as much as a master's. */
+    private static final int BLAST_STRENGTH_LEVEL = HamonData.MAX_STAT_LEVEL;
 
     public PillarmanHamonSuicideAbility(
             AbilityType<?> abilityType, AbilityId abilityId) {
@@ -55,9 +57,8 @@ public final class PillarmanHamonSuicideAbility
         return HOLD_TO_FIRE_TICKS;
     }
 
-    // 1.16 holdToFire(100, false) held the suicide until it fired, so a
-    // release from any bind still cancels the windup. Its own Hamon
-    // self-damage never stopped the hold: 1.16 did not cancel it on hits.
+    // 1.16 holdToFire held the suicide until it fired, so a release from
+    // any bind still cancels the windup, and no hit did.
     @Override
     public boolean isActionHeld(EntityActionInstance action) {
         return action.getPhase() == ActionPhase.WINDUP
@@ -78,7 +79,8 @@ public final class PillarmanHamonSuicideAbility
         if (!check.isPositive()) {
             return check;
         }
-        if (!isHamonOriginPillarman(context)) {
+        if (!isHamonOriginPillarman(context)
+                || SunburstBody.of(context.getUser()) == null) {
             return ConditionCheck.NEGATIVE;
         }
         return checkNotInStoneForm(context);
@@ -137,6 +139,13 @@ public final class PillarmanHamonSuicideAbility
             super(ability);
         }
 
+        // a body that was partly open bursts sooner, one still held at the
+        // full length goes on burning
+        @Override
+        protected boolean shouldHoldPhaseAtEnd() {
+            return getPhase() == ActionPhase.WINDUP;
+        }
+
         @Override
         public void onSetPhase(ActionPhase newPhase) {
             super.onSetPhase(newPhase);
@@ -182,48 +191,8 @@ public final class PillarmanHamonSuicideAbility
             if (user == null || level().isClientSide()) {
                 return;
             }
-            int tick = (int) getPhaseTick();
-            if (tick % 10 == 5) {
-                HamonAbilityHelpers.hamonHurt(
-                        user, 4.0F, user, user);
-            }
-            if (tick == 30) {
-                user.addEffect(new MobEffectInstance(
-                        ModStatusEffects.HAMON_SPREAD,
-                        100,
-                        1,
-                        false,
-                        false,
-                        true));
-            }
-        }
-
-        @Override
-        public void actionPerformStart() {
-            Level level = level();
-            if (level.isClientSide()) {
-                return;
-            }
-            LivingEntity user = getPowerUser();
-            if (user == null) {
-                return;
-            }
-            HamonAbilityHelpers.hamonHurt(
-                    user, 200.0F, user, user);
-            Vec3 center = user.getBoundingBox().getCenter();
-            HamonBlastExplosion explosion =
-                    new HamonBlastExplosion(
-                            level,
-                            user,
-                            HamonAbilityHelpers
-                                    .hamonDamageSource(
-                                            level, user, user),
-                            center.x,
-                            center.y,
-                            center.z,
-                            6.0F);
-            explosion.setHamonDamage(6.0F);
-            CustomExplosion.explode(explosion);
+            UndeadHamonBurn.breathe(
+                    user, BLAST_STRENGTH_LEVEL);
         }
 
         @Override

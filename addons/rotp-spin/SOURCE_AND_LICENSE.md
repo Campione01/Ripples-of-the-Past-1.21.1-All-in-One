@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-spin`, mod id `rotp_spin`, version `1.0-port.6`.
+- Module: `rotp-spin`, mod id `rotp_spin`, version `1.0-port.8`.
 - Original 1.16.5 add-on: `RotP-Spin-1.0.jar` (RotP Spin Addon, mod id `rotp_spin`), by Loischsiy; declared license: GNU GPL v3.0; SHA-256 `2F6139AD48B5890D2E81EC5C1A2D162CB3D073F163CFE2579EE3948ED6323E35`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-06 to 2026-12-27); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-06 to 2027-01-01); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

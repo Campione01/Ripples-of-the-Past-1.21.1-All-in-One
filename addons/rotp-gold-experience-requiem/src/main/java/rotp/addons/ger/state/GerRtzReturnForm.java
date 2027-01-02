@@ -14,7 +14,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -54,10 +53,13 @@ final class GerRtzReturnForm implements ReturnForm {
     private final GerRtzMark mark;
     private final Map<UUID, Being> beings = new HashMap<>();
     final Set<UUID> stays;
+    /** They go back, but as friends do. */
+    private final Set<UUID> refilledFriends;
 
-    GerRtzReturnForm(ServerLevel level, ServerPlayer owner, GerRtzMark mark) {
+    GerRtzReturnForm(ServerPlayer owner, GerRtzMark mark) {
         this.mark = mark;
-        stays = GerRtzWhoStays.of(level, owner, mark, beings);
+        stays = GerRtzWhoStays.of(owner, mark, beings);
+        refilledFriends = GerRtzWhoStays.takeOutRefilled(mark, beings, stays);
     }
 
     /** The square exposes creatures' saved forms. Only the user needs a separate sample, without inventory or position. */
@@ -94,7 +96,10 @@ final class GerRtzReturnForm implements ReturnForm {
             // A dead friend returns from the mark. Its corpse's zero health must not become the restored health.
             return then;
         }
-        if (now == null) return then; // Alive, stored with its chunk. There is no later form to compare.
+        if (now == null || refilledFriends.contains(id)) {
+            // Alive, stored with its chunk: there is no later form to compare. Or a friend, with whom nothing is.
+            return then;
+        }
         CompoundTag before = body(then);
         boolean parts = before != then;
         String hp = parts ? "health" : "Health";
@@ -188,7 +193,8 @@ final class GerRtzReturnForm implements ReturnForm {
             UUID id = being.id();
             if (!(GerRtzWhoStays.find(user.server, id) instanceof LivingEntity living) || !living.isAlive()
                     || !GerRtzWhoStays.isCreature(living.getType())) continue;
-            boolean revived = !request.untouched().contains(id) && (mark.diedFriendly(id) || being.gone())
+            boolean revived = !request.untouched().contains(id)
+                    && (mark.diedFriendly(id) || being.gone() || refilledFriends.contains(id))
                     && !GerSides.isHostile(user, living);
             if (!stays.contains(id) && !revived) continue;
             if (TimeImmunities.exemptFromRewind(living, mark.rewindPoint(), GerRtzRewindService.rewinder(mark.owner()))) continue;

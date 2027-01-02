@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-d4c`, mod id `rotp_d4c`, version `0.8.65-port.37`.
+- Module: `rotp-d4c`, mod id `rotp_d4c`, version `0.8.65-port.39`.
 - Original 1.16.5 add-on: `RotP-d4c-0.8.65-Alpha.jar` (RotP D4C - 恶行易施, mod id `rotp_d4c`), by Core:LL,浪浪,ResSupport:Denis; declared license: LGPL3.0-only; SHA-256 `76F58BF70F15262697992DB25E9A60D5AC4FED690827A0683FCC7E84A770063C`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-29); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2027-01-01); it is a modified version of the original add-on, not the original.
 - License of this module: LGPL-3.0-only (see `LICENSE` and `LICENSE-GPL-3.0.txt`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -39,9 +39,11 @@ Every donor non-class entry has one exhaustive row in
 `META-INF/migration/d4c-resource-closure.json`.
 
 - `92` entries remain active at their original path with exact donor bytes.
-- `12` entries, the donor's ten item models of the Saint's Corpse and its two
-  golden pictures, are not shipped. Pictures drawn for this port took their
-  place (see "Pictures of the Saint's Corpse").
+- `11` entries, nine of the donor's item models of the Saint's Corpse and its two
+  golden pictures, are not shipped. Models and pictures made for this port took
+  their place (see "Models of the Saint's Corpse").
+- `1` entry, the donor's model of the complete corpse, was taken out by the owner
+  in R778 with the item itself. It is not to be brought back.
 - `67` positional recordings use mono Vorbis. The closure records both the
   donor and runtime sizes and hashes.
 - `32` entries remain active at legal modern paths with exact donor bytes.
@@ -53,9 +55,10 @@ Every donor non-class entry has one exhaustive row in
 - `8` entries are active adaptations required by current data formats.
 - `9` model, animation, or loot entries have an active repaired derivative and an
   exact donor snapshot in the owner archive.
-- `5` entries have replacements and a matching owner archive snapshot.
-- `8` incompatible, superseded, or unregistered entries are retained only as
-  exact donor snapshots in the owner archive.
+- `2` entries have replacements and a matching owner archive snapshot.
+- `11` incompatible, superseded, unregistered, or removed entries (the recipe of the
+  complete corpse among them) are retained only as exact donor snapshots in the
+  owner archive.
 
 The single invalid donor path,
 `assets/rotp_d4c/textures/particle/OLDwide_golden_light_pillar.png`, is not
@@ -176,14 +179,14 @@ wall of Minecraft's stone bricks with a zombie seen through it as the game's whi
 It replaces an icon made for this port from the Saint Corpse eyes item model, which read as two
 yellow cubes.
 
-### Pictures of the Saint's Corpse
+### Models of the Saint's Corpse
 
-The 24 pictures `assets/rotp_d4c/textures/item/complete_saint_corpse.png` and
-`assets/rotp_d4c/textures/item/saint_corpse_*.png` (ten parts, the pair of eyes, the whole body, and
-the grey ones of the replicas) are 16 x 16 pixel art drawn for this port. Their manner, dried flesh on
-bone laid flat across the square, follows the sbraddon team's Steel Ball Run add-on; none of its files,
-outlines or colours is used. They replace the donor's models with their golden picture and an earlier
-eye model made for this port.
+The models `assets/rotp_d4c/models/item/saint_corpse_*.json` (eleven single parts, built of cubes) and
+their 22 pictures of the same names under `assets/rotp_d4c/textures/item/` (one for each, and a grey one
+for its replica) were made for this port; spine, arms and legs follow the human body's own proportions.
+Colours and material, dried flesh on bone, are those of the flat 16 x 16 pictures this port drew before
+them, whose manner followed the sbraddon team's Steel Ball Run add-on; none of its files, shapes, outlines
+or colours is used. They replace the donor's models with their golden picture.
 
 ### NPC custody of the Saint's Corpse
 

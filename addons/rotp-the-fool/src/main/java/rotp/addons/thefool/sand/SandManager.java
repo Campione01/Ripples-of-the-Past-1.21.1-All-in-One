@@ -93,7 +93,8 @@ public final class SandManager {
                     pos.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
                     // the level's own build limits and finished chunks only: no chunk is loaded for sand
                     if (!level.isOutsideBuildHeight(pos) && FinishedChunks.isReadyWithNeighbours(level, pos)
-                            && isSandBlock(level.getBlockState(pos))) {
+                            && isSandBlock(level.getBlockState(pos))
+                            && (!(entity instanceof ServerPlayer) || SandUtil.mayBuild(entity, pos))) {
                         result.add(pos.immutable());
                         if (!sortByDistance && result.size() >= limit) {
                             return result;

@@ -2,12 +2,13 @@ package rotp.addons.shadowtheworld.item;
 
 import java.util.List;
 
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
+
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.effect.MobEffect;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -38,42 +39,16 @@ abstract class AbstractDioNoteItem extends Item {
             return;
         }
         if (!level.isClientSide()) {
-            addHiddenEffect(
-                    player,
-                    MobEffects.DIG_SPEED,
-                    complete ? 1 : 0,
-                    40);
-            addHiddenEffect(
-                    player,
-                    MobEffects.MOVEMENT_SPEED,
-                    complete ? 2 : 1,
-                    40);
-            addHiddenEffect(
-                    player,
-                    MobEffects.DAMAGE_BOOST,
-                    complete ? 1 : 0,
-                    40);
-            addHiddenEffect(
-                    player,
-                    MobEffects.DAMAGE_RESISTANCE,
-                    complete ? 2 : 0,
-                    40);
+            // 1.16's hidden effects at their levels, the carrier's by nature now; the complete note's sight follows the
+            // player's one switch for night vision
+            lend(player, NativeGift.HASTE, complete ? 2 : 1);
+            lend(player, NativeGift.SPEED, complete ? 3 : 2);
+            lend(player, NativeGift.STRENGTH, complete ? 2 : 1);
+            lend(player, NativeGift.RESISTANCE, complete ? 3 : 1);
             if (complete) {
-                addHiddenEffect(
-                        player,
-                        MobEffects.NIGHT_VISION,
-                        0,
-                        250);
-                addHiddenEffect(
-                        player,
-                        MobEffects.REGENERATION,
-                        0,
-                        40);
-                addHiddenEffect(
-                        player,
-                        MobEffects.FIRE_RESISTANCE,
-                        0,
-                        40);
+                lend(player, NativeGift.NIGHT_VISION, 1);
+                lend(player, NativeGift.HEALING, 1);
+                lend(player, NativeGift.FIRE_PROOF, 1);
             }
             return;
         }
@@ -107,18 +82,9 @@ abstract class AbstractDioNoteItem extends Item {
                 * radius;
     }
 
-    private static void addHiddenEffect(
-            Player player,
-            net.minecraft.core.Holder<MobEffect> effect,
-            int amplifier,
-            int duration) {
-        player.addEffect(new MobEffectInstance(
-                effect,
-                duration,
-                amplifier,
-                false,
-                false,
-                false));
+    // the two seconds the effects had left once the note was out of the bag
+    private void lend(Player player, NativeGift gift, int level) {
+        NativeGifts.lend(player, BuiltInRegistries.ITEM.getKey(this), gift, level, 40);
     }
 
     @Override

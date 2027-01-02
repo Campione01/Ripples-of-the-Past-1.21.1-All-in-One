@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import com.mojang.datafixers.util.Either;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderOwner;
@@ -35,6 +36,7 @@ import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.PressurePlateBlock;
@@ -50,6 +52,7 @@ import rotp.addons.kingcrimson.entity.KingCrimsonTimeEraseDecoyEntity;
 import rotp.addons.kingcrimson.state.KingCrimsonEraseReach;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.gametest.SimulatedKiller;
 import rotp.core.api.damage.DefencePiercing;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -67,7 +70,7 @@ public final class KingCrimsonEraseReachGameTests {
     private KingCrimsonEraseReachGameTests() {}
 
     @GameTest(template = "empty", timeoutTicks = 80, batch = "kc_reach_damage")
-    public static void noDamageReachesAnEraserButAnOperatorsKillAndWhatPiercesAnErase(GameTestHelper helper) {
+    public static void noDamageReachesAnEraserButWhatPiercesAnErase(GameTestHelper helper) {
         Scene scene = new Scene(helper, "kc-reach-damage");
         ServerPlayer player = scene.player;
         helper.runAfterDelay(2, () -> scene.fixture.guarded(() -> {
@@ -121,9 +124,73 @@ public final class KingCrimsonEraseReachGameTests {
                     "damage tagged " + DefencePiercing.INVULNERABILITY.location() + " did not reach an eraser");
             player.invulnerableTime = 0;
             player.kill();
-            scene.rule(player.isDeadOrDying(), "an operator's /kill did not kill an eraser");
+            scene.rule(player.isDeadOrDying(), "the kill command's damage, dealt by our own code, did not kill an eraser");
             scene.finish();
         }));
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80, batch = "kc_reach_own_commands")
+    public static void anErasersOwnCommandsReachHim(GameTestHelper helper) {
+        Scene scene = new Scene(helper, "kc-reach-own");
+        ServerPlayer player = scene.player;
+        helper.runAfterDelay(2, () -> scene.fixture.guarded(scene::press));
+        helper.runAfterDelay(BEGIN, () -> scene.fixture.guarded(() -> {
+            scene.assertErasing();
+            CommandSourceStack own = player.createCommandSourceStack().withPermission(4);
+            player.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 2));
+            scene.rule(run(own, "clear @s minecraft:diamond") == 2 && player.getInventory().countItem(Items.DIAMOND) == 0,
+                    "his own /clear did nothing");
+            Vec3 above = player.position().add(0.0D, 1.0D, 0.0D);
+            scene.rule(run(own, "tp @s ~ ~1 ~") == 1
+                    && player.position().distanceToSqr(above) < 1.0E-6D, "his own /tp left him at " + player.position());
+            scene.rule(run(own, "kill @s") == 1 && player.isDeadOrDying(), "his own /kill did not kill him");
+            scene.finish();
+        }));
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80, batch = "kc_reach_others_commands")
+    public static void nothingThatOthersCommandReachesAnEraserNorDoesAForcedKill(GameTestHelper helper) {
+        Scene scene = new Scene(helper, "kc-reach-others");
+        ServerPlayer player = scene.player;
+        CommandSourceStack server = helper.getLevel().getServer().createCommandSourceStack().withLevel(helper.getLevel())
+                .withSuppressedOutput();
+        String as = "execute as " + player.getStringUUID() + " run ";
+        helper.runAfterDelay(2, () -> scene.fixture.guarded(() -> {
+            run(server, as + "give @s minecraft:stone 3");
+            helper.assertTrue(player.getInventory().countItem(Items.STONE) == 3, "Setup: with no erase a gift arrives");
+            scene.press();
+        }));
+        helper.runAfterDelay(BEGIN, () -> scene.fixture.guarded(() -> {
+            scene.assertErasing();
+            Vec3 stood = player.position();
+            for (String command : List.of("give @s minecraft:stone 3", "effect give @s minecraft:regeneration 30",
+                    "clear @s", "gamemode adventure @s", "tp @s ~ ~5 ~", "damage @s 6", "kill @s", "kill")) {
+                run(server, as + command);
+            }
+            SimulatedKiller.another().kill(player);
+            SimulatedKiller.another().emptyHealth(player);
+            SimulatedKiller.another().die(player);
+            SimulatedKiller.another().kill(scene.stand);
+            scene.rule(player.isAlive() && player.getHealth() == player.getMaxHealth(), "he has " + player.getHealth());
+            scene.rule(player.getInventory().countItem(Items.STONE) == 3, "a /give or a /clear changed what he has");
+            scene.rule(!player.hasEffect(MobEffects.REGENERATION), "an effect was given to him");
+            scene.rule(player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL, "his game mode was changed");
+            scene.rule(player.position().equals(stood), "he was moved to " + player.position());
+            scene.fixture.endErase(player);
+            helper.assertTrue(!KingCrimsonEraseFixture.erasing(player), "Setup: letting the key go did not end the erase");
+            scene.rule(player.getInventory().countItem(Items.STONE) == 3, "what was kept from him came afterwards");
+            run(server, as + "kill @s");
+            scene.rule(player.isDeadOrDying(), "after the erase a /kill does not reach him");
+            scene.finish();
+        }));
+    }
+
+    /** Through the game's own execution, which the dispatcher alone goes past. */
+    private static int run(CommandSourceStack sender, String command) {
+        int[] answer = {-1};
+        sender.getServer().getCommands().performPrefixedCommand(
+                sender.withCallback((success, result) -> answer[0] = success ? result : 0), command);
+        return answer[0];
     }
 
     @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_reach_effects")

@@ -50,12 +50,18 @@ public final class PhantomRangedGoal extends Goal {
     private final HumanAwareness awareness;
     private int drawFor;
     private int switchedAt = -1;
+    private boolean onlyHeld;
 
     public PhantomRangedGoal(PhantomBrain mind, SandboxRoom room, HumanAwareness awareness) {
         this.mind = mind;
         this.room = room;
         this.awareness = awareness;
         setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+    }
+
+    /** It shoots with what is in its hand and takes nothing out of its hotbar (PhantomBrain.showsNoMoreThanIsSeen). */
+    public void onlyWithWhatIsHeld() {
+        onlyHeld = true;
     }
 
     /** It shoots only at a foe it sees now, and has seen for a person's reaction time (EP3-13). */
@@ -183,9 +189,12 @@ public final class PhantomRangedGoal extends Goal {
 
     // The hotbar slot of the weapon it would shoot with at this distance, -1 for none; a melee weapon at hand keeps a near
     // foe for blows.
-    private static int weaponSlot(EpitaphPlayerPhantom body, double distance) {
+    private int weaponSlot(EpitaphPlayerPhantom body, double distance) {
         boolean melee = !body.getMainHandItem().isEmpty() && !ranged(body.getMainHandItem());
         for (int slot = 0; slot < 9; slot++) {
+            if (onlyHeld && slot != body.getInventory().selected) {
+                continue;
+            }
             ItemStack stack = body.getInventory().getItem(slot);
             if (stack.getItem() instanceof BowItem && distance >= (melee ? SHOOT_FROM : 0.0D) && has(body, stack)) {
                 return slot;

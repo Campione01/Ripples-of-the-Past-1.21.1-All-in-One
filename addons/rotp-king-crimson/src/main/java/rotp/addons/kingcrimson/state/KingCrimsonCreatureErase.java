@@ -12,6 +12,7 @@ import javax.annotation.Nullable;
 import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.api.stand.BlinkLanding;
 import rotp.core.api.stand.WorldEffects.Effect;
 import rotp.core.api.time.event.TimeEraseRunningEvent;
@@ -554,7 +555,8 @@ public final class KingCrimsonCreatureErase {
             return;
         }
         Mob creature = erase.creature;
-        float hit = KingCrimsonReflexErase.afterDefences(creature, source, event.getAmount());
+        float hit = LateDefences.past(creature, source,
+                KingCrimsonReflexErase.afterDefences(creature, source, event.getAmount()));
         if (hit > 0.0F && hit >= creature.getHealth() + creature.getAbsorptionAmount() && escapes(erase, source)) {
             event.setCanceled(true);
         }

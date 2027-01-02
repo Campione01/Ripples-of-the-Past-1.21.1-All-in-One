@@ -5,5 +5,6 @@
   "block.bastet.bastet_outlet": "巴絲緹插頭",
   "bastet.ability.bastet_place_outlet": "放置插頭",
   "bastet.ability.bastet_remove_outlet": "移除插頭",
+  "bastet.message.no_room": "無法放在這裡",
   "entity.bastet.bastet": "巴絲緹女神"
 }

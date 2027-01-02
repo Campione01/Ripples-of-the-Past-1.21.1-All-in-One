@@ -71,7 +71,6 @@
   "item.rotp_spin.spin_master_egg": "Яйцо призыва мастера Спина",
   "entity.rotp_spin.spin_master.horse": "Лошадь мастера Спина",
   "rotp_spin.message.master_spin_given": "«Урок первый. Если есть воля, сделай это». Теперь ты владеешь Спином.",
-  "rotp_spin.message.master_has_other": "«Ты уже идёшь другим путём. Я не могу научить тебя Спину».",
   "rotp_spin.message.master_status": "Урок %1$s «%2$s» · попаданий шаром %3$s · перехватов мышц %4$s · золотых попаданий %5$s",
   "rotp_spin.message.master_learn_all": "Изучить все доступные техники",
   "action.rotp_spin.spin_golden_frame": "Золотой прямоугольник",

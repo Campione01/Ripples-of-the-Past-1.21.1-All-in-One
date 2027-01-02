@@ -13,6 +13,7 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.spicegirl.SpiceGirlAddon;
@@ -130,7 +131,7 @@ public final class SoftenAreaAbility
             if (ability instanceof SoftenAreaAbility area) {
                 area.setCooldownOnUse(power);
             }
-            HitResult hit = owner.pick(
+            HitResult hit = ActionTargetRange.standLooker(stand, owner).pick(
                     RAYCAST_RANGE * StandUserSize.stand(owner).rangeScale(), 0.0F, false);
             if (!(hit instanceof BlockHitResult blockHit)
                     || hit.getType() != HitResult.Type.BLOCK) {

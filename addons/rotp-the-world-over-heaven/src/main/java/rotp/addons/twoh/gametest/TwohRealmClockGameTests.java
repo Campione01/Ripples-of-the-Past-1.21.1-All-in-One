@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.gametest.framework.GameTest;
@@ -34,16 +33,14 @@ import rotp.core.powersystem.PowerClass;
 public final class TwohRealmClockGameTests {
     private static final float LOCAL_RATE = 1.0F / 3.0F;
     private static final ResourceLocation HEART = part("heart");
-    private static final Set<ResourceLocation> NINE_PARTS = List.of(
-            "ears", "left_eye", "head", "heart", "left_arm", "right_arm", "legs", "thorax", "spine")
-            .stream().map(TwohRealmClockGameTests::part).collect(Collectors.toUnmodifiableSet());
+    private static final Set<ResourceLocation> TEN_PARTS = Set.copyOf(CorpsePower.PART_IDS.subList(0, 10));
     private static final List<Integer> OVERTIME_COSTS = List.of(1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3);
 
     private TwohRealmClockGameTests() {}
 
     @GameTest(template = "empty", batch = "twoh_g6_realm_base_clock", timeoutTicks = 1800)
     public static void g6d9BaseRealmChargesAfter45ServerSecondsUnderLocalSlowdown(GameTestHelper helper) throws IOException {
-        var realm = new BillingFixture(helper, Set.of(), 45);
+        var realm = new BillingFixture(helper, Set.of(), 900);
         helper.startSequence()
                 .thenWaitUntil(realm::awaitPayments)
                 .thenExecute(realm::verify)
@@ -57,14 +54,14 @@ public final class TwohRealmClockGameTests {
             helper.succeed();
             return;
         }
-        var one = new BillingFixture(helper, Set.of(HEART), 55);
-        var nine = new BillingFixture(helper, NINE_PARTS, 135);
-        var ten = new BillingFixture(helper, TwohCorpsePartIdsGameTests.FULL_CORPSE, 145);
+        var one = new BillingFixture(helper, Set.of(HEART), 1150);
+        var ten = new BillingFixture(helper, TEN_PARTS, 2790);
+        var whole = new BillingFixture(helper, TwohCorpsePartIdsGameTests.FULL_CORPSE, 2902);
         helper.startSequence()
-                .thenWaitUntil(ten::awaitPayments)
+                .thenWaitUntil(whole::awaitPayments)
                 .thenExecute(one::verify)
-                .thenExecute(nine::verify)
                 .thenExecute(ten::verify)
+                .thenExecute(whole::verify)
                 .thenSucceed();
     }
 
@@ -87,15 +84,15 @@ public final class TwohRealmClockGameTests {
         private final List<Long> overtimeCues = new ArrayList<>();
         private final List<Payment> payments = new ArrayList<>();
         private final int heldParts;
-        private final int freeSeconds;
+        private final int freeTicks;
         private final TwohMockPlayer caster;
         private final long openedAt;
         private UUID field;
 
-        BillingFixture(GameTestHelper helper, Set<ResourceLocation> held, int seconds) throws IOException {
+        BillingFixture(GameTestHelper helper, Set<ResourceLocation> held, int freeTicks) throws IOException {
             this.helper = helper;
             heldParts = held.size();
-            freeSeconds = seconds;
+            this.freeTicks = freeTicks;
             var source = helper.getLevel();
             var heaven = TwohRealmGameTests.heavenLevel(source);
             var server = source.getServer();
@@ -139,7 +136,7 @@ public final class TwohRealmClockGameTests {
             }
             // what the opening itself takes is no payment for the stay
             payments.clear();
-            helper.assertValueEqual(advertised, List.of(freeSeconds), "G6-D9 advertised free seconds");
+            helper.assertValueEqual(advertised, List.of(Math.ceilDiv(freeTicks, 20)), "G6-D9 advertised free seconds");
             UUID casterId = caster.getUUID();
             field = TimeFlowFields.add(server, new TimeFlowFields.Field(TheWorldOverHeavenAddon.id("g6d9_clock_fixture"),
                     TimeFlowFields.Scope.area(heaven.dimension(), caster.chunkPosition(), 0), LOCAL_RATE,
@@ -155,7 +152,7 @@ public final class TwohRealmClockGameTests {
 
         void verify() {
             awaitPayments();
-            long firstBill = openedAt + 20L * freeSeconds;
+            long firstBill = openedAt + freeTicks;
             helper.assertValueEqual(overtimeCues, List.of(firstBill), "G6-D9 overtime cue must match first bill");
             for (int second = 0; second < OVERTIME_COSTS.size(); second++) {
                 Payment bill = payments.get(second);

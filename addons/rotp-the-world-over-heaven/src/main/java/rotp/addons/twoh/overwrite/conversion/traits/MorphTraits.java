@@ -3,6 +3,7 @@ package rotp.addons.twoh.overwrite.conversion.traits;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -25,6 +26,7 @@ import net.minecraft.world.entity.projectile.ProjectileDeflection;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -41,11 +43,17 @@ import rotp.addons.twoh.overwrite.conversion.species.MorphSpecies;
 import rotp.addons.twoh.overwrite.conversion.species.SpeciesEntry;
 import rotp.addons.twoh.overwrite.conversion.species.SpeciesProfile;
 import rotp.addons.twoh.overwrite.conversion.weaknesses.MorphWeaknesses;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.api.world.FinishedChunks;
 
 @EventBusSubscriber(modid = "rotp_twoh")
 public final class MorphTraits {
     private static final ResourceLocation SWIM = ResourceLocation.parse("rotp_twoh:morph_swim_speed");
+    private static final ResourceLocation SHAPE = ResourceLocation.parse("rotp_twoh:shape");
+    /** From one tick of the player to the next. */
+    private static final int BRIEF_TICKS = 2;
     private static final Map<ServerPlayer, Boolean> CHARGED = new WeakHashMap<>();
 
     private MorphTraits() {}
@@ -111,10 +119,10 @@ public final class MorphTraits {
         double swim = profile.trait("aquatic").map(value -> value.number("swim", 1.5)).orElse(1.0);
         updateSwim(player, swim);
         // M6 handles player movement. The server applies attributes and damage traits.
-        profile.trait("effect").ifPresent(value -> applyBrief(player, effect(value.id("effect", null)),
+        profile.trait("effect").ifPresent(value -> giveEffect(player, effect(value.id("effect", null)),
                 value.integer("amplifier", 0)));
-        profile.trait("jump_boost").ifPresent(value -> applyBrief(player, MobEffects.JUMP,
-                value.integer("amplifier", 0)));
+        profile.trait("jump_boost").ifPresent(value -> NativeGifts.lend(player, SHAPE, NativeGift.JUMP,
+                value.integer("amplifier", 0) + 1, BRIEF_TICKS));
         if (profile.trait("snow_trail").isPresent()) leaveSnow(player);
     }
 
@@ -130,9 +138,13 @@ public final class MorphTraits {
         }
     }
 
-    private static void applyBrief(ServerPlayer player, Holder<MobEffect> effect, int amplifier) {
-        if (effect != null && !player.hasEffect(effect)) {
-            player.addEffect(new MobEffectInstance(effect, 2, amplifier, true, false, false));
+    // Night Vision, the one effect our own shapes have, is the shape's nature. Any other can only come from a data pack.
+    private static void giveEffect(ServerPlayer player, Holder<MobEffect> effect, int amplifier) {
+        if (effect == null) return;
+        if (effect.value() == MobEffects.NIGHT_VISION.value()) {
+            NativeGifts.lend(player, SHAPE, NativeGift.NIGHT_VISION, 1, BRIEF_TICKS);
+        } else if (!player.hasEffect(effect)) {
+            player.addEffect(new MobEffectInstance(effect, BRIEF_TICKS, amplifier, true, false, false));
         }
     }
 
@@ -258,7 +270,8 @@ public final class MorphTraits {
 
     @SubscribeEvent
     public static void projectileImpact(ProjectileImpactEvent event) {
-        if (!(event.getRayTraceResult() instanceof EntityHitResult hit) || !(hit.getEntity() instanceof ServerPlayer player)) {
+        if (!(event.getRayTraceResult() instanceof EntityHitResult hit) || !(hit.getEntity() instanceof ServerPlayer player)
+                || StoppedTime.holds(player)) {
             return;
         }
         if (has(player, "projectile_deflect") && event.getProjectile().deflect(
@@ -271,7 +284,10 @@ public final class MorphTraits {
                     var random = player.getRandom();
                     Vec3 next = player.position().add((random.nextDouble() - 0.5) * 2 * distance,
                             random.nextInt(9) - 4, (random.nextDouble() - 0.5) * 2 * distance);
-                    if (FinishedChunks.isReady(player.serverLevel(), net.minecraft.core.BlockPos.containing(next))
+                    AABB there = player.getBoundingBox().move(next.subtract(player.position()));
+                    if (FinishedChunks.areReadyForCollision(player.serverLevel(),
+                            BlockPos.containing(there.minX, there.minY, there.minZ),
+                            BlockPos.containing(there.maxX, there.maxY, there.maxZ))
                             && player.randomTeleport(next.x, next.y, next.z, true)) {
                         event.setCanceled(true);
                         return;

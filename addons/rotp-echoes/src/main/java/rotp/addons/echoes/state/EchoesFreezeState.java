@@ -11,9 +11,10 @@ import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.INBTSerializable;
+import rotp.core.api.history.BodyTraces;
 
 public final class EchoesFreezeState
-        implements INBTSerializable<CompoundTag> {
+        implements INBTSerializable<CompoundTag>, BodyTraces {
     public enum Kind {
         TARGET,
         HAND,
@@ -128,6 +129,11 @@ public final class EchoesFreezeState
             abilities.flying = false;
             player.onUpdateAbilities();
         }
+    }
+
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        EchoesGravityService.releaseHolds(body);
     }
 
     @Override

@@ -5,14 +5,17 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.api.world.FinishedChunks;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchChargedAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -36,6 +39,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -187,6 +191,18 @@ public final class AgingService {
         return target;
     }
 
+    /** Whether another power turns away this user's own touch or injection; it may answer, and its bearer pay for it. Server. */
+    public static boolean isTouchTurnedAway(LivingEntity target, LivingEntity user) {
+        return PowerEffectImmunity.isImmune(canonicalLivingTarget(target), user, PowerClass.STAND,
+                GratefulDeadAddon.THE_GRATEFUL_DEAD.getId(), PowerEffectImmunity.Kind.STATE);
+    }
+
+    private static boolean areBelongingsProof(ServerPlayer player, LivingEntity user) {
+        return PowerEffectImmunity.test(new PowerEffectImmunity.Query(player, user, PowerClass.STAND,
+                GratefulDeadAddon.THE_GRATEFUL_DEAD.getId(), PowerEffectImmunity.Kind.INVENTORY,
+                PowerEffectImmunity.Intent.HARMFUL, false, null)) != PowerEffectImmunity.Verdict.PASS;
+    }
+
     public static void ageLiving(
             LivingEntity target,
             UUID owner,
@@ -203,7 +219,7 @@ public final class AgingService {
             boolean contact) {
         LivingEntity canonical =
                 canonicalLivingTarget(target);
-        if (!isAgeableLiving(canonical)) {
+        if (!canAge(owner, canonical)) {
             return;
         }
         LivingAgingState.get(canonical).age(
@@ -280,6 +296,13 @@ public final class AgingService {
                 && target.isAlive()
                 && !(target instanceof StandEntity)
                 && HamonUtil.isLiving(target);
+    }
+
+    /** Whether this user's Stand can age the target: never an animal the user has tamed. */
+    public static boolean canAge(UUID owner, LivingEntity target) {
+        return isAgeableLiving(target)
+                && !(target instanceof OwnableEntity pet
+                        && owner.equals(pet.getOwnerUUID()));
     }
 
     /**
@@ -450,7 +473,8 @@ public final class AgingService {
                 instanceof ServerLevel level)) {
             return;
         }
-        if (isCold(level, owner.blockPosition())) {
+        // Owner, 2026-12-31: what spreads by the air rests in stopped time, for the frozen as well. A touch still ages.
+        if (isCold(level, owner.blockPosition()) || StoppedTime.isStillAround(owner)) {
             return;
         }
         double radius = auraRadius(owner, auraTicks);
@@ -517,7 +541,8 @@ public final class AgingService {
             Entity candidate = candidates.get(
                     (candidateStart + offset)
                             % candidateCount);
-            if (candidate.distanceToSqr(center) > radiusSqr) {
+            if (candidate.distanceToSqr(center) > radiusSqr
+                    || StoppedTime.isStillAround(candidate)) {
                 continue;
             }
             if (candidate instanceof LivingEntity living) {
@@ -525,6 +550,7 @@ public final class AgingService {
                         canonicalLivingTarget(living);
                 if (canonical == owner
                         || !isAgeableLiving(canonical)
+                        || isProofAgainstHeat(canonical, owner)
                         || !agedLivingTargets.add(
                                 canonical.getUUID())) {
                     continue;
@@ -625,6 +651,14 @@ public final class AgingService {
         }
     }
 
+    // Only asks: the heat meets the same being every few ticks, and an answer would be paid and shown each time.
+    private static boolean isProofAgainstHeat(LivingEntity target, LivingEntity owner) {
+        return PowerEffectImmunity.isProtected(target)
+                && PowerEffectImmunity.test(new PowerEffectImmunity.Query(target, owner, PowerClass.STAND,
+                GratefulDeadAddon.id(GratefulDeadAddon.AGING_AURA), PowerEffectImmunity.Kind.STATE,
+                PowerEffectImmunity.Intent.HARMFUL, false, null)) != PowerEffectImmunity.Verdict.PASS;
+    }
+
     private static void tickAuraPlayerInventories(
             ServerLevel level,
             LivingEntity owner,
@@ -650,8 +684,10 @@ public final class AgingService {
             if (player == owner
                     || !player.isAlive()
                     || player.distanceToSqr(center) > radiusSqr
+                    || StoppedTime.isStillAround(player)
                     || IceCubeItem.protectsInventory(player)
-                    || livingAgingMultiplier(player) <= 0.0F) {
+                    || livingAgingMultiplier(player) <= 0.0F
+                    || areBelongingsProof(player, owner)) {
                 continue;
             }
             agePlayerInventory(

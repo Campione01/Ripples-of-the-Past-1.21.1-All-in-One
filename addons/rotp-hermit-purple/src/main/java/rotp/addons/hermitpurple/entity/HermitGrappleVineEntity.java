@@ -5,6 +5,9 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.SteeredMotion;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -340,6 +343,7 @@ public final class HermitGrappleVineEntity
                     user,
                     Math.min(0.05F, hamonDamage),
                     false);
+            UndeadHamonBurn.carriedBy(user, Limb.MAIN_ARM);
         }
         if (user == null) {
             discard();
@@ -667,7 +671,8 @@ public final class HermitGrappleVineEntity
 
     private void dragEntity(Entity entity, Vec3 impulse) {
         if (level().isClientSide()
-                && !entity.isControlledByLocalInstance()) {
+                && !entity.isControlledByLocalInstance()
+                || SteeredMotion.isProof(entity, physicalUser())) {
             return;
         }
         if (entity instanceof LivingEntity living) {
@@ -686,12 +691,16 @@ public final class HermitGrappleVineEntity
         draggedEntities.add(entity);
         entity.fallDistance = 0.0F;
         markForMotionPacket(entity);
+        SteeredMotion.tellWhoeverBelievesToBeProof(entity, physicalUser());
     }
 
     // 1.16 zeroes the motion on both sides, and the client vine stops a
-    // caught player itself.
+    // caught player itself. Whoever has become proof since keeps theirs.
     private void clearDraggedMotion() {
         draggedEntities.forEach(entity -> {
+            if (SteeredMotion.isProof(entity, physicalUser())) {
+                return;
+            }
             entity.setDeltaMovement(Vec3.ZERO);
             markForMotionPacket(entity);
         });

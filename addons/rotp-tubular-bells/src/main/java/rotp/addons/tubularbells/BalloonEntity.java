@@ -331,6 +331,13 @@ public final class BalloonEntity extends Entity implements TraceableEntity {
     }
 
     @Override
+    public ItemStack getPickResult() {
+        if (!(level() instanceof ServerLevel)) return super.getPickResult();
+        boolean held = isPickable() && (!shared || BellState.holdsStock(this));
+        return held || dropMetal && !isRemoved() ? material().copy() : ItemStack.EMPTY;
+    }
+
+    @Override
     public boolean hurt(DamageSource source, float amount) {
         if (!(level() instanceof ServerLevel) || !isPickable() || amount <= 0 || isInvulnerableTo(source)) {
             return false;

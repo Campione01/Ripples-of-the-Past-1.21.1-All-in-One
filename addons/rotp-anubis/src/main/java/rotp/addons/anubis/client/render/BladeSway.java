@@ -90,7 +90,7 @@ final class BladeSway {
         }
         Quaternionf turn = new Quaternionf();
         if (pulls != 0) {
-            turnToWanted(turn, shape, mood.pullsTo(partialTick), pulls, toWorld);
+            turnToWanted(turn, shape, mood.pullsTo(), pulls, toWorld);
         }
         if (led != 0) {
             turnToWanted(turn, shape, mood.ledTo(partialTick), led, toWorld);
@@ -103,7 +103,7 @@ final class BladeSway {
         turn.rotateAxis(0.6F * trembles * Mth.sin(ticks * Mth.TWO_PI / TREMBLE_SIDEWAYS_TICKS + 1), shape.toEdge());
         if (looks != 0) {
             // Last, for a turn about the blade's own length must not carry the point anywhere.
-            turnEdge(turn, shape, firstPerson ? toMiddleOfPicture(shape, toWorld) : toStriker(shape, mood.learntFrom(partialTick), toWorld),
+            turnEdge(turn, shape, firstPerson ? toMiddleOfPicture(shape, toWorld) : toStriker(shape, mood.learntFrom(), toWorld),
                     (firstPerson ? LOOKS_BEFORE_OWN_EYES_DEGREES : LOOKS_DEGREES) * Mth.DEG_TO_RAD, looks, toWorld);
         }
         return new Matrix4f().rotateAround(turn, shape.grip().x, shape.grip().y, shape.grip().z);

@@ -7,8 +7,10 @@ import javax.annotation.Nullable;
 
 import rotp.addons.killerqueen.KillerQueenAddon;
 import rotp.addons.killerqueen.KillerQueenConfig;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.fate.FateLedger;
+import rotp.core.api.power.NativeGifts;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -17,8 +19,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.entity.Entity;
@@ -102,9 +102,10 @@ public final class BitesTheDustBlast {
 
     /**
      * The dry run of {@link #strike}: the explosion part through armour and toughness, Resistance, the protection
-     * enchantments and absorption, in the order of LivingEntity's own absorb steps but through the public helpers
-     * alone (the entity's methods would wear the armour and award statistics); the piercing part through absorption
-     * only; a hand totem saving at 1 health. Null for a target the blast spares. Other mods' damage hooks are not asked.
+     * enchantments, the core's LateDefences (Resolve) and absorption, in the order of LivingEntity's own absorb steps but
+     * through the public helpers alone (the entity's methods would wear the armour and award statistics); the piercing
+     * part through LateDefences, which true damage passes but for an add-on's share, and absorption; a hand totem saving
+     * at 1 health. Null for a target the blast spares. Other mods' damage hooks are not asked.
      */
     @Nullable
     public static Settled settle(LivingEntity target, @Nullable Entity attacker) {
@@ -124,17 +125,14 @@ public final class BitesTheDustBlast {
             float damage = CombatRules.getDamageAfterAbsorb(
                     target, explosion, source, (float) target.getArmorValue(),
                     (float) target.getAttributeValue(Attributes.ARMOR_TOUGHNESS));
-            MobEffectInstance resistance = target.getEffect(MobEffects.DAMAGE_RESISTANCE);
-            if (resistance != null) {
-                int cut = (resistance.getAmplifier() + 1) * 5;
-                damage = Math.max(damage * (25 - cut) / 25.0F, 0.0F);
-            }
+            damage = Math.max(damage * (25 - NativeGifts.resistanceLevel(target) * 5) / 25.0F, 0.0F);
             if (damage > 0.0F && target.level() instanceof ServerLevel level) {
                 float protection = EnchantmentHelper.getDamageProtection(level, target, source);
                 if (protection > 0.0F) {
                     damage = CombatRules.getDamageAfterMagicAbsorb(damage, protection);
                 }
             }
+            damage = LateDefences.past(target, source, damage);
             float absorbed = Math.min(absorption, damage);
             absorption -= absorbed;
             health -= damage - absorbed;
@@ -142,7 +140,9 @@ public final class BitesTheDustBlast {
         if (health <= 0.0F) {
             return totem ? new Settled(false, 1.0F, true) : new Settled(true, 0.0F, false);
         }
-        float piercing = KillerQueenConfig.blastPiercingDamage();
+        DamageSource piercingSource = source(target, PIERCING_DAMAGE, attacker)
+                .orElseGet(() -> source(target, DamageTypes.MAGIC, attacker).orElseThrow());
+        float piercing = LateDefences.past(target, piercingSource, KillerQueenConfig.blastPiercingDamage());
         float absorbed = Math.min(absorption, piercing);
         health -= piercing - absorbed;
         if (health <= 0.0F) {

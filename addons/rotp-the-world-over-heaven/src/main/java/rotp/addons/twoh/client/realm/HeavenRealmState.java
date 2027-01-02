@@ -12,6 +12,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.twoh.net.RealmFxPayload;
 import rotp.addons.twoh.realm.RealmReach;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * What the client knows of Heaven Summon and the realm, from the backend's realm_fx messages (REALM-FX.md section 5) and
@@ -291,7 +292,7 @@ public final class HeavenRealmState {
             if (e.kind() == EndKind.EARLY) {
                 gather = HeavenRealmTimeline.earlyGather(t);
                 dome = HeavenRealmTimeline.domeRadius(t, arenaRadius(s));
-                domeCenter = casterPosition(level, s, partial);
+                domeCenter = casterPosition(level, s);
                 boost = dome > 0 && camera.distanceTo(domeCenter) < dome ? 1.0F : 0.0F;
             } else if (e.kind() == EndKind.EXHAUSTED) {
                 collapse = HeavenRealmTimeline.collapseLight(t);
@@ -303,8 +304,8 @@ public final class HeavenRealmState {
 
     /** The caster's foot in the realm (or the arena's centre while he is out of sight); null with no session. */
     @Nullable
-    static Vec3 casterFoot(ClientLevel level, float partial) {
-        return session == null ? null : casterPosition(level, session, partial);
+    static Vec3 casterFoot(ClientLevel level) {
+        return session == null ? null : casterPosition(level, session);
     }
 
     /** The session's arena radius (the server's, 16 to 256 blocks), or the default realm's before any SESSION came. */
@@ -312,10 +313,10 @@ public final class HeavenRealmState {
         return s != null && s.arenaRadius() > 0.0F ? s.arenaRadius() : HeavenRealm.ARENA_RADIUS;
     }
 
-    private static Vec3 casterPosition(ClientLevel level, @Nullable Session s, float partial) {
+    private static Vec3 casterPosition(ClientLevel level, @Nullable Session s) {
         if (s != null) {
             Entity caster = level.getEntity(s.casterId());
-            if (caster != null) return caster.getPosition(partial);
+            if (caster != null) return caster.getPosition(ClientUtil.partialTick(caster));
             return new Vec3(s.arenaX(), s.floorY(), s.arenaZ());
         }
         return Vec3.ZERO;
@@ -343,7 +344,7 @@ public final class HeavenRealmState {
         if (e != null && HeavenRealm.isRealm(level)) {
             float t = level.getGameTime() - e.startGameTime() + partial;
             if (e.kind() == EndKind.EARLY) {
-                Vec3 c = casterPosition(level, session, partial);
+                Vec3 c = casterPosition(level, session);
                 white = Math.max(white, HeavenRealmTimeline.earlyWhite(t, (float) camera.distanceTo(c), arenaRadius(session)));
             } else if (e.kind() == EndKind.EXHAUSTED) {
                 white = Math.max(white, HeavenRealmTimeline.collapseWhite(t));

@@ -153,7 +153,6 @@ public final class UltimateCooldownTechnicalGameTests {
     private static void checkCooldownTick(GameTestHelper helper, ServerPlayer player, PlayerPower power,
             UltimateLifeformData data, List<Packet<?>> sent, String row, int tentacles, int scaleShot, int syncs) {
         sent.clear();
-        int hamonTimer = data.getHamonCooldown();
         player.tickCount++;
         power.tick();
         String tentaclesId = UltimateLifeformSpec.TENTACLES.id;
@@ -166,7 +165,6 @@ public final class UltimateCooldownTechnicalGameTests {
         helper.assertTrue(data.getAbilityCooldownTotalTicks(tentaclesId) == (tentacles > 0 ? 7 : 0)
                         && data.getAbilityCooldownTotalTicks(scaleShotId) == (scaleShot > 0 ? 2 : 0),
                 row + ": cooldown totals should persist until expiry");
-        helper.assertTrue(data.getHamonCooldown() == hamonTimer + 1, row + ": the Hamon timer must stay unscaled");
         long actualSyncs = sent.stream().filter(packet -> packet instanceof ClientboundCustomPayloadPacket custom
                 && custom.payload() instanceof TrPowerDataPacket).count();
         helper.assertTrue(actualSyncs == syncs, row + ": expected " + syncs + " cooldown data syncs, got " + actualSyncs);

@@ -14,6 +14,8 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
+import rotp.core.client.NightVisionView;
+
 /**
  * The light-map inputs of this frame read from the game, as LightTexture reads them: the level's sky darkening and
  * flash, the dimension's ambient light and its own adjustment, the local player's Darkness, night vision and the
@@ -36,7 +38,7 @@ public final class EyeLight {
         float setting = mc.options.darknessEffectScale().get().floatValue();
         float[] dark = darkness(player, partial, setting);
         float nv;
-        if (player.hasEffect(MobEffects.NIGHT_VISION)) {
+        if (player.hasEffect(MobEffects.NIGHT_VISION) || NightVisionView.seesInTheDark(player)) {
             nv = GameRenderer.getNightVisionScale(player, partial);
         } else {
             float water = player.getWaterVision();

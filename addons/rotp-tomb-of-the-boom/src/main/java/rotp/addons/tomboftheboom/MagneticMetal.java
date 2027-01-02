@@ -3,6 +3,7 @@ package rotp.addons.tomboftheboom;
 import java.util.UUID;
 import java.util.function.Supplier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -19,6 +20,8 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import rotp.core.api.entity.SteeredMotion;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -55,20 +58,26 @@ final class MagneticMetal {
         metal.hurtMarked = true;
     }
 
-    static void pull(LivingEntity entity, Vec3 force) {
+    static void pull(LivingEntity user, LivingEntity entity, Vec3 force) {
         double extra = Math.min(TombConfig.ARMOR_CAP.get(), Iron.armorPieces(entity) * TombConfig.ARMOR_BONUS.get());
-        move(entity, entity.getDeltaMovement().add(force.scale(1 + extra)), TombConfig.ENTITY_SPEED.get());
+        Vec3 impulse = force.scale(1 + extra);
+        if (entity instanceof ServerPlayer player) {
+            SteeredMotion.push(user, player, impulse, TombConfig.ENTITY_SPEED.get());
+        }
+        else {
+            move(entity, entity.getDeltaMovement().add(impulse), TombConfig.ENTITY_SPEED.get());
+        }
     }
 
-    static void pullPair(LivingEntity a, LivingEntity b, int tierA, int tierB, double scale) {
+    static void pullPair(LivingEntity user, LivingEntity a, LivingEntity b, int tierA, int tierB, double scale) {
         double multiplier = Math.max(TombConfig.tier(tierA).pull().get(), TombConfig.tier(tierB).pull().get());
         if (tierA > 0 && tierB > 0) multiplier += TombConfig.PAIR_BONUS.get();
         double distance = Math.max(1, MathUtil.getAABBDistance(a.getBoundingBox(), b.getBoundingBox()));
         double ratio = Math.sqrt(b.getBoundingBox().getSize() / a.getBoundingBox().getSize());
         double strength = Math.min(multiplier, TombConfig.FORCE_CAP.get()) * scale * TombConfig.PAIR_POWER.get();
         Vec3 force = b.position().subtract(a.position()).normalize().scale(strength / distance);
-        pull(a, force.scale(ratio));
-        pull(b, force.scale(-1 / ratio));
+        pull(user, a, force.scale(ratio));
+        pull(user, b, force.scale(-1 / ratio));
     }
 
     static void attract(ServerLevel level, LivingEntity user, LivingEntity target, int tier, double factor) {
@@ -121,9 +130,8 @@ final class MagneticMetal {
                 }
             } else if (metal instanceof LivingEntity mob && !(mob instanceof StandEntity) && !mob.isSpectator()
                     && !Magnetism.isMarked(user, mob) && Iron.armored(mob) && !TombCombat.protectedFromMob(user, mob)
-                    && !rotp.core.api.power.PowerEffectImmunity.isImmune(mob, user,
-                            rotp.core.api.power.PowerEffectImmunity.Kind.CONTROL)) {
-                pull(mob, gap.normalize().scale(TombConfig.ARMOR_PULL.get() * factor / Math.max(1, gap.length())));
+                    && !PowerEffectImmunity.isProof(mob, user, PowerEffectImmunity.Kind.CONTROL)) {
+                pull(user, mob, gap.normalize().scale(TombConfig.ARMOR_PULL.get() * factor / Math.max(1, gap.length())));
             }
         }
     }

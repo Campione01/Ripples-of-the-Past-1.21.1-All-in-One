@@ -38,6 +38,9 @@
 
   "message.darkbluemoon.no_scales": "Нет чешуи для выстрела",
   "message.darkbluemoon.not_enough_space": "Недостаточно места вокруг",
+  "message.darkbluemoon.no_barnacle_in_hand": "Возьмите в руку морской жёлудь",
+  "message.darkbluemoon.not_enough_barnacles": "Недостаточно морских желудей",
+  "message.darkbluemoon.no_water_nearby": "Поблизости нет воды",
 
 
   "darkbluemoon.configuration.darkbluemoon.chopWaterDamage": "Рубящий удар — урон под водой",

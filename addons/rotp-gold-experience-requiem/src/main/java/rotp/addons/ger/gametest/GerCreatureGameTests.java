@@ -302,6 +302,7 @@ public final class GerCreatureGameTests {
                     case 0 -> {
                         actor = scene.actor();
                         scene.cow(scene.origin.add(0, 0, 4));
+                        scene.wallBefore(scene.origin);
                         actor.user().setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.DIRT, 2));
                         GoldExperienceLifeformState lifeforms = GoldExperienceLifeformState.get(actor.user());
                         lifeforms.learnAllValidLifeforms(scene.level);
@@ -355,6 +356,7 @@ public final class GerCreatureGameTests {
                     var at = scene.origin.add(tested == 0 ? -3 : 3, 0, 0);
                     actor = scene.actor(at, 0, null);
                     var cow = scene.cow(at.add(0, 0, 4));
+                    scene.wallBefore(at);
                     actor.user().setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ammo));
                     GoldExperienceLifeformState lifeforms = GoldExperienceLifeformState.get(actor.user());
                     lifeforms.learnLifeformId("minecraft:pig");

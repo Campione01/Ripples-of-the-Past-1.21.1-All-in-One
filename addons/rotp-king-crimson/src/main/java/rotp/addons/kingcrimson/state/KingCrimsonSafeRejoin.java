@@ -29,6 +29,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import rotp.core.api.world.StandingPlaces;
 
 /**
  * Stop 36: an erase ended by a logout, or read back from a save at a login (a quit, a lost connection, a crash), no
@@ -88,7 +89,11 @@ public final class KingCrimsonSafeRejoin {
 
     /** Whether a body of this size can be here a moment, its feet at this place, without the world killing it. */
     public static boolean isSafe(ServerLevel level, ServerPlayer player, Vec3 at, EntityDimensions size) {
-        AABB box = size.makeBoundingBox(at).deflate(EPSILON);
+        AABB box = size.makeBoundingBox(at);
+        if (!StandingPlaces.withinBounds(level, box, player.getY())) {
+            return false;
+        }
+        box = box.deflate(EPSILON);
         if (!level.noBlockCollision(player, box)) {
             return false;
         }
@@ -166,16 +171,12 @@ public final class KingCrimsonSafeRejoin {
         BlockPos from = BlockPos.containing(around);
         for (BlockPos offset : OFFSETS) {
             BlockPos feet = from.offset(offset);
-            BlockPos ground = feet.below();
-            if (!level.isInWorldBounds(feet) || !level.isInWorldBounds(ground)) {
-                continue;
-            }
-            BlockState under = level.getBlockState(ground);
-            if (!under.isFaceSturdy(level, ground, Direction.UP) || under.is(Blocks.MAGMA_BLOCK)) {
-                continue;
-            }
             Vec3 place = Vec3.atBottomCenterOf(feet);
-            if (isSafe(level, player, place, standing)) {
+            if (!StandingPlaces.canStand(level, player, standing, place, player.getY())) {
+                continue;
+            }
+            BlockPos ground = feet.below();
+            if (level.getBlockState(ground).isFaceSturdy(level, ground, Direction.UP)) {
                 return place;
             }
         }

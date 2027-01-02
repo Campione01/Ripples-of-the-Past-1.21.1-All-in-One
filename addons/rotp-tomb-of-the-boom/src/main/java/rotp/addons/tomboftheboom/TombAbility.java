@@ -134,7 +134,7 @@ public final class TombAbility extends StandEntityAbility {
                 && !Blood.canPay(context.getUser(), move == Move.BLOOD_VOLLEY)) return ConditionCheck.NEGATIVE;
         if (move == Move.DISGUISE) {
             // DisguiseAbility explicitly checks the full cost before accepting the press.
-            ConditionCheck stamina = StandAbilityStamina.check(context, TombConfig.cost(move));
+            ConditionCheck stamina = StandAbilityStamina.check(this, context, TombConfig.cost(move), false);
             if (!stamina.isPositive()) return stamina;
             if (!Disguise.hasIron(context.getUser())) return ConditionCheck.createNegative("no_iron_armor");
         }

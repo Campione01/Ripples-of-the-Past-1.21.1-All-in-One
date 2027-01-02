@@ -6,7 +6,7 @@ import java.util.List;
 import rotp.core.api.entity.TargetContact;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandUserSize;
-import rotp.core.api.world.FinishedChunks;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -24,6 +24,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.Level;
@@ -35,6 +36,8 @@ public final class TimeAuraAbility extends StandEntityAbility {
     public static final float START_STAMINA = 150.0F;
     public static final float TICK_STAMINA = 1.0F;
     public static final double RANGE = 5.0D;
+    /** Between two leaps, and two strikes: as long as a struck being cannot be hurt again. 1.16 leapt on every tick. */
+    public static final int STRIKE_INTERVAL_TICKS = 10;
 
     private static final Vec3[] TELEPORT_OFFSETS = {
         new Vec3(2.0D, 0.0D, 0.0D),
@@ -145,6 +148,9 @@ public final class TimeAuraAbility extends StandEntityAbility {
         // the 1000-tick hold count server ticks. -1: not counted yet.
         private long countedGameTime = Long.MIN_VALUE;
         private int performTicks = -1;
+        // The strike goes by action ticks, the leap by server ticks: at mode B's pace it would throw the view about again.
+        private int actionTicksToStrike;
+        private int nextLeapPerformTick;
 
         // A copy that joins a perform already held past its action-tick
         // length cannot know the server's count: it waits for the server's
@@ -207,6 +213,10 @@ public final class TimeAuraAbility extends StandEntityAbility {
                     2,
                     false,
                     false));
+            if (actionTicksToStrike > 0) {
+                actionTicksToStrike--;
+                return;
+            }
             float size = StandUserSize.stand(user).moveSizeScale();
             List<Entity> candidates = TargetContacts.candidates(
                     level(), user,
@@ -216,13 +226,24 @@ public final class TimeAuraAbility extends StandEntityAbility {
                     contact -> TargetContacts.owner(contact) instanceof LivingEntity target
                             && isEnemy(user, target)
                             && (contact == target || contact.isPickable()));
+            // The picks of all the ticks up to the next strike fall now: with several enemies around, one pick would
+            // leave the others unhurt that 1.16 reached in the meantime. Whoever was struck cannot be hurt twice.
+            for (int pick = 0; pick < STRIKE_INTERVAL_TICKS && strikeOne(user, candidates, size); pick++) {
+                actionTicksToStrike = STRIKE_INTERVAL_TICKS - 1;
+            }
+        }
+
+        private boolean strikeOne(
+                LivingEntity user, List<Entity> candidates, float size) {
+            candidates.removeIf(contact -> !isEnemy(
+                    user, (LivingEntity) TargetContacts.owner(contact)));
             candidates.sort(Comparator.comparing(contact ->
                     ((LivingEntity) TargetContacts.owner(contact))
                             .hasEffect(ModStatusEffects.BLEEDING)));
             List<TargetContact> enemies = TargetContacts.partContacts(
                     candidates, user.position(), (contact, owner) -> true);
             if (enemies.isEmpty()) {
-                return;
+                return false;
             }
             int unbled = 0;
             while (unbled < enemies.size()
@@ -235,7 +256,10 @@ public final class TimeAuraAbility extends StandEntityAbility {
                     : enemies.size();
             TargetContact target = enemies.get(
                     user.getRandom().nextInt(poolSize));
-            teleportAroundTarget(level(), user, target.contact());
+            if (performTicks >= nextLeapPerformTick
+                    && teleportAroundTarget(level(), user, target.contact())) {
+                nextLeapPerformTick = performTicks + STRIKE_INTERVAL_TICKS;
+            }
             target.contact().hurt(
                     user.damageSources().mobAttack(user), 7.0F);
             applyBleeding((LivingEntity) target.owner());
@@ -248,6 +272,7 @@ public final class TimeAuraAbility extends StandEntityAbility {
                         user.damageSources().mobAttack(user), 5.0F);
                 applyBleeding((LivingEntity) nearby.owner());
             }
+            return true;
         }
 
         @Override
@@ -290,10 +315,13 @@ public final class TimeAuraAbility extends StandEntityAbility {
             }
         }
 
-        private static void teleportAroundTarget(
+        /** @return whether there was a place to leap to */
+        private static boolean teleportAroundTarget(
                 Level level,
                 LivingEntity user,
                 Entity target) {
+            EntityDimensions size = user.getDimensions(user.getPose());
+            Vec3 firstFree = null;
             int start = user.getRandom().nextInt(
                     TELEPORT_OFFSETS.length);
             for (int index = 0;
@@ -306,34 +334,26 @@ public final class TimeAuraAbility extends StandEntityAbility {
                 for (int y = -1; y <= 2; y++) {
                     Vec3 candidate =
                             base.add(0.0D, y, 0.0D);
-                    if (isSafe(level, user, candidate)) {
+                    if (StandingPlaces.canStand(level, user, size, candidate, user.getY())) {
                         user.teleportTo(
                                 candidate.x,
                                 candidate.y,
                                 candidate.z);
-                        return;
+                        return true;
+                    }
+                    if (firstFree == null && StandingPlaces.freeWithoutLava(level, user, size, candidate, user.getY())) {
+                        BlockPos floor = BlockPos.containing(candidate).below();
+                        if (!level.getBlockState(floor).getCollisionShape(level, floor).isEmpty()) {
+                            firstFree = candidate;
+                        }
                     }
                 }
             }
-        }
-
-        private static boolean isSafe(
-                Level level,
-                LivingEntity user,
-                Vec3 candidate) {
-            BlockPos pos = BlockPos.containing(candidate);
-            if (!FinishedChunks.isReady(level, pos)
-                    || level.getBlockState(pos.below())
-                            .getCollisionShape(
-                                    level, pos.below())
-                            .isEmpty()) {
+            if (firstFree == null) {
                 return false;
             }
-            Vec3 movement =
-                    candidate.subtract(user.position());
-            return level.noCollision(
-                    user,
-                    user.getBoundingBox().move(movement));
+            user.teleportTo(firstFree.x, firstFree.y, firstFree.z);
+            return true;
         }
     }
 }

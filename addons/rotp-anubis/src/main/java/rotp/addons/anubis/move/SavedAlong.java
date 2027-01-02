@@ -16,6 +16,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.anubis.AnubisAddon;
 import rotp.addons.anubis.ledger.Sighting;
 import rotp.addons.anubis.ledger.SpiritLedger;
+import rotp.core.api.history.WorldCopies;
 
 /**
  * What a player carries, saved together with them. Mandom takes a player back from data they were saved with, and everything that
@@ -48,6 +49,8 @@ final class SavedAlong {
 
     static void register(IEventBus modBus) {
         TYPES.register(modBus);
+        // only a picture of what lies in the bag: whoever takes things out of saved data would take them here and leave the real ones
+        WorldCopies.nameShownItems(TYPE.getId().toString());
     }
 
     /** From now on it is saved with this player. To be said again and again, for a rewind can take it from them. */

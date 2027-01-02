@@ -72,9 +72,14 @@ public final class TicketToRideAbilityService {
             // 1.16 ExplodAction, MobCrash, SummonTaggedMobsAction,
             // SingleLightingHit, lightinghit and SummonDeadphotomemtorAction
             // had no condition: they charged and fired with no marked mob,
-            // which only their standPerform looked for.
+            // which only their standPerform looked for. Here the press is
+            // refused before it costs anything.
             case EXPLOD, LIGHTNING_SINGLE, CRASH, LIGHTNING, RANDOM_MOB,
-                    METEOR -> ConditionCheck.POSITIVE;
+                    METEOR ->
+                    hasMarkedTarget(mode, user)
+                            ? ConditionCheck.POSITIVE
+                            : ConditionCheck.createNegative(
+                                    "no_tears_effect");
             case TRACE ->
                     user instanceof Player player
                             && traceable(player) != null
@@ -93,6 +98,32 @@ public final class TicketToRideAbilityService {
                                     "no_love_train_to_dispel");
             case SHARE_LOVE_TRAIN, REMOVE_SHARED ->
                     checkCrosshairTarget(user);
+        };
+    }
+
+    // Whether the move would find anybody if it fired now. The server decides:
+    // a client may not know of every mark.
+    private static boolean hasMarkedTarget(Mode mode, LivingEntity user) {
+        if (!(user.level() instanceof ServerLevel level)) {
+            return true;
+        }
+        if (!TearsWoundService.anyMarked(level)) {
+            return false;
+        }
+        return switch (mode) {
+            case EXPLOD -> firstMarkedInView(user) != null;
+            case CRASH -> !marked(user, 100.0D).isEmpty();
+            case RANDOM_MOB -> !randomMobTargets(user).isEmpty();
+            case LIGHTNING_SINGLE, LIGHTNING ->
+                    !lightningTargets(user, mode == Mode.LIGHTNING_SINGLE).isEmpty();
+            case METEOR -> {
+                StandPower power = StandPower.get(user);
+                StandEntity stand = power != null
+                        ? power.getSummonedStandEntity() : null;
+                yield meteorTarget(
+                        user, stand != null ? stand : user) != null;
+            }
+            default -> true;
         };
     }
 
@@ -287,11 +318,7 @@ public final class TicketToRideAbilityService {
     private static boolean randomMobs(
             ServerLevel level, LivingEntity user, StandPower power) {
         int count = 0;
-        for (LivingEntity target : user.level().getEntitiesOfClass(
-                LivingEntity.class,
-                user.getBoundingBox().inflate(10.0D * StandUserSize.moveSizeScale(user)),
-                target -> target.isAlive()
-                        && TearsWoundService.isMarked(target))) {
+        for (LivingEntity target : randomMobTargets(user)) {
             count += TicketToRideBehaviorService
                     .spawnMisfortuneMobs(
                             level, user, target);
@@ -301,21 +328,34 @@ public final class TicketToRideAbilityService {
         return count > 0;
     }
 
-    private static boolean lightning(
-            ServerLevel level,
-            LivingEntity user,
-            boolean single) {
-        // 1.16 lightinghit.standPerform: every marked entity but the user in
-        // the user's box grown by 100, in the level's order, no spectators.
-        List<LivingEntity> targets = single
+    private static List<LivingEntity> randomMobTargets(LivingEntity user) {
+        return user.level().getEntitiesOfClass(
+                LivingEntity.class,
+                user.getBoundingBox().inflate(10.0D * StandUserSize.moveSizeScale(user)),
+                target -> target.isAlive()
+                        && TearsWoundService.isMarked(target));
+    }
+
+    // 1.16 lightinghit.standPerform: every marked entity but the user in
+    // the user's box grown by 100, in the level's order, no spectators.
+    private static List<LivingEntity> lightningTargets(
+            LivingEntity user, boolean single) {
+        return single
                 ? one(nearestMarkedInView(user, 100.0D))
-                : level.getEntitiesOfClass(
+                : user.level().getEntitiesOfClass(
                                 LivingEntity.class,
                                 user.getBoundingBox().inflate(100.0D))
                         .stream()
                         .filter(target -> TearsWoundService.isMarked(target)
                                 && target != user)
                         .toList();
+    }
+
+    private static boolean lightning(
+            ServerLevel level,
+            LivingEntity user,
+            boolean single) {
+        List<LivingEntity> targets = lightningTargets(user, single);
         if (targets.isEmpty()) {
             return false;
         }
@@ -371,15 +411,10 @@ public final class TicketToRideAbilityService {
 
     // 1.16 SummonDeadphotomemtorAction.standPerform: the healthiest marked
     // entity but the user in the box of the Stand's block grown by 128.
-    private static boolean meteor(
-            ServerLevel level,
-            LivingEntity user,
-            StandPower power) {
-        if (!(power.getSummonedStandEntity()
-                instanceof TicketToRideStandEntity controller)) {
-            return false;
-        }
-        LivingEntity target = level.getEntitiesOfClass(
+    @Nullable
+    private static LivingEntity meteorTarget(
+            LivingEntity user, LivingEntity controller) {
+        return user.level().getEntitiesOfClass(
                         LivingEntity.class,
                         new AABB(controller.blockPosition())
                                 .inflate(128.0D),
@@ -390,6 +425,17 @@ public final class TicketToRideAbilityService {
                 .max(Comparator.comparingDouble(
                         LivingEntity::getHealth))
                 .orElse(null);
+    }
+
+    private static boolean meteor(
+            ServerLevel level,
+            LivingEntity user,
+            StandPower power) {
+        if (!(power.getSummonedStandEntity()
+                instanceof TicketToRideStandEntity controller)) {
+            return false;
+        }
+        LivingEntity target = meteorTarget(user, controller);
         if (target == null) {
             return false;
         }

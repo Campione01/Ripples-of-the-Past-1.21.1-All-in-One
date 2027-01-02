@@ -15,11 +15,13 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.subsystems.history.items.ItemEvents;
 
 import rotp.addons.diverdown.DiverDownAddon;
 import rotp.addons.diverdown.entity.DiverDownStandEntity;
 import rotp.addons.diverdown.state.DiverDownAuthority;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -41,6 +43,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.items.IItemHandler;
 
 // 1.16 DiverDownStealItem was a StandAction (InitStands :77): the user
@@ -194,7 +197,7 @@ public final class StealItemAbility extends EntityActionAbility {
                 stolen = stealFromMerchant(merchant);
             } else if (aim instanceof BlockHitResult hit
                     && hit.getType() == HitResult.Type.BLOCK) {
-                stolen = stealFromBlock(level, hit);
+                stolen = stealFromBlock(level, hit, player);
             }
 
             if (!stolen.isEmpty()) {
@@ -288,7 +291,7 @@ public final class StealItemAbility extends EntityActionAbility {
                         .setProfession(VillagerProfession.NITWIT));
                 nitwit.moveTo(merchant.position());
                 merchant.discard();
-                merchant.level().addFreshEntity(nitwit);
+                if (merchant.level().addFreshEntity(nitwit)) EventHooks.onLivingConvert(merchant, nitwit);
             }
             if (stock.isEmpty()) {
                 return ItemStack.EMPTY;
@@ -309,7 +312,7 @@ public final class StealItemAbility extends EntityActionAbility {
 
         // 1.16 perform :112-118: no spawn protection or adventure mode check
         private static ItemStack stealFromBlock(
-                ServerLevel level, BlockHitResult hit) {
+                ServerLevel level, BlockHitResult hit, Player player) {
             BlockState state =
                     level.getBlockState(hit.getBlockPos());
             if (state.isAir()) {
@@ -330,6 +333,9 @@ public final class StealItemAbility extends EntityActionAbility {
                     slot++) {
                 ItemStack held = handler.getStackInSlot(slot);
                 if (!held.isEmpty()) {
+                    if (player instanceof ServerPlayer thief) {
+                        ItemEvents.replayingBlockUse(thief, level, hit.getBlockPos(), state);
+                    }
                     return handler.extractItem(
                             slot, Math.min(held.getCount(), 64), false);
                 }

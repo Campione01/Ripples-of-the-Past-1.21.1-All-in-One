@@ -18,7 +18,7 @@ import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.FormTarget;
  * and into what: an owned ordinary item made from empty space is graded by the left arm and has no threshold
  * ({@link #ITEM_CREATION}); every other change needs three parts with the spine ({@link #CHANGE}); making anything but an
  * item from nothing ({@link #CREATION}), turning the living into the non-living or back ({@link #CROSS_CATEGORY}) and
- * changing a player or oneself ({@link #PLAYER}) need all ten, but a thing he makes of himself, which has no threshold. The names
+ * changing a player or oneself ({@link #PLAYER}) need every part, but a thing he makes of himself, which has no threshold. The names
  * are the gates' variants in the corpse-limits data; the server decides the same from the targets it validates. What can
  * become what at all is {@link FormTable}'s. Pure.
  */

@@ -1,5 +1,6 @@
 package rotp.addons.whitesnake.ability;
 
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -8,7 +9,6 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -142,6 +142,17 @@ public final class WhitesnakeMeltYourHeartAbility
         }
 
         @Override
+        public void onSetPhase(ActionPhase newPhase) {
+            // the spray's clip is the held stream's and ends with it
+            if (level().isClientSide() && newPhase == ActionPhase.PERFORM
+                    && getPerformer() instanceof StandEntity stand) {
+                ClientsideSoundsHelper.playStandActionClip(
+                        WhitesnakeAddon.WHITESNAKE_MELT_HEART.get(),
+                        stand, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+            }
+        }
+
+        @Override
         public void actionPerformStart() {
             if (level().isClientSide()) {
                 return;
@@ -158,13 +169,6 @@ public final class WhitesnakeMeltYourHeartAbility
                 return;
             }
             paid = true;
-            if (getPerformer() instanceof StandEntity stand) {
-                StandUtil.playStandEntitySound(
-                        stand,
-                        WhitesnakeAddon.WHITESNAKE_MELT_HEART.get(),
-                        1.0F,
-                        1.0F);
-            }
             // 1.16 StandEntityTask: the 10 is paid at perform start with the
             // result ignored; only the 100 floor stops the stream.
             StandAbilityStamina.consume(

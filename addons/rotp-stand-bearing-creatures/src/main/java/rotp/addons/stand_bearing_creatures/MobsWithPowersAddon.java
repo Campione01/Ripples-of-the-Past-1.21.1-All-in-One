@@ -1,6 +1,7 @@
 package rotp.addons.stand_bearing_creatures;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandDefaultRotationRules;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandVirusMobGivers;
@@ -46,10 +47,15 @@ public final class MobsWithPowersAddon {
                 ModItems.STAND_DISC.getId().equals(query.context().source())
                         && MobPowerUtil.isEligibleMob(query.target())
                         && !MobPowerUtil.allowsStand(query.target(), query.replacement().getStandId()));
+        // Which kinds of creature may have a Stand counts for a turned one too, which Stands they roll does not.
+        StandPowerTransitions.registerMutationVeto(id("turned_kinds"), query ->
+                StandPowerTransitions.TURNING_SOURCE.equals(query.context().source())
+                        && !MobPowerUtil.isEligibleMob(query.target()));
         modContainer.registerConfig(
                 ModConfig.Type.COMMON,
                 MobPowerConfig.SPEC);
         MobStandHistory.register();
+        AppearedStands.looksAfterTheUnmet();
         // R773 STANDPOOL: mwp's own Stand tactics, for the add-ons that are loaded
         MobStandAdapters.registerInstalled();
     }

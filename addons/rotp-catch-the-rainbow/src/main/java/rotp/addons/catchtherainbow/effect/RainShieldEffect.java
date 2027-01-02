@@ -21,12 +21,18 @@ import rotp.core.powersystem.standpower.effect.UserStandEffects;
 
 @EventBusSubscriber(modid = CatchTheRainbowAddon.MOD_ID)
 public final class RainShieldEffect extends StandEffectInstance {
+    private static final float MIN_STAMINA = 10.0F;
+    private static final float TICK_COST = 2.0F;
     UUID generation = UUID.randomUUID();
     long expires;
     boolean underlyingShield;
 
     public RainShieldEffect(EntityCustomEffectType<?> type) {
         super(type);
+    }
+
+    public static float firstUpkeep(StandPower power) {
+        return Math.max(MIN_STAMINA, power.getStaminaCostShare(TICK_COST));
     }
 
     public static void toggle(StandPower power) {
@@ -37,7 +43,7 @@ public final class RainShieldEffect extends StandEffectInstance {
     }
 
     static boolean eligible(StandPower power) {
-        return power.isSummoned() && power.getStamina() >= 10.0F && RainExposure.isExposedToRain(power.getUser());
+        return power.isSummoned() && power.getStamina() >= MIN_STAMINA && RainExposure.isExposedToRain(power.getUser());
     }
 
     private boolean sustained() {
@@ -49,7 +55,7 @@ public final class RainShieldEffect extends StandEffectInstance {
             underlyingShield = false;
         }
         return userPower.isSummoned() && (CatchTheRainbowAddon.isCreative(user)
-                || userPower.getStamina() >= 10.0F && RainExposure.isExposedToRain(user));
+                || userPower.getStamina() >= MIN_STAMINA && RainExposure.isExposedToRain(user));
     }
 
     @Override
@@ -59,7 +65,7 @@ public final class RainShieldEffect extends StandEffectInstance {
             remove();
             return;
         }
-        userPower.consumeStamina(2.0F, true);
+        userPower.consumeStamina(TICK_COST, true);
     }
 
     @SubscribeEvent

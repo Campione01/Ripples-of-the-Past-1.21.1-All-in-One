@@ -5,18 +5,27 @@ import java.util.List;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -29,11 +38,13 @@ import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.StickyFingersGameEvents;
 import rotp.addons.stickyfingers.StickyFingersPhase1Spec;
 import rotp.addons.stickyfingers.ability.StickyFingersHideInMobAbility;
 import rotp.addons.stickyfingers.entity.DetachedBodyPartEntity;
+import rotp.addons.stickyfingers.storage.ZipperStorageData;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
@@ -49,13 +60,14 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 @GameTestHolder(StickyFingersAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class StickyFingersNullificationGameTests {
     private static final String BATCH = "rotp_stfn_stand_nullification";
     private static final ResourceLocation DISABLER = ResourceLocation.fromNamespaceAndPath("geraddon", "disabler");
-    private static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+    static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
     private static final Vec3 CENTRE = new Vec3(1.5D, 2.0D, 1.5D);
     private static final double RADIUS = 2.0D;
     // The users stand out of the box: a state is judged by the thing it affects, not by whoever made it.
@@ -344,7 +356,7 @@ public final class StickyFingersNullificationGameTests {
 
     // A fake player's connection drops teleports; a real one moves the player on the server as it tells his client. A fake
     // player is deaf to damage too, so the hits are kept and a lethal one counts as death, which is how a rock shows it.
-    private static final class Hider extends FakePlayer {
+    static final class Hider extends FakePlayer {
         final List<DamageSource> hurtSources = new ArrayList<>();
 
         Hider(ServerLevel level, GameProfile profile) {
@@ -437,6 +449,74 @@ public final class StickyFingersNullificationGameTests {
         return mob;
     }
 
+    // A world that is played alone is loaded by its host under another name; a game test server has no host of its own.
+    @GameTest(template = "empty", batch = BATCH + "_host_renamed", timeoutTicks = 40)
+    public static void theStoragesStayWithTheHostUnderAnotherName(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ZipperStorageData storages = ZipperStorageData.get(level.getServer());
+        BlockPos block = helper.absolutePos(new BlockPos(2, 2, 2));
+        List<ServerPlayer> users = new ArrayList<>();
+        try {
+            ground(helper);
+            put(helper, block, Blocks.STONE.defaultBlockState());
+            ServerPlayer before = connectedUser(helper, "StorageHostBefore", users);
+            helper.assertTrue(storages.openEntityStorage(before, before, true) == ZipperStorageData.OpenResult.OPENED,
+                    "Fixture: the inner storage did not open");
+            lastSlot(before).set(new ItemStack(Items.DIAMOND, 5));
+            before.closeContainer();
+            helper.assertTrue(storages.openBlockStorage(before, block) == ZipperStorageData.OpenResult.OPENED,
+                    "Fixture: the storage in the block did not open");
+            lastSlot(before).set(new ItemStack(Items.EMERALD, 3));
+            before.closeContainer();
+            CompoundTag world = before.saveWithoutId(new CompoundTag());
+            level.getServer().getPlayerList().remove(before);
+
+            ServerPlayer host = connectedUser(helper, "StorageHostNow", users);
+            StandUniqueness.hostGoesOn(host, world);
+            helper.assertTrue(storages.openEntityStorage(host, host, true) == ZipperStorageData.OpenResult.OPENED
+                            && lastSlot(host).getItem().is(Items.DIAMOND) && lastSlot(host).getItem().getCount() == 5,
+                    "What the host kept in themselves stayed with the name they had before");
+            host.closeContainer();
+            helper.assertTrue(storages.openBlockStorage(host, block) == ZipperStorageData.OpenResult.OPENED
+                            && lastSlot(host).getItem().is(Items.EMERALD) && lastSlot(host).getItem().getCount() == 3,
+                    "The storage in the block is still that of the name the host had before");
+            host.closeContainer();
+            helper.succeed();
+        }
+        finally {
+            for (ServerPlayer user : users) {
+                StandPower.get(user).setSummonedStand(null);
+                if (!user.hasDisconnected()) {
+                    level.getServer().getPlayerList().remove(user);
+                }
+            }
+            storages.onBlockBroken(level, block);
+            put(helper, block, Blocks.AIR.defaultBlockState());
+        }
+    }
+
+    private static Slot lastSlot(ServerPlayer viewer) {
+        return viewer.containerMenu.slots.getLast();
+    }
+
+    // on the server's list: a FakePlayer opens no menu
+    private static ServerPlayer connectedUser(GameTestHelper helper, String name, List<ServerPlayer> users) {
+        ServerLevel level = helper.getLevel();
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), name), false);
+        ServerPlayer player = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        NetworkRegistry.configureMockConnection(connection);
+        level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        users.add(player);
+        player.setGameMode(GameType.SURVIVAL);
+        player.setNoGravity(true);
+        Vec3 at = helper.absoluteVec(CASTER_AT);
+        player.teleportTo(level, at.x, at.y, at.z, 0.0F, 0.0F);
+        bringOutStickyFingers(helper, player);
+        return player;
+    }
+
     private static FakePlayer stickyUser(GameTestHelper helper, String name, Vec3 relative, List<FakePlayer> users) {
         FakePlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), name));
         users.add(player);
@@ -444,6 +524,11 @@ public final class StickyFingersNullificationGameTests {
         Vec3 at = helper.absoluteVec(relative);
         player.setPos(at.x, at.y, at.z);
         helper.getLevel().addNewPlayer(player);
+        bringOutStickyFingers(helper, player);
+        return player;
+    }
+
+    private static void bringOutStickyFingers(GameTestHelper helper, ServerPlayer player) {
         StandPower power = PowerClass.STAND.attachGet(player);
         helper.assertTrue(StandPowerTransitions.insert(power,
                         new StandInstance(StickyFingersAddon.STICKY_FINGERS.get())).status()
@@ -454,7 +539,6 @@ public final class StickyFingersNullificationGameTests {
         stand.withStandType(StickyFingersAddon.STICKY_FINGERS.get());
         power.setSummonedStand(stand);
         helper.assertTrue(StickyFingersAddon.isStickyFingersActive(player), "The fixture's Stand is not out");
-        return player;
     }
 
     private static void closeUser(FakePlayer player) {

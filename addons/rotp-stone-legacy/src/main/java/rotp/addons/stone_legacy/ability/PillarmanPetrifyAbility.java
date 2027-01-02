@@ -103,10 +103,8 @@ public final class PillarmanPetrifyAbility
         PENDING_CLEAR.remove(player.getUUID());
         PlayerPower power =
                 PlayerPower.getOptional(player).orElse(null);
-        if (power != null
-                && power.getPowerType()
-                        == ModPlayerPowers.PILLAR_MAN.get()) {
-            power.setPowerType(null);
+        if (power != null) {
+            power.takePower(ModPlayerPowers.PILLAR_MAN.get());
         }
         StoneLegacyAddon.state(player)
                 .setHamonOrigin(player, false);

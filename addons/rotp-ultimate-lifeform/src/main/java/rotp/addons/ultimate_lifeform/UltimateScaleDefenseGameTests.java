@@ -239,6 +239,8 @@ public final class UltimateScaleDefenseGameTests {
             premise(casterPower.trySetPowerType(UltimateLifeformAddon.ULTIMATE_LIFEFORM.get())
                     && defenderPower.trySetPowerType(ModPlayerPowers.PILLAR_MAN.get()), "power grants failed");
             casterData = casterPower.getCurTypeData(UltimateLifeformAddon.ULTIMATE_LIFEFORM).orElseThrow();
+            // a scale without a charge: the probe tells its bare hit
+            casterPower.takePower(ModPlayerPowers.HAMON.get());
             // a new Ultimate Lifeform starts with no energy (1.16); this fixture starts full
             casterData.setCommandEnergy(caster, UltimateLifeformData.MAX_ENERGY);
             defenderData = PlayerPower.getPowerData(defender, ModPlayerPowers.PILLAR_MAN).orElseThrow();
@@ -291,7 +293,7 @@ public final class UltimateScaleDefenseGameTests {
                     && level.getEntity(scale.getUUID()) == scale && scale.getOwner() == caster && caster.isAlive() && defender.isAlive()
                     && !defender.isInvulnerable() && !defender.isCreative() && !defender.isOnFire()
                     && defender.invulnerableTime == 0 && defender.getAbsorptionAmount() == 0 && defender.getArmorValue() == 0
-                    && impacts == 0 && casterData.getHamonCharge() == 0 && !PowerClass.STAND.attachGet(defender).hasPower(),
+                    && impacts == 0 && !casterPower.holds(ModPlayerPowers.HAMON.get()) &&!PowerClass.STAND.attachGet(defender).hasPower(),
                     "live emitted identity/ordinary hurt prerequisites changed");
             premise(!level.canSeeSky(BlockPos.containing(defender.getEyePosition()))
                     && roof.keySet().stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.STONE)), "defender shade changed");
@@ -343,7 +345,7 @@ public final class UltimateScaleDefenseGameTests {
                     defenderAction = press(defender, defenderPower, defenderAbility, DEFENDER_KEY, false);
                 }
                 else if (defenderPressed && !casterPressed && defenderHeldPosts >= 2) {
-                    premise(casterData.getHamonCharge() == 0 && casterData.getEnergy() > 1000, "fresh uncharged ULF resource admission changed");
+                    premise(!casterPower.holds(ModPlayerPowers.HAMON.get()) && casterData.getEnergy() > 1000, "fresh uncharged ULF resource admission changed");
                     casterAction = press(caster, casterPower, casterAbility, CASTER_KEY, true);
                 }
                 else if (scale != null && !tested) {

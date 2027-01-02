@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,21 +46,41 @@ public final class CellRedo {
     /** A stack that was laid down by the rewind is this old at most at the end of the same tick, in ticks. */
     private static final int LAID_NOW_AGE_TICKS = 1;
 
-    /** How many authors had on them of each thing that they had put in somewhere, right before the whole world went back. */
-    record Carried(Map<UUID, Map<ItemForm, Integer>> counts) {
-        static final Carried UNKNOWN = new Carried(Map.of());
+    /** What the authors carried and what was still in the cells they had filled by undo, just before the rewind. */
+    record Carried(Map<UUID, Map<ItemForm, Integer>> counts, Map<Change, Integer> leftInCell) {
+        /** Distinguished by identity. Neither kind of region needs a count of the authors' bags. */
+        static final Carried UNKNOWN = new Carried(Map.of(), Map.of());
+        static final Carried SETTLED = new Carried(Map.of(), Map.of());
 
-        static Carried now(MinecraftServer server, Collection<Row> rows) {
-            var counts = new HashMap<UUID, Map<ItemForm, Integer>>();
+        static Carried now(MinecraftServer server, Collection<Row> rows, Collection<CellLedger.End> ends) {
+            var carried = new Carried(new HashMap<>(), new IdentityHashMap<>());
             for (var row : rows) {
-                var author = row.way() == Way.PUT ? server.getPlayerList().getPlayer(row.author()) : null;
-                if (author == null) continue;
-                var things = counts.computeIfAbsent(row.author(), first -> new HashMap<>());
-                for (var change : row.changes()) {
-                    things.computeIfAbsent(form(change.made()), first -> Pockets.count(author, change.made()));
+                if (row.way() == Way.PUT) carried.count(server, row.author(), row.changes());
+            }
+            for (var end : ends) {
+                if (end.row().way() != Way.TAKEN) continue;
+                carried.count(server, end.row().author(), end.laid().values());
+                for (var laid : end.laid().values()) {
+                    var place = laid.cell().holder().left().orElseThrow();
+                    var level = server.getLevel(place.dimension());
+                    if (level == null || !level.isLoaded(place.pos())) continue;
+                    var cell = Cells.find(server, laid.cell());
+                    var here = cell == null ? ItemStack.EMPTY : cell.stack();
+                    int left = ItemStack.isSameItemSameComponents(here, laid.made())
+                            ? Math.max(0, here.getCount() - laid.was().getCount()) : 0;
+                    if (left < laid.made().getCount() - laid.was().getCount()) carried.leftInCell.put(laid, left);
                 }
             }
-            return new Carried(counts);
+            return carried;
+        }
+
+        private void count(MinecraftServer server, UUID id, Collection<Change> changes) {
+            var author = server.getPlayerList().getPlayer(id);
+            if (author == null || changes.isEmpty()) return;
+            var things = counts.computeIfAbsent(id, first -> new HashMap<>());
+            for (var change : changes) {
+                things.computeIfAbsent(form(change.made()), first -> Pockets.count(author, change.made()));
+            }
         }
 
         /** Of what nobody has counted, nothing passes for given back. */
@@ -79,8 +100,9 @@ public final class CellRedo {
      *
      * @param at   when they put it back, the game time in ticks
      * @param laid the cell that got it, what was in there before and what was in there then
+     * @param before the counts before a whole-world rewind, or whether the core settled the undo for a region
      */
-    private record PutBack(long at, Change laid) {
+    private record PutBack(long at, UUID author, Change laid, Carried before) {
         private BlockPos pos() {
             return laid.cell().holder().left().orElseThrow().pos();
         }
@@ -109,17 +131,19 @@ public final class CellRedo {
         var rewinder = rewound.rewinder();
         boolean isOfWholeWorld = rewound.isOfWholeWorld();
         var ledger = CellLedger.get(level.getServer());
+        var before = ledger.before(rewound);
         var returned = new ArrayList<PutBack>();
+        var leftAlone = new HashSet<UUID>();
         for (var end : ledger.ends()) {
             // Whoever has it again themself would have it twice.
             if (end.row().way() != Way.TAKEN || end.row().created() > moment || end.at() < moment
                     || rewound.fate().apply(end.row().author()) == Fate.TAKEN_BACK) continue;
+            if (isOfWholeWorld) leftAlone.add(end.row().author());
             for (var laid : end.laid().values()) {
-                var stack = new PutBack(end.at(), laid);
+                var stack = new PutBack(end.at(), end.row().author(), laid, before);
                 if (isIn(level, laid.cell()) && rewound.wentBack(stack.pos())) returned.add(stack);
             }
         }
-        var leftAlone = new HashSet<UUID>();
         var writes = new ArrayList<Write>();
         for (var row : CellLedger.all(level.getServer())) {
             if (row.created() < moment || OverwriteRewind.mayZero(rewinder, row.author())) continue;
@@ -143,11 +167,25 @@ public final class CellRedo {
         return cell.holder().left().filter(block -> block.dimension() == level.dimension()).isPresent();
     }
 
-    /** It went out of its author's bag and out of the chest again, so it is nowhere unless the rewind has not reached the chest. */
+    /** An undo puts a stack into the chest just as a write does. A rewind can refund either one. */
     private void putBack(List<PutBack> stacks) {
         for (var one : stacks) {
+            // A square zero already put back the balance of the undo, possibly in another slot.
+            if (!isOfWholeWorld && one.before() != Carried.UNKNOWN) continue;
             var laid = one.laid();
             var stack = laid.made().copyWithCount(laid.made().getCount() - laid.was().getCount());
+            ServerPlayer author = null;
+            Refund refund = null;
+            if (isOfWholeWorld) {
+                author = server.getPlayerList().getPlayer(one.author());
+                refund = refund(stack, one.pos(), author, one.before().of(one.author(), stack));
+                var left = one.before().leftInCell().get(laid);
+                if (left != null) {
+                    // A refund can cover the very same items still in the cell.
+                    stack.setCount(Math.min(stack.getCount(), Math.max(left, refund.count())));
+                    if (stack.isEmpty()) continue;
+                }
+            }
             boolean lies = false;
             try {
                 if (isWrittenOver(one.pos(), one.at())) continue;
@@ -158,7 +196,8 @@ public final class CellRedo {
                 LogUtils.getLogger().error("[TWOH-OVERWRITE] {} could not be put back into its cell at {} in {} after a rewind",
                         stack, one.pos().toShortString(), level.dimension().location(), failure);
             }
-            if (!lies) layDown(stack, one.pos());
+            if (refund != null) settlePut(stack, one.pos(), author, lies, refund);
+            else if (!lies) layDown(stack, one.pos());
         }
     }
 
@@ -255,31 +294,41 @@ public final class CellRedo {
     @Nullable
     private Change put(Change change, @Nullable Cell cell, BlockPos pos, @Nullable ServerPlayer author) {
         var stack = change.made();
-        int carried = givenBack(stack, author);
-        var lying = laidDown(stack, pos, author);
-        int left = stack.getCount() - carried;
         var free = cell == null || cell.stack().isEmpty() && cell.takes(stack) ? cell : CellUndo.elsewhere(server, cell, stack);
-        if (free == null || !free.write(stack)) {
-            left -= lying.stream().mapToInt(item -> item.getItem().getCount()).sum();
-            if (left > 0) layDown(stack.copyWithCount(left), pos);
-            return null;
+        boolean lies = free != null && free.write(stack);
+        long before = !isOfWholeWorld || author == null ? Integer.MAX_VALUE
+                : leftAlone.contains(author.getUUID()) ? CellLedger.get(server).carried.of(author.getUUID(), stack) : 0;
+        settlePut(stack, pos, author, lies, refund(stack, pos, author, before));
+        if (!lies) return null;
+        return free == cell ? change : new Change(free.ref(), change.was(), stack);
+    }
+
+    private record Refund(int carried, List<ItemEntity> lying) {
+        private int count() {
+            return carried + lying.stream().mapToInt(item -> item.getItem().getCount()).sum();
         }
-        if (carried > 0) Pockets.take(author, stack.copyWithCount(carried));
-        for (var item : lying) {
+    }
+
+    private Refund refund(ItemStack stack, BlockPos pos, @Nullable ServerPlayer author, long before) {
+        int returned = author == null ? 0 : Math.clamp(Pockets.count(author, stack) - before, 0, stack.getCount());
+        return new Refund(returned, laidDown(stack, pos, author));
+    }
+
+    private void settlePut(ItemStack stack, BlockPos pos, @Nullable ServerPlayer author, boolean lies, Refund refund) {
+        if (!lies) {
+            int left = stack.getCount() - refund.count();
+            if (left > 0) layDown(stack.copyWithCount(left), pos);
+            return;
+        }
+        if (refund.carried() > 0) Pockets.take(author, stack.copyWithCount(refund.carried()));
+        int left = stack.getCount() - refund.carried();
+        for (var item : refund.lying()) {
             int all = item.getItem().getCount();
             int some = Math.min(left, all);
             if (some == all) item.discard();
             else item.setItem(stack.copyWithCount(all - some));
             left -= some;
         }
-        return free == cell ? change : new Change(free.ref(), change.was(), stack);
-    }
-
-    /** How many of it a rewind of the whole world has given back to its author. One who went back too has all of it from that. */
-    private int givenBack(ItemStack stack, @Nullable ServerPlayer author) {
-        if (!isOfWholeWorld || author == null) return 0;
-        long before = leftAlone.contains(author.getUUID()) ? CellLedger.get(server).carried.of(author.getUUID(), stack) : 0;
-        return Math.clamp(Pockets.count(author, stack) - before, 0, stack.getCount());
     }
 
     /** What the rewind has laid down of it at its place, which can be the other half of a chest, or at its author's feet. */

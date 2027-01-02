@@ -20,6 +20,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 
 /** Click orders use Jodio's pick and tether even when the Stand is already stationed elsewhere. */
@@ -62,7 +63,8 @@ public final class RainCommandAbility extends Ability {
             // Survival's vanilla camera pick ends short of the tether. Extend the same ray,
             // then measure the actual destination from the user's feet, including vertical travel.
             double ray = NovemberRainStandEntity.tether(user) + user.getEyeHeight();
-            aim = HitResultUtil.clip(user.getEyePosition(), user.getLookAngle(), ray, ray, user.level(),
+            LivingEntity looker = ActionTargetRange.standLooker(stand, user);
+            aim = HitResultUtil.clip(looker.getEyePosition(), looker.getLookAngle(), ray, ray, user.level(),
                     e -> e != stand && e instanceof LivingEntity && e.isPickable(), user, 0, true, 0, ClipContext.Block.OUTLINE);
         }
         if (follow) {

@@ -186,7 +186,7 @@ public final class WorldChoices {
         return scope == Scope.DIMENSION || scope == Scope.UNIVERSE;
     }
 
-    /** An environment rule inscribed on a whole dimension fixes it for good, which takes all ten. */
+    /** An environment rule inscribed on a whole dimension fixes it for good, which takes every part. */
     @Nullable
     private static String fixedFlag(RuleDef def, Scope scope, Form form) {
         if (!wholeDimension(scope) || form != Form.INSCRIBED) {

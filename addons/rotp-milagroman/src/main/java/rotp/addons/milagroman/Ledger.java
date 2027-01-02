@@ -1,9 +1,12 @@
 package rotp.addons.milagroman;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -84,6 +87,8 @@ final class Ledger extends SavedData {
     // These two only ever grow, also when the host goes back in time without the server.
     private int lastNote;
     private long revision;
+    /** Under which ids whoever this world belongs to has played it before. It stays so, whoever goes back in time. */
+    private final Set<UUID> formerIds = new HashSet<>();
 
     @Nullable private UUID host;
     private String hostName = "";
@@ -149,6 +154,14 @@ final class Ledger extends SavedData {
 
     int nextNote() {
         return ++lastNote;
+    }
+
+    void addFormerId(UUID id) {
+        if (formerIds.add(id)) setDirty();
+    }
+
+    Set<UUID> formerIds() {
+        return Collections.unmodifiableSet(formerIds);
     }
 
     MoneyMark bagMark() {
@@ -219,6 +232,11 @@ final class Ledger extends SavedData {
         return (last == null || gameTime - last >= MilagromanConfig.DAY_TICKS)
                 && (gameTime - tradeDayStart >= MilagromanConfig.DAY_TICKS || tradesToday < MilagromanConfig.TRADES_PER_DAY.get())
                 && MilagromanConfig.TRADES_PER_DAY.get() > 0;
+    }
+
+    /** Whether this host has spent any of the money yet. The list alone does not say so: it outlives the hosts before. */
+    boolean hostHasSpent() {
+        return host != null && tradedWith.values().stream().anyMatch(time -> time >= hostSince);
     }
 
     void traded(UUID trader, long gameTime) {
@@ -312,6 +330,9 @@ final class Ledger extends SavedData {
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putInt("LastNote", lastNote);
         tag.putLong(REVISION, revision);
+        var former = new ListTag();
+        formerIds.forEach(id -> former.add(NbtUtils.createUUID(id)));
+        tag.put("FormerIds", former);
         tag.put(STATE, saveState());
         return tag;
     }
@@ -320,6 +341,7 @@ final class Ledger extends SavedData {
         var ledger = new Ledger();
         ledger.lastNote = tag.getInt("LastNote");
         ledger.revision = tag.getLong(REVISION);
+        for (Tag id : tag.getList("FormerIds", Tag.TAG_INT_ARRAY)) ledger.formerIds.add(NbtUtils.loadUUID(id));
         ledger.loadState(tag.getCompound(STATE));
         return ledger;
     }

@@ -247,7 +247,7 @@ public final class MobStandHistoryGameTests {
         void remove(String record) {
             var removal = new JsonArray();
             removal.add("-" + record);
-            StandWorldRecords.remove(server, KEY, removal);
+            StandWorldRecords.edit(server, KEY, removal);
         }
 
         @Override

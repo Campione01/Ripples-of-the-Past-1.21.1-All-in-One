@@ -6,6 +6,7 @@ import java.util.Set;
 
 import rotp.core.api.client.render.StandAuraFx;
 import rotp.core.client.rendertype.ModRenderTypes;
+import rotp.core.client.util.functions.ClientUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -92,6 +93,7 @@ public final class GerRtzNormalRenderer {
         }
         else if (WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES)) {
             renderStorm(event);
+            GerRtzGoldenDust.render(event);
         }
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES && stormPrimitives > 0) {
             GerRtzDiagnostics.recordStormPrimitives(stormPrimitives);
@@ -144,7 +146,7 @@ public final class GerRtzNormalRenderer {
             return;
         }
 
-        Vec3 center = stormCenter(source, partialTick);
+        Vec3 center = stormCenter(source, ClientUtil.partialTick(source));
         Vec3 camera = event.getCamera().getPosition();
         PoseStack.Pose pose = event.getPoseStack().last();
         MultiBufferSource.BufferSource buffers =

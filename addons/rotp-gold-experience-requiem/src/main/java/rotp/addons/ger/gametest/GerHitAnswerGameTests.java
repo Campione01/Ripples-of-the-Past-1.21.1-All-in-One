@@ -8,6 +8,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.projectile.Arrow;
@@ -21,9 +22,13 @@ import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.addons.ger.network.GerAnswerPayloads;
 import rotp.addons.ger.state.GerHitAnswerService;
+import rotp.core.impl.stands.hierophant.HGEmeraldEntity;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 
 /**
  * The owner, 2026-11-08, on Return to Zero's automatic answer: while Requiem
@@ -144,6 +149,109 @@ public final class GerHitAnswerGameTests {
                 return true;
             }
         }.start();
+    }
+
+    // Owner #856: what would take hold of the user is returned to zero as a harmful effect is, for the same price.
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 300, batch = "ger_answer_grab")
+    public static void aGrabIsReturnedToZeroForStamina(GameTestHelper helper) {
+        new Sequence(helper, "answer/grab", 250) {
+            private Actor actor;
+            private Husk husk;
+
+            @Override
+            boolean step() {
+                if (actor == null) {
+                    normalDifficulty(scene);
+                    actor = scene.actor();
+                    husk = husk(scene, scene.origin.add(0, 0, 3));
+                }
+                if (!GerMeleeGameTestScene.pastSpawnGrace(actor.user())) {
+                    return false;
+                }
+                float stamina = actor.power().getStamina();
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    helper.assertTrue(!grabs(husk, actor.user()), scene.id + ": the grab took hold of Requiem's user");
+                    helper.assertTrue(actor.power().getStamina() == stamina - GerHitAnswerService.STAMINA_PER_EFFECT,
+                            scene.id + ": attempt " + attempt + " left " + actor.power().getStamina() + " of " + stamina);
+                }
+                actor.power().setStamina(GerHitAnswerService.STAMINA_PER_EFFECT - 1.0F);
+                helper.assertTrue(grabs(husk(scene, scene.origin.add(0, 0, -3)), actor.user())
+                                && actor.power().getStamina() == GerHitAnswerService.STAMINA_PER_EFFECT - 1.0F,
+                        scene.id + ": without the stamina another's grab was refused, or paid for");
+                return true;
+            }
+        }.start();
+    }
+
+    // R778: after a hit that did nothing the shot writes the fire of before back, which was paid for as another harm.
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 300, batch = "ger_answer_emerald")
+    public static void anEmeraldIsPaidForOnceAndNotAtAllOnAShield(GameTestHelper helper) {
+        new Sequence(helper, "answer/emerald", 250) {
+            private Actor actor;
+            private Actor shooter;
+            private int shieldedAt;
+
+            @Override
+            boolean step() {
+                if (actor == null) {
+                    normalDifficulty(scene);
+                    boolean pvp = scene.level.getServer().isPvpAllowed();
+                    scene.level.getServer().setPvpAllowed(true);
+                    scene.onClose(() -> scene.level.getServer().setPvpAllowed(pvp));
+                    actor = scene.actor();
+                    actor.stand().moveTo(scene.origin.add(3, 0, 0));
+                    actor.user().getAttribute(Attributes.MAX_HEALTH).setBaseValue(10);
+                    actor.user().setHealth(10);
+                    shooter = scene.standUser(scene.origin.add(0, 0, 4), 180, ModStands.HIEROPHANT_GREEN.get(), true);
+                }
+                if (!GerMeleeGameTestScene.pastSpawnGrace(actor.user())) {
+                    return false;
+                }
+                float stamina = actor.power().getStamina();
+                if (shieldedAt == 0) {
+                    shootEmerald();
+                    float cost = stamina - actor.power().getStamina();
+                    scene.log("emerald: cost " + cost + " health " + actor.user().getHealth());
+                    helper.assertTrue(actor.user().getHealth() == 10 && cost > 0
+                                    && cost < GerHitAnswerService.STAMINA_PER_EFFECT,
+                            scene.id + ": one emerald cost " + cost + " and left " + actor.user().getHealth() + " health");
+                    actor.user().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.SHIELD));
+                    actor.user().startUsingItem(InteractionHand.MAIN_HAND);
+                    shieldedAt = tick;
+                    return false;
+                }
+                // the scene's player raises a shield only by its own ticks, which no connection gives it
+                actor.user().doTick();
+                // the same cause again within this time is the same answer, paid already
+                if (tick - shieldedAt <= GerHitAnswerService.EFFECT_ANSWER_TICKS + 1) {
+                    return false;
+                }
+                scene.premise(actor.user().isBlocking(), "the shield is up");
+                Vec3 from = shooter.user().position();
+                shootEmerald();
+                helper.assertTrue(actor.power().getStamina() == stamina && actor.user().getHealth() == 10
+                                && shooter.user().position().equals(from),
+                        scene.id + ": an emerald on a shield cost " + (stamina - actor.power().getStamina())
+                                + " and moved its shooter by " + shooter.user().position().distanceTo(from));
+                return true;
+            }
+
+            private void shootEmerald() {
+                HGEmeraldEntity emerald = new HGEmeraldEntity(shooter.stand(), scene.level);
+                emerald.setPos(actor.user().position().add(0, 1, 2));
+                emerald.setDeltaMovement(0, 0, -2);
+                scene.premise(scene.level.addFreshEntity(emerald), "the emerald flies");
+                scene.owned.add(emerald);
+                emerald.tick();
+            }
+        }.start();
+    }
+
+    private static boolean grabs(Husk grabber, LivingEntity target) {
+        grabber.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(target);
+        return LivingComponentGrab.getEntityGrabbing(target) == grabber;
     }
 
     private static void blockedPoisonAndFire(GerMeleeGameTestScene scene, Actor actor, Husk husk) {

@@ -33,7 +33,6 @@ import rotp.addons.ger.gametest.GerMeleeGameTestScene.ObservedCow;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.addons.ger.network.GerAnswerPayloads;
 import rotp.addons.ger.state.GerDisabledAttacks;
-import rotp.addons.ger.state.GerHitAnswerService;
 import rotp.addons.ger.state.GerLivingState;
 import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandNullificationEvent;
@@ -142,10 +141,12 @@ public final class GerDisablerWindowGameTests {
                     scene.premise(state(cow).disablerActive(), "the cow is still disabled");
                     uses = new GerRtzUses(scene, actor);
                 }
+                // only who stands against the user is held
+                cow.setTarget(actor.user());
                 if (!uses.begun() || !uses.hasRunFor(GerRtzUses.TICKS_TO_A_LASTING_LOCKDOWN) || !uses.zeroed()) {
                     return false;
                 }
-                helper.assertTrue(state(cow).returnToZeroDisabled()
+                helper.assertTrue(state((LivingEntity) scene.bodyOf(cow)).returnToZeroDisabled()
                                 && !state(actor.stand()).returnToZeroDisabled()
                                 && !state(actor.user()).returnToZeroDisabled(),
                         scene.id + ": the rewind's lockdown holds the user's own Stand, or not the cow");
@@ -220,9 +221,8 @@ public final class GerDisablerWindowGameTests {
                 }
                 scene.log("untouchable for " + untouchableTicks + " ticks");
                 // The Stand performs and its user ticks in one server tick, in either order: a tick of slack.
-                helper.assertTrue(untouchableTicks >= GerHitAnswerService.UNTOUCHABLE_TICKS - 2
-                                && untouchableTicks <= GerHitAnswerService.UNTOUCHABLE_TICKS
-                                && GerHitAnswerService.UNTOUCHABLE_TICKS == GerDisablerAbility.LEGACY_DURATION_TICKS,
+                helper.assertTrue(untouchableTicks >= GerDisablerAbility.LEGACY_DURATION_TICKS - 2
+                                && untouchableTicks <= GerDisablerAbility.LEGACY_DURATION_TICKS,
                         scene.id + ": the window lasted " + untouchableTicks + " ticks, not the Disabler's "
                                 + GerDisablerAbility.LEGACY_DURATION_TICKS);
                 actor.user().invulnerableTime = 0;
@@ -238,7 +238,7 @@ public final class GerDisablerWindowGameTests {
                         .anyMatch(payload -> payload instanceof GerAnswerPayloads.FlashPayload flash
                                 && flash.userId() == actor.user().getId() && !flash.full());
                 helper.assertTrue(!glows.isEmpty()
-                                && glows.get(0).ticks() == GerHitAnswerService.UNTOUCHABLE_TICKS
+                                && glows.get(0).ticks() == GerDisablerAbility.LEGACY_DURATION_TICKS
                                 && glows.get(glows.size() - 1).ticks() == 0 && lightFlash,
                         scene.id + ": the clients were not told the glow from its start to its end, or no flash: "
                                 + glows);

@@ -5,8 +5,10 @@ import java.util.List;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -130,6 +132,13 @@ public final class TheFoolEvents {
             SandData.setGlideTicks(player, SandData.getGlideTicks(player) + 1);
             SandData.setLastGlideTime(player, player.level().getGameTime());
             player.fallDistance = 0.0F;
+            // As slow as on the player's client: the server falls by itself too, and at its full speed it would touch
+            // the ground blocks above it.
+            Vec3 motion = player.getDeltaMovement();
+            double fall = TheFoolConfig.COMMON.glideFall(SandData.isGlideImproved(player));
+            if (motion.y < -fall) {
+                player.setDeltaMovement(motion.x, -fall, motion.z);
+            }
             if (player.tickCount % 3 == 0) {
                 SandUtil.sandBurst(player.level(), player.getX(), player.getY() + 0.2, player.getZ(), 3, 0.35, 0.02);
             }
@@ -183,20 +192,38 @@ public final class TheFoolEvents {
             LivingEntity attackerUser = attackerPower.getUser();
             SandPrisons.get(level).onTargetHurtByStand(level, victim, attackerUser, raw);
         }
-        if (SandData.isArmorActive(victim) && event.getNewDamage() > 0.0F
-                && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
-            TheFoolConfig cfg = TheFoolConfig.COMMON;
-            float reduction = (float) (double) (SandData.isArmorImproved(victim) ? cfg.armorReductionImproved.get() : cfg.armorReduction.get());
-            float absorbed = raw * reduction;
-            int cost = (int) Math.ceil(absorbed / 2.0F) * cfg.armorSandPer2Hp.get();
-            if (SandManager.consume(victim, cost)) {
-                event.setNewDamage(event.getNewDamage() * (1.0F - reduction));
+        if (armorMeets(victim, event.getSource(), event.getNewDamage())) {
+            if (SandManager.consume(victim, armorCost(victim, raw))) {
+                event.setNewDamage(event.getNewDamage() * (1.0F - armorReduction(victim)));
                 SandUtil.sandBurst(level, victim.getX(), victim.getY() + 1.0, victim.getZ(), 10, 0.4, 0.05);
             }
             else {
                 SandData.setArmorTicks(victim, 0);
             }
         }
+    }
+
+    private static boolean armorMeets(LivingEntity victim, DamageSource source, float amount) {
+        return SandData.isArmorActive(victim) && amount > 0.0F && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY);
+    }
+
+    private static float armorReduction(LivingEntity victim) {
+        TheFoolConfig cfg = TheFoolConfig.COMMON;
+        return (float) (double) (SandData.isArmorImproved(victim) ? cfg.armorReductionImproved.get() : cfg.armorReduction.get());
+    }
+
+    /** In sand units, for a hit of this many health points before armor. */
+    private static int armorCost(LivingEntity victim, float raw) {
+        return (int) Math.ceil(raw * armorReduction(victim) / 2.0F) * TheFoolConfig.COMMON.armorSandPer2Hp.get();
+    }
+
+    /**
+     * What {@link #onLivingDamage} will leave of a blow, told before it lands; changes nothing, server only. Only the amount
+     * left by his armor is known here, so the sand is reckoned from that: with too little for the whole hit it is told too low.
+     */
+    static float pastArmor(LivingEntity victim, DamageSource source, float amount) {
+        return armorMeets(victim, source, amount) && SandManager.canAfford(victim, armorCost(victim, amount))
+                ? amount * (1.0F - armorReduction(victim)) : amount;
     }
 
     @SubscribeEvent

@@ -6,6 +6,7 @@ import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
@@ -35,6 +36,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.SpecialEntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
@@ -274,9 +276,9 @@ public final class CrazyDiamondSupportBarrage extends SpecialEntityActionType {
             float meanGap = 250.0F / Math.max(40, StandStatFormulas.getBarrageHitsPerSecond(20 * stand.getStandEfficiency()));
             float gap = (float) random.nextGaussian() + meanGap;
             nextImpactTick = tick + (double) gap;
-            level.playSound(null, lastImpactPosition.x, lastImpactPosition.y, lastImpactPosition.z,
-                    ModSoundEvents.CRAZY_DIAMOND_PUNCH_BARRAGE.get(), stand.getSoundSource(),
-                    0.5F + random.nextFloat() * 0.25F, 0.85F + random.nextFloat() * 0.3F);
+            StandUtil.playSoundToStandHearers(level, null, lastImpactPosition,
+                    BuiltInRegistries.SOUND_EVENT.wrapAsHolder(ModSoundEvents.CRAZY_DIAMOND_PUNCH_BARRAGE.get()),
+                    stand.getSoundSource(), 0.5F + random.nextFloat() * 0.25F, 0.85F + random.nextFloat() * 0.3F);
         }
 
         private void stopBarrage() {

@@ -137,7 +137,7 @@ public final class SteelBallRenderer extends EntityRenderer<SteelBallEntity> {
     public static void drawSteelItem(ItemStack stack, PoseStack poses, MultiBufferSource buffers, int light, int overlay) {
         int dye = SteelBallDyeRecipe.color(stack);
         var type = RenderType.entityCutoutNoCull(steelTexture(dye));
-        var vertices = ItemRenderer.getFoilBuffer(buffers, type, false, stack.hasFoil());
+        var vertices = ItemRenderer.getFoilBufferDirect(buffers, type, false, stack.hasFoil());
         drawSteel(poses, vertices, light, overlay, FastColor.ARGB32.opaque(dye));
     }
 

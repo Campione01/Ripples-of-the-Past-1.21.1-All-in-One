@@ -15,12 +15,15 @@ import com.google.common.collect.MapMaker;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.stand.StandStaminaCostFactors;
 import rotp.core.api.stand.StandStaminaModifiers;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
@@ -32,6 +35,7 @@ import rotp.addons.d4c.entity.D4CMinionEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -61,6 +65,9 @@ public final class D4CCorpseService {
             "rotp_d4c.phase2b.eyes_night_vision";
     private static final String PART_EFFECTS =
             "rotp_d4c.corpse_part_effects";
+    private static final ResourceLocation LOVE_TRAIN_GIFTS = D4CAddon.LOVE_TRAIN.getId();
+    /** From one tick of the user to the next. */
+    private static final int GIFT_TICKS = 2;
 
     // By identity: an equal effect from somebody else is still purged.
     private static final Set<MobEffectInstance> CROSSED_EFFECTS =
@@ -79,9 +86,7 @@ public final class D4CCorpseService {
         boolean loveTrainSight = player.hasEffect(D4CAddon.LOVE_TRAIN)
                 || D4CPhase2BService.ownsLoveTrainCorpse(player);
         if (loveTrainSight) {
-            refreshNightVision(player);
-        } else {
-            clearNightVision(player);
+            NativeGifts.lend(player, LOVE_TRAIN_GIFTS, NativeGift.NIGHT_VISION, 1, GIFT_TICKS);
         }
 
         if (player.hasEffect(D4CAddon.LOVE_TRAIN)) {
@@ -94,22 +99,22 @@ public final class D4CCorpseService {
             // Love Train expired: 1.16 af.ab returned the corpse with a message
             D4CPhase2BService.endExpiredLoveTrain(player);
             D4CPhase2BService.returnLoveTrainCorpse(player);
-            D4CPhase2BService.notify(player,
+            D4CPhase2BService.notifyReturned(player,
                     D4CPhase2BService.MSG_LOVE_TRAIN_EXPIRE_RETURN_CORPSE);
         }
-        releaseUnheld(player, false);
-        markCorpse(player, !parts.isEmpty());
+        clearOldNightVision(player);
+        releaseOldEffects(player);
+        markCorpse(player, !parts.isEmpty() || loveTrainSight);
     }
 
     static void tickCompanion(LivingEntity companion) {
-        // One custody lookup covers the carried and absorbed parts, including wrapped parts.
+        // One custody lookup covers the carried and absorbed parts.
         refreshCompanion(companion, D4CNpcCustody.passiveParts(companion));
     }
 
     static void refreshCompanion(LivingEntity companion, Set<Item> parts) {
         D4CCorpseAttributes.apply(companion, parts);
-        // Old saves can still carry the potions the parts used to give.
-        releaseUnheld(companion, parts.isEmpty());
+        releaseOldEffects(companion);
     }
 
     static boolean holdsPart(LivingEntity holder, Item part) {
@@ -130,8 +135,8 @@ public final class D4CCorpseService {
                 player.removeEffect(effect.getEffect());
             }
         }
-        refresh(player, MobEffects.MOVEMENT_SPEED, 0);
-        refresh(player, MobEffects.FIRE_RESISTANCE, 0);
+        NativeGifts.lend(player, LOVE_TRAIN_GIFTS, NativeGift.SPEED, 1, GIFT_TICKS);
+        NativeGifts.lend(player, LOVE_TRAIN_GIFTS, NativeGift.FIRE_PROOF, 1, GIFT_TICKS);
         if (player.getFoodData().getFoodLevel() < 20) {
             player.getFoodData().setFoodLevel(20);
         }
@@ -555,13 +560,13 @@ public final class D4CCorpseService {
     }
 
     // The spine answers only the health damage left after armour, Resistance and absorption, so a hit those make
-    // survivable never spends its cooldown.
+    // survivable never spends its cooldown. Absorption comes off after this event.
     public static void rescueLethalDamage(
             net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Pre event) {
         LivingEntity target = event.getEntity();
         if (target.level() instanceof ServerLevel level
                 && event.getNewDamage() > 0.0F
-                && event.getNewDamage() >= target.getHealth()
+                && event.getNewDamage() >= target.getHealth() + target.getAbsorptionAmount()
                 && (target instanceof ServerPlayer || D4CCompanions.isCompanion(target))
                 && !LivingRevivalBlockers.isBlocked(target, LETHAL_DAMAGE_RESCUE)
                 && canSpineRescue(target)) {
@@ -577,12 +582,15 @@ public final class D4CCorpseService {
         return power != null && power.getPowerType() == D4CAddon.D4C.get() ? power : null;
     }
 
-    /** The being that took the misfortune, or null when nobody near could take it. */
+    /** The being that took the misfortune, or null when nobody near could take it or a stop of time holds the user. */
     @Nullable
     static LivingEntity redirectMisfortune(
             ServerLevel level,
             LivingEntity target,
             @Nullable LivingEntity user) {
+        if (StoppedTime.holds(user)) {
+            return null;
+        }
         LivingEntity friendOf = D4CMisfortuneFilter.userOf(user);
         List<LivingEntity> candidates = level.getEntitiesOfClass(
                 LivingEntity.class,
@@ -606,31 +614,18 @@ public final class D4CCorpseService {
         return redirected;
     }
 
-    public static boolean hasHeartOrComplete(LivingEntity entity) {
-        return has(entity, D4CAddon.SAINT_CORPSE_HEART.get())
-                || has(entity, D4CAddon.COMPLETE_SAINT_CORPSE.get());
+    public static boolean hasHeart(LivingEntity entity) {
+        return has(entity, D4CAddon.SAINT_CORPSE_HEART.get());
     }
 
     public static float staminaCapacityMultiplier(
             LivingEntity entity) {
-        if (entity == null) {
-            return 1.0F;
-        }
-        if (entity instanceof Player && has(entity, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
-            return 4.0F;
-        }
-        return 1.0F + componentCount(entity) * 0.3F;
+        return entity == null ? 1.0F : 1.0F + staminaShare(entity) * 0.3F;
     }
 
     public static float staminaRegenerationMultiplier(
             LivingEntity entity) {
-        if (entity == null) {
-            return 1.0F;
-        }
-        if (entity instanceof Player && has(entity, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
-            return 2.5F;
-        }
-        return 1.0F + componentCount(entity) * 0.15F;
+        return entity == null ? 1.0F : 1.0F + staminaShare(entity) * 0.15F;
     }
 
     // Apply the 1.16 factors to the Stand user, including companions with a Stand of their own.
@@ -650,23 +645,18 @@ public final class D4CCorpseService {
                         && holdsPart(power.getUser(), D4CAddon.SAINT_CORPSE_HEAD.get()) ? 0.8F : 1.0F);
     }
 
-    private static int componentCount(LivingEntity entity) {
-        if (!(entity instanceof Player)) {
-            // A complete NPC-held corpse already expands to all ten parts in this single lookup.
-            return D4CNpcCustody.passiveParts(entity).size();
+    // The legs were one part once: the two of them give what one other part does.
+    private static float staminaShare(LivingEntity entity) {
+        Set<Item> kinds = entity instanceof Player player ? D4CSaintCorpse.kinds(player) : D4CNpcCustody.passiveParts(entity);
+        float share = 0.0F;
+        for (Item part : kinds) {
+            share += part == D4CAddon.SAINT_CORPSE_LEFT_LEG.get() || part == D4CAddon.SAINT_CORPSE_RIGHT_LEG.get() ? 0.5F : 1.0F;
         }
-        int count = 0;
-        for (Item item : D4CSaintCorpse.parts()) {
-            if (D4CSaintCorpse.hasPart(entity, D4CSaintCorpse.id(item))) {
-                count++;
-            }
-        }
-        return count;
+        return share;
     }
 
     private static boolean canSpineRescue(LivingEntity holder) {
-        if (!has(holder, D4CAddon.SAINT_CORPSE_SPINE.get())
-                && !has(holder, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
+        if (!has(holder, D4CAddon.SAINT_CORPSE_SPINE.get())) {
             return false;
         }
         return holder.level().getGameTime()
@@ -701,28 +691,8 @@ public final class D4CCorpseService {
                 30, 0.5D, 0.5D, 0.5D, 0.1D);
     }
 
-    // long ambient Night Vision so vanilla's last-200-tick dimming never shows
-    private static void refreshNightVision(ServerPlayer player) {
-        MobEffectInstance current =
-                player.getEffect(MobEffects.NIGHT_VISION);
-        if (current == null
-                || (!current.isInfiniteDuration()
-                        && current.getDuration()
-                                <= D4CPhase2BSpec
-                                        .NIGHT_VISION_REFRESH_BELOW_TICKS)) {
-            player.addEffect(new MobEffectInstance(
-                    MobEffects.NIGHT_VISION,
-                    D4CPhase2BSpec.NIGHT_VISION_REFRESH_TICKS,
-                    0,
-                    true,
-                    false,
-                    false));
-        }
-        player.getPersistentData().putBoolean(EYES_NIGHT_VISION, true);
-    }
-
-    // Love Train ended or a save still has the old eye effect. Only clear the corpse's ambient instance.
-    private static void clearNightVision(ServerPlayer player) {
+    // Up to R777 the corpse's eyes, then Love Train gave the potion effect. Only the corpse's ambient instance goes.
+    private static void clearOldNightVision(ServerPlayer player) {
         if (!player.getPersistentData().getBoolean(EYES_NIGHT_VISION)) {
             return;
         }
@@ -740,50 +710,17 @@ public final class D4CCorpseService {
         }
     }
 
-    // Love Train renews its ambient effects only near expiry. Preserve any weaker instance underneath.
-    static void refresh(
-            LivingEntity entity,
-            net.minecraft.core.Holder<
-                    net.minecraft.world.effect.MobEffect> effect,
-            int amplifier) {
-        MobEffectInstance current = entity.getEffect(effect);
-        boolean add = current == null
-                || (!current.isInfiniteDuration()
-                        && (current.getAmplifier() < amplifier
-                                || (current.getAmplifier() == amplifier
-                                        && current.getDuration()
-                                                <= D4CPhase2BSpec.PART_EFFECT_REFRESH_BELOW_TICKS)));
-        if (add) {
-            entity.addEffect(new MobEffectInstance(
-                    effect,
-                    D4CPhase2BSpec.PART_EFFECT_TICKS,
-                    amplifier,
-                    true,
-                    false,
-                    false));
-        }
-        CompoundTag held = entity.getPersistentData().getCompound(PART_EFFECTS);
-        CompoundTag entry = new CompoundTag();
-        entry.putInt("Amplifier", amplifier);
-        entry.putLong("HeldAt", entity.level().getGameTime());
-        held.put(effectKey(effect), entry);
-        entity.getPersistentData().put(PART_EFFECTS, held);
-    }
-
-    // Each effect a part held that no part held this tick: only our own instance goes, and what waited under it returns.
-    static void releaseUnheld(LivingEntity holder, boolean releaseAll) {
+    // Up to R777 the parts and Love Train gave potion effects, and wrote down which. In such a save only our own instance
+    // goes, and what waited under it returns.
+    static void releaseOldEffects(LivingEntity holder) {
         CompoundTag data = holder.getPersistentData();
         if (!data.contains(PART_EFFECTS)) {
             return;
         }
         CompoundTag held = data.getCompound(PART_EFFECTS);
-        long now = holder.level().getGameTime();
-        for (String key : List.copyOf(held.getAllKeys())) {
+        data.remove(PART_EFFECTS);
+        for (String key : held.getAllKeys()) {
             CompoundTag entry = held.getCompound(key);
-            if (!releaseAll && entry.getLong("HeldAt") == now) {
-                continue;
-            }
-            held.remove(key);
             var effect = net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT
                     .getHolder(net.minecraft.resources.ResourceLocation.parse(key));
             if (effect.isEmpty()) {
@@ -806,24 +743,16 @@ public final class D4CCorpseService {
                         waiting.isVisible(), waiting.showIcon(), waiting.hiddenEffect));
             }
         }
-        if (held.isEmpty()) {
-            data.remove(PART_EFFECTS);
-        }
-        else {
-            data.put(PART_EFFECTS, held);
-        }
     }
 
-    /** A part's effect as refresh grants it: ambient, no particles, no HUD icon (the corpse's own icon stands for it). */
-    public static boolean partEffect(MobEffectInstance effect) {
+    // ambient, no particles, no HUD icon: so the parts' effects were given
+    private static boolean partEffect(MobEffectInstance effect) {
         return effect.isAmbient() && !effect.isVisible() && !effect.showIcon();
     }
 
-    // One HUD icon for everything the corpse's parts grant (owner's call, 2026-12-03, G6-D10): it stays while any part
-    // effect does, and goes with the last one. It changes nothing but what the HUD shows.
-    private static void markCorpse(ServerPlayer player, boolean hasParts) {
-        CompoundTag data = player.getPersistentData();
-        boolean held = hasParts || data.contains(PART_EFFECTS) || data.getBoolean(EYES_NIGHT_VISION);
+    // One HUD icon for everything the corpse's parts grant (owner's call, 2026-12-03, G6-D10): it stays while anybody has
+    // a part or runs Love Train with them, and goes with the last one. It changes nothing but what the HUD shows.
+    private static void markCorpse(ServerPlayer player, boolean held) {
         MobEffectInstance mark = player.getEffect(D4CAddon.SAINTS_CORPSE);
         if (held) {
             if (mark == null || (!mark.isInfiniteDuration()
@@ -841,11 +770,6 @@ public final class D4CCorpseService {
         else if (mark != null) {
             player.removeEffect(D4CAddon.SAINTS_CORPSE);
         }
-    }
-
-    private static String effectKey(
-            net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
-        return effect.unwrapKey().map(key -> key.location().toString()).orElse("unknown");
     }
 
     private static boolean has(LivingEntity entity, Item item) {

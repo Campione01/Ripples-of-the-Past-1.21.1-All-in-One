@@ -50,7 +50,7 @@ public final class MobAggroHandler {
         if (entity instanceof Player && !SurvivorConfig.PLAYER_ANGER.get()) {
             return;
         }
-        if (SurvivorAddon.isSurvivorUser(entity)) {
+        if (SurvivorAddon.isSurvivorUser(entity) || SurvivorAddon.isProof(entity)) {
             endHunt(entity);
             return;
         }

@@ -31,7 +31,7 @@ public abstract class GiveCommandMixin {
     private static void d4c$giveCorpse(CommandSourceStack source, ItemInput input, Collection<ServerPlayer> targets,
             int count, CallbackInfoReturnable<Integer> callback) throws CommandSyntaxException {
         if (!D4CCorpseRegistry.enforced(source.getServer())
-                || !D4CSaintCorpse.isCorpse(input.getItem())) {
+                || !D4CSaintCorpse.isPart(input.getItem())) {
             return;
         }
 

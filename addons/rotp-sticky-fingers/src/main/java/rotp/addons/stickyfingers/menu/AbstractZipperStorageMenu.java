@@ -4,7 +4,8 @@ import javax.annotation.Nullable;
 
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.storage.ZipperStorageSession;
-import net.minecraft.server.level.ServerLevel;
+import rotp.core.powersystem.standpower.StandUtil;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -121,12 +122,11 @@ public abstract class AbstractZipperStorageMenu
     public void removed(Player player) {
         super.removed(player);
         storage.stopOpen(player);
+        // 1.16: the closing is the opener's own to hear, if it can hear Stands
         if (session != null
-                && player.level()
-                        instanceof ServerLevel level) {
-            level.playSound(
-                    null,
-                    player,
+                && player instanceof ServerPlayer opener
+                && StandUtil.entityCanHearStands(opener)) {
+            opener.playNotifySound(
                     StickyFingersAddon.ZIPPER_CLOSE.get(),
                     SoundSource.PLAYERS,
                     1.0F,

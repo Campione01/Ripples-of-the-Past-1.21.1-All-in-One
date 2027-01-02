@@ -1,5 +1,6 @@
 package rotp.addons.oasis.ground;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -37,6 +38,11 @@ public final class GroundHearing {
 
     public static void remove(OasisControllerEntity stand) {
         WORN.remove(stand);
+    }
+
+    /** Every suit that is worn now, in any world. Safe to read while one is put on or taken off. */
+    public static Set<OasisControllerEntity> worn() {
+        return Collections.unmodifiableSet(WORN);
     }
 
     @SubscribeEvent

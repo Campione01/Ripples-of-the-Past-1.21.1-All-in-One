@@ -32,6 +32,7 @@ import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.ZeroingEvent;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.api.power.AbilityRefusals;
+import rotp.core.api.power.OutsideForces;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -45,6 +46,7 @@ final class TwohTimeIntegration {
                 interrupted, fx(FxKind.STOP_INTRUDED, "time", intruder, interrupted)));
         TwohPowerImmunity.setContactFx((body, kind) -> sendCue(
                 body, fx(FxKind.CONTACT_NEGATED, kind.name(), body, body)));
+        OutsideForces.register(TheWorldOverHeavenAddon.id("power_immunity"), new TwohOutsideShelter());
         TwohZeroing.register(new TwohZeroing.Hooks(TwohTimeIntegration::zeroMarks, TwohTimeIntegration::zeroReleasedSkills,
                 TwohRealm::escapeFormingRealm, TwohTimeIntegration::zeroingSealed, TwohTimeIntegration::restoreOtherSelfRecords,
                 TwohTimeIntegration::publishZeroing));

@@ -142,7 +142,7 @@
     "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale":  "多人遊戲虛影速度",
     "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale.tooltip":  "多名玩家在場時虛影的行進時間。",
     "rotp_kingcrimson.configuration.epitaphPhantomSounds":  "虛影音效",
-    "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom":  "使用者跟隨自己的虛影",
+    "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom":  "預見自己的行動",
     "rotp_kingcrimson.configuration.epitaphStepFreesUser":  "時刪快速移動使使用者脫身",
     "rotp_kingcrimson.configuration.epitaphStepFreesUser.tooltip":  "時刪快速移動讓預知者脫離被預知的軌跡。",
     "rotp_kingcrimson.configuration.epitaphReleaseOnVoidBlow":  "在落空的一擊處放開生物",

@@ -61,18 +61,17 @@ public final class OasisClient {
         event.registerLayerDefinition(OasisSuitModel.SLIM, () -> OasisSuitModel.create(true, false));
         event.registerLayerDefinition(OasisSuitModel.WIDE_UNDER_LEGGINGS, () -> OasisSuitModel.create(false, true));
         event.registerLayerDefinition(OasisSuitModel.SLIM_UNDER_LEGGINGS, () -> OasisSuitModel.create(true, true));
+        event.registerLayerDefinition(OasisSuitModel.WIDE_LAYERED, () -> OasisSuitModel.createLayered(false));
+        event.registerLayerDefinition(OasisSuitModel.SLIM_LAYERED, () -> OasisSuitModel.createLayered(true));
+        event.registerLayerDefinition(OasisSuitModel.WIDE_MUD, () -> OasisSuitModel.createMud(false));
+        event.registerLayerDefinition(OasisSuitModel.SLIM_MUD, () -> OasisSuitModel.createMud(true));
     }
 
     @SubscribeEvent
     public static void addLayers(EntityRenderersEvent.AddLayers event) {
         for (PlayerSkin.Model skin : event.getSkins()) {
             if (event.getSkin(skin) instanceof PlayerRenderer renderer) {
-                boolean slim = skin == PlayerSkin.Model.SLIM;
-                renderer.addLayer(new OasisSuitLayer(renderer,
-                        new OasisSuitModel<>(event.getEntityModels().bakeLayer(
-                                slim ? OasisSuitModel.SLIM : OasisSuitModel.WIDE), slim),
-                        new OasisSuitModel<>(event.getEntityModels().bakeLayer(
-                                slim ? OasisSuitModel.SLIM_UNDER_LEGGINGS : OasisSuitModel.WIDE_UNDER_LEGGINGS), slim), slim));
+                renderer.addLayer(new OasisSuitLayer(renderer, event.getEntityModels(), skin == PlayerSkin.Model.SLIM));
             }
         }
     }

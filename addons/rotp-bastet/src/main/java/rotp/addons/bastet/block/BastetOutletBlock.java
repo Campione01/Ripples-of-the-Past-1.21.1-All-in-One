@@ -187,18 +187,18 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
     /**
      * 1.16 BastetPlaceOutlet.standPerform: the block the user looks at within 5 blocks, on a side face, with air in
      * front of it and a sturdy face to hang on, gets an outlet facing it; the user's other outlets go first.
+     *
+     * @return whether an outlet was placed; without one nothing has changed
      */
-    public static void placeOutlet(Level level, Player user) {
-        placeOutlet(level, (LivingEntity) user);
+    public static boolean placeOutlet(Level level, Player user) {
+        return placeOutlet(level, (LivingEntity) user);
     }
 
-    public static void placeOutlet(Level level, LivingEntity user) {
+    public static boolean placeOutlet(Level level, LivingEntity user) {
         if (user instanceof Player) {
-            placeWallOutlet(level, user);
+            return placeWallOutlet(level, user);
         }
-        else if (user instanceof Mob mob) {
-            placeOutlet(level, mob, mob.getTarget());
-        }
+        return user instanceof Mob mob && placeOutlet(level, mob, mob.getTarget());
     }
 
     public static boolean placeOutlet(Level level, LivingEntity user, @Nullable LivingEntity target) {
@@ -235,29 +235,30 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
         return false;
     }
 
-    private static void placeWallOutlet(Level level, LivingEntity user) {
+    private static boolean placeWallOutlet(Level level, LivingEntity user) {
         HitResult ray = user.pick(PLACE_REACH * StandUserSize.stand(user).reachScale(), 1.0F, false);
         if (ray.getType() != HitResult.Type.BLOCK) {
-            return;
+            return false;
         }
         BlockHitResult blockHit = (BlockHitResult) ray;
         Direction side = blockHit.getDirection();
         if (!side.getAxis().isHorizontal()) {
-            return;
+            return false;
         }
         BlockPos placePos = blockHit.getBlockPos().relative(side);
         if (!level.isEmptyBlock(placePos)) {
-            return;
+            return false;
         }
         BlockState outlet = BastetAddon.OUTLET_BLOCK.get().defaultBlockState().setValue(FACING, side.getOpposite());
-        if (!outlet.canSurvive(level, placePos)) {
-            return;
+        if (!outlet.canSurvive(level, placePos) || !level.setBlockAndUpdate(placePos, outlet)) {
+            return false;
         }
+        // The new outlet names no owner yet, so it stays.
         removeOwnOutlets(level, user);
-        level.setBlockAndUpdate(placePos, outlet);
         if (level.getBlockEntity(placePos) instanceof BastetOutletBlockEntity outletEntity) {
             outletEntity.setOwnerUUID(user.getUUID());
         }
+        return true;
     }
 
     /** 1.16 BastetRemoveOutlet.standPerform: the user's outlets go, and every magnetized creature near the user is freed. */

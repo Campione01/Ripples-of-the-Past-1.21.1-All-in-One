@@ -27,6 +27,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
 import rotp.addons.twoh.net.MorphAbilityPayload;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * What vanilla draws only for its own mobs, drawn for a morphed player's abilities (rotp_twoh:morph_ability_fx): the
@@ -194,9 +195,9 @@ public final class MorphAbilityFx {
             if (caster == null) {
                 continue;
             }
-            Vec3 start = at(caster, caster.getEyeHeight(), partial);
+            Vec3 start = at(caster, caster.getEyeHeight());
             Entity target = level.getEntity(beam.target);
-            Vec3 end = target instanceof LivingEntity living ? at(living, living.getBbHeight() * 0.5, partial) : beam.to;
+            Vec3 end = target instanceof LivingEntity living ? at(living, living.getBbHeight() * 0.5) : beam.to;
             if (caster == mc.getCameraEntity() && !camera.isDetached()) {
                 start = firstPersonStart(start, end);
             }
@@ -213,7 +214,8 @@ public final class MorphAbilityFx {
     }
 
     /** GuardianRenderer.getPosition. */
-    static Vec3 at(Entity entity, double up, float partial) {
+    static Vec3 at(Entity entity, double up) {
+        float partial = ClientUtil.partialTick(entity);
         return new Vec3(Mth.lerp(partial, entity.xOld, entity.getX()), Mth.lerp(partial, entity.yOld, entity.getY()) + up,
                 Mth.lerp(partial, entity.zOld, entity.getZ()));
     }

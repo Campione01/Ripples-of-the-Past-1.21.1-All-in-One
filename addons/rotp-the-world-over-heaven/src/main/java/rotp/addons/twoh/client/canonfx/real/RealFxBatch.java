@@ -339,6 +339,22 @@ public final class RealFxBatch {
     }
 
     /**
+     * A pass that counts as its whole box for the composite and the depth of field, as {@link #pass} does, while its program is
+     * run only inside {@code drawn}, outside of which it would draw nothing.
+     *
+     * @param drawn (x0, y0, x1, y1) in frame pixels, y up; it may reach past the frame, and with no size nothing is run
+     */
+    public void passWithin(Layer layer, String program, float distance, float x0, float y0, float z0, float x1, float y1, float z1,
+                           float[] drawn, Consumer<RealFxProgram> uniforms) {
+        float[] r = view().boxRect(x0, y0, z0, x1, y1, z1);
+        if (r == null) {
+            return;
+        }
+        passes.add(new Pass(layer, program, distance, drawn, null, null, uniforms));
+        extend(r, (x0 + x1) * 0.5F, (y0 + y1) * 0.5F, (z0 + z1) * 0.5F);
+    }
+
+    /**
      * An effect's own instanced draw (its program's attributes are the instances' layout, four corners each) into a
      * layer, with a blend of its own or null; the camera-relative box bounds what it covers on screen, and nothing is added
      * when it lies wholly behind the camera.

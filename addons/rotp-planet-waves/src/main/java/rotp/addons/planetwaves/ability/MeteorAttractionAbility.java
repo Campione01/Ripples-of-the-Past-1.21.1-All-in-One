@@ -3,12 +3,14 @@ package rotp.addons.planetwaves.ability;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Locale;
 import java.util.function.BiPredicate;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -22,6 +24,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.planetwaves.PlanetWavesAddon;
 import rotp.addons.planetwaves.entity.MeteoriteEntity;
@@ -56,7 +59,11 @@ public final class MeteorAttractionAbility extends StandEntityAbility {
             StandEntity stand,
             LivingEntity user,
             int meteor,
-            long gameTime) {}
+            long gameTime) {
+        DueShowerMeteor tickLater() {
+            return new DueShowerMeteor(action, level, stand, user, meteor, gameTime + 1);
+        }
+    }
 
     private final Trajectory trajectory;
     private final boolean shower;
@@ -112,10 +119,13 @@ public final class MeteorAttractionAbility extends StandEntityAbility {
             return;
         }
         List<DueShowerMeteor> due = new ArrayList<>();
-        Iterator<DueShowerMeteor> pending = DUE_SHOWER_METEORS.iterator();
+        ListIterator<DueShowerMeteor> pending = DUE_SHOWER_METEORS.listIterator();
         while (pending.hasNext()) {
             DueShowerMeteor meteor = pending.next();
-            if (meteor.level() == level
+            if (meteor.level() == level && StoppedTime.holds(meteor.user())) {
+                pending.set(meteor.tickLater());
+            }
+            else if (meteor.level() == level
                     && meteor.gameTime() <= level.getGameTime()) {
                 pending.remove();
                 due.add(meteor);
@@ -318,7 +328,7 @@ public final class MeteorAttractionAbility extends StandEntityAbility {
                     origin.x,
                     origin.y,
                     origin.z,
-                    user.getYRot(),
+                    ActionTargetRange.standLooker(stand, user).getYRot(),
                     90.0F);
             meteor.initialize(
                     stand,
@@ -336,7 +346,7 @@ public final class MeteorAttractionAbility extends StandEntityAbility {
                         stand.getY() + 60.0D,
                         stand.getZ());
             }
-            Vec3 look = user.getLookAngle();
+            Vec3 look = ActionTargetRange.standLooker(stand, user).getLookAngle();
             return user.position().add(
                     look.x * 60.0D,
                     60.0D,

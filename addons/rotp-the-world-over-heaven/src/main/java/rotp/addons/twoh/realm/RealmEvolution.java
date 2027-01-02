@@ -6,6 +6,7 @@ import java.util.function.DoubleSupplier;
 
 import net.minecraft.server.level.ServerPlayer;
 import rotp.addons.twoh.CorpsePower;
+import rotp.addons.twoh.TwohCorpsePower;
 
 public final class RealmEvolution {
     private static volatile Settings settings = new Settings(() -> true, () -> 2.0);
@@ -35,7 +36,8 @@ public final class RealmEvolution {
 
     static double soulRegenMultiplier(ServerPlayer player) {
         Settings current = settings;
-        return Math.pow(current.regenBase().getAsDouble(), absorbedParts(player, current.corpseUnlocks()));
+        return Math.pow(current.regenBase().getAsDouble(),
+                TwohCorpsePower.effectiveParts(absorbedParts(player, current.corpseUnlocks())));
     }
 
     private static int absorbedParts(ServerPlayer player, BooleanSupplier corpseUnlocks) {

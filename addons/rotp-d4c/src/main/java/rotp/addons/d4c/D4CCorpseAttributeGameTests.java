@@ -13,6 +13,7 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
@@ -48,21 +49,24 @@ public final class D4CCorpseAttributeGameTests {
             double entityReach = player.entityInteractionRange();
             var left = D4CAddon.SAINT_CORPSE_LEFT_ARM.get();
             var right = D4CAddon.SAINT_CORPSE_RIGHT_ARM.get();
-            var legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            var leftLeg = D4CAddon.SAINT_CORPSE_LEFT_LEG.get();
+            var rightLeg = D4CAddon.SAINT_CORPSE_RIGHT_LEG.get();
             var head = D4CAddon.SAINT_CORPSE_HEAD.get();
             var heart = D4CAddon.SAINT_CORPSE_HEART.get();
             var thorax = D4CAddon.SAINT_CORPSE_THORAX.get();
-            var all = D4CAddon.COMPLETE_SAINT_CORPSE.get();
             helper.assertTrue(range > 0 && speed > 0, "Missing Stand stats");
-            for (Item part : List.of(left, right, legs, head, heart, thorax, all)) {
+            // Nothing in hand: the whole Corpse, in the bag.
+            for (Item part : List.of(left, right, leftLeg, rightLeg, head, heart, thorax, Items.AIR)) {
+                boolean whole = part == Items.AIR;
                 player.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(part));
+                if (whole) D4CCorpseTestPlayers.giveWhole(player, 0);
                 D4CCorpseService.tickPlayer(player);
                 D4CCorpseService.tickPlayer(player);
-                boolean whole = part == all;
                 boolean arm = part == left || whole;
                 boolean punches = part == right || whole;
                 boolean armor = part == thorax || whole;
-                boolean walking = part == legs || whole;
+                boolean walking = part == leftLeg || whole;
+                boolean falling = part == rightLeg || whole;
                 value(helper, player, ModEntityAttributes.STAND_MAX_RANGE, range * (arm ? 1.2 : 1));
                 value(helper, player, Attributes.BLOCK_INTERACTION_RANGE, blockReach + (arm ? 1.5 : 0));
                 value(helper, player, Attributes.ENTITY_INTERACTION_RANGE, entityReach + (arm ? 1.5 : 0));
@@ -74,8 +78,8 @@ public final class D4CCorpseAttributeGameTests {
                 value(helper, player, Attributes.ARMOR, armor ? 10 : 8);
                 value(helper, player, Attributes.ARMOR_TOUGHNESS, armor ? 6 : 5);
                 value(helper, player, Attributes.KNOCKBACK_RESISTANCE, armor ? 0.25 : 0);
-                value(helper, player, Attributes.SAFE_FALL_DISTANCE, walking ? 7 : 3);
-                value(helper, player, Attributes.FALL_DAMAGE_MULTIPLIER, walking ? 0.5 : 1);
+                value(helper, player, Attributes.SAFE_FALL_DISTANCE, falling ? 7 : 3);
+                value(helper, player, Attributes.FALL_DAMAGE_MULTIPLIER, falling ? 0.5 : 1);
                 value(helper, player, Attributes.MOVEMENT_EFFICIENCY, walking ? 1 : 0);
                 power.setAbilityCooldown("corpse_test", 100, 200);
                 helper.assertTrue(power.getAbilityCooldown("corpse_test") == (part == heart || whole ? 85 : 100)
@@ -86,7 +90,7 @@ public final class D4CCorpseAttributeGameTests {
                     helper.assertTrue(StandStaminaCostFactors.apply(null, power, 100, ticking) == (part == head || whole ? 80 : 100),
                             "Wrong stamina cost for " + part);
                 }
-                player.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+                player.getInventory().clearContent();
                 D4CCorpseService.tickPlayer(player);
                 value(helper, player, ModEntityAttributes.STAND_MAX_RANGE, range);
                 value(helper, player, ModEntityAttributes.STAND_PUNCH_RATE, 1);

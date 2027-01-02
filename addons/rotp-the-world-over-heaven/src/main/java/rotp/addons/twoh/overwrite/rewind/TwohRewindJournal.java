@@ -230,7 +230,8 @@ public final class TwohRewindJournal extends SavedData {
         Long at = latest.get(former);
         if (at == null) return;
         List<Touch> known = new ArrayList<>(touchesOf(former));
-        if (latest.containsKey(body)) known.addAll(touchesOf(body));
+        // Told of the same turn once more, the new body has those of before already.
+        if (latest.containsKey(body)) touchesOf(body).stream().filter(touch -> !known.contains(touch)).forEach(known::add);
         known.sort(BY_TIME);
         while (known.size() > MAX_TOUCHES) forgetFirst(known);
         touches.put(body, known);

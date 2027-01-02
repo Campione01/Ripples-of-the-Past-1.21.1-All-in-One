@@ -19,6 +19,7 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohRealmGameTests;
 import rotp.addons.twoh.TwohSoulEnergy;
@@ -38,8 +39,6 @@ import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.playerpower.PlayerPowerTransitions;
 import rotp.core.api.stand.ZeroingEvent;
-import rotp.core.impl.powers.hamon.HamonData;
-import rotp.core.impl.powers.hamon.HamonData.HamonStat;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.init.ModDamageTypes;
@@ -57,35 +56,36 @@ public final class RacePhaseTwoGameTests {
     public static void a57NativeRaceExchangeReturnsOriginalTrainingWithoutHealing(GameTestHelper helper) {
         try (Fixture actor = new Fixture(helper, "A57NativeRace")) {
             actor.author();
-            actor.body().setPowerType(ModPlayerPowers.HAMON.get());
-            var hamon = actor.body().getCurTypeData(ModPlayerPowers.HAMON).orElseThrow();
-            hamon.setHamonStatPoints(HamonStat.STRENGTH, HamonData.pointsAtLevel(40), true, true);
-            hamon.setBreathingLevel(70);
+            actor.body().setPowerType(ModPlayerPowers.PILLAR_MAN.get());
+            var pillar = actor.body().getCurTypeData(ModPlayerPowers.PILLAR_MAN).orElseThrow();
+            pillar.setEvolutionStage(3, actor);
+            pillar.setMode(PillarmanMode.WIND, actor);
             actor.setHealth(7);
             long funds = TwohSoulEnergy.get(actor);
-            var from = hamonId();
+            var from = ModPlayerPowers.PILLAR_MAN.get().getId();
             var to = vampireId();
             var order = new RaceChange.Order(from, to);
             var quote = RaceChange.preview(actor, actor, order);
-            helper.assertTrue(quote.code() == Code.OK && quote.souls() == 200, "A57_RACE_PRICE: the fresh native slot had the wrong quote");
+            helper.assertTrue(quote.code() == Code.OK && quote.souls() == RacePricing.quote(actor, actor, 200, true),
+                    "A57_RACE_PRICE: the fresh native slot had the wrong quote: " + quote);
             helper.assertTrue(RaceChange.release(actor, actor, order, quote) == Code.OK
                             && to.equals(RaceChange.current(actor)) && actor.getHealth() == 7
                             && TwohSoulEnergy.get(actor) == funds - quote.souls(),
                     "A57_RACE_SWAP: native exchange failed, healed, or didn't debit exactly once");
             var store = RaceArchives.get(actor.server);
-            helper.assertTrue(store.view(actor.getUUID()).archived().containsKey(from), "A57_RACE_ARCHIVE: outgoing Hamon was not archived");
+            helper.assertTrue(store.view(actor.getUUID()).archived().containsKey(from), "A57_RACE_ARCHIVE: the outgoing body was not archived");
             var registries = actor.registryAccess();
             var reloaded = RaceArchives.load(store.save(new net.minecraft.nbt.CompoundTag(), registries), registries)
                     .view(actor.getUUID()).rewrite().orElseThrow();
-            helper.assertTrue(reloaded.paid() == quote.souls() && reloaded.installed().filter(slot -> to.equals(slot.power())).isPresent(),
+            helper.assertTrue(reloaded.paid() == quote.souls() && reloaded.installed().stream().anyMatch(slot -> to.equals(slot.power())),
                     "A57_RACE_PERSISTED_REWRITE: saved rewrite lost the cost or the slot needed during world rewind");
             var back = new RaceChange.Order(to, from);
             var returned = RaceChange.preview(actor, actor, back);
             helper.assertTrue(returned.code() == Code.OK && returned.archived()
                             && RaceChange.release(actor, actor, back, returned) == Code.OK,
-                    "A57_RACE_REOPEN: returning to Hamon did not select the archived slot");
-            var loaded = actor.body().getCurTypeData(ModPlayerPowers.HAMON).orElseThrow();
-            helper.assertTrue(loaded.getHamonStrengthLevel() == 40 && loaded.getBreathingLevel() == 70
+                    "A57_RACE_REOPEN: returning to the Pillar Man did not select the archived slot");
+            var loaded = actor.body().getCurTypeData(ModPlayerPowers.PILLAR_MAN).orElseThrow();
+            helper.assertTrue(loaded.getEvolutionStage() == 3 && loaded.getMode() == PillarmanMode.WIND
                             && !store.view(actor.getUUID()).archived().containsKey(from),
                     "A57_RACE_REOPEN: original training disappeared or was duplicated");
         }
@@ -98,7 +98,7 @@ public final class RacePhaseTwoGameTests {
             actor.author();
             var order = new RaceChange.Order(RaceChange.HUMAN, vampireId());
             var quote = RaceChange.preview(actor, actor, order);
-            helper.assertTrue(quote.code() == Code.OK, "Fixture could not quote an empty slot");
+            helper.assertTrue(quote.code() == Code.OK && quote.souls() == 200, "A57_RACE_PRICE: a human of 20 health becomes a vampire for " + quote);
             long funds = TwohSoulEnergy.get(actor);
             var owner = TheWorldOverHeavenAddon.id("test_race_exchange_blocker");
             try (var blocker = PlayerPowerTransitions.registerExchangeBlocker(owner, target -> target == actor)) {
@@ -128,11 +128,12 @@ public final class RacePhaseTwoGameTests {
         boolean hostile = TwohConfig.OVERWRITE_HOSTILE_ON_PLAYERS.get();
         try (Fixture author = new Fixture(helper, "A57RaceWriter"); Fixture target = new Fixture(helper, "A57RaceTarget")) {
             author.author();
-            target.body().setPowerType(ModPlayerPowers.HAMON.get());
+            var zombie = ModPlayerPowers.ZOMBIE.get();
+            target.body().setPowerType(zombie);
             helper.assertTrue(OverwriteMarks.contact(author, target), "Fixture could not mark target");
             TwohConfig.OVERWRITE_HOSTILE_ON_PLAYERS.set(true);
             server.setPvpAllowed(false);
-            var order = new RaceChange.Order(hamonId(), vampireId());
+            var order = new RaceChange.Order(zombie.getId(), vampireId());
             helper.assertTrue(RaceChange.preview(author, target, order).code() == Code.PVP_OFF,
                     "A57_RACE_PVP: changing another player did not count as hostile");
             server.setPvpAllowed(true);
@@ -141,9 +142,12 @@ public final class RacePhaseTwoGameTests {
                             && !RaceJobs.view(target, target).restores().contains(new RaceJobs.RestoreRace()),
                     "A57_RACE_AUTHOR: marked target was asked to consent or could revoke the author's race change");
             target.body().setPowerType(ModPlayerPowers.PILLAR_MAN.get());
+            helper.assertTrue(RaceArchives.get(server).view(target.getUUID()).rewrite().isPresent(),
+                    "A57_RACE_NATIVE: a body acquired beside the written one ended the rewrite");
+            target.body().takePower(ModPlayerPowers.VAMPIRISM.get());
             var view = RaceArchives.get(server).view(target.getUUID());
-            helper.assertTrue(view.rewrite().isEmpty() && view.archived().containsKey(hamonId()),
-                    "A57_RACE_NATIVE: external acquisition retained the rewrite or erased dormant training");
+            helper.assertTrue(view.rewrite().isEmpty() && view.archived().containsKey(zombie.getId()),
+                    "A57_RACE_NATIVE: losing the written body retained the rewrite or erased dormant training");
         } finally {
             server.setPvpAllowed(pvp);
             TwohConfig.OVERWRITE_HOSTILE_ON_PLAYERS.set(hostile);
@@ -315,22 +319,19 @@ public final class RacePhaseTwoGameTests {
         var pickaxe = RaceWeaknesses.limitId(ResourceLocation.parse("rotp_ul:stone_form_pickaxe"));
         var spine = TwohCorpseLimits.part("spine");
         var head = TwohCorpseLimits.part("head");
-        var legs = TwohCorpseLimits.part("legs");
+        var arm = TwohCorpseLimits.part("left_arm");
         var heart = TwohCorpseLimits.part("heart");
-        var leftEye = TwohCorpseLimits.part("left_eye");
-        var rightEye = TwohCorpseLimits.part("right_eye");
-        var all = Set.of(spine, head, legs, heart, TwohCorpseLimits.part("ears"), leftEye,
-                TwohCorpseLimits.part("left_arm"), TwohCorpseLimits.part("right_arm"), TwohCorpseLimits.part("thorax"), rightEye);
+        var all = CorpsePower.allPartIds();
         var tooFew = TwohCorpseLimits.forParts(freeze, Set.of(spine, head)).gates().get("rotp_ul:full");
-        var withoutSpine = TwohCorpseLimits.forParts(freeze, Set.of(head, legs, heart)).gates().get("rotp_ul:full");
-        var enough = TwohCorpseLimits.forParts(freeze, Set.of(spine, head, legs)).gates().get("rotp_ul:full");
-        var onlyThree = TwohCorpseLimits.forParts(loss, Set.of(spine, head, legs)).gates().get("rotp_ul:full");
-        for (var eye : List.of(leftEye, rightEye)) {
-            var nine = new java.util.HashSet<>(all);
-            nine.remove(eye);
-            var missingEye = TwohCorpseLimits.forParts(loss, nine).gates().get("rotp_ul:full");
-            helper.assertTrue(missingEye != null && !missingEye.available(),
-                    "A57_C13_ULF_POWER_LOSS: nine parts without " + eye + " must leave the gate locked");
+        var withoutSpine = TwohCorpseLimits.forParts(freeze, Set.of(head, arm, heart)).gates().get("rotp_ul:full");
+        var enough = TwohCorpseLimits.forParts(freeze, Set.of(spine, head, arm)).gates().get("rotp_ul:full");
+        var onlyThree = TwohCorpseLimits.forParts(loss, Set.of(spine, head, arm)).gates().get("rotp_ul:full");
+        for (var missing : all) {
+            var ten = new java.util.HashSet<>(all);
+            ten.remove(missing);
+            var gate = TwohCorpseLimits.forParts(loss, ten).gates().get("rotp_ul:full");
+            helper.assertTrue(gate != null && !gate.available(),
+                    "A57_C13_ULF_POWER_LOSS: ten parts without " + missing + " must leave the gate locked");
         }
         var complete = TwohCorpseLimits.forParts(loss, all).gates().get("rotp_ul:full");
         var basic = TwohCorpseLimits.forParts(pickaxe, Set.of());
@@ -339,7 +340,7 @@ public final class RacePhaseTwoGameTests {
                 "A57_C13_ULF_PARTS: ULF altitude requires three parts including the spine");
         helper.assertTrue(onlyThree != null && !onlyThree.available()
                         && complete != null && complete.available(),
-                "A57_C13_ULF_POWER_LOSS: environmental power loss must require all ten parts");
+                "A57_C13_ULF_POWER_LOSS: environmental power loss must require every part");
         helper.assertTrue(basic.enabled("race_stage_two") && basic.gates().isEmpty(),
                 "A57_C13_ULF_PICKAXE: stone form pickaxe protection needs no corpse part");
         helper.succeed();
@@ -501,7 +502,8 @@ public final class RacePhaseTwoGameTests {
         Consumer<Boolean> assertVampire = vampire -> {
             var page = RaceJobs.view(actor, (LivingEntity) level.getEntity(id));
             helper.assertValueEqual(page.current(), vampire ? vampireId() : hamonId(), "The villager's race");
-            helper.assertValueEqual(page.currentTraining().getOrDefault(Field.BREATHING, 0.0), vampire ? 0.0 : 70.0, "The villager's breathing");
+            helper.assertValueEqual(page.held(), vampire ? List.of(hamonId(), vampireId()) : List.of(hamonId()), "What the villager holds");
+            helper.assertValueEqual(page.trainings().get(hamonId()).get(Field.BREATHING), 70.0, "The villager's breathing");
             helper.assertValueEqual(page.restores(), vampire ? List.of(restore) : List.of(), "What can be undone on the villager");
         };
         write.accept(new RaceJobs.Swap(new RaceChange.Order(hamonId(), vampireId())));

@@ -139,7 +139,7 @@ public final class D4CZeroingGameTests {
                         }
                     })
                     .thenExecuteAfter(10, () -> press(true))
-                    .thenWaitUntil(() -> helper.assertFalse(ask("isRunning"), "Return to Zero stayed lit"))
+                    .thenWaitUntil(() -> helper.assertFalse(ends.isEmpty(), "The second use was not answered"))
                     .thenExecute(() -> verify(which, power))
                     .thenSucceed();
         }
@@ -176,6 +176,8 @@ public final class D4CZeroingGameTests {
             int cooldown = power.getAbilityCooldown("ger_return_to_zero");
             helper.assertTrue(stopped ? cooldown == 0 && power.getStamina() == power.getMaxStamina() : cooldown > 0,
                     "Wrong price for " + which + ", cooldown " + cooldown + ", stamina " + power.getStamina());
+            boolean stands = ask("isRunning");
+            helper.assertTrue(stands == stopped, "Only a zero that happens uses up its mark; after " + which + " it stands: " + stands);
         }
 
         private void press(boolean second) {

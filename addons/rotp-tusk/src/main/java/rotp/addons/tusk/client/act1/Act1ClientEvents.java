@@ -34,6 +34,7 @@ import rotp.addons.tusk.client.hole.Act3HoleClient;
 import rotp.addons.tusk.client.spin.Act4SpinHud;
 import rotp.addons.tusk.network.TuskRequestStatePayload;
 import rotp.addons.tusk.state.TuskState;
+import rotp.core.client.ClientGlobals;
 import rotp.core.client.ui.UiLook;
 import rotp.core.client.ui.hud_layout.HudAnchor;
 import rotp.core.client.ui.hud_layout.HudLayout;
@@ -42,6 +43,7 @@ import rotp.core.client.ui.hud_layout.HudSpec;
 import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_power.BarMotion;
 import rotp.core.client.ui.hud_power.BarReadout;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.standpower.StandPower;
 
 /** ACT1-3 on the client: arm poses, first-person hands, the nail HUD and the state resync (0.8.0 Act1ClientEvents). */
@@ -184,7 +186,7 @@ public final class Act1ClientEvents {
         PoseStack stack = event.getPoseStack();
         stack.pushPose();
         (player.getSkin().model() == PlayerSkin.Model.SLIM ? slimArms : normalArms).renderHands(player, state,
-                event.getPartialTick(), stack, event.getMultiBufferSource(), event.getPackedLight());
+                ClientUtil.partialTick(player), stack, event.getMultiBufferSource(), event.getPackedLight());
         stack.popPose();
     }
 
@@ -229,8 +231,8 @@ public final class Act1ClientEvents {
         }
         StandPower power = StandPower.get(player);
         TuskState state = TuskAddon.state(player);
-        if (power == null || !power.isSummoned() || power.getPowerType() != TuskAddon.TUSK.get() || state == null
-                || state.getAct() > TuskAddon.ACT_3) {
+        if (power == null || !ClientGlobals.isStandRowShown(power.isSummoned()) || power.getPowerType() != TuskAddon.TUSK.get()
+                || state == null || state.getAct() > TuskAddon.ACT_3) {
             return null;
         }
         return state;

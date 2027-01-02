@@ -10,16 +10,22 @@ import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.killerqueenlion.KillerQueenLionAddon;
 import rotp.addons.killerqueenlion.KillerQueenGameTests;
+import rotp.addons.killerqueenlion.network.KillerQueenStateSyncPayload;
 import rotp.addons.killerqueenlion.state.KillerQueenStateService;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
+import rotp.core.gametest.GameTestPlayers;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -175,6 +181,51 @@ public final class SheerHeartDespawnGameTests {
             fixture.cleanup();
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", batch = "kqSheerHeartTakenBack", timeoutTicks = 40)
+    public static void aFirstSheerHeartTakenBackIsGoneForItsOwnersClientToo(GameTestHelper helper) {
+        List<KillerQueenStateSyncPayload> told = new ArrayList<>();
+        BlockPos pad = KillerQueenGameTests.sheerHeartPad(helper, true);
+        ServerPlayer owner = GameTestPlayers.addServerPlayer(helper, "kq-lion-back", Vec3.atBottomCenterOf(pad), packet -> {
+            if (packet instanceof ClientboundCustomPayloadPacket custom
+                    && custom.payload() instanceof KillerQueenStateSyncPayload state) {
+                told.add(state);
+            }
+        });
+        SheerHeartAttackEntity bomb = null;
+        try {
+            StandPower power = StandPower.get(owner);
+            power.setStand(KillerQueenLionAddon.KILLER_QUEEN.get());
+            helper.assertTrue(KillerQueenLionAddon.KILLER_QUEEN.get().summon(owner, power), "fixture: no Killer Queen");
+            owner.doTick();
+            helper.assertTrue(!owner.hasData(KillerQueenLionAddon.KILLER_QUEEN_STATE),
+                    "fixture: a state before the first bomb");
+            EntityStateRestore.Snapshot before = EntityStateRestore.capture(owner);
+
+            bomb = KillerQueenLionAddon.SHEER_HEART_ENTITY.get().create(helper.getLevel());
+            helper.assertTrue(bomb != null, "fixture: no Sheer Heart Attack");
+            bomb.bind(owner, power.getSummonedStandEntity(), null);
+            bomb.moveTo(pad.getX() + 3.5D, pad.getY(), pad.getZ() + 0.5D, -90.0F, 0.0F);
+            helper.assertTrue(!bomb.isRemoved() && helper.getLevel().addFreshEntity(bomb)
+                            && KillerQueenStateService.linkSheerHeart(owner, bomb)
+                            && bomb.getUUID().equals(told.getLast().sheerHeartUuid()),
+                    "fixture: the owner's client does not know of the bomb");
+
+            EntityStateRestore.restore(owner, before, ProofItems.STAY);
+            helper.assertTrue(!owner.hasData(KillerQueenLionAddon.KILLER_QUEEN_STATE),
+                    "The bomb outlived the moment before it");
+            helper.assertTrue(told.getLast().sheerHeartUuid() == null,
+                    "The owner's client still believes its Sheer Heart Attack is out");
+        }
+        finally {
+            if (bomb != null) {
+                bomb.discard();
+            }
+            GameTestPlayers.discardAfterFailedSetup(owner);
+            KillerQueenGameTests.sheerHeartPad(helper, false);
+        }
+        helper.succeed();
     }
 
     // Also a listener, so that a failure or a timeout outside the guarded steps lets the players go

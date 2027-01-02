@@ -44,14 +44,6 @@ public final class KingCrimsonShatterVoidDepth {
         return active && !faulted ? MASK.copy() : 0;
     }
 
-    /**
-     * Gives the last frame's mask to the return fade, which owns and deletes it from then on; 0 when there is none to trust. The next
-     * erase allocates a copy of its own.
-     */
-    static int handOverMask() {
-        return mask() != 0 ? MASK.handOver() : 0;
-    }
-
     static int maskWidth() {
         return MASK.width();
     }

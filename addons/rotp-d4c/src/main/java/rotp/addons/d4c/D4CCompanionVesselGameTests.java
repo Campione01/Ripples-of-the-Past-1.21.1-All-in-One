@@ -58,7 +58,7 @@ public final class D4CCompanionVesselGameTests {
     private D4CCompanionVesselGameTests() {}
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "d4c_lt_companion_body")
-    public static void loveTrainLeavesAllTenOriginalsInTheWolf(GameTestHelper helper) {
+    public static void loveTrainLeavesEveryOriginalInTheWolf(GameTestHelper helper) {
         run(helper, false, scene -> {
             giveStand(helper, scene.pet, TICKET);
             Map<Item, UUID> tokens = scene.absorbParts(false);
@@ -83,10 +83,10 @@ public final class D4CCompanionVesselGameTests {
             // Pin a different Stand so absorption cannot randomly awaken the stand-in.
             giveStand(helper, scene.pet, ResourceLocation.fromNamespaceAndPath("jojo_ripples", "the_world"));
             Map<Item, UUID> tokens = scene.absorbParts(false);
-            helper.assertTrue(D4CLoveTrainManga.holdsCorpse(scene.pet)
+            helper.assertTrue(D4CCorpseLoan.canLend(scene.pet)
                             && D4CLoveTrainVessel.canServe(scene.pet, scene.owner).reason() == Reason.NO_TICKET_TO_RIDE
                             && !D4CPhase2BService.execute(Mode.LOVE_TRAIN, helper.getLevel(), scene.owner),
-                    "A companion with all ten parts bypassed Ticket to Ride");
+                    "A companion with every part bypassed Ticket to Ride");
             scene.assertReleased();
             scene.assertBody(tokens);
         });
@@ -214,15 +214,18 @@ public final class D4CCompanionVesselGameTests {
     private static void maidAbsorbsCompleteCorpseForLoveTrain(GameTestHelper helper) {
         run(helper, true, scene -> {
             giveStand(helper, scene.pet, TICKET);
-            var complete = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-            helper.assertTrue(scene.registry.allocateFromExternal(complete, scene.owner), "Could not issue a complete corpse");
             Map<Item, UUID> tokens = new LinkedHashMap<>();
-            for (var part : D4CSaintCorpse.parts()) tokens.put(part, scene.registry.entry(part).token());
-            scene.owner.setItemInHand(InteractionHand.MAIN_HAND, complete);
-            D4CMaidBaubleGameTests.click(scene.owner, scene.pet);
-            helper.assertTrue(scene.owner.getMainHandItem().isEmpty() && D4CSaintCorpse.absorbedAll(scene.pet)
+            for (var part : D4CSaintCorpse.parts()) {
+                var stack = new ItemStack(part);
+                helper.assertTrue(scene.registry.allocateFromExternal(stack, scene.owner), "Could not issue " + part);
+                tokens.put(part, stack.get(D4CSaintCorpse.TOKEN.get()));
+                scene.owner.setItemInHand(InteractionHand.MAIN_HAND, stack);
+                D4CMaidBaubleGameTests.click(scene.owner, scene.pet);
+                helper.assertTrue(scene.owner.getMainHandItem().isEmpty(), "The maid did not take " + part);
+            }
+            helper.assertTrue(D4CSaintCorpse.absorbedAll(scene.pet)
                             && D4CLoveTrainVessel.canServe(scene.pet, scene.owner).reason() == Reason.NOT_ALLOWED,
-                    "A real maid must absorb all ten parts and still require permission");
+                    "A real maid must absorb every part and still require permission");
             scene.assertBody(tokens);
             helper.assertTrue(D4CCompanions.setVesselAllowed(scene.owner, scene.pet, true), "Cannot permit the maid");
             scene.start();
@@ -234,7 +237,7 @@ public final class D4CCompanionVesselGameTests {
             scene.assertReleased();
             helper.assertTrue(D4CCompanions.extract(scene.owner, scene.pet, eye)
                             && tokens.remove(eye).equals(scene.owner.getMainHandItem().get(D4CSaintCorpse.TOKEN.get()))
-                            && !D4CLoveTrainManga.holdsCorpse(scene.pet),
+                            && !D4CCorpseLoan.canLend(scene.pet),
                     "Only the selected original should leave the maid's body");
             scene.assertBody(tokens);
         });
@@ -245,12 +248,16 @@ public final class D4CCompanionVesselGameTests {
             giveStand(helper, scene.pet, TICKET);
             var pack = D4CMaidBaubles.storage(scene.pet).getFirst();
             int index = pack.getSlots() - 1;
-            ItemStack corpse = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
+            // All but the heart are in her body, the heart is in her bag.
+            Item heart = D4CAddon.SAINT_CORPSE_HEART.get();
+            Map<Item, UUID> body = scene.absorbParts(false);
+            UUID token = body.remove(heart);
+            helper.assertTrue(D4CCompanions.extract(scene.owner, scene.pet, heart), "Could not take the heart out of the maid");
+            ItemStack corpse = scene.owner.getMainHandItem().copyAndClear();
             Component name = Component.literal("Maid's relic");
             corpse.set(DataComponents.CUSTOM_NAME, name);
-            helper.assertTrue(scene.registry.allocateFromExternal(corpse, scene.owner), "Could not issue a complete corpse");
-            UUID token = corpse.get(D4CSaintCorpse.TOKEN.get());
-            helper.assertTrue(pack.insertItem(index, corpse, false).isEmpty(), "The maid rejected the complete corpse");
+            helper.assertTrue(!D4CCorpseLoan.canLend(scene.pet), "The maid lent a corpse without its heart");
+            helper.assertTrue(pack.insertItem(index, corpse, false).isEmpty(), "The maid rejected the heart");
             D4CCompanions.scan(scene.pet);
             helper.assertTrue(D4CLoveTrainVessel.canServe(scene.pet, scene.owner).reason() == Reason.NOT_ALLOWED,
                     "A complete corpse bypassed the maid's permission");
@@ -264,16 +271,19 @@ public final class D4CCompanionVesselGameTests {
                     "Maid owner could not authorize her");
             scene.start();
             helper.assertTrue(pack.getStackInSlot(index).isEmpty()
-                            && scene.registry.completeEntry().state() == State.LOVE_TRAIN,
+                            && scene.registry.entry(heart).state() == State.LOVE_TRAIN,
                     "The original did not leave the maid's pack for Love Train");
+            scene.assertBody(body);
+            scene.checkTether();
             scene.stop();
             scene.assertReleased();
             ItemStack returned = pack.getStackInSlot(index);
             helper.assertTrue(token != null && token.equals(returned.get(D4CSaintCorpse.TOKEN.get()))
                             && name.equals(returned.get(DataComponents.CUSTOM_NAME)) && scene.registry.activeStack(returned)
-                            && scene.registry.completeEntry().holderKind() == HolderKind.NPC
-                            && scene.pet.getUUID().equals(scene.registry.completeEntry().holder()),
+                            && scene.registry.entry(heart).holderKind() == HolderKind.NPC
+                            && scene.pet.getUUID().equals(scene.registry.entry(heart).holder()),
                     "The original, its components or its custody did not return to the same slot");
+            scene.assertBody(body);
             scene.start();
             helper.assertTrue(pack.insertItem(index, new ItemStack(Items.APPLE), false).isEmpty(),
                     "Could not occupy the freed inventory slot");
@@ -281,11 +291,13 @@ public final class D4CCompanionVesselGameTests {
             scene.assertReleased();
             var drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, scene.pet.getBoundingBox().inflate(2),
                     drop -> token.equals(drop.getItem().get(D4CSaintCorpse.TOKEN.get())));
-            // as with every vessel whose place is taken: it goes back to her in its parts, nothing falls
+            // as with every vessel whose place is taken: it goes to another place of hers, nothing falls
             helper.assertTrue(pack.getStackInSlot(index).is(Items.APPLE) && drops.isEmpty()
-                            && D4CNpcCustody.countParts(scene.pet) == D4CSaintCorpse.parts().size()
-                            && scene.registry.instances(D4CAddon.COMPLETE_SAINT_CORPSE.get()).isEmpty(),
-                    "An occupied slot must retain its item and the maid all ten parts");
+                            && token.equals(scene.registry.entry(heart).token())
+                            && D4CNpcCustody.carries(scene.pet, token, ItemStack.EMPTY)
+                            && D4CNpcCustody.countParts(scene.pet) == D4CSaintCorpse.parts().size(),
+                    "An occupied slot must retain its item and the maid every part");
+            scene.assertBody(body);
         });
     }
 
@@ -373,14 +385,12 @@ public final class D4CCompanionVesselGameTests {
                         "The wolf could not absorb " + part);
             }
             owner.setShiftKeyDown(false);
-            helper.assertTrue(originals.size() == 10 && D4CSaintCorpse.absorbedAll(pet), "Missing absorbed parts");
+            helper.assertTrue(originals.size() == D4CSaintCorpse.parts().size() && D4CSaintCorpse.absorbedAll(pet), "Missing absorbed parts");
             return originals;
         }
 
         void assertBody(Map<Item, UUID> originals) {
-            helper.assertTrue(D4CSaintCorpse.absorbed(pet).size() == originals.size()
-                            && registry.instances(D4CAddon.COMPLETE_SAINT_CORPSE.get()).isEmpty(),
-                    "The companion's body changed size or gained a second complete corpse");
+            helper.assertTrue(D4CSaintCorpse.absorbed(pet).size() == originals.size(), "The companion's body changed size");
             originals.forEach((part, token) -> {
                 var entry = registry.body(part, pet.getUUID());
                 helper.assertTrue(entry != null && entry.state() == State.ABSORBED && entry.holderKind() == HolderKind.NPC
@@ -393,7 +403,7 @@ public final class D4CCompanionVesselGameTests {
             helper.assertTrue(owner.getInventory().isEmpty() && D4CLoveTrainVessel.canServe(pet, owner).ok()
                             && D4CPhase2BService.execute(Mode.LOVE_TRAIN, helper.getLevel(), owner)
                             && D4CLoveTrainVessel.isCarrying(pet) && D4CPhase2BService.ownsLoveTrainCorpse(owner)
-                            && pet.getUUID().equals(owner.getPersistentData().getUUID(D4CLoveTrainManga.CORPSE_FROM)),
+                            && pet.getUUID().equals(owner.getPersistentData().getUUID(D4CCorpseLoan.LENDER)),
                     "Love Train did not start with only the companion's corpse");
         }
 
@@ -412,8 +422,7 @@ public final class D4CCompanionVesselGameTests {
             helper.assertTrue(!owner.hasEffect(D4CAddon.LOVE_TRAIN) && !D4CPhase2BService.ownsLoveTrainCorpse(owner)
                             && !pet.getPersistentData().hasUUID(D4CLoveTrainManga.SERVING)
                             && D4CLoveTrainManga.vesselOf(owner) == null && owner.getInventory().isEmpty()
-                            && !owner.getPersistentData().hasUUID(D4CLoveTrainManga.CORPSE_FROM)
-                            && !owner.getPersistentData().contains(D4CLoveTrainManga.CORPSE_FROM_SLOT),
+                            && D4CCorpseLoan.KEYS.stream().noneMatch(owner.getPersistentData()::contains),
                     "The owner retained the companion's corpse or the vessel link");
         }
     }

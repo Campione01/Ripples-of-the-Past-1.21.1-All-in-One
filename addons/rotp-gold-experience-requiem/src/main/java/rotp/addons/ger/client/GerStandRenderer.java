@@ -4,14 +4,18 @@ import rotp.core.client.entityrender.parsemodel.loader.RotpGeckoModelLoader;
 import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
+import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.soul.client.ControllerSoul;
 import rotp.core.util.objects_java.LazyNullable;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.client.evolution.EvolutionPicture;
 import rotp.addons.ger.entity.GerStandEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -78,7 +82,45 @@ public final class GerStandRenderer extends StandEntityRenderer<
             GerStandEntity entity,
             float partialTicks) {
         return super.getRenderOffset(entity, partialTicks)
-                .add(EvolutionPicture.shiftOf(entity, partialTicks));
+                .add(EvolutionPicture.shiftOf(entity, partialTicks))
+                .add(entity.guardShift(partialTicks, ClientUtil.partialTickOfOther(entity.getUser(), partialTicks)));
+    }
+
+    /**
+     * On guard for the Disabler she is opaque in her user's own view: without the fade of what stands in the way, and without
+     * the transparency every Stand has by the player's settings, 25 % unless they change it.
+     */
+    @Override
+    public void extractRenderState(
+            GerStandEntity entity,
+            StandEntityRenderState renderState,
+            float partialTick) {
+        super.extractRenderState(entity, renderState, partialTick);
+        if (entity.guardTime(partialTick) >= 0.0F
+                && renderState.visualContext != null
+                && !renderState.visualContext.classicObstruction()
+                && !ControllerSoul.isCameraEntityPlayerSoul()) {
+            renderState.resetObstruction();
+            if (isSeenByItsUser(entity)) {
+                float opacity = renderState.visualContext.lifecycleAlpha();
+                renderState.visualContext = new StandVisualContext(opacity, 1.0F, opacity,
+                        renderState.visualContext.ownStand(), false, false);
+                renderState.alpha = opacity;
+            }
+        }
+    }
+
+    /** Nor does she fade at the camera on guard, in whatever look she stands in the view. */
+    @Override
+    protected boolean fadesAtTheCamera(GerStandEntity entity) {
+        return entity.guardTime(1.0F) < 0.0F && super.fadesAtTheCamera(entity);
+    }
+
+    private static boolean isSeenByItsUser(GerStandEntity entity) {
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft.options.getCameraType().isFirstPerson()
+                && minecraft.getCameraEntity() != null
+                && minecraft.getCameraEntity() == entity.getUser();
     }
 
     @Override

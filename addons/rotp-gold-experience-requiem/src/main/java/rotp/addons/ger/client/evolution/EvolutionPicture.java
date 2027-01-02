@@ -48,6 +48,7 @@ import rotp.core.client.postfx.SceneDepth;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.StandSkinPresets;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.standpower.StandPower;
@@ -70,7 +71,11 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /**
  * The light of the evolution, the shell that breaks open and Requiem under it, in the game: the one class that hands the
@@ -78,6 +83,7 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * only the light on him comes from here; from then on, until Requiem is summoned, both are drawn here, without a shader pack
  * among the blocks and bodies of the world.
  */
+@EventBusSubscriber(modid = GoldExperienceRequiemAddon.MOD_ID, value = Dist.CLIENT)
 public final class EvolutionPicture {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int LAST_CRACK_STAGE = 19;
@@ -174,6 +180,11 @@ public final class EvolutionPicture {
     private static boolean failed;
 
     private EvolutionPicture() {}
+
+    @SubscribeEvent
+    static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) IN_WORLD.values().removeIf(frame -> frame.user.level() == event.getLevel());
+    }
 
     // ---- what it is made of ----
 
@@ -485,9 +496,10 @@ public final class EvolutionPicture {
             return;
         }
         Scene scene = SCENES.computeIfAbsent(view, v -> new Scene());
-        Matrix4f root = beside(root(scene, user, tick, partialTick), scene, view, user, tick, partialTick);
+        float drawn = ClientUtil.partialTick(user);
+        Matrix4f root = beside(root(scene, user, tick, drawn), scene, view, user, tick, drawn);
         Vector3f feet = root.transformPosition(0.0F, FEET, 0.0F, new Vector3f());
-        Vec3 place = user.getPosition(partialTick).add(feet.x, feet.y, feet.z);
+        Vec3 place = user.getPosition(drawn).add(feet.x, feet.y, feet.z);
         Vec3 camera = event.getCamera().getPosition();
         float size = root.getScale(new Vector3f()).y;
         float[] scale = skin.getModelScale();
@@ -499,7 +511,7 @@ public final class EvolutionPicture {
             pose.translate(place.x - camera.x, place.y - camera.y, place.z - camera.z);
             pose.scale(size * scale[0], size * scale[1], size * scale[0]);
             renderer.renderWithRenderState(state -> {
-                renderer.extractSkinMenuRenderState(state, skin, skin.standTypeId, user.tickCount + partialTick, -1,
+                renderer.extractSkinMenuRenderState(state, skin, skin.standTypeId, user.tickCount + drawn, -1,
                         StandEntityRenderer.MenuType.STAND_SKINS);
                 state.alpha = opacity;
                 RotpAnimDefinition emerge = clip(GerEvolutionClient.EMERGE);
@@ -543,7 +555,8 @@ public final class EvolutionPicture {
         float opacity = EvolutionOpacity.of(view, user, partialTick);
         float fade = view.fade(partialTick);
         Vec3 camera = event.getCamera().getPosition();
-        Vec3 feet = user.getPosition(partialTick);
+        float drawn = ClientUtil.partialTick(user);
+        Vec3 feet = user.getPosition(drawn);
         if (tick < GerEvolutionTimeline.IMPACT || opacity <= 0.0F || fade <= 0.0F || feet.distanceTo(camera) > FAR_BLOCKS
                 || !event.getFrustum().isVisible(new AABB(feet, feet).inflate(LIGHT_REACH_BLOCKS))) {
             return null;
@@ -559,10 +572,10 @@ public final class EvolutionPicture {
             scene.still = feet;
         }
         Vec3 still = scene.still;
-        float age = user.tickCount + partialTick;
+        float age = user.tickCount + drawn;
         Matrix4f root = new Matrix4f().translation((float) (feet.x - still.x), (float) (feet.y - still.y),
                 (float) (feet.z - still.z))
-                .mul(beside(root(scene, user, tick, partialTick), scene, view, user, tick, partialTick));
+                .mul(beside(root(scene, user, tick, drawn), scene, view, user, tick, drawn));
         Clips clips = new Clips(root, stab, emerge, age, view.repeat);
         Posed posed = pose(shell, clips, tick);
 

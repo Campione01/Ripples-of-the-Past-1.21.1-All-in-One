@@ -22,6 +22,7 @@ import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 import rotp.core.powersystem.standpower.type.StandType;
 
@@ -80,8 +81,11 @@ public final class MobStandPoolGameTests {
                 MobPowerConfig.VERY_RARE_STAND_WEIGHT.get());
         private final ModConfigSpec.ConfigValue<List<? extends String>> banned = coreBannedStands();
         private final List<? extends String> bannedBefore = banned.get();
+        private final boolean once = MobPowerConfig.NATURAL_STANDS_APPEAR_ONCE.get();
 
         PoolConfig() {
+            // these scenes are about the pool, not about what other scenes' creatures have had from it in this world
+            MobPowerConfig.NATURAL_STANDS_APPEAR_ONCE.set(false);
             MobPowerConfig.USE_ADDON_STANDS.set(true);
             MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.set(MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.getDefault());
             MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.set(List.of());
@@ -106,6 +110,7 @@ public final class MobStandPoolGameTests {
             MobPowerConfig.RARE_STAND_WEIGHT.set(weights.get(2));
             MobPowerConfig.VERY_RARE_STAND_WEIGHT.set(weights.get(3));
             banned.set(bannedBefore);
+            MobPowerConfig.NATURAL_STANDS_APPEAR_ONCE.set(once);
         }
     }
 
@@ -354,6 +359,24 @@ public final class MobStandPoolGameTests {
                 "Taking back the test's Arrow exclusion took others' too: before " + withOther + ", after " + afterRelease);
         helper.assertTrue(arrowExclusions().equals(initial),
                 "The Arrow's exclusions are not what they were before the test: " + initial + " / " + arrowExclusions());
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "mwp_stand_roll")
+    public static void thePlayersArrowBlacklistIsNotTheCreatures(GameTestHelper helper) {
+        ModConfigSpec.ConfigValue<List<? extends String>> blacklist = JojoModConfig.COMMON_SPEC.getValues()
+                .get(List.of("Stand settings", "playerArrowPoolBlacklist"));
+        List<? extends String> before = blacklist.get();
+        StandType diamond = ModStands.CRAZY_DIAMOND.get();
+        try (PoolConfig config = new PoolConfig()) {
+            blacklist.set(List.of(diamond.getId().toString()));
+            helper.assertTrue(StandUtil.standsForPlayerArrow().noneMatch(stand -> stand == diamond)
+                            && MobPowerUtil.randomStandPool().contains(diamond),
+                    "A Stand kept from the players' Arrow is kept from creatures too");
+        }
+        finally {
+            blacklist.set(before);
+        }
         helper.succeed();
     }
 

@@ -7,13 +7,20 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.heavensdoor.entity.HeavensDoorStandEntity;
+import rotp.addons.heavensdoor.network.BookCommand;
 import rotp.addons.heavensdoor.state.BookCommandLeaseService;
+import rotp.addons.heavensdoor.state.BookCommandSessionService;
+import rotp.addons.heavensdoor.state.BookCommandState;
 import rotp.addons.heavensdoor.state.PageOwnerSavedData;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 
 @GameTestHolder(HeavensDoorAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -136,6 +143,265 @@ public final class HeavensDoorLeaseEpochGameTests {
             subject.discard();
             HeavensDoorOwnerRulesGameTests.close(writer);
         }
+    }
+
+    // 043 GameplayHandler.onLivingHurt :194-227 wrote only the owner and the BOOK effect anew: the forbidden player and the
+    // behavior stayed on the being through any blow, and the same command took each back.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40)
+    public static void writtenCommandsOutliveEveryBlowAsIn116(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> writtenCommandsOutliveEveryBlowInArea(helper));
+    }
+
+    private static void writtenCommandsOutliveEveryBlowInArea(GameTestHelper helper) {
+        ServerPlayer writer = HeavensDoorOwnerRulesGameTests.owner(helper, "HdKeepWriter");
+        ServerPlayer forbidden = HeavensDoorOwnerRulesGameTests.owner(helper, "HdKeepForbid");
+        Cow subject = sturdyCow(helper, 3);
+        Cow another = sturdyCow(helper, 4);
+        try {
+            int baseGoals = subject.goalSelector.getAvailableGoals().size();
+            writer.setPos(subject.position().add(-1.5D, 0.0D, 0.0D));
+            forbidden.setPos(subject.position().add(0.0D, 0.0D, 1.5D));
+            allowDamageAfterJoin(forbidden);
+            blow(writer, subject);
+            write(helper, writer, subject, BookCommand.CANNOT_ATTACK_SELECTED_PLAYER, forbidden);
+            blow(writer, subject);
+            write(helper, writer, subject, BookCommand.MOB_BEHAVIOR_TOGGLE, null);
+            assertBothHold(helper, subject, baseGoals, "a blow on the same being");
+
+            blow(writer, another);
+            assertBothHold(helper, subject, baseGoals, "a blow on another being");
+            float health = forbidden.getHealth();
+            helper.assertTrue(!forbidden.hurt(subject.damageSources().mobAttack(subject), 1.0F) && forbidden.getHealth() == health,
+                    "A being that cannot attack the chosen player hurt them after its writer's next blow");
+            helper.assertTrue(forbidden.hurt(another.damageSources().mobAttack(another), 1.0F),
+                    "fixture: the chosen player takes no damage from a being without the command");
+
+            blow(forbidden, subject);
+            helper.assertTrue(HeavensDoorAddon.bookState(subject).isOwnedBy(forbidden.getUUID()),
+                    "fixture: the other writer's blow took no book");
+            assertBothHold(helper, subject, baseGoals, "another writer's blow");
+
+            CompoundTag saved = saveAndUnload(helper, subject);
+            blow(writer, another);
+            subject = reload(helper, saved);
+            baseGoals = baseGoalsOf(subject);
+            assertBothHold(helper, subject, baseGoals, "a blow while the being was unloaded");
+
+            blow(writer, subject);
+            blow(writer, another);
+            blow(writer, subject);
+            write(helper, writer, subject, BookCommand.MOB_BEHAVIOR_TOGGLE, null);
+            helper.assertTrue(!HeavensDoorAddon.bookCommandState(subject).behaviorActive()
+                            && subject.goalSelector.getAvailableGoals().size() == baseGoals,
+                    "The behavior command given again did not turn the being back after blows and a reload");
+            blow(writer, subject);
+            write(helper, writer, subject, BookCommand.CANNOT_ATTACK_SELECTED_PLAYER, forbidden);
+            helper.assertTrue(!HeavensDoorAddon.bookCommandState(subject).combatActive(),
+                    "The same player chosen again did not end Can't attack after blows and a reload");
+            helper.succeed();
+        }
+        finally {
+            subject.discard();
+            another.discard();
+            HeavensDoorOwnerRulesGameTests.close(writer);
+            HeavensDoorOwnerRulesGameTests.close(forbidden);
+        }
+    }
+
+    // A writer's logout ends their commands also on a being that was unloaded then: the next writer's are new ones, no
+    // taking back of what no longer holds.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40)
+    public static void commandsOfAWriterWhoLeftDoNotSwallowTheNextWriters(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> commandsOfAWriterWhoLeftInArea(helper));
+    }
+
+    private static void commandsOfAWriterWhoLeftInArea(GameTestHelper helper) {
+        ServerPlayer gone = HeavensDoorOwnerRulesGameTests.owner(helper, "HdGoneWriter");
+        ServerPlayer next = HeavensDoorOwnerRulesGameTests.owner(helper, "HdNextWriter");
+        Cow subject = sturdyCow(helper, 3);
+        try {
+            gone.setPos(subject.position().add(-1.5D, 0.0D, 0.0D));
+            next.setPos(subject.position().add(0.0D, 0.0D, 1.5D));
+            blow(gone, subject);
+            write(helper, gone, subject, BookCommand.CANNOT_ATTACK_SELECTED_PLAYER, next);
+            blow(gone, subject);
+            write(helper, gone, subject, BookCommand.MOB_BEHAVIOR_TOGGLE, null);
+            CompoundTag saved = saveAndUnload(helper, subject);
+            HeavensDoorOwnerRulesGameTests.close(gone);
+            helper.getLevel().getServer().getPlayerList().remove(gone);
+            subject = reload(helper, saved);
+            BookCommandLeaseService.tickSubject(subject);
+
+            blow(next, subject);
+            write(helper, next, subject, BookCommand.CANNOT_ATTACK_SELECTED_PLAYER, next);
+            blow(next, subject);
+            write(helper, next, subject, BookCommand.MOB_BEHAVIOR_TOGGLE, null);
+            BookCommandState state = HeavensDoorAddon.bookCommandState(subject);
+            helper.assertTrue(state.combatActive() && next.getUUID().equals(state.combatIssuerUuid())
+                            && state.behaviorActive() && next.getUUID().equals(state.behaviorIssuerUuid()),
+                    "The next writer's commands only took back those of a writer who had left");
+            helper.succeed();
+        }
+        finally {
+            subject.discard();
+            HeavensDoorOwnerRulesGameTests.close(next);
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void puttingBackBeforeTheFirstCommandEndsBothLeases(GameTestHelper helper) {
+        putBackWithoutCommands(helper, false);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void puttingBackToAnEmptyRecordEndsBothLeases(GameTestHelper helper) {
+        putBackWithoutCommands(helper, true);
+    }
+
+    private static void putBackWithoutCommands(GameTestHelper helper, boolean hadRecord) {
+        ServerPlayer writer = HeavensDoorOwnerRulesGameTests.owner(helper, hadRecord ? "HdBackEmpty" : "HdBackNew");
+        Cow subject = sturdyCow(helper, 3);
+        try {
+            int goals = subject.goalSelector.getAvailableGoals().size();
+            if (hadRecord) {
+                helper.assertTrue(BookCommandLeaseService.toggleBehavior(subject, writer)
+                                && BookCommandLeaseService.toggleBehavior(subject, writer),
+                        "Fixture could not take back the first command");
+            }
+            helper.assertTrue(subject.hasData(HeavensDoorAddon.BOOK_COMMAND_STATE) == hadRecord,
+                    "Unexpected command attachment before capture");
+            EntityStateRestore.Snapshot before = EntityStateRestore.capture(subject);
+            helper.assertTrue(BookCommandLeaseService.toggleCombat(subject, writer, writer)
+                            && BookCommandLeaseService.toggleBehavior(subject, writer), "Could not write both commands");
+            assertBothHold(helper, subject, goals, "writing both commands");
+            allowDamageAfterJoin(writer);
+            helper.assertTrue(!writer.hurt(subject.damageSources().mobAttack(subject), 1.0F),
+                    "The attack was not barred before the rewind");
+
+            EntityStateRestore.restore(subject, before, ProofItems.STAY);
+            BookCommandLeaseService.tickSubject(subject);
+            helper.assertTrue(subject.hasData(HeavensDoorAddon.BOOK_COMMAND_STATE) == hadRecord
+                            && (!hadRecord || !HeavensDoorAddon.bookCommandState(subject).active()),
+                    "The command record did not go back");
+            boolean hit = writer.hurt(subject.damageSources().mobAttack(subject), 1.0F);
+            int remaining = subject.goalSelector.getAvailableGoals().size() - goals;
+            helper.assertTrue(hit && remaining == 0,
+                    "Commands outlived their record: attack landed=" + hit + ", extra goals=" + remaining);
+            helper.succeed();
+        }
+        finally {
+            subject.discard();
+            HeavensDoorOwnerRulesGameTests.close(writer);
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void puttingBackAWriterLeavesTheirEarlierCommandOnAnotherBody(GameTestHelper helper) {
+        ServerPlayer writer = HeavensDoorOwnerRulesGameTests.owner(helper, "HdBackAuthor");
+        ServerPlayer other = HeavensDoorOwnerRulesGameTests.owner(helper, "HdBackOther");
+        Cow subject = sturdyCow(helper, 3);
+        try {
+            int goals = subject.goalSelector.getAvailableGoals().size();
+            helper.assertTrue(BookCommandLeaseService.toggleBehavior(subject, writer), "Could not change behavior");
+            EntityStateRestore.Snapshot changed = EntityStateRestore.capture(subject);
+            EntityStateRestore.Snapshot free = EntityStateRestore.capture(writer);
+            HeavensDoorStandEntity stand = HeavensDoorAddon.controller(other);
+            helper.assertTrue(BookCommandLeaseService.toggleCombat(writer, other, other)
+                            && BookCommandLeaseService.toggleCombat(subject, other, writer)
+                            && BookCommandLeaseService.protectsForbiddenStand(stand, writer, writer)
+                            && BookCommandLeaseService.protectsForbiddenStand(stand, subject, subject),
+                    "The two bans did not protect the chosen player's Stand");
+
+            EntityStateRestore.restore(writer, free, ProofItems.STAY);
+            helper.assertTrue(!writer.hasData(HeavensDoorAddon.BOOK_COMMAND_STATE)
+                            && !BookCommandLeaseService.protectsForbiddenStand(stand, writer, writer)
+                            && BookCommandLeaseService.protectsForbiddenStand(stand, subject, subject),
+                    "Putting back the writer must lift only the ban on the writer");
+            EntityStateRestore.restore(subject, changed, ProofItems.STAY);
+            BookCommandLeaseService.tickSubject(subject);
+            helper.assertTrue(!BookCommandLeaseService.protectsForbiddenStand(stand, subject, subject)
+                            && HeavensDoorAddon.bookCommandState(subject).behaviorActive()
+                            && subject.goalSelector.getAvailableGoals().size() == goals + 1,
+                    "The earlier behavior alone should hold after putting back the mob");
+            helper.succeed();
+        }
+        finally {
+            subject.discard();
+            HeavensDoorOwnerRulesGameTests.close(other);
+            HeavensDoorOwnerRulesGameTests.close(writer);
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void puttingBackRestoresTheFormerBanAndTheBehaviorTakenBack(GameTestHelper helper) {
+        ServerPlayer writer = HeavensDoorOwnerRulesGameTests.owner(helper, "HdBackFirst");
+        ServerPlayer later = HeavensDoorOwnerRulesGameTests.owner(helper, "HdBackLater");
+        Cow subject = sturdyCow(helper, 3);
+        try {
+            int goals = subject.goalSelector.getAvailableGoals().size();
+            helper.assertTrue(BookCommandLeaseService.toggleCombat(subject, writer, writer)
+                            && BookCommandLeaseService.toggleBehavior(subject, writer), "Could not write both commands");
+            EntityStateRestore.Snapshot both = EntityStateRestore.capture(subject);
+            helper.assertTrue(BookCommandLeaseService.toggleCombat(subject, later, writer)
+                            && BookCommandLeaseService.toggleBehavior(subject, writer)
+                            && subject.goalSelector.getAvailableGoals().size() == goals,
+                    "Could not change the chosen player and take back the behavior");
+            allowDamageAfterJoin(writer);
+            allowDamageAfterJoin(later);
+            EntityStateRestore.restore(subject, both, ProofItems.STAY);
+            assertBothHold(helper, subject, goals, "putting back the mob");
+            helper.assertTrue(!writer.hurt(subject.damageSources().mobAttack(subject), 1.0F)
+                            && later.hurt(subject.damageSources().mobAttack(subject), 1.0F),
+                    "The ban did not go back to the player chosen at capture");
+            helper.succeed();
+        }
+        finally {
+            subject.discard();
+            HeavensDoorOwnerRulesGameTests.close(later);
+            HeavensDoorOwnerRulesGameTests.close(writer);
+        }
+    }
+
+    private static void allowDamageAfterJoin(ServerPlayer player) {
+        for (int tick = 0; tick < 60; tick++) {
+            player.tick();
+        }
+    }
+
+    private static Cow sturdyCow(GameTestHelper helper, int x) {
+        Cow cow = helper.spawnWithNoFreeWill(EntityType.COW, x, 2, 2);
+        cow.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0D);
+        cow.setHealth(100.0F);
+        return cow;
+    }
+
+    // the writer's Stand hits: the book is written by the damage event, as in the game
+    private static void blow(ServerPlayer writer, Cow target) {
+        HeavensDoorStandEntity stand = HeavensDoorAddon.controller(writer);
+        target.hurt(stand.damageSources().mobAttack(stand), 1.0F);
+    }
+
+    private static void write(GameTestHelper helper, ServerPlayer writer, Cow target, BookCommand command, ServerPlayer chosen) {
+        BookCommandSessionService.IssuedSession page = BookCommandSessionService.issue(writer, target);
+        helper.assertTrue(page != null, "fixture: the blow left no book to open");
+        int option = chosen == null ? BookCommandSessionService.NO_PLAYER_OPTION
+                : page.playerOptions().stream().filter(each -> each.displayName().equals(chosen.getGameProfile().getName()))
+                        .findFirst().orElseThrow().optionId();
+        helper.assertTrue(BookCommandSessionService.consume(writer, page.nonce(), command, option),
+                "The page refused " + command);
+    }
+
+    private static int baseGoalsOf(Cow subject) {
+        return (int) subject.goalSelector.getAvailableGoals().stream()
+                .filter(goal -> !goal.getGoal().getClass().getName().contains("LeaseMeleeAttackGoal")).count();
+    }
+
+    private static void assertBothHold(GameTestHelper helper, Cow subject, int baseGoals, String after) {
+        BookCommandLeaseService.tickSubject(subject);
+        BookCommandState state = HeavensDoorAddon.bookCommandState(subject);
+        helper.assertTrue(state.combatActive(), "Can't attack was gone after " + after);
+        helper.assertTrue(state.behaviorActive() && subject.goalSelector.getAvailableGoals().size() == baseGoals + 1,
+                "The changed behavior was gone after " + after);
     }
 
     private static CompoundTag saveAndUnload(GameTestHelper helper, Cow subject) {

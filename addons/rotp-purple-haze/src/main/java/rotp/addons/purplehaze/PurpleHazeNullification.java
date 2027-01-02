@@ -14,8 +14,8 @@ import rotp.core.subsystems.nullification.StandStatusOrigins;
 /**
  * Purple Haze's row of the Disabler table (R773).
  * <ul>
- * <li>PH1, the virus: the effect is taken off the creatures in range but the caster (his own effects stay, as in the
- * core's clear); the clouds of other owners in range are discarded.</li>
+ * <li>PH1, the virus: it is taken off the creatures in range and off the caster. The caster's own virus stays, on
+ * whomever it is; the clouds of other owners in range are discarded.</li>
  * <li>PH1, the aura: the aura of every other user's Stand in range is switched off, as the ability's own press does it;
  * an aura that goes on from a user with his Stand recalled ends by the removal his death or logout takes.</li>
  * </ul>
@@ -32,11 +32,12 @@ public final class PurpleHazeNullification {
         }
         ServerLevel level = event.getLevel();
         for (LivingEntity living : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(), LivingEntity::isAlive)) {
-            if (event.isCaster(living)) {
-                continue;
+            boolean spared = event.isCaster(living);
+            if ((!spared || living == event.getCaster()) && StandStatusOrigins.keepProtected(
+                    living, PurpleHazeAddon.PH_VIRUS, event::isProtectedOwner) == null) {
+                living.removeEffect(PurpleHazeAddon.PH_VIRUS);
             }
-            living.removeEffect(PurpleHazeAddon.PH_VIRUS);
-            if (living.hasData(PurpleHazeAddon.RECALLED_AURA)) {
+            if (!spared && living.hasData(PurpleHazeAddon.RECALLED_AURA)) {
                 PurpleHazeEntity.endRecalledAura(living);
             }
         }

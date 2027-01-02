@@ -54,8 +54,14 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.WalkAnimationState;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.util.ObfuscationReflectionHelper;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import rotp.addons.khnum.KhnumAddon;
 
+@EventBusSubscriber(modid = KhnumAddon.MOD_ID, value = Dist.CLIENT)
 public final class KhnumDisguiseLayer extends RenderLayer<
         AbstractClientPlayer,
         PlayerModel<AbstractClientPlayer>>
@@ -331,6 +337,11 @@ public final class KhnumDisguiseLayer extends RenderLayer<
 
     public static void tickGolemSwings() {
         KhnumVisuals.tickGolemSwings(GOLEM_SWINGS);
+    }
+
+    @SubscribeEvent
+    static void onLevelUnload(LevelEvent.Unload event) {
+        if (cachedLevel == event.getLevel()) clearCache();
     }
 
     public static void clearCache() {

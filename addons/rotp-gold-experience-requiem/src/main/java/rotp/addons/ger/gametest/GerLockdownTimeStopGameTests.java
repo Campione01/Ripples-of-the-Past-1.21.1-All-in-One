@@ -722,8 +722,11 @@ public final class GerLockdownTimeStopGameTests {
                     stage = 2;
                 }
                 case 2 -> {
-                    scene.premise(disabled(standUser.user()) && disabled(vampire.player()),
-                            "the " + lockdownName(returnToZero) + " still holds both players as they " + how());
+                    // a show of Return to Zero lets go of the dead at once (R778), the Disabler does not
+                    boolean stillHeld = !(returnToZero && death());
+                    helper.assertTrue(disabled(standUser.user()) == stillHeld && disabled(vampire.player()) == stillHeld,
+                            scene.id + ": before both players " + how() + " the " + lockdownName(returnToZero) + " holds them "
+                                    + disabled(standUser.user()) + "/" + disabled(vampire.player()) + ", not " + stillHeld);
                     standUser = scene.respawn(standUser, death());
                     vampire = scene.respawn(vampire, death());
                     LivingComponentAction.getComponent(vampire.player()).entityAim.setTarget(new ActionTarget(prey));

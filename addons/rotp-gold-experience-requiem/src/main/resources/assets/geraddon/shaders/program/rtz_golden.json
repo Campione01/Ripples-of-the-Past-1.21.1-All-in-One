@@ -1,0 +1,25 @@
+{
+  "blend": {"func": "add", "srcrgb": "one", "dstrgb": "zero"},
+  "vertex": "blit",
+  "fragment": "geraddon:rtz_golden",
+  "samplers": [
+    {"name": "DiffuseSampler"},
+    {"name": "WorldDepth"}
+  ],
+  "attributes": ["Position"],
+  "uniforms": [
+    {"name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "OutSize", "type": "float", "count": 2, "values": [1.0, 1.0]},
+    {"name": "InvViewProj", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "DepthSize", "type": "float", "count": 2, "values": [1.0, 1.0]},
+    {"name": "Gold", "type": "float", "count": 3, "values": [0.92, 0.76, 0.24]},
+    {"name": "FarBlocks", "type": "float", "count": 1, "values": [200.0]},
+    {"name": "Tone", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Feet", "type": "float", "count": 3, "values": [0.0, 0.0, 0.0]},
+    {"name": "BandRadius", "type": "float", "count": 1, "values": [0.6]},
+    {"name": "BandLight", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "BandAge", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "OwnBrightness", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Day", "type": "float", "count": 1, "values": [1.0]}
+  ]
+}

@@ -16,8 +16,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -90,6 +92,41 @@ public final class BeachBoyInteractionGameTests {
             helper.assertTrue(!ResolveCounter.messageAsStand(event), "The hook spoke for the player");
             ResolveCounter.onChatMessage(event);
             helper.assertTrue(!event.isCanceled(), "Remote control cancelled ordinary player chat");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = BeachBoyAddon.MOD_ID, timeoutTicks = 20)
+    public static void aFullPackKeepsTheRodAwayAndLosesNothing(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer owner = scene.owner;
+            EntityStandType type = BeachBoyAddon.BEACH_BOY.get();
+            StandPower power = PowerClass.STAND.attachGet(owner);
+            helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).applied(), "Stand grant failed");
+            var pack = owner.getInventory();
+            for (int slot = 0; slot < pack.items.size(); slot++) {
+                pack.setItem(slot, new ItemStack(slot == 0 ? Items.DIAMOND_SWORD : Items.DIRT));
+            }
+            pack.selected = 0;
+            type.onUserSummonCommand(owner, power);
+            helper.assertTrue(!power.isSummoned() && owner.getMainHandItem().is(Items.DIAMOND_SWORD),
+                    "A full pack did not keep Beach Boy away, or the sword left the hand");
+
+            pack.setItem(9, ItemStack.EMPTY);
+            type.onUserSummonCommand(owner, power);
+            StandEntity stand = power.getSummonedStandEntity();
+            helper.assertTrue(stand != null, "One free slot did not let Beach Boy come");
+            stand.tick();
+            helper.assertTrue(BeachBoyStandUtil.isRodItem(pack.getItem(9)) && owner.getMainHandItem().is(Items.DIAMOND_SWORD),
+                    "The rod did not go to the free slot: " + pack.getItem(9));
+
+            pack.setItem(9, new ItemStack(Items.DIRT));
+            stand.tick();
+            helper.assertTrue(!power.isSummoned() && owner.getMainHandItem().is(Items.DIAMOND_SWORD),
+                    "A rod gone from a full pack came back in place of the sword");
+            helper.assertTrue(helper.getLevel().getEntitiesOfClass(ItemEntity.class, owner.getBoundingBox().inflate(3.0)).isEmpty(),
+                    "Something of the pack fell to the ground");
+            pack.clearContent();
         }
         helper.succeed();
     }

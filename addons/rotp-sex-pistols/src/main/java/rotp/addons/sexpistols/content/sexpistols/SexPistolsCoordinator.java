@@ -201,6 +201,12 @@ public final class SexPistolsCoordinator
     private int inFlightMemberMask;
     private int encirclementReturnMask;
     private boolean trajectoryVision;
+    private static final int FIGHT_QUIET_TICKS = 100;
+    private static final int FOOD_CALL_GAP_TICKS = 200;
+    private static final int FOOD_CALL_SPREAD_TICKS = 100;
+    // game times until which the hungry calls stay quiet, after a fight and after the last call; not saved
+    private long foodCallQuietUntil;
+    private long nextFoodCallAt;
     private int hungerTicks = randomHungerTicks();
     private boolean hungry;
     private boolean hungerEnabled =
@@ -263,6 +269,33 @@ public final class SexPistolsCoordinator
 
     public boolean isHungry() {
         return hungerEnabled && hungry;
+    }
+
+    /** A blow given or taken by the user or a Pistol: the hungry calls stay quiet for 5 s after it. */
+    public void noteFight(long gameTime) {
+        foodCallQuietUntil = gameTime + FIGHT_QUIET_TICKS;
+    }
+
+    /**
+     * Takes the call for food for this Pistol, if it is the one to make it now: outside a fight, 10 to 15 s after the
+     * last call of any of them, and the lowest number among those that beg. True starts the next wait.
+     */
+    public boolean claimFoodCall(ServerLevel level, SexPistolsEntity pistol) {
+        long now = level.getGameTime();
+        if (now < foodCallQuietUntil || now < nextFoodCallAt) {
+            return false;
+        }
+        for (SexPistolsEntity member : loadedMembers(level)) {
+            if (member.isAlive() && member.isFoodBegging()) {
+                if (member != pistol) {
+                    return false;
+                }
+                nextFoodCallAt = now + FOOD_CALL_GAP_TICKS
+                        + level.getRandom().nextInt(FOOD_CALL_SPREAD_TICKS + 1);
+                return true;
+            }
+        }
+        return false;
     }
 
     public void debugSetHungry(

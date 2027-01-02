@@ -132,9 +132,10 @@ final class ReworkedTimeSkip {
     // TimeStopInstant.calcBlinkPos replaced by its own ray only when the task
     // held none, and faced only that task target (:143-147). The target
     // returned, which 1.16 then offered the task (:121), is what
-    // standPerform's own ray found before the blink (:119): from the user
-    // even under manual control, as far as the user's bare speed (getSpeed,
-    // no 2.1585) covers in the blink's ticks.
+    // standPerform's own ray found before the blink (:119), as far as the
+    // user's bare speed (getSpeed, no 2.1585) covers in the blink's ticks:
+    // from the one that blinks (1.16: from the user even under manual
+    // control; the owner, 12-31: a steered Stand goes by its own look).
     static ActionTarget blinkBeforePunch(
             StandEntity stand, String punchAbilityName,
             ActionTarget taskTarget) {
@@ -164,7 +165,7 @@ final class ReworkedTimeSkip {
                     0.0D));
         }
         ActionTarget target = rayTraceBlinkTarget(
-                user,
+                performer,
                 Math.min(user.getSpeed() * timeStopTicks,
                         MAX_BLINK_DISTANCE));
         ActionTarget held = taskTarget != null

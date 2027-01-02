@@ -358,6 +358,13 @@ public final class TuskExecutionGameTests {
                 helper.assertTrue(ExecutionDeathLock.held(target) && stand.isNailAssaultBusy(),
                         "Setup: the execution had already released its victim");
                 target.stopUsingItem();
+                target.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(8);
+                target.setAbsorptionAmount(8);
+                target.invulnerableTime = 0;
+                target.hurt(target.damageSources().genericKill(), target.getHealth() + 1.0F);
+                helper.assertTrue(target.isAlive() && !ExecutionDeathLock.pendingDeath(target),
+                        "A hit that golden hearts made survivable was held as a death");
+                target.invulnerableTime = 0;
                 target.hurt(target.damageSources().genericKill(), target.getHealth() + 1.0F);
                 helper.assertTrue(target.isAlive() && ExecutionDeathLock.pendingDeath(target),
                         "Setup: lethal damage did not defer while the execution held the victim");

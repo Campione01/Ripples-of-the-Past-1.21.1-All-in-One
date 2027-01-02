@@ -5,7 +5,7 @@ import rotp.addons.twoh.client.canonfx.CanonRandom;
 /**
  * Seeds and the ordered dither of the reference-video effects (ADDENDUM-55; the prototype's refvideo_proto.mix and
  * kept): one 64-bit seed from a few integers, so every client draws the same cracks for the same event. Pure, so the
- * GameTest server can check the twirl's motes and swirl with it.
+ * GameTest server can check the pictures with it.
  */
 public final class RefSeeds {
     private static final int[][] BAYER4 = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};

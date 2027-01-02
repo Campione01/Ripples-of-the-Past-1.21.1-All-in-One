@@ -454,13 +454,8 @@ public final class TwohStandSealRuntimeGameTests {
 
         void enableAllStandWrites() {
             if (TwohCorpseLimits.restrictionsEnabled()) {
-                int slot = 0;
-                var parts = List.of("ears", "left_eye", "head", "heart", "left_arm", "right_arm", "legs", "thorax", "spine", "right_eye");
-                for (String part : parts) {
-                    author.getInventory().setItem(slot++, new ItemStack(BuiltInRegistries.ITEM.get(TwohCorpseLimits.part(part))));
-                }
-                NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(author));
-                helper.assertTrue(CorpsePower.hasAll(author), "R7_FIXTURE_HAS_ALL_TEN_PARTS");
+                TwohMockPlayer.carry(author, 0, CorpsePower.PART_IDS);
+                helper.assertTrue(CorpsePower.hasAll(author), "R7_FIXTURE_HAS_ALL_PARTS");
             }
             TwohSoulEnergy.set(author, 20_000);
         }

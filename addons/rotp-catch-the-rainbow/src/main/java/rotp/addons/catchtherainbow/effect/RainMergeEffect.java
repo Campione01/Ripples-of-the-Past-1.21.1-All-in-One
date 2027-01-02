@@ -57,7 +57,7 @@ public final class RainMergeEffect
             if (!player.level().isClientSide()) {
                 StandPower power = StandPower.get(player);
                 if (power != null) {
-                    power.consumeStamina(STAMINA_PER_TICK);
+                    power.consumeStamina(STAMINA_PER_TICK, true);
                 }
             }
             player.getAbilities().flying = false;

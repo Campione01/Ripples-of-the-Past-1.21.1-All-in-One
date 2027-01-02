@@ -75,7 +75,7 @@ public class BeachBoyStandEntity extends StandEntity {
         builder.define(DATA_BLOCK_COLLISION, false);
         builder.define(DATA_THORNS, true);
         builder.define(DATA_THORNS_MULTIPLIER, BeachBoyLine.DEFAULT_THORNS_MULTIPLIER);
-        builder.define(DATA_SOUND_SENSE, true);
+        builder.define(DATA_SOUND_SENSE, false);
         builder.define(DATA_WHIP_TICKS, 0);
         builder.define(DATA_WHIP_VERTICAL, false);
         builder.define(DATA_WHIP_LTR, false);
@@ -239,6 +239,11 @@ public class BeachBoyStandEntity extends StandEntity {
                 return;
             }
         }
+        // 1.16 threw what the user held on the ground to make room.
+        if (!BeachBoyStandUtil.hasRoomForRod(user)) {
+            unsummonMissingRod(user);
+            return;
+        }
         giveRod(user);
     }
 
@@ -264,14 +269,8 @@ public class BeachBoyStandEntity extends StandEntity {
             }
         }
         int selected = user.getInventory().selected;
-        ItemStack held = user.getInventory().getItem(selected);
-        if (held.isEmpty()) {
-            user.getInventory().setItem(selected, rod);
-        }
-        else if (!user.getInventory().add(rod)) {
-            user.drop(held.copy(), false);
-            user.getInventory().setItem(selected, rod);
-        }
+        int slot = user.getInventory().getItem(selected).isEmpty() ? selected : user.getInventory().getFreeSlot();
+        user.getInventory().setItem(slot, rod);
     }
 
     private static int countRods(Player user) {
@@ -481,7 +480,7 @@ public class BeachBoyStandEntity extends StandEntity {
         if (nbt.contains("ThornsMul")) {
             setLineThornsMultiplier(nbt.getFloat("ThornsMul"));
         }
-        setSoundSenseEnabled(!nbt.contains("SoundSense") || nbt.getBoolean("SoundSense"));
+        setSoundSenseEnabled(nbt.getBoolean("SoundSense"));
         setCrushDamageEnabled(!nbt.contains("CrushDamage") || nbt.getBoolean("CrushDamage"));
     }
 

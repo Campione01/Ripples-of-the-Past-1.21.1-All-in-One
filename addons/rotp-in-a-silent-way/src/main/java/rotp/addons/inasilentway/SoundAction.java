@@ -67,6 +67,22 @@ final class SoundAction extends StandEntityAbility {
     }
 
     @Override
+    public EntityActionInstance initActionOnAbilityUse(Level level, LivingEntity user, LivingEntity performer,
+            FriendlyByteBuf extraInput) {
+        Cast cast = (Cast) super.initActionOnAbilityUse(level, user, performer, extraInput);
+        if (level.isClientSide()) return cast;
+        ConditionCheck payment = switch (name()) {
+            case "wae_inventory" -> SoundTraps.checkImbue(user, true);
+            case "wae_offhand" -> SoundTraps.checkImbue(user, user instanceof Player && cast.slot.isPresent());
+            case "detonate" -> SoundTraps.checkDetonation(user);
+            default -> ConditionCheck.POSITIVE;
+        };
+        if (payment.isPositive()) return cast;
+        ConditionCheck.sendActionFailedMessage(this, payment, user);
+        return null;
+    }
+
+    @Override
     public Ability replaceWithSubAbility(Power<?> context, AvailableAbilities abilities) {
         Ability imbue = ImbueUnderMouse.insteadOf(this, context);
         return imbue != null ? imbue : super.replaceWithSubAbility(context, abilities);
@@ -167,9 +183,7 @@ final class SoundAction extends StandEntityAbility {
                     else SoundTraps.offhand(user, stand);
                 }
                 case "wae_delete_sounds" -> SoundTraps.clear(user);
-                case "detonate" -> {
-                    if (SoundTraps.detonate(user)) StandAbilityStamina.consume(ability, stand.getUserPower(), 15, false);
-                }
+                case "detonate" -> SoundTraps.detonate(user);
                 case "sound_leap" -> {
                     if (!SoundBank.get(user).has(SoundKind.WHOOSH)) return;
                     leap(user);

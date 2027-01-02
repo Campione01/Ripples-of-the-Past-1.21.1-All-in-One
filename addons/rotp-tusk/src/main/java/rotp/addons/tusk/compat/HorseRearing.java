@@ -6,16 +6,26 @@ import java.util.Map;
 import javax.annotation.Nullable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import rotp.addons.tusk.TuskAddon;
 
 /**
  * A lease on a horse's rearing (0.8.2 HorseRearing, without its SWEM adapter): every Tusk action that rears the horse
  * holds one, the horse stands while any is open, and the last one closed puts back the stance the horse had before.
  */
+@EventBusSubscriber(modid = TuskAddon.MOD_ID)
 public final class HorseRearing implements AutoCloseable {
     private static final Map<AbstractHorse, Session> SESSIONS = new IdentityHashMap<>();
 
     private final Session session;
     private boolean closed;
+
+    @SubscribeEvent
+    static void onServerStopped(ServerStoppedEvent event) {
+        SESSIONS.keySet().removeIf(horse -> horse.getServer() == event.getServer());
+    }
 
     private HorseRearing(Session session) {
         this.session = session;

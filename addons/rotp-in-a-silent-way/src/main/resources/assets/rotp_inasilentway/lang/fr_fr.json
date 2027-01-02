@@ -39,6 +39,7 @@
   "jojo_ripples.skill.in_a_silent_way.detonate.desc": "Libère les empreintes sonores posées à proximité.",
   "jojo_ripples.skill.in_a_silent_way.detonate.controls": "Capacité spéciale",
   "rotp_inasilentway.message.capture_first": "Apprenez d'abord le son requis",
+  "rotp_inasilentway.message.no_target": "Aucune cible",
   "rotp_inasilentway.message.no_sound_left": "Apprenez ou choisissez d'abord un son",
   "rotp_inasilentway.message.construct_limit": "Trop d'êtres sonores sont déjà actifs",
   "rotp_inasilentway.message.aim_at_surface": "Visez un bloc ou une surface d'eau proche",

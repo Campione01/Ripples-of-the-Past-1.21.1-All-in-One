@@ -152,8 +152,8 @@ public final class IndividualTime {
     public record Rung(Need need, Map<String, Double> values) {}
 
     /**
-     * The server's limits step by step: the values now, each part's own step (on top of now alone), and the tiers and all
-     * ten in order (each on top of the ones before).
+     * The server's limits step by step: the values now, each part's own step (on top of now alone), and the tiers and the
+     * whole set in order (each on top of the ones before).
      */
     public record Ladder(Map<String, Double> now, List<Rung> parts, List<Rung> rungs) {}
 

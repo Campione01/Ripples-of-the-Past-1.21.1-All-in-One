@@ -142,7 +142,7 @@
   "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale": "マルチプレイ時の幻影速度",
   "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale.tooltip": "複数プレイヤーがいる時の幻影の先行時間。",
   "rotp_kingcrimson.configuration.epitaphPhantomSounds": "幻影のサウンド",
-  "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom": "本人が幻影を追う",
+  "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom": "自分の行動も予知",
   "rotp_kingcrimson.configuration.epitaphStepFreesUser": "ステップで軌道から解放",
   "rotp_kingcrimson.configuration.epitaphStepFreesUser.tooltip": "時間消去ステップを使うと軌道から解放される。",
   "rotp_kingcrimson.configuration.epitaphReleaseOnVoidBlow": "空振りする攻撃で解放",

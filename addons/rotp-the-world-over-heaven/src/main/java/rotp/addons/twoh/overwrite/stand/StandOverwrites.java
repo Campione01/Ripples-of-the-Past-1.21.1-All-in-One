@@ -3,6 +3,7 @@ package rotp.addons.twoh.overwrite.stand;
 import com.mojang.logging.LogUtils;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -12,6 +13,7 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
@@ -26,6 +28,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
@@ -57,6 +60,7 @@ import rotp.addons.twoh.overwrite.stand.StandOverwriteMarks.Key;
 import rotp.addons.twoh.overwrite.stand.StandOverwriteRecords.Stored;
 import rotp.addons.twoh.overwrite.stand.StandOverwriteRecords.Write;
 import rotp.addons.twoh.time.ZeroingContest;
+import rotp.core.api.creature.CreatureTurnedEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.api.stand.StandProgression;
@@ -97,7 +101,12 @@ public final class StandOverwrites {
     /** {@code dimension} and {@code position}: where the user stood at the write. */
     public record Row(UUID id, UUID author, String authorName, Key key, Operation operation,
             ResourceLocation dimension, BlockPos position, Component targetName, long created, long paidSouls, long expires,
-            Optional<UUID> realmBinding) {}
+            Optional<UUID> realmBinding) {
+        Row of(UUID user) {
+            return new Row(id, author, authorName, new Key(user, key.standId()), operation, dimension, position, targetName, created,
+                    paidSouls, expires, realmBinding);
+        }
+    }
 
     public static void configure(BooleanSupplier allowStandOverwrite, Consumer<ServerPlayer> publishRows) {
         enabled = Objects.requireNonNull(allowStandOverwrite);
@@ -110,7 +119,9 @@ public final class StandOverwrites {
             var reason = event.getEntity().getRemovalReason();
             if (reason != null && reason.shouldDestroy()) setGone(event.getEntity(), true);
         });
+        bus.addListener(CreatureTurnedEvent.class, event -> turned(event.getFrom(), event.getInto()));
         bus.addListener(EventPriority.LOWEST, EntityJoinLevelEvent.class, event -> {
+            returned(event.getEntity());
             setGone(event.getEntity(), false);
             if (event.loadedFromDisk() && event.getEntity() instanceof LivingEntity user) settle(user);
         });
@@ -156,6 +167,30 @@ public final class StandOverwrites {
         if (data.setGone(user.getUUID(), gone)) {
             data.forUser(user.getUUID()).forEach(stored -> notifyAuthor(level.getServer(), stored.row(), null));
         }
+    }
+
+    /** What is written on a Stand goes with it to the new body, and so does one that is erased. The rest ends with the old body. */
+    private static void turned(LivingEntity former, LivingEntity body) {
+        if (former instanceof Player || !(former.level() instanceof ServerLevel level)) return;
+        var data = StandOverwriteRecords.get(level.getServer());
+        Set<ResourceLocation> stands = data.forUser(former.getUUID()).stream().map(Stored::row)
+                .filter(row -> row.operation() == Operation.STAND_ERASE).map(row -> row.key().standId())
+                .collect(Collectors.toCollection(HashSet::new));
+        StandSlots.powers(body).stream().filter(StandPower::hasPower).forEach(power -> stands.add(power.getPowerType().getId()));
+        goOnAs(level.getServer(), former.getUUID(), body.getUUID(), row -> stands.contains(row.key().standId()));
+    }
+
+    /** A rewind, or the undo of one, has a creature be again what it was before or after it turned. */
+    private static void returned(Entity body) {
+        if (!(body instanceof LivingEntity) || body instanceof Player || !(body.level() instanceof ServerLevel level)
+                || !level.getServer().isSameThread()) return;
+        UUID user = StandOverwriteRecords.get(level.getServer()).userAlsoKnownAs(body.getUUID());
+        if (user != null) goOnAs(level.getServer(), user, body.getUUID(), row -> true);
+    }
+
+    private static void goOnAs(MinecraftServer server, UUID user, UUID now, Predicate<Row> goes) {
+        var data = StandOverwriteRecords.get(server);
+        if (data.goOnAs(user, now, goes)) data.forUser(now).forEach(stored -> notifyAuthor(server, stored.row(), null));
     }
 
     @Nullable

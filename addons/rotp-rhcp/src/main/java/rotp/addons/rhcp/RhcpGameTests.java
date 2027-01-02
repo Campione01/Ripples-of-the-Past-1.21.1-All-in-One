@@ -2602,11 +2602,15 @@ public final class RhcpGameTests {
         Cow inRange = carriedCow(level, centre, carrier);
         Cow outOfRange = carriedCow(level, centre.add(6.0D, 0.0D, 0.0D), holder);
         Cow casters = carriedCow(level, centre.add(0.0D, 0.0D, 1.0D), caster);
+        List<Map.Entry<BlockPos, BlockState>> placed = new ArrayList<>();
         try {
             carrier.setPos(centre.add(-6.0D, 0.0D, 0.0D));
             holder.setPos(centre);
             caster.setPos(centre);
-            level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+            // Keep the top out of reach so the only way out is still a fall.
+            for (int y = 0; y <= RhcpService.PASSENGER_SEARCH_RADIUS_BLOCKS; y++) {
+                placeFor(level, placed, wall.above(y), Blocks.STONE.defaultBlockState());
+            }
             helper.assertTrue(!level.noBlockCollision(inRange, inRange.getBoundingBox())
                             && RhcpAddon.state(carrier).carriedTargetId() == inRange.getId(),
                     "Fixture: the carried creature is not inside the wall");
@@ -2631,7 +2635,7 @@ public final class RhcpGameTests {
                     "The creature the caster carries was let go");
         }
         finally {
-            level.setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
+            restore(level, placed);
             inRange.discard();
             outOfRange.discard();
             casters.discard();
@@ -2656,13 +2660,13 @@ public final class RhcpGameTests {
         return cow;
     }
 
-    private static void placeFor(Level level, List<Map.Entry<BlockPos, BlockState>> placed,
+    static void placeFor(Level level, List<Map.Entry<BlockPos, BlockState>> placed,
             BlockPos pos, BlockState state) {
         placed.add(0, Map.entry(pos.immutable(), level.getBlockState(pos)));
         level.setBlockAndUpdate(pos, state);
     }
 
-    private static void restore(Level level, List<Map.Entry<BlockPos, BlockState>> placed) {
+    static void restore(Level level, List<Map.Entry<BlockPos, BlockState>> placed) {
         for (Map.Entry<BlockPos, BlockState> entry : placed) {
             level.setBlockAndUpdate(entry.getKey(), entry.getValue());
         }
@@ -4327,7 +4331,7 @@ public final class RhcpGameTests {
         return states;
     }
 
-    private static StandPower summonRhcp(
+    static StandPower summonRhcp(
             GameTestHelper helper, ServerPlayer user) {
         user.setGameMode(GameType.SURVIVAL);
         StandPower power = StandPower.get(user);
@@ -4402,7 +4406,7 @@ public final class RhcpGameTests {
                 + RhcpService.speedDifference(stand, starPlatinum) + ".";
     }
 
-    private static ServerPlayer mockPlayer(
+    static ServerPlayer mockPlayer(
             GameTestHelper helper, String playerName, BlockPos relative) {
         GameProfile profile = new GameProfile(UUID.randomUUID(), playerName);
         CommonListenerCookie cookie =
@@ -4424,7 +4428,7 @@ public final class RhcpGameTests {
         return player;
     }
 
-    private static void cleanup(
+    static void cleanup(
             ServerPlayer player, StandPower power, String message) {
         StandEntity stand = power.getSummonedStandEntity();
         if (stand != null) {

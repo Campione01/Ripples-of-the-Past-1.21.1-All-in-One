@@ -17,7 +17,6 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.twoh.net.CorpsePowerPayload;
-import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.core.powersystem.PowerClass;
 
 /**
@@ -27,13 +26,9 @@ import rotp.core.powersystem.PowerClass;
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class TwohCorpsePipsGameTests {
-    private static final Set<ResourceLocation> ALL_PARTS = Set.of(
-            TwohCorpseLimits.part("ears"), TwohCorpseLimits.part("left_eye"), TwohCorpseLimits.part("head"),
-            TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("left_arm"), TwohCorpseLimits.part("right_arm"),
-            TwohCorpseLimits.part("legs"), TwohCorpseLimits.part("thorax"), TwohCorpseLimits.part("spine"),
-            TwohCorpseLimits.part("right_eye"));
+    private static final Set<ResourceLocation> ALL_PARTS = TwohCorpsePartIdsGameTests.FULL_CORPSE;
     private static final CorpsePowerPayload NO_PART = new CorpsePowerPayload(0, false, 0);
-    private static final CorpsePowerPayload WHOLE_CORPSE = new CorpsePowerPayload(10, true, (1 << 10) - 1);
+    private static final CorpsePowerPayload WHOLE_CORPSE = new CorpsePowerPayload(11, true, (1 << 11) - 1);
 
     private TwohCorpsePipsGameTests() {}
 

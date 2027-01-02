@@ -60,9 +60,9 @@ public final class TwohWholeCorpseGameTests {
             var at = holder.position();
             for (var order : orders) {
                 helper.assertValueEqual(TwohOverwriteChecks.check(writer, on(holder), order).code(), Code.PROTECTED,
-                        "Quote of " + order.id() + " with ten parts");
+                        "Quote of " + order.id() + " with every part");
                 helper.assertValueEqual(TwohOverwriteWrites.write(writer, on(holder), CROSSHAIR, order).code(), ResultCode.PROTECTED,
-                        "Write of " + order.id() + " with ten parts");
+                        "Write of " + order.id() + " with every part");
             }
             helper.assertTrue(OverwriteStates.records(holder).isEmpty() && holder.getHealth() == 10 && holder.position().equals(at)
                     && TwohSoulEnergy.get(writer) == SOULS, "A refused write changed them or cost souls");
@@ -70,10 +70,10 @@ public final class TwohWholeCorpseGameTests {
             parts(holder, ALL - 1);
             for (var order : orders) {
                 helper.assertValueEqual(TwohOverwriteChecks.check(writer, on(holder), order).code(), Code.OK,
-                        "Quote of " + order.id() + " with nine parts");
+                        "Quote of " + order.id() + " with a part less");
             }
             writes(helper, writer, holder, orders.getFirst());
-            helper.assertValueEqual(OverwriteStates.records(holder).size(), 1, "What is written on them with nine parts");
+            helper.assertValueEqual(OverwriteStates.records(holder).size(), 1, "What is written on them with a part less");
         });
         helper.succeed();
     }
@@ -86,7 +86,7 @@ public final class TwohWholeCorpseGameTests {
             writes(helper, writer, holder, order("attr/max_health", 50, ""));
             parts(holder, ALL);
             float written = holder.getMaxHealth();
-            helper.assertTrue(written >= 30, "With ten parts the old write leaves them " + written + " health");
+            helper.assertTrue(written >= 30, "With every part the old write leaves them " + written + " health");
             var restore = new TwohOverwriteOrder(id("restore_truth"), TargetMode.CROSSHAIR, 0, "", "", false,
                     OverwriteStates.records(holder).getFirst().id());
             helper.assertValueEqual(TwohOverwriteChecks.check(writer, on(holder), restore).code(), Code.OK, "Quote of the restoring");
@@ -133,16 +133,16 @@ public final class TwohWholeCorpseGameTests {
 
         parts(holder, ALL);
         world.onUserSummonCommand(holder, power);
-        helper.assertTrue(power.isSummoned() && !refused(power), "With ten parts the Stand or its move is still sealed");
+        helper.assertTrue(power.isSummoned() && !refused(power), "With every part the Stand or its move is still sealed");
         var fist = holder.damageSources().playerAttack(holder);
         var stand = DamageUtil.make(helper.getLevel(), ModDamageTypes.STAND_ATTACK, power.getSummonedStandEntity());
-        helper.assertTrue(hits(husk, stand) && !hits(husk, fist), "Their Stand strikes and they themself do not, with ten parts");
+        helper.assertTrue(hits(husk, stand) && !hits(husk, fist), "Their Stand strikes and they themself do not, with every part");
 
         parts(holder, ALL - 1);
-        helper.assertTrue(refused(power) && !hits(husk, stand), "With nine parts the seals do nothing");
+        helper.assertTrue(refused(power) && !hits(husk, stand), "With a part less the seals do nothing");
         helper.assertValueEqual(OverwriteStates.records(holder).size(), 3, "What is written on them all the while");
         helper.runAfterDelay(2, () -> {
-            helper.assertTrue(!power.isSummoned(), "With nine parts the Stand stays out");
+            helper.assertTrue(!power.isSummoned(), "With a part less the Stand stays out");
             helper.succeed();
         });
     }

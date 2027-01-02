@@ -29,6 +29,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -114,6 +115,7 @@ import rotp.core.api.time.event.UniverseResetExemptionEvent;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 import top.theillusivec4.curios.api.CuriosApi;
 
 /**
@@ -878,6 +880,74 @@ public final class MadeInHeavenUniverseGameTests {
                             && reborn.getInventory().countItem(proof.item) == 9
                             && reborn.getEnderChestInventory().countItem(proof.item) == 5,
                     "Stand-proof rebirth lost or duplicated protected inventory or Ender Chest slots");
+        }
+        helper.succeed();
+    }
+
+    // A world that is played alone is loaded by its host under another name; a game test server has no host of its own.
+    @GameTest(template = "empty", templateNamespace = NS, batch = "mihHostRenamed", timeoutTicks = 40)
+    public static void aDeadHostUnderAnotherNameGetsTheirHeldDropsAtTheRebirth(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer owner = scene.madeInHeaven("MihHostOwner");
+            ServerPlayer before = scene.player("MihHostBefore", new Vec3(3.5D, 2.0D, 1.5D), true);
+            preparePastCut(scene, owner, Set.of(before.getUUID()));
+            MadeInHeavenServerConfig.overrideUniverse(MadeInHeavenServerConfig.Universe.DEFAULTS.withDead(true, false));
+            ListTag drops = new ListTag();
+            drops.add(new ItemStack(Items.STICK, 6).save(before.registryAccess()));
+            scene.data.holdItems(before.getUUID(), drops);
+            CompoundTag world = before.saveWithoutId(new CompoundTag());
+            scene.offline(before);
+            before.discard();
+
+            ServerPlayer host = scene.player("MihHostNow", new Vec3(3.5D, 2.0D, 1.5D), true);
+            StandUniqueness.hostGoesOn(host, world);
+            UniverseResetService.onPlayerLogin(host);
+            RebirthService.rebirthDue(scene.server, scene.data);
+            ServerPlayer reborn = scene.server.getPlayerList().getPlayer(host.getUUID());
+            scene.track(reborn);
+            helper.assertTrue(reborn.getInventory().countItem(Items.STICK) == 6 && !scene.data.holdsItems(before.getUUID()),
+                    "The held drops are still kept for the name the host had before: they have "
+                            + reborn.getInventory().countItem(Items.STICK));
+            helper.assertTrue(reborn != host && scene.data.isReborn(host.getUUID()), "The dead host was not reborn");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = NS, batch = "mihHostRenamedBack", timeoutTicks = 40)
+    public static void aHostBackUnderAnEarlierNameKeepsWhatTheyCarriedOverTheCrossing(GameTestHelper helper)
+            throws IOException {
+        Path file = null;
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer earlier = scene.player("MihHostFirst", new Vec3(5.5D, 2.0D, 1.5D), true);
+            file = writeOfflineFixture(scene, earlier);
+            scene.offline(earlier);
+            earlier.discard();
+            ServerPlayer crossed = scene.madeInHeaven("MihHostSecond");
+            startInventoryCrossing(scene, crossed);
+            scene.data.criticalElapsed = CriticalPointService.END_TICK - 1;
+            scene.data.criticalLastTick = scene.server.getTickCount() - 1;
+            CriticalPointService.tick(scene.server, scene.data);
+            helper.assertTrue(scene.data.awaitsCriticalArrival(earlier.getUUID()), "Setup: the earlier name's own file is awaited");
+            crossed.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 6));
+            CompoundTag world = crossed.saveWithoutId(new CompoundTag());
+            scene.offline(crossed);
+            crossed.discard();
+
+            ServerPlayer host = scene.add(earlier.getGameProfile(), new Vec3(5.5D, 2.0D, 1.5D), true);
+            host.setRespawnPosition(Level.OVERWORLD, helper.absolutePos(new BlockPos(6, 2, 6)), 0.0F, true, false);
+            host.getInventory().load(world.getList("Inventory", Tag.TAG_COMPOUND));
+            Vec3 place = host.position();
+            StandUniqueness.hostGoesOn(host, world);
+            UniverseResetService.onPlayerLogin(host);
+            helper.assertTrue(host.getInventory().countItem(Items.DIAMOND) == 6,
+                    "The emptying that waited for the earlier name's file took what the host carries");
+            helper.assertTrue(host.position().equals(place) && !scene.data.awaitsCriticalArrival(host.getUUID()),
+                    "A host who has crossed already was moved to the new universe again, to " + host.position());
+        }
+        finally {
+            if (file != null) {
+                Files.deleteIfExists(file);
+            }
         }
         helper.succeed();
     }

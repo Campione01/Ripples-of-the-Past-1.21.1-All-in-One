@@ -24,14 +24,28 @@ import rotp.addons.bdth.data.GhostUserData;
 import rotp.addons.bdth.entity.GhostObjectEntity;
 import rotp.addons.bdth.item.GhostItem;
 import rotp.addons.bdth.network.BdthPayloads;
+import rotp.addons.bdth.room.GhostCrackRecords;
 import rotp.addons.bdth.room.GhostCreatureVisits;
 import rotp.addons.bdth.room.GhostRoomPreparation;
 import rotp.addons.bdth.room.GhostRoomService;
+import rotp.addons.bdth.room.GhostRoomWorldData;
 import rotp.addons.bdth.room.GhostTransitions;
+import rotp.core.api.entity.HostIdChangedEvent;
 
 @EventBusSubscriber(modid = BdthAddon.MOD_ID)
 public final class BdthEvents {
     private BdthEvents() {}
+
+    @SubscribeEvent
+    public static void onHostIdChanged(HostIdChangedEvent event) {
+        ServerPlayer host = event.getHost();
+        GhostRoomWorldData rooms = GhostRoomWorldData.get(host.server);
+        if (rooms != null) {
+            rooms.playerGoesOnAs(event.getFormerId(), host.getUUID());
+        }
+        // the crack itself has the former id as its owner: no longer recorded, it goes
+        GhostCrackRecords.get(host.server).setActiveCrack(event.getFormerId(), null);
+    }
 
     @SubscribeEvent
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {

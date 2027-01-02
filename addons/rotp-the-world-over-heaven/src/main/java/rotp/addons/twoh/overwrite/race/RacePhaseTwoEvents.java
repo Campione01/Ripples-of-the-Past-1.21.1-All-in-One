@@ -105,6 +105,7 @@ public final class RacePhaseTwoEvents {
                     .ifPresent(row -> RaceOverwrites.endRecord(target, operation, row));
         }
         RaceWeaknesses.restoreSystem(target, level, ofWriter);
+        RaceChange.observeNativeRace(target);
         // The second one is what lasts under a change that was to end with a Dark Dimension, and it has a writer of its own.
         if (restoreRace(target, level, ofWriter)) restoreRace(target, level, ofWriter);
     }

@@ -1,5 +1,7 @@
 package rotp.addons.hermitpurple;
 
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.AutomatedStandGrantVetoes;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -7,16 +9,11 @@ import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
-import net.minecraft.world.effect.MobEffect;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -126,18 +123,11 @@ public final class HermitPurpleGameEvents {
         if (event.getEntity() instanceof LivingEntity living
                 && !living.level().isClientSide()
                 && HermitPurpleAddon.hasHermitHamonGates(living)) {
-            // Looked up by id: a core without the effect makes this a no-op
-            BuiltInRegistries.MOB_EFFECT.getHolder(INTEGRATED_STAND)
-                    .ifPresent(effect -> living.addEffect(
-                            new MobEffectInstance(
-                                    effect, 10, 0, false, false, false)));
+            NativeGifts.lend(living, INTEGRATED_STAND, NativeGift.INTEGRATED_STAND, 1, 10);
         }
     }
 
-    private static final ResourceKey<MobEffect> INTEGRATED_STAND =
-            ResourceKey.create(Registries.MOB_EFFECT,
-                    ResourceLocation.fromNamespaceAndPath(
-                            "jojo_ripples", "integrated_stand"));
+    private static final ResourceLocation INTEGRATED_STAND = HermitPurpleAddon.id("integrated_stand");
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {

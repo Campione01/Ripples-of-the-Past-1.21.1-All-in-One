@@ -8,6 +8,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -43,33 +45,37 @@ import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput.VariationKeyPacket;
 
-import static rotp.addons.ger.gametest.GerRtzTimeStatesGameTests.pressReturnToZero;
+import static rotp.addons.ger.gametest.GerRtzTimeStatesGameTests.pressMark;
 import static rotp.addons.ger.gametest.GerRtzTimeStatesGameTests.releaseReturnToZero;
 
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GerRtzRunningGameTests {
     private static final int TIMEOUT = GerMeleeGameTestScene.WAIT_TEST_TICKS + 200;
-    private static final int LIFETIME = GerReturnToZeroAbility.DURATION_TICKS;
+    /** A mark went out by itself after so long until R778. */
+    private static final int OLD_LIFETIME = 6_000;
     private static final int OUTSIDE = 16 * (GerReturnToZeroAbility.CHUNK_RADIUS + 1);
     private static final String RTZ = GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME;
+    private static final String MARK = GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_MARK_NAME;
 
     private GerRtzRunningGameTests() {}
 
     private abstract static class Running extends Sequence {
         Actor owner;
         GerRtzUses uses;
-        long end;
+        long setAt;
         int since;
         int starts;
         int applied;
         int zeroes;
+        boolean releasesAfterTheMark = true;
 
         Running(GameTestHelper helper, String id) {
-            super(helper, "rtz/" + id, LIFETIME + 100);
+            super(helper, "rtz/" + id, OLD_LIFETIME + 300);
         }
 
         void prepare() {}
@@ -87,10 +93,10 @@ public final class GerRtzRunningGameTests {
                 prepare();
                 return false;
             }
-            if (end == 0) {
+            if (setAt == 0) {
                 if (!uses.begun()) return false;
-                end = GoldExperienceRequiemAddon.playerState(owner.user()).returnToZeroEndsAt();
-                releaseReturnToZero(owner);
+                setAt = GoldExperienceRequiemAddon.playerState(owner.user()).returnToZeroSetAt();
+                if (releasesAfterTheMark) releaseReturnToZero(owner);
             }
             return running(since++);
         }
@@ -100,12 +106,12 @@ public final class GerRtzRunningGameTests {
         void expectLit(boolean lit) {
             var state = GoldExperienceRequiemAddon.playerState(owner.user());
             helper.assertTrue(GerRtzRewindService.isRunning(owner.user()) == lit
-                            && state.returnToZeroEndsAt() == (lit ? end : 0)
+                            && state.returnToZeroSetAt() == (lit ? setAt : 0)
                             && (state.returnToZeroCenter() != null) == lit && (state.returnToZeroLevel() != null) == lit
                             && WorldHistory.sessions(scene.level.getServer()).stream().anyMatch(session ->
                                     owner.user().getUUID().equals(session.owner())
                                             && session.source().equals(GerRtzRewindService.RETURN_TO_ZERO_SOURCE)) == lit,
-                    scene.id + ": session or mirror disagrees at " + scene.level.getGameTime() + ", end " + end);
+                    scene.id + ": session or mirror disagrees at " + scene.level.getGameTime() + ", set at " + setAt);
         }
 
         void noZero() {
@@ -118,35 +124,49 @@ public final class GerRtzRunningGameTests {
     }
 
     @GameTest(template = "empty", batch = "ger_rtz_held", timeoutTicks = TIMEOUT)
-    public static void aQuickRepeatDoesNothingAndHoldingWithVariationEndsWithoutAZero(GameTestHelper helper) {
+    public static void holdingTheVariationWipesTheMarkAndLettingGoAfterwardsSetsNone(GameTestHelper helper) {
         new Running(helper, "hold") {
             private int heldAt;
 
             @Override
             boolean running(int elapsed) {
-                if (elapsed == 0) {
-                    scene.premise(!uses.mayZero() && pressReturnToZero(scene, owner), "a second quick press");
-                    releaseReturnToZero(owner);
-                }
                 if (heldAt == 0 && uses.mayZero()) {
                     expectLit(true);
                     owner.type().forceUnsummon(owner.user(), owner.power());
-                    scene.premise(pressReturnToZero(scene, owner, true), "the variation key is held");
+                    scene.premise(pressMark(scene, owner), "the variation is held");
                     heldAt = tick;
                 }
                 if (heldAt == 0) return false;
                 int held = tick - heldAt;
-                helper.assertTrue(!owner.power().isSummoned(), "Holding to cancel brought the Stand out");
+                helper.assertTrue(!owner.power().isSummoned(), "Holding to wipe the mark brought the Stand out");
                 expectLit(held < 20);
-                if (held == 20) releaseReturnToZero(owner);
+                if (held == 21) releaseReturnToZero(owner);
                 noZero();
-                return held > 20;
+                return held > 24;
+            }
+        }.start();
+    }
+
+    /** One press does one thing: the key that has set the first mark can stay down as long as it likes. */
+    @GameTest(template = "empty", batch = "ger_rtz_first_press_held", timeoutTicks = TIMEOUT)
+    public static void thePressThatSetsTheFirstMarkNeitherWipesNorReplacesIt(GameTestHelper helper) {
+        new Running(helper, "first-press-held") {
+            {
+                releasesAfterTheMark = false;
+            }
+
+            @Override
+            boolean running(int elapsed) {
+                expectLit(true);
+                noZero();
+                if (elapsed == 30) releaseReturnToZero(owner);
+                return elapsed > 33;
             }
         }.start();
     }
 
     @GameTest(template = "empty", batch = "ger_rtz_interrupted", timeoutTicks = TIMEOUT)
-    public static void interruptionAndEarlyVariationReleaseLeaveTheMarkForALongHold(GameTestHelper helper) {
+    public static void anInterruptedHoldDoesNothingAShortOneSetsAnewAndALongOneWipes(GameTestHelper helper) {
         new Running(helper, "interrupted") {
             private int heldAt;
             private ServerPayloadContext context;
@@ -161,23 +181,33 @@ public final class GerRtzRunningGameTests {
             boolean running(int elapsed) {
                 if (!uses.mayZero()) return false;
                 if (heldAt == 0) {
-                    scene.premise(pressReturnToZero(scene, owner, true), "the user begins to hold");
+                    scene.premise(pressMark(scene, owner), "the user begins to hold");
                     heldAt = tick;
                 }
-                switch (tick - heldAt) {
+                int held = tick - heldAt;
+                if (held == 37) {
+                    // the early release after 12 ticks, the variation key still down: a new mark at that moment
+                    long before = setAt;
+                    input(owner.user(), 1, false);
+                    setAt = GoldExperienceRequiemAddon.playerState(owner.user()).returnToZeroSetAt();
+                    helper.assertTrue(before < setAt && setAt == scene.level.getGameTime(),
+                            scene.id + ": letting go early set no mark at " + scene.level.getGameTime() + ": it is of "
+                                    + setAt + ", the one before of " + before);
+                }
+                switch (held) {
                     case 1 -> scene.premise(AbilityInput.interruptHeldInputs(owner.user(), PowerClass.STAND),
                             "the core interrupted this hold");
                     case 2 -> releaseReturnToZero(owner);
                     case 21, 42 -> new VariationKeyPacket.Handler().handle(new VariationKeyPacket(true), context);
                     case 25 -> input(owner.user(), 1, true);
-                    case 37 -> input(owner.user(), 1, false); // early release after 0.6 seconds with Ctrl still down
                     case 40, 93 -> new VariationKeyPacket.Handler().handle(new VariationKeyPacket(false), context);
                     case 60 -> input(owner.user(), 2, true);
                     case 92 -> input(owner.user(), 2, false); // physical release after 1.6 seconds
+                    default -> {}
                 }
                 noZero();
-                expectLit(tick - heldAt < 80);
-                return tick - heldAt > 93;
+                expectLit(held < 80);
+                return held > 93;
             }
         }.start();
     }
@@ -185,29 +215,81 @@ public final class GerRtzRunningGameTests {
     // X has a CLICK binding only. InputHandler sends it at key-down with no click/hold resolution delay.
     private static void input(ServerPlayer player, long generation, boolean down) {
         short key = InputKeyId.keyboardMouse(0, InputKey.X.keyCode);
+        StandPower power = StandPower.get(player);
         var packet = down ? ClAbilityInputPacket.keyPress(key, generation, player,
-                StandPower.get(player).getAbility(RTZ), AbilityInput.InputEventType.PRESS_CLICK, 0)
+                power.getAbility(RTZ), power.getAbility(MARK), AbilityInput.InputEventType.PRESS_CLICK, 0)
                 : ClAbilityInputPacket.releaseHold(key, generation);
         GameTestClientPackets.send(player, packet, ClAbilityInputPacket.Handler::new);
     }
 
-    @GameTest(template = "empty", batch = "ger_rtz_minutes", timeoutTicks = TIMEOUT + LIFETIME)
-    public static void theSkillGoesOutAfterFiveMinutes(GameTestHelper helper) {
+    /** The owner, 2026-12-29: the mark has no limit of time. One older than the old limit still zeroes. */
+    @GameTest(template = "empty", batch = "ger_rtz_minutes", timeoutTicks = TIMEOUT + OLD_LIFETIME)
+    public static void aMarkStandsPastFiveMinutesAndStillZeroes(GameTestHelper helper) {
         new Running(helper, "minutes") {
             @Override
             boolean running(int elapsed) {
-                long now = scene.level.getGameTime();
-                if (elapsed == 0) {
-                    helper.assertTrue(end == now - 1 + LIFETIME && LIFETIME == 6_000, "Wrong end tick " + end);
-                }
-                if (now < end) {
+                if (scene.level.getGameTime() <= setAt + OLD_LIFETIME + 10) {
                     expectLit(true);
+                    helper.assertTrue(owner.power().getAbility(RTZ).cl_timeLeftShare(owner.user(), 0) == 1.0F
+                                    && owner.power().getAbility(MARK).cl_timeLeftShare(owner.user(), 0) == 1.0F,
+                            scene.id + ": the rim is not full " + elapsed + " ticks after the mark was set");
+                    noZero();
                     return false;
                 }
-                if (now == end) return false;
+                if (!uses.zeroed()) return false;
                 expectLit(false);
-                noZero();
+                helper.assertTrue(zeroes == 1 && applied == 1, scene.id + ": the old mark zeroed " + zeroes + " times");
                 return true;
+            }
+        }.start();
+    }
+
+    /** Both marks together may hold half of what the core allows such sessions: over it the older goes and its user is told. */
+    @GameTest(template = "empty", batch = "ger_rtz_memory", timeoutTicks = TIMEOUT)
+    public static void theOlderOfTwoMarksGoesWhenTheyHoldTooMuch(GameTestHelper helper) {
+        new Running(helper, "memory") {
+            private Actor younger;
+            private GerRtzUses usesOfYounger;
+            private int cappedAt;
+
+            @Override
+            boolean running(int elapsed) {
+                if (younger == null) {
+                    younger = scene.listedActor(scene.origin.add(3, 0, 0));
+                    usesOfYounger = new GerRtzUses(scene, younger);
+                    return false;
+                }
+                if (cappedAt == 0) {
+                    if (!usesOfYounger.begun()) return false;
+                    long older = bytesOf(owner);
+                    scene.log("bytes of a mark: older " + older + ", younger " + bytesOf(younger));
+                    scene.premise(older > 0 && bytesOf(younger) > 0, "both marks hold something");
+                    expectLit(true);
+                    scene.onClose(() -> HistorySettings.setMemoryCapForTest(null));
+                    // enough for the younger and half of the older one
+                    HistorySettings.setMemoryCapForTest(2 * (bytesOf(younger) + older / 2));
+                    cappedAt = tick;
+                    return false;
+                }
+                if (tick < cappedAt + 2) return false;
+                expectLit(false);
+                helper.assertTrue(GerRtzRewindService.isRunning(younger.user()), scene.id + ": the younger mark went too");
+                helper.assertTrue(told(owner) == 1 && told(younger) == 0,
+                        scene.id + ": the older mark's user was told " + told(owner) + " times, the other " + told(younger));
+                return true;
+            }
+
+            private long bytesOf(Actor actor) {
+                return WorldHistory.sessions(scene.level.getServer()).stream()
+                        .filter(session -> actor.user().getUUID().equals(session.owner())
+                                && session.source().equals(GerRtzRewindService.RETURN_TO_ZERO_SOURCE))
+                        .mapToLong(session -> session.usage().bytes()).sum();
+            }
+
+            private long told(Actor actor) {
+                return actor.received().stream().filter(packet -> packet instanceof ClientboundSystemChatPacket chat
+                        && chat.content().getContents() instanceof TranslatableContents text
+                        && text.getKey().equals("jojo.message.action_condition.ger_rtz_history_budget")).count();
             }
         }.start();
     }
@@ -242,8 +324,8 @@ public final class GerRtzRunningGameTests {
                     noZero();
                     helper.assertTrue(witness.received().stream().noneMatch(RunningPayload.class::isInstance)
                                     && owner.received().stream().filter(RunningPayload.class::isInstance)
-                                            .map(RunningPayload.class::cast).map(RunningPayload::endsAt).toList()
-                                            .equals(List.of(end, 0L)), "The running state did not go to its owner alone");
+                                            .map(RunningPayload.class::cast).map(RunningPayload::setAt).toList()
+                                            .equals(List.of(setAt, 0L)), "The running state did not go to its owner alone");
                     return true;
                 }
                 return false;

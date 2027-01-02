@@ -52,6 +52,7 @@ import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 
 import rotp.addons.cream.ability.CreamChompAbility;
+import rotp.addons.cream.ability.CreamEatAbility;
 import rotp.addons.cream.entity.CreamEntity;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -86,6 +87,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -773,7 +775,7 @@ public final class CreamMeleeGameTests {
             EntityActionInstance eat = pressFor(helper, context,
                     CreamAddon.CREAM_EAT_ITEM_NAME,
                     CreamAddon.CREAM_EAT_ITEM_NAME,
-                    InputMethod.CLICK, (short) 210);
+                    InputMethod.HOLD, (short) 210);
             assertActionAt(helper, owner, stand, eat, 0.3D, -0.7D, 1.0D,
                     "view yaw 0, body yaw 50");
             turnIdleUser(owner, 90.0F, 0.0F);
@@ -785,7 +787,7 @@ public final class CreamMeleeGameTests {
             EntityActionInstance eatStack = pressFor(helper, context,
                     CreamAddon.CREAM_EAT_ITEM_STACK_NAME,
                     CreamAddon.CREAM_EAT_ITEM_NAME,
-                    InputMethod.CLICK, (short) 211);
+                    InputMethod.HOLD, (short) 211);
             assertActionAt(helper, owner, stand, eatStack, 0.3D, -0.7D, 1.0D,
                     "view yaw 0, body yaw 50");
             clearAction(stand);
@@ -1727,7 +1729,7 @@ public final class CreamMeleeGameTests {
     @GameTest(
             templateNamespace = TEMPLATE_NAMESPACE,
             template = "empty",
-            timeoutTicks = 100,
+            timeoutTicks = 240,
             batch = "cream_timers")
     public static void chopAndEatTimersSkipCreativeAndIgnoreResolveAsIn116(
             GameTestHelper helper) {
@@ -1770,19 +1772,31 @@ public final class CreamMeleeGameTests {
             });
             for (Ability eating : List.of(eat, eatStack)) {
                 boolean stack = eating == eatStack;
-                sequence.thenExecute(() -> {
-                    context.power().setAbilityCooldown(eating.name(), 0, 0);
-                    context.owner().setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.APPLE, 3));
+                Runnable hold = () -> {
                     try {
-                        press(helper, context, eating, eating, InputMethod.CLICK, key[0]);
+                        press(helper, context, eating, eating, InputMethod.HOLD, key[0]);
                     }
                     catch (RuntimeException | Error failure) {
                         wrong.add(mode + " " + eating.name() + ": " + failure.getMessage());
                     }
-                    finally {
-                        AbilityInput.keyRelease(key[0]++, context.owner());
+                };
+                // R778: eating takes a hold of half a second (1.16: a click), and letting go before that eats nothing
+                sequence.thenExecute(() -> {
+                    context.power().setAbilityCooldown(eating.name(), 0, 0);
+                    context.owner().setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.APPLE, 3));
+                    hold.run();
+                }).thenIdle(CreamEatAbility.HOLD_TICKS / 2).thenExecute(() -> {
+                    AbilityInput.keyRelease(key[0]++, context.owner());
+                    int left = context.owner().getOffhandItem().getCount();
+                    if (left != 3 || context.power().isAbilityOnCooldown(eating.name())
+                            || context.stand().getCurStandAction() != null
+                                    && !context.stand().getCurStandAction().isOver()) {
+                        wrong.add(mode + " " + eating.name() + ": let go early it left " + left
+                                + " of 3 apples, action " + context.stand().getCurStandAction());
                     }
-                }).thenIdle(3).thenExecute(() -> {
+                    clearAction(context.stand());
+                }).thenIdle(1).thenExecute(hold).thenIdle(CreamEatAbility.HOLD_TICKS + 3).thenExecute(() -> {
+                    AbilityInput.keyRelease(key[0]++, context.owner());
                     // the user's tick has counted the cooldown down since; the total is what was set
                     int set = context.power().getAbilityCooldownTotal(eating.name());
                     int expected = creative ? 0 : stack
@@ -2542,8 +2556,9 @@ public final class CreamMeleeGameTests {
 
     // 1.16 CreamVoidBall :256-257 and CreamVoidDash :162-163 gathered without spectators; the ball also spared a player
     // whose abilities.invulnerable was set (Creative), the dash any entity with the invulnerable flag, living or not,
-    // and its out-of-world hit still reached a Creative player. Four rows (mode x voidInstaKills), each a real void
-    // tick; the config value is global, so every row has its own batch.
+    // and its out-of-world hit still reached a Creative player (not any more: owner #873, creative stands aside of it).
+    // Four rows (mode x voidInstaKills), each a real void tick; the config value is global, so every row has its own
+    // batch. Whoever the void takes whole dies through full armour, 16 of absorption and a totem (owner #881).
     @GameTest(
             templateNamespace = TEMPLATE_NAMESPACE,
             template = "empty",
@@ -2639,6 +2654,17 @@ public final class CreamMeleeGameTests {
             creative.setGameMode(GameType.CREATIVE);
             spectator.setGameMode(GameType.SPECTATOR);
             survival.setGameMode(GameType.SURVIVAL);
+            // The game lets nothing hurt a player in their first 60 ticks.
+            for (ServerPlayer player : players) {
+                while (player.tickCount <= 60) {
+                    player.tickCount++;
+                    player.tick();
+                }
+            }
+            survival.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
+            survival.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            survival.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(16.0D);
+            survival.setAbsorptionAmount(16.0F);
             creative.setPos(center.add(0.8D, 0.0D, 0.0D));
             spectator.setPos(center.add(-0.8D, 0.0D, 0.0D));
             survival.setPos(center.add(0.0D, 0.0D, 0.8D));
@@ -2706,15 +2732,14 @@ public final class CreamMeleeGameTests {
                     "1.16 erased a Survival player and an ordinary entity in the void, the port's: " + state);
             helper.assertTrue(!spectatorHit,
                     "1.16 never gathered a spectator into the void, the port's: " + state);
+            helper.assertTrue(!instaKills || !survivalFinal.isAlive(),
+                    "The void left a Survival player alive: " + survivalFinal.getHealth() + " health, " + state);
+            helper.assertTrue(!creativeHit, "The void hit a Creative player: " + state);
             if (ball) {
-                helper.assertTrue(!creativeHit,
-                        "1.16's ball spared a Creative player (abilities.invulnerable), the port's: " + state);
                 helper.assertTrue(cowHit && invulnerableBoatHit,
                         "1.16's ball erased an invulnerable entity, the port's: " + state);
             }
             else {
-                helper.assertTrue(creativeHit,
-                        "1.16's dash still hit a Creative player with its out-of-world damage, the port's: " + state);
                 helper.assertTrue(!cowHit && !invulnerableBoatHit,
                         "1.16's dash skipped an entity with the invulnerable flag, living or not, the port's: " + state);
             }
@@ -3022,6 +3047,18 @@ public final class CreamMeleeGameTests {
             helper.assertTrue(hudChompTarget(context.owner()) == null,
                     "1.16 named nothing beyond 4 blocks of the user: "
                             + hudChompTarget(context.owner()));
+
+            // The owner, 2026-12-31: a steered Stand looks by its player alone; the user's body faces the wolf.
+            wolf.setPos(ownerPos.add(0.0D, 0.0D, 3.0D));
+            synchronizeAimAt(context, wolf);
+            stand.setManuallyControlled(true);
+            stand.moveTo(ownerPos.x, ownerPos.y, ownerPos.z, 90.0F, 0.0F);
+            stand.setYHeadRot(90.0F);
+            cow.setPos(ownerPos.add(-3.0D, stand.getEyeHeight() - cow.getBbHeight() / 2.0D, 0.0D));
+            helper.assertTrue(hudChompTarget(context.owner()) == cow,
+                    "the steered Cream looks at the cow in the west, the Chomp name offers "
+                            + hudChompTarget(context.owner()));
+            stand.setManuallyControlled(false);
         }
         finally {
             if (team != null) {

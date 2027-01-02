@@ -37,6 +37,7 @@
   "jojo.message.action_condition.beach_boy_reel_or_hook": "Сначала уберите крючок или зацепите врага",
   "jojo.message.action_condition.beach_boy_need_hooked": "Сначала нужно зацепить цель",
   "jojo.message.action_condition.beach_boy_need_trap_target": "Примените на живую цель или блок",
+  "jojo.message.action_condition.beach_boy_no_room": "Инвентарь полон",
   "rotp_beach_boy.ability.beach_boy_whip": "Хлестнуть",
   "rotp_beach_boy.ability.beach_boy_slash": "Удар сверху",
   "rotp_beach_boy.ability.beach_boy_rip": "Разорвать",

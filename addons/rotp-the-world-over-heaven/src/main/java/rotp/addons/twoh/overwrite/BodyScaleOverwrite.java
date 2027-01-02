@@ -12,6 +12,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 import rotp.addons.twoh.overwrite.OverwriteStates.StateRecord;
+import rotp.core.api.world.FinishedChunks;
 import virtuoel.pehkui.api.ScaleModifiers;
 import virtuoel.pehkui.api.ScaleRegistries;
 import virtuoel.pehkui.api.ScaleType;
@@ -168,7 +169,7 @@ public final class BodyScaleOverwrite {
         AABB grown = footprint.move(feet);
         if (level.getWorldBorder().isWithinBounds(grown)
                 && grown.minY >= level.getMinBuildHeight() && grown.maxY <= level.getMaxBuildHeight()
-                && level.hasChunksAt(BlockPos.containing(grown.minX, grown.minY, grown.minZ),
+                && FinishedChunks.areReadyForCollision(level, BlockPos.containing(grown.minX, grown.minY, grown.minZ),
                         BlockPos.containing(grown.maxX, grown.maxY, grown.maxZ))
                 && level.noBlockCollision(target, grown)) {
             return feet;

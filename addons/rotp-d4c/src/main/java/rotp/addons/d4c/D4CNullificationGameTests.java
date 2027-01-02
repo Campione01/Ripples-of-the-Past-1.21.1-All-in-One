@@ -9,7 +9,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.animal.Cow;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -301,12 +300,6 @@ public final class D4CNullificationGameTests {
     }
 
     private static int corpses(D4CGameTestScene scene) {
-        int count = 0;
-        for (ItemStack stack : scene.owner.getInventory().items) {
-            if (stack.is(D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
-                count += stack.getCount();
-            }
-        }
-        return count;
+        return D4CCorpseTestPlayers.carriedParts(scene.owner);
     }
 }

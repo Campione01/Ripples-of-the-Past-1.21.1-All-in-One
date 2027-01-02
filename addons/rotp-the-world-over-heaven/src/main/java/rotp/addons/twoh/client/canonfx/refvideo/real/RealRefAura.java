@@ -9,6 +9,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.addons.twoh.client.canonfx.FxClock;
 import rotp.addons.twoh.client.canonfx.StoppedTime;
 import rotp.addons.twoh.client.canonfx.overwrite.real.AuraFlames;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
@@ -31,16 +32,25 @@ public final class RealRefAura implements RealFxItem {
     public static final String PROGRAM = "refaura";
     public static final int MAX_TONGUES = 42;
     public static final int VEC4_PER_TONGUE = 5;
-    public static final float[] DEEP_VEIL = scale(RealMarkCracks.linearRaw(RefAura.DEEP), 0.4F);
-    public static final float[] MID_VEIL = scale(RealMarkCracks.linearRaw(RefAura.MID), 0.35F);
-    public static final float[] INK = RealMarkCracks.linearRaw(RefAura.INK);
-    public static final float[] MID_GLOW = RealMarkCracks.linear(RefAura.MID);
-    public static final float[] LITE_GLOW = RealMarkCracks.linear(RefAura.LITE);
-    public static final float[] GLINT = RealMarkCracks.linear(RefAura.GLINT_GOLD);
+    /** Where the last point's x stands in a spine, and so in a packed tongue; the first point's is at 0. */
+    private static final int TIP = 2 * (RefAura.SPINE - 1);
+    /**
+     * The shaders' noise repeats every 16 of its lattice's cells, in its second octave at 2.03 times the pace. The mist rises
+     * by 0.05 cells a tick, the tongues' smoke by 0.12: in so many ticks both octaves of both have gone whole rounds.
+     */
+    private static final double CLOCK_TURN = 160_000.0;
+    /** refaura.fsh's and ow_flame.fsh's MASS_SPIN. */
+    private static final double MASS_SPIN = 0.35;
+    public static final float[] DEEP_VEIL = scale(LinearColours.linearRaw(RefAura.DEEP), 0.4F);
+    public static final float[] MID_VEIL = scale(LinearColours.linearRaw(RefAura.MID), 0.35F);
+    public static final float[] INK = LinearColours.linearRaw(RefAura.INK);
+    public static final float[] MID_GLOW = LinearColours.linear(RefAura.MID);
+    public static final float[] LITE_GLOW = LinearColours.linear(RefAura.LITE);
+    public static final float[] GLINT = LinearColours.linear(RefAura.GLINT_GOLD);
     public static final float[] WHITE = {1.0F, 1.0F, 1.0F};
-    public static final float[] BURST_CORE = RealMarkCracks.linear(RefAura.BURST_CORE);
-    public static final float[] BURST_GLOW = RealMarkCracks.linear(RefAura.BURST_GLOW);
-    public static final float[] BURST_OUTER = RealMarkCracks.linearRaw(RefAura.BURST_OUTER);
+    public static final float[] BURST_CORE = LinearColours.linear(RefAura.BURST_CORE);
+    public static final float[] BURST_GLOW = LinearColours.linear(RefAura.BURST_GLOW);
+    public static final float[] BURST_OUTER = LinearColours.linearRaw(RefAura.BURST_OUTER);
 
     private RealRefAura() {}
 
@@ -66,14 +76,33 @@ public final class RealRefAura implements RealFxItem {
 
     @Override
     public void collect(RealFxFrame f) {
+        double now = FxClock.exact(f.level(), f.partial());
         List<RefAuraFx.Body> bodies = RefAuraFx.bodies(f.level(), f.camera(), f.partial());
         for (RefAuraFx.Body b : bodies) {
             boolean claimed = AuraFlames.claimed(b.entity().getId(), f.partial());
             if (claimed) {
                 AuraFlames.aura(b);
             }
-            emit(f, b, StoppedTime.now(b.entity(), f.now()), claimed);
+            emit(f, b, StoppedTime.now(b.entity(), now), claimed);
         }
+    }
+
+    /**
+     * What refaura.fsh and ow_flame.fsh get as their clock, in ticks: small, so that a float keeps it exact however long the
+     * world runs. It begins anew after {@link #CLOCK_TURN}, where the noise has come round to where it was, and
+     * {@link #mistPhase} makes up for the rest: nothing jumps.
+     */
+    public static float clock(double now) {
+        return (float) (now - turned(now));
+    }
+
+    /** Where the mist's edge tongues of a body start, for the {@link #clock} of the same moment. */
+    public static float mistPhase(long seed, double now) {
+        return (float) (Math.floorMod(seed, 97L) * 0.37 - MASS_SPIN * turned(now) % (2.0 * Math.PI));
+    }
+
+    private static double turned(double now) {
+        return CLOCK_TURN * Math.floor(now / CLOCK_TURN);
     }
 
     /** How far past its spine a tongue still shows (its glow, in half widths at the root, the 1.4 widening in it). */
@@ -81,20 +110,30 @@ public final class RealRefAura implements RealFxItem {
     /** The mist's edge at most (refaura.fsh: 1 + (1.297 - 1) x 0.15 / 0.22, its ellipse's radius). */
     public static final double MIST_REACH = 1.0 + 0.22 * 1.35 * (0.15 / 0.22);
 
-    /** A tongue's bounding circle round its middle spine point: no pixel past it is touched by the tongue. */
-    public static double bound(RefAura.Tongue tg, double[] spine) {
-        double cx = spine[6];
-        double cy = spine[7];
-        double far = 0.0;
-        for (int i = 0; i < RefAura.SPINE; i++) {
-            far = Math.max(far, Math.hypot(spine[i * 2] - cx, spine[i * 2 + 1] - cy));
+    /**
+     * How far from the straight line between its root and its tip a tongue is still seen: its spine's largest distance from
+     * that line, and what shows past the spine. No pixel farther off is touched by the tongue.
+     *
+     * @param spine x and y of its {@link RefAura#SPINE} points, in blocks
+     * @param wide  its width at the root, in {@link RefAura#PX}
+     */
+    public static double bound(double[] spine, double wide) {
+        double ux = spine[TIP] - spine[0];
+        double uy = spine[TIP + 1] - spine[1];
+        double length2 = Math.max(ux * ux + uy * uy, 1.0E-12);
+        double bow = 0.0;
+        for (int i = 2; i < TIP; i += 2) {
+            double x = spine[i] - spine[0];
+            double y = spine[i + 1] - spine[1];
+            double along = Math.clamp((x * ux + y * uy) / length2, 0.0, 1.0);
+            bow = Math.max(bow, Math.hypot(x - along * ux, y - along * uy));
         }
-        return far + REACH * 0.5 * tg.w0() * RefAura.PX + 0.01;
+        return bow + REACH * 0.5 * wide * RefAura.PX + 0.01;
     }
 
     /**
      * The live tongues packed for refaura.fsh, {@link #VEC4_PER_TONGUE} vec4 each (the spine's 7 points, w0, g; life,
-     * its noise offset, its bounding circle's radius round spine point 3); at most MAX_TONGUES.
+     * its noise offset, its {@link #bound}); at most MAX_TONGUES.
      */
     public static float[] pack(List<RefAura.Tongue> tongues) {
         List<RefAura.Tongue> live = new ArrayList<>();
@@ -115,21 +154,21 @@ public final class RealRefAura implements RealFxItem {
             out[o + 15] = (float) tg.g();
             out[o + 16] = (float) tg.life();
             out[o + 17] = (float) (tg.k() * 0.71);
-            out[o + 18] = (float) bound(tg, sp);
+            out[o + 18] = (float) bound(sp, tg.w0());
         }
         return out;
     }
 
     /**
      * The billboard half size {bx, by} everything of a body's passes lies in: the mist's ellipse at its widest and every
-     * live tongue's bounding circle (from the packed tongues).
+     * live tongue within its {@link #bound} (from the packed tongues).
      */
     public static double[] half(float[] packed, double mistRx, double mistRy) {
         double bx = mistRx * MIST_REACH;
         double by = mistRy * MIST_REACH;
         for (int o = 0; o < packed.length; o += VEC4_PER_TONGUE * 4) {
-            bx = Math.max(bx, Math.abs(packed[o + 6]) + packed[o + 18]);
-            by = Math.max(by, Math.abs(packed[o + 7]) + packed[o + 18]);
+            bx = Math.max(bx, Math.max(Math.abs(packed[o]), Math.abs(packed[o + TIP])) + packed[o + 18]);
+            by = Math.max(by, Math.max(Math.abs(packed[o + 1]), Math.abs(packed[o + TIP + 1])) + packed[o + 18]);
         }
         return new double[] {bx, by};
     }
@@ -162,9 +201,9 @@ public final class RealRefAura implements RealFxItem {
                 p.setInt("Mode", m);
                 p.set("PlaneO", f.rx(plane.x), f.ry(plane.y), f.rz(plane.z));
                 p.set("MistR", mistRx, mistRy);
-                p.set("MistPhase", (float) (Math.floorMod(b.seed(), 97L) * 0.37));
+                p.set("MistPhase", mistPhase(b.seed(), now));
                 p.set("Seed13", (float) (Math.floorMod(b.seed(), 997L) * 0.13));
-                p.set("Clock", (float) now);
+                p.set("Clock", clock(now));
                 p.set("K", k);
                 p.setInt("Count", count);
                 p.setVec4Array("Tongue", packed, count * VEC4_PER_TONGUE);

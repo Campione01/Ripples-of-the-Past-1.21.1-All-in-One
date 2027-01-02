@@ -62,6 +62,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -289,6 +290,69 @@ public final class D4CGameTests {
         helper.succeed();
     }
 
+    // Owner #873, #881: the last blow takes 120 percent of all health, 16 of absorption and Resistance or not, and whoever
+    // another power keeps safe outlives it.
+    @GameTest(template = "empty", timeoutTicks = 20 + GameTestChunkTickets.WAIT_TICKS)
+    public static void annihilationTakesAllHealthButNotFromWhoeverIsProof(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            annihilationTakesAllHealthButNotFromWhoeverIsProofBody(h);
+            h.succeed();
+        });
+    }
+
+    private static void annihilationTakesAllHealthButNotFromWhoeverIsProofBody(GameTestHelper helper) {
+        Cow owner = helper.spawnWithNoFreeWill(EntityType.COW, 1, 2, 1);
+        Cow ordinary = helper.spawnWithNoFreeWill(EntityType.COW, 2, 2, 2);
+        Cow proof = helper.spawnWithNoFreeWill(EntityType.COW, 2, 6, 2);
+        var id = D4CAddon.id("test_proof");
+        try (var registration = PowerEffectImmunity.register(id, 100, new PowerEffectImmunity.Provider() {
+            @Override
+            public PowerEffectImmunity.Mode mode() {
+                return PowerEffectImmunity.Mode.VOID;
+            }
+
+            @Override
+            public boolean protects(Entity entity) {
+                return entity == proof;
+            }
+
+            @Override
+            public PowerEffectImmunity.Verdict test(PowerEffectImmunity.Query query) {
+                return PowerEffectImmunity.Verdict.VOID;
+            }
+
+            @Override
+            public PowerEffectImmunity.Verdict commit(PowerEffectImmunity.Query query) {
+                return PowerEffectImmunity.Verdict.VOID;
+            }
+        })) {
+            PowerEffectImmunity.protect(id, proof);
+            for (Cow target : List.of(ordinary, proof)) {
+                target.setNoGravity(true);
+                target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(40.0D);
+                target.setHealth(40.0F);
+                D4CAnnihilationCloneEntity clone = D4CAddon.ANNIHILATION_CLONE.get().create(helper.getLevel());
+                clone.moveTo(target.getX(), target.getY(), target.getZ(), target.getYRot(), target.getXRot());
+                clone.initialize(owner, target);
+                helper.assertTrue(helper.getLevel().addFreshEntity(clone), "The clone was rejected by the server level.");
+                for (int tick = 0; tick < 400 && !clone.isRemoved(); tick++) {
+                    target.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 200, 4));
+                    target.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(16.0D);
+                    target.setAbsorptionAmount(16.0F);
+                    clone.tick();
+                }
+                helper.assertTrue(clone.isRemoved(), "Setup: the clone did not come to its last blow");
+            }
+            helper.assertTrue(!ordinary.isAlive(), "The last blow left somebody alive: " + ordinary.getHealth() + " health, "
+                    + ordinary.getAbsorptionAmount() + " absorption");
+            helper.assertTrue(proof.isAlive(), "The last blow took whoever is proof");
+        } finally {
+            owner.discard();
+            ordinary.discard();
+            proof.discard();
+        }
+    }
+
     @GameTest(template = "empty", timeoutTicks = 80 + GameTestChunkTickets.WAIT_TICKS)
     public static void annihilationCloneApproachesWithinTwelveTicks(
             GameTestHelper helper) {
@@ -458,18 +522,15 @@ public final class D4CGameTests {
         }
         stand.summonLockTicks = 0;
 
-        ItemStack corpse =
-                new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
+        int parts = D4CSaintCorpse.parts().size();
+        D4CCorpseTestPlayers.giveWhole(player, 0);
         CustomData.update(
                 DataComponents.CUSTOM_DATA,
-                corpse,
+                player.getInventory().getItem(0),
                 tag -> tag.putBoolean(D4CSaintCorpseXrayService.XRAY_ENABLED, true));
-        player.getInventory().setItem(0, corpse);
         helper.assertTrue(
-                D4CPhase2BService.hasCorpseItem(
-                        player,
-                        D4CAddon.COMPLETE_SAINT_CORPSE.get()),
-                "The component-bearing complete Saint Corpse failed "
+                D4CSaintCorpse.hasWhole(player),
+                "The whole Saint Corpse with a component-bearing part failed "
                         + "D4C item admission.");
 
         Ability ability = power.getAbility("love_train");
@@ -479,8 +540,8 @@ public final class D4CGameTests {
                         + "ability instance.");
         helper.assertTrue(
                 AbilityInput.withConditionCheck(ability, player),
-                "Love Train input preflight rejected a component-bearing "
-                        + "complete Saint Corpse.");
+                "Love Train input preflight rejected the whole Saint Corpse "
+                        + "with a component-bearing part.");
 
         var held = AbilityInput.keyPress(
                 (short) 73,
@@ -519,13 +580,8 @@ public final class D4CGameTests {
                         "Love Train committed before the 540-tick hold "
                                 + "completed.");
                 helper.assertTrue(
-                        player.getInventory().contains(
-                                stack -> stack.is(
-                                        D4CAddon
-                                                .COMPLETE_SAINT_CORPSE
-                                                .get())),
-                        "The complete corpse was consumed before action "
-                                + "commit.");
+                        D4CCorpseTestPlayers.carriedParts(player) == parts,
+                        "A part was consumed before action commit.");
                 helper.assertTrue(
                         action.getPhaseTick() <= 539.0F,
                         "Love Train remained in button charge past "
@@ -552,13 +608,11 @@ public final class D4CGameTests {
                     "Love Train did not enter active state on the first "
                             + "perform tick after the 540-tick hold.");
             helper.assertTrue(
-                    !player.getInventory().contains(
-                            stack -> stack.is(
-                                    D4CAddon.COMPLETE_SAINT_CORPSE.get()))
+                    D4CCorpseTestPlayers.carriedParts(player) == 0
                             && D4CPhase2BService
                                     .ownsLoveTrainCorpse(player),
                     "Love Train did not atomically consume and retain "
-                            + "the complete corpse.");
+                            + "every part.");
         }).thenExecute(() -> {
             WorldEffects.Entry effect = worldEffect(helper, helper.getLevel(), player, "love_train/",
                     "C8_D4C_LOVE_TRAIN_LISTED");
@@ -574,7 +628,8 @@ public final class D4CGameTests {
                 helper.assertTrue(!player.hasEffect(D4CAddon.LOVE_TRAIN) && !player.hasEffect(D4CAddon.LUCKY_GODDESS)
                                 && !stand.hasEffect(D4CAddon.LOVE_TRAIN)
                                 && !D4CPhase2BService.ownsLoveTrainCorpse(player)
-                                && player.getInventory().contains(stack -> stack.is(D4CAddon.COMPLETE_SAINT_CORPSE.get())),
+                                && D4CCorpseTestPlayers.carriedParts(player) == parts && D4CSaintCorpse.hasWhole(player)
+                                && player.getInventory().contains(stack -> stack.has(DataComponents.CUSTOM_DATA)),
                         "C8_D4C_LOVE_TRAIN_NATIVE_EXIT");
                 helper.assertTrue(power.isAbilityOnCooldown("love_train"), "C8_D4C_LOVE_TRAIN_COOLDOWN_KEPT");
                 helper.assertTrue(WorldEffects.find(helper.getLevel(), effect.key()).isEmpty()

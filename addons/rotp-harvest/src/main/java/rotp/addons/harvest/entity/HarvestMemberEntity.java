@@ -13,6 +13,7 @@ import rotp.core.customobjects.EntityWithStandSkin;
 import rotp.core.init.ModEntityDataSerializers;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
@@ -159,6 +160,7 @@ public final class HarvestMemberEntity extends PathfinderMob
     private final List<MobEffectInstance> potionPayload =
             new ArrayList<>(POTION_EFFECT_CAP);
     private boolean carriedItemReleased = true;
+    @Nullable private ItemEntity carriedSource;
 
     public HarvestMemberEntity(
             EntityType<? extends HarvestMemberEntity> type,
@@ -798,6 +800,7 @@ public final class HarvestMemberEntity extends PathfinderMob
             return;
         }
         ItemStack collected = item.getItem().copy();
+        carriedSource = item;
         item.discard();
         setItemSlot(EquipmentSlot.MAINHAND, collected);
         setDropChance(EquipmentSlot.MAINHAND, 0.0F);
@@ -812,6 +815,7 @@ public final class HarvestMemberEntity extends PathfinderMob
         ItemStack carried = getMainHandItem();
         if (carried.isEmpty()) {
             carriedItemReleased = true;
+            carriedSource = null;
             entityData.set(
                     MODE,
                     (byte) HarvestMemberMode.SEARCH.ordinal());
@@ -834,13 +838,13 @@ public final class HarvestMemberEntity extends PathfinderMob
             returned.getPersistentData()
                     .putBoolean(RETURNED_ITEM_TAG, true);
             if (!level().addFreshEntity(returned)) {
-                ItemEntity fallback =
-                        owner.spawnAtLocation(delivery);
-                if (fallback != null) {
-                    fallback.getPersistentData().putBoolean(
+                returned = owner.spawnAtLocation(delivery);
+                if (returned != null) {
+                    returned.getPersistentData().putBoolean(
                             RETURNED_ITEM_TAG, true);
                 }
             }
+            recordRelease(returned);
         }
         entityData.set(
                 MODE,
@@ -1041,9 +1045,13 @@ public final class HarvestMemberEntity extends PathfinderMob
         ItemStack carried = getMainHandItem();
         setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         carriedItemReleased = true;
-        if (!carried.isEmpty()) {
-            spawnAtLocation(carried.copy());
-        }
+        recordRelease(carried.isEmpty() ? null : spawnAtLocation(carried.copy()));
+    }
+
+    // Link the two loose stacks only when the cargo leaves the hand. Recall can cancel the drop.
+    private void recordRelease(@Nullable ItemEntity returned) {
+        if (returned != null) ItemWatcher.returned(returned, carriedSource);
+        carriedSource = null;
     }
 
     public void setSelectedSkin(

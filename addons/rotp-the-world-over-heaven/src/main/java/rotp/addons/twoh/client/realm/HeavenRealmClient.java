@@ -243,6 +243,7 @@ public final class HeavenRealmClient {
                 HeavenBlinkFx.clear();
                 HeavenBlinkHold.clear();
                 HeavenCopyFx.clear();
+                HeavenRealmPaint.releasePicture();
             }
         }
 

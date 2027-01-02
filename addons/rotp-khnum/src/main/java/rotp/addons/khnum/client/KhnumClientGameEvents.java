@@ -1,6 +1,7 @@
 package rotp.addons.khnum.client;
 
 import rotp.core.api.client.render.ScopedPlayerModelVisibility;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.addons.khnum.KhnumAddon;
 import rotp.addons.khnum.disguise.DisguiseMode;
 import rotp.addons.khnum.disguise.KhnumDisguiseState;
@@ -47,9 +48,7 @@ public final class KhnumClientGameEvents {
     public static void renderFirstPersonArm(
             RenderArmEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
-        float partialTick = minecraft
-                .getTimer()
-                .getGameTimeDeltaPartialTick(true);
+        float partialTick = ClientUtil.partialTick(event.getPlayer());
         int light = minecraft
                 .getEntityRenderDispatcher()
                 .getPackedLightCoords(

@@ -7,9 +7,13 @@ import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
@@ -19,6 +23,7 @@ import rotp.addons.achtungbaby.AchtungBabyAddon;
 import rotp.addons.achtungbaby.AchtungBabyService;
 import rotp.addons.achtungbaby.entity.InvisibilityRuneEntity;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,6 +35,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 
 // Every 1.16 Achtung Baby action overrode getCooldownAdditional without calling super, so neither Resolve nor
 // Creative shortened these cooldowns: they are registered as cooldown(n, 0) with the 1.16 values - item 60, blood 100,
@@ -60,6 +66,12 @@ public final class AchtungBabyAbilities {
             setDefaultPhaseLength(ActionPhase.RECOVERY, 20);
             cooldown(60, 0);
         }
+
+        // It starts with an item that changed (ItemAction): with nothing in the hand or too little stamina nothing does.
+        @Override
+        public boolean shouldSetCooldownOnKeyPress(InputMethod inputMethod) {
+            return false;
+        }
     }
 
     public static final class ItemAction extends EntityActionInstance {
@@ -69,7 +81,8 @@ public final class AchtungBabyAbilities {
 
         @Override
         public void actionPerformStart() {
-            if (level().isClientSide()) {
+            if (level().isClientSide()
+                    || !(ability instanceof ItemInvisibility move)) {
                 return;
             }
             LivingEntity user = getPowerUser();
@@ -90,9 +103,10 @@ public final class AchtungBabyAbilities {
             // 1.16: making an item visible again is free; making it invisible is paid per item.
             if (AchtungBabyService.isInvisible(stack)) {
                 AchtungBabyService.toggleItem(stack);
-            } else if (!AchtungBabyService.makeInvisible(user, hand)) {
+            } else if (!AchtungBabyService.makeInvisible(user, move, hand)) {
                 return;
             }
+            move.setCooldownOnUse(StandPower.get(user));
             user.swing(hand, true);
             // Port-only feedback. A player's own playSound skips that player,
             // so the sound goes out from the level for the user to hear too.
@@ -133,6 +147,7 @@ public final class AchtungBabyAbilities {
                         0.8D,
                         1.5D,
                         0.01D);
+                AchtungBabyService.splashBlood(server, user);
             }
         }
     }
@@ -152,7 +167,7 @@ public final class AchtungBabyAbilities {
             ConditionCheck base = super.checkSpecificConditions(context);
             if (base.isPositive()
                     && AchtungBabyService.lacksStamina(
-                            context,
+                            context, this,
                             AchtungBabyService.ACTIVE_STAMINA_FRACTION)) {
                 return ConditionCheck.NEGATIVE;
             }
@@ -171,8 +186,9 @@ public final class AchtungBabyAbilities {
             if (!level().isClientSide()) {
                 LivingEntity user = getPowerUser();
                 if (user != null
+                        && ability instanceof ActiveInvisibility move
                         && AchtungBabyService.payStamina(
-                                user,
+                                user, move,
                                 AchtungBabyService.ACTIVE_STAMINA_FRACTION)) {
                     InvisibilityRuneEntity.launch(user, true);
                 }
@@ -194,10 +210,30 @@ public final class AchtungBabyAbilities {
         @Override
         public ConditionCheck checkSpecificConditions(Power<?> context) {
             ConditionCheck base = super.checkSpecificConditions(context);
-            if (base.isPositive() && AchtungBabyService.ghostRefused(context)) {
+            if (base.isPositive() && AchtungBabyService.ghostRefused(context, this)) {
                 return ConditionCheck.NEGATIVE;
             }
             return base;
+        }
+
+        // The press that ends it starts no action: a ghost has no Stand out to run one, and must not call it out.
+        @Override
+        public HeldInput onKeyPress(
+                Level level,
+                LivingEntity user,
+                FriendlyByteBuf extraClientInput,
+                InputMethod inputMethod,
+                float clickHoldResolveTime,
+                BufferingState bufferingState) {
+            if (AchtungBabyService.isGhost(user)) {
+                if (user instanceof ServerPlayer player) {
+                    AchtungBabyService.endGhost(player);
+                    bufferingState.isActionSuccess = true;
+                }
+                return null;
+            }
+            return super.onKeyPress(level, user, extraClientInput,
+                    inputMethod, clickHoldResolveTime, bufferingState);
         }
     }
 
@@ -316,7 +352,7 @@ public final class AchtungBabyAbilities {
             ConditionCheck base = super.checkSpecificConditions(context);
             if (base.isPositive()
                     && AchtungBabyService.lacksStamina(
-                            context,
+                            context, this,
                             AchtungBabyService.GRANT_STAMINA_FRACTION)) {
                 return ConditionCheck.NEGATIVE;
             }
@@ -340,8 +376,9 @@ public final class AchtungBabyAbilities {
         public void actionPerformStart() {
             if (!level().isClientSide()
                     && getPowerUser() instanceof Player player
+                    && ability instanceof GrantInvisibility move
                     && AchtungBabyService.payStamina(
-                            player,
+                            player, move,
                             AchtungBabyService.GRANT_STAMINA_FRACTION)) {
                 AchtungBabyService.countGrantUse(player);
                 InvisibilityRuneEntity.launch(player, false);

@@ -17,7 +17,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
 /**
@@ -29,8 +28,6 @@ import net.minecraft.world.entity.player.Player;
 public final class ScaryMonstersBarrageAbility extends StandEntityBarrageAbility {
     // 1.16 staminaCostTick(3.0f)
     static final float STAMINA_TICK = 3.0F;
-    // what the core barrage takes every tick of it
-    private static final float CORE_STAMINA_TICK = 4.0F;
 
     public ScaryMonstersBarrageAbility(AbilityType<?> type, AbilityId id) {
         super(type, id, ScaryBarrage::new);
@@ -49,7 +46,6 @@ public final class ScaryMonstersBarrageAbility extends StandEntityBarrageAbility
                 || !ScaryMonstersAddon.isUser(power.getUser())) {
             return base.isPositive() ? ConditionCheck.NEGATIVE : base;
         }
-        // 1.16 had no stamina gate: short stamina still barrages and drops to 0.
         return base;
     }
 
@@ -64,22 +60,14 @@ public final class ScaryMonstersBarrageAbility extends StandEntityBarrageAbility
         }
 
         @Override
+        protected float getBarrageStaminaPerTick() {
+            return STAMINA_TICK;
+        }
+
+        @Override
         public void actionTick() {
             boolean performing = getPhase() == ActionPhase.PERFORM;
-            LivingEntity user = getPowerUser();
-            StandPower power = user != null ? StandPower.get(user) : null;
-            float before = power != null ? power.getStamina() : 0.0F;
             super.actionTick();
-            // The core barrage took min(4, stamina) this tick (a directional
-            // tick it could not pay ends in recovery); 1.16 took min(3,
-            // stamina), so the difference goes back and short stamina ends at 0.
-            if (performing && getPhase() == ActionPhase.PERFORM && power != null) {
-                float refund = Math.min(CORE_STAMINA_TICK, before)
-                        - Math.min(STAMINA_TICK, before);
-                if (refund > 0.0F) {
-                    power.consumeStamina(-refund, true);
-                }
-            }
             // 1.16 BarrageAction.standTickPerform client side: hands swing
             // in turn every 2 ticks, a claw slash every tick
             if (performing && level().isClientSide()

@@ -20,7 +20,9 @@ sourceSets {
 sourceSets.main.compileClasspath += sourceSets.stubs.output
 
 dependencies {
+    compileOnly project(':rotp-cheap-trick')
     compileOnly project(':rotp-d4c')
+    compileOnly project(':rotp-gold-experience-requiem')
     compileOnly project(':rotp-stand-bearing-creatures')
     compileOnly project(':rotp-whitesnake')
 }

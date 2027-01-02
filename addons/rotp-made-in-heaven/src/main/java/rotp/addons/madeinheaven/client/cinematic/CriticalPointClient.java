@@ -187,7 +187,7 @@ public final class CriticalPointClient {
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             if (shaders() && cosmosShown(partial) && !ClientRenderCompatibility.isIrisShadowPass()) {
                 shellUsed = true;
-                CinematicShell.draw();
+                CinematicShell.draw(CriticalCosmosSky.ready());
             }
         }
     }

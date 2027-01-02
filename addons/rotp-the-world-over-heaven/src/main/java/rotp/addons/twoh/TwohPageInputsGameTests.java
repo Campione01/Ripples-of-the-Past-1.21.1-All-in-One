@@ -88,10 +88,7 @@ public final class TwohPageInputsGameTests {
     private static final ResourceLocation PREFS_STATE = TheWorldOverHeavenAddon.id("overwrite_prefs_state");
     /** TwohRealmGameTests.END_TICKS: a realm returns its caster this long after its close cue. */
     private static final int REALM_END_TICKS = 42;
-    private static final Set<ResourceLocation> ALL_PARTS = Set.of(
-            TwohCorpseLimits.part("ears"), TwohCorpseLimits.part("left_eye"), TwohCorpseLimits.part("head"),
-            TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("left_arm"), TwohCorpseLimits.part("right_arm"),
-            TwohCorpseLimits.part("legs"), TwohCorpseLimits.part("thorax"), TwohCorpseLimits.part("spine"), TwohCorpseLimits.part("right_eye"));
+    private static final Set<ResourceLocation> ALL_PARTS = TwohCorpsePartIdsGameTests.FULL_CORPSE;
 
     private TwohPageInputsGameTests() {}
 
@@ -265,11 +262,7 @@ public final class TwohPageInputsGameTests {
             Vec3 buried = java.util.stream.Stream.of(new Vec3(0, 0, -240), new Vec3(-240, 0, 0), new Vec3(0, 0, 240), new Vec3(240, 0, 0))
                     .map(way -> new Vec3(player.getX() + way.x, scene.level.getMinBuildHeight() + 1, player.getZ() + way.z))
                     .filter(point -> !scene.level.hasChunkAt(BlockPos.containing(point))).findFirst().orElseThrow();
-            var point = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG)
-                    .getCompound("rotp_twoh:return_points").getCompound("2");
-            point.putDouble("x", buried.x);
-            point.putDouble("y", buried.y);
-            point.putDouble("z", buried.z);
+            scene.moveSavedPoint(2, buried);
             Vec3 at = player.position();
             var reopened = scene.open();
             var recall = scene.operation("pos_recall", TargetMode.SELF, new PositionInput.ReturnPoint(2, false), -1);
@@ -277,13 +270,17 @@ public final class TwohPageInputsGameTests {
             helper.assertTrue(quote.status() == Code.OK && quote.souls() > 0, "The unseen point is quoted as " + quote);
             long balance = TwohSoulEnergy.get(player);
             scene.dispatch(new Arm(reopened.nonce(), self, recall, -1));
-            scene.afterHeSpoke(SelfOverwriteAct.LONG, () -> {
+            var pacer = new RealmArrivalFixtures.Pacer(scene.level);
+            scene.afterHeSpoke(SelfOverwriteAct.LONG, () -> helper.startSequence().thenWaitUntil(() -> {
+                var answer = scene.last(OverwriteChargeV2Payload.class);
+                if (answer.results().isEmpty()) pacer.waitATick();
+                helper.assertTrue(!answer.results().isEmpty(), "Waiting for the buried return point");
+            }).thenExecute(() -> {
                 helper.assertValueEqual(scene.last(OverwriteChargeV2Payload.class).results().getFirst().code(),
                         ResultCode.POSITION_UNSAFE, "The answer on arrival");
                 helper.assertTrue(TwohSoulEnergy.get(player) == balance && player.position().equals(at),
                         "The refused recall cost souls or moved him: " + player.position());
-                helper.succeed();
-            });
+            }).thenSucceed());
         });
     }
 
@@ -672,7 +669,7 @@ public final class TwohPageInputsGameTests {
      * TWOH summoned on a stone line at y 8, every corpse part where the corpse limits apply, souls to spare. A scene
      * spans 30 blocks, wider than the 6 between neighbouring tests of one batch, so each test has a batch of its own.
      */
-    private static final class Scene implements GameTestListener {
+    static final class Scene implements GameTestListener {
         final GameTestHelper helper;
         final ServerLevel level;
         final List<CustomPacketPayload> payloads = new ArrayList<>();
@@ -727,6 +724,14 @@ public final class TwohPageInputsGameTests {
         void set(BlockPos pos, BlockState state) {
             previous.putIfAbsent(pos.immutable(), level.getBlockState(pos));
             level.setBlockAndUpdate(pos, state);
+        }
+
+        void moveSavedPoint(int slot, Vec3 feet) {
+            var point = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG)
+                    .getCompound("rotp_twoh:return_points").getCompound(Integer.toString(slot));
+            point.putDouble("x", feet.x);
+            point.putDouble("y", feet.y);
+            point.putDouble("z", feet.z);
         }
 
         Cow markedCow(int x) {

@@ -172,7 +172,11 @@ public final class TwohCorpseAttributeGameTests {
     @GameTest(template = "empty", batch = "twohCorpseAttributes")
     public static void legsWidenFallDamageMultiplier(GameTestHelper helper) {
         var author = player(helper);
-        checkRelative(helper, author, author, "legs", "fall_damage_multiplier", Attributes.FALL_DAMAGE_MULTIPLIER,
+        for (var leg : CorpsePower.BOTH_LEGS) {
+            helper.assertValueEqual(TwohCorpseLimits.forParts(id("attr/fall_damage_multiplier"), Set.of(leg)).number("min", Double.NaN),
+                    -50.0, "A50_ATTR_LEGS one leg alone: " + leg);
+        }
+        checkRelative(helper, author, author, CorpsePower.BOTH_LEGS, "fall_damage_multiplier", Attributes.FALL_DAMAGE_MULTIPLIER,
                 -50, -100, 0.5, 0, "A50_ATTR_LEGS");
         helper.succeed();
     }
@@ -180,9 +184,9 @@ public final class TwohCorpseAttributeGameTests {
     @GameTest(template = "empty", batch = "twohCorpseAttributes")
     public static void legsWidenMovementEfficiencyPercentages(GameTestHelper helper) {
         var author = player(helper);
-        checkRelative(helper, author, author, "legs", "movement_efficiency", Attributes.MOVEMENT_EFFICIENCY,
+        checkRelative(helper, author, author, CorpsePower.BOTH_LEGS, "movement_efficiency", Attributes.MOVEMENT_EFFICIENCY,
                 50, 100, 0.5, 1, "A50_ATTR_MOVEMENT_EFFICIENCY");
-        checkRelative(helper, author, author, "legs", "water_movement_efficiency", Attributes.WATER_MOVEMENT_EFFICIENCY,
+        checkRelative(helper, author, author, CorpsePower.BOTH_LEGS, "water_movement_efficiency", Attributes.WATER_MOVEMENT_EFFICIENCY,
                 50, 100, 0.5, 1, "A50_ATTR_WATER_MOVEMENT_EFFICIENCY");
         helper.succeed();
     }
@@ -212,9 +216,10 @@ public final class TwohCorpseAttributeGameTests {
     @GameTest(template = "empty", batch = "twohCorpseAttributes")
     public static void theSameAttributeChangeCostsTheSameThroughEveryEntry(GameTestHelper helper) {
         var author = player(helper);
-        // Six parts: the percentage entry's own limit then holds every change below.
-        hold(author, Set.of(TwohCorpseLimits.part("legs"), TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("spine"),
-                TwohCorpseLimits.part("thorax"), TwohCorpseLimits.part("left_arm"), TwohCorpseLimits.part("right_arm")));
+        // With six parts and more the percentage entry's own limit holds every change below.
+        hold(author, Set.of(CorpsePower.LEFT_LEG, CorpsePower.RIGHT_LEG, TwohCorpseLimits.part("heart"),
+                TwohCorpseLimits.part("spine"), TwohCorpseLimits.part("thorax"), TwohCorpseLimits.part("left_arm"),
+                TwohCorpseLimits.part("right_arm")));
         // 25 souls for a quarter of the ordinary value, and twice that for what makes him stronger
         sameChange(helper, author, "movement_speed", Attributes.MOVEMENT_SPEED, 60, 120);
         sameChange(helper, author, "gravity", Attributes.GRAVITY, -25, 50);
@@ -302,12 +307,19 @@ public final class TwohCorpseAttributeGameTests {
                                       String part, String name, Holder<Attribute> attribute,
                                       double baseMagnitude, double fullMagnitude, double baseValue, double fullValue,
                                       String assertion) {
+        checkRelative(helper, author, target, Set.of(TwohCorpseLimits.part(part)), name, attribute,
+                baseMagnitude, fullMagnitude, baseValue, fullValue, assertion);
+    }
+
+    private static void checkRelative(GameTestHelper helper, ServerPlayer author, LivingEntity target,
+                                      Set<ResourceLocation> requisite, String name, Holder<Attribute> attribute,
+                                      double baseMagnitude, double fullMagnitude, double baseValue, double fullValue,
+                                      String assertion) {
         var operation = definition("attr/" + name);
-        ResourceLocation requisite = TwohCorpseLimits.part(part);
         String edge = fullMagnitude < baseMagnitude ? "min" : "max";
         helper.assertValueEqual(TwohCorpseLimits.forParts(operation.id(), Set.of()).number(edge, Double.NaN),
                 baseMagnitude, assertion + " initial magnitude");
-        helper.assertValueEqual(TwohCorpseLimits.forParts(operation.id(), Set.of(requisite)).number(edge, Double.NaN),
+        helper.assertValueEqual(TwohCorpseLimits.forParts(operation.id(), requisite).number(edge, Double.NaN),
                 fullMagnitude, assertion + " matching part magnitude");
 
         hold(author, Set.of());
@@ -324,7 +336,7 @@ public final class TwohCorpseAttributeGameTests {
         finally {
             restore(target);
         }
-        hold(author, Set.of(requisite));
+        hold(author, requisite);
         try {
             write(helper, author, target, operation, "", fullMagnitude);
             helper.assertValueEqual(target.getAttributeValue(attribute), fullValue, assertion + " full native value");

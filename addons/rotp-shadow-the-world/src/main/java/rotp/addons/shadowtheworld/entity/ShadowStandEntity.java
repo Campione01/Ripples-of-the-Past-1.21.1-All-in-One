@@ -8,6 +8,7 @@ import rotp.core.item.KnifeItem;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.JojoModUtil;
 
@@ -15,6 +16,7 @@ import rotp.addons.shadowtheworld.ShadowTheWorldAddon;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -71,6 +73,7 @@ public final class ShadowStandEntity extends StandEntity {
 
         int standKnives = Math.min(
                 knives.getCount(), KnifeItem.MAX_KNIVES_THROW);
+        LivingEntity looker = ActionTargetRange.standLooker(this, player);
         for (int i = 0; i < standKnives; i++) {
             ItemStack projectileStack = knives.copy();
             projectileStack.setCount(1);
@@ -80,9 +83,9 @@ public final class ShadowStandEntity extends StandEntity {
             knife.setPos(getX(), getEyeY() - 0.1D, getZ());
             knife.setTimeStopFlightTicks(5);
             knife.shootFromRotation(
-                    player,
-                    player.getXRot(),
-                    player.getYRot(),
+                    looker,
+                    looker.getXRot(),
+                    looker.getYRot(),
                     0.0F,
                     1.5F,
                     i == 0 ? 1.0F : 16.0F);

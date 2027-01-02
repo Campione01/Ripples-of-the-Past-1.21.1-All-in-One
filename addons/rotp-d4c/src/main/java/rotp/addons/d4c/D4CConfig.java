@@ -156,8 +156,8 @@ public final class D4CConfig {
                 .translation("rotp_d4c.configuration.saintCorpseReservationLapseTicks")
                 .defineInRange("reservationLapseTicks", 168000, 1200, 10_000_000);
         CORPSE_PART_AWAKEN_CHANCE = builder
-                .comment("Chance that a player's first receipt of a part awakens a Stand (the complete corpse "
-                        + "always does).")
+                .comment("Chance that a player's first receipt of a part awakens a Stand (all parts together "
+                        + "always do).")
                 .translation("rotp_d4c.configuration.saintCorpsePartAwakenChance")
                 .defineInRange("partAwakenChance", 0.2D, 0.0D, 1.0D);
         CORPSE_AWAKEN_HEALTH_FRACTION = builder
@@ -222,12 +222,12 @@ public final class D4CConfig {
                 .defineInRange("rumorMapChance", 0.04D, 0.0D, 1.0D);
         builder.pop();
         builder.comment("D4C's Love Train in manga mode (Steel Ball Run): with Ticket to Ride (rotp_ttr) loaded, Love "
-                + "Train needs a vessel, a Ticket to Ride user close by, and the complete corpse held by the D4C user "
-                + "or by the vessel; the corpse goes into the vessel, which slowly turns into the Corpse.")
+                + "Train needs a vessel, a Ticket to Ride user close by, and all parts of the corpse with the D4C user "
+                + "or with the vessel; the corpse goes into the vessel, which slowly turns into the Corpse.")
                 .push("loveTrain");
         LOVE_TRAIN_MANGA_MODE = builder
-                .comment("On: manga mode whenever rotp_ttr is loaded. Off: Love Train only spends the user's complete "
-                        + "corpse, as without Ticket to Ride.")
+                .comment("On: manga mode whenever rotp_ttr is loaded. Off: Love Train only takes the parts of its "
+                        + "user, as without Ticket to Ride.")
                 .translation("rotp_d4c.configuration.loveTrainMangaMode")
                 .define("mangaMode", true);
         LOVE_TRAIN_VESSEL_RADIUS = builder

@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.StickyFingersPhase1Spec;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.subsystems.target.ActionTargetRange;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -114,11 +115,11 @@ public record ZipperStorageSession(
         return entity instanceof LivingEntity target
                 && target.isAlive()
                 && !target.isRemoved()
-                && target.getBoundingBox().distanceToSqr(
-                        viewer.getEyePosition())
+                && (inner || target.getBoundingBox().distanceToSqr(
+                        ActionTargetRange.standLooker(viewer).getEyePosition())
                         <= StickyFingersPhase1Spec
                                 .STORAGE_RANGE_SQR
-                                * Mth.square(StandUserSize.stand(viewer).reachScale());
+                                * Mth.square(StandUserSize.stand(viewer).reachScale()));
     }
 
     private boolean validBlock(
@@ -137,7 +138,7 @@ public record ZipperStorageSession(
         return level.hasChunkAt(position)
                 && !level.getBlockState(position).isAir()
                 && new AABB(position).distanceToSqr(
-                        viewer.getEyePosition())
+                        ActionTargetRange.standLooker(viewer).getEyePosition())
                         <= StickyFingersPhase1Spec
                                 .STORAGE_RANGE_SQR
                                 * Mth.square(StandUserSize.stand(viewer).reachScale());

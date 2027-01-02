@@ -33,6 +33,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -63,6 +64,8 @@ public final class SpinScan {
     public static void register(IEventBus modBus) {
         modBus.addListener(SpinScan::registerPayloads);
         NeoForge.EVENT_BUS.addListener(SpinScan::tickViewer);
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event ->
+                VIEWS.values().removeIf(view -> view.level.getServer() == event.getServer()));
     }
 
     public static boolean hasRightEye(LivingEntity user) {

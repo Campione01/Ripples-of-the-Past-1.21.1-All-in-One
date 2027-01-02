@@ -11,6 +11,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
@@ -28,6 +29,7 @@ import rotp.addons.twoh.overwrite.OverwriteTargetLock;
 import rotp.addons.twoh.overwrite.conversion.ConversionResult;
 import rotp.addons.twoh.overwrite.conversion.ConversionService;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
+import rotp.addons.twoh.overwrite.position.PositionInput;
 import rotp.addons.twoh.overwrite.revive.ReviveService;
 import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
 import rotp.addons.twoh.realm.RealmPricing;
@@ -291,6 +293,12 @@ final class TwohOverwriteWrites {
                 refusals.add(new ArmSkip(skip.target().target(), skip.code()));
             }
             if (repriced(write, entries, quotes, results)) continue;
+            // Recall names one target. Keep the whole write, including its one final answer, until the ground is ready.
+            if (writes.size() == 1 && entries.size() == 1 && awaitReturn(player, entries.getFirst(), quick, chargeTicks)) {
+                data.press.finish();
+                data.press = null;
+                return List.of(new ChargeResult(entries.getFirst().descriptor(), ResultCode.RUNNING, null));
+            }
             for (var entry : entries) {
                 var note = new ClampNote();
                 results.add(commitWrite(player, entry, OverwriteFxPayload.Pose.NONE, note));
@@ -322,6 +330,34 @@ final class TwohOverwriteWrites {
             }
         }
         return results;
+    }
+
+    private static boolean awaitReturn(ServerPlayer player, Entry entry, boolean quick, int chargeTicks) {
+        if (!(entry.order().positionInput() instanceof PositionInput.ReturnPoint point) || point.save()
+                || !entry.order().id().equals(TheWorldOverHeavenAddon.id("pos_recall"))
+                || TwohSoulEnergy.get(player) < entry.cost()) return false;
+        var target = living(player, entry.bound());
+        boolean pending = target != null && OverwritePosition.awaitReturn(player, target, point, status -> {
+            if (status != OverwritePosition.Status.OK) {
+                var result = status == OverwritePosition.Status.WRONG_TARGET ? ResultCode.TARGET_LOST
+                        : ResultCode.POSITION_RETURN_POINT_UNAVAILABLE;
+                TwohPayloads.send(player, new OverwriteChargeV2Payload(ChargePhase.END, false,
+                        List.of(chargeEntry(entry.order(), 0, entry.descriptor())), 0, 0, 0, true,
+                        List.of(), List.of(new ChargeResult(entry.descriptor(), result, null))));
+                return;
+            }
+            // Recheck the original binding and price before spending or posting either write event.
+            var writes = List.of(new WriteRequest(entry.bound(), entry.ref(), entry.order(), null, entry.cost()));
+            if (chargeTicks == 0) writeOrders(player, writes, quick);
+            else TwohVoice.withoutLine(player, () -> writeOrders(player, writes, quick));
+        });
+        // End this charge now. A later result has no charge of its own and cannot end a newer one.
+        if (pending && chargeTicks > 0) {
+            TwohPayloads.send(player, new OverwriteChargeV2Payload(ChargePhase.END, false,
+                    List.of(chargeEntry(entry.order(), entry.cost(), entry.descriptor())), entry.cost(), chargeTicks,
+                    chargeTicks, true, List.of(), List.of()));
+        }
+        return pending;
     }
 
     /** What one request would write now, or why it may not. Whether its price has moved is asked by whoever writes it. */
@@ -356,7 +392,8 @@ final class TwohOverwriteWrites {
         if (result == ResultCode.SUCCESS) {
             if (!showReturned(player, entry, returning, clamp.back, item)) {
                 addTargetFxPlayers(player.serverLevel(), entry.descriptor(), viewers);
-                broadcast(player, List.of(entry), operations, viewers, pose);
+                if (clamp.stands != null) addTargetFxPlayers(player.serverLevel(), clamp.stands, viewers);
+                broadcast(player, entry, clamp.stands, operations, viewers, pose);
             }
             return clamp.result(entry);
         } else if (result == ResultCode.NO_SOULS) {
@@ -469,8 +506,8 @@ final class TwohOverwriteWrites {
      * The value written when it was less than was asked, held by the writer's Saint's Corpse (ADDENDUM-53) or by the
      * target's own body, which then has {@code health} (null for the writer's limit), the one
      * change of an item edit that was refused at the last moment, whether an item write only took something off again,
-     * what a change of form made of its target, where what its target was made of is again, and the souls it cost in the
-     * end, null for the price of its entry.
+     * what a change of form made of its target and what then stands in its place, where what its target was made of is again,
+     * and the souls it cost in the end, null for the price of its entry.
      */
     static final class ClampNote {
         @Nullable Double clampedTo;
@@ -479,6 +516,7 @@ final class TwohOverwriteWrites {
         @Nullable ResourceLocation refused;
         boolean tookOff;
         @Nullable TwohOverwritePage.Became became;
+        @Nullable TargetDescriptor stands;
         @Nullable GlobalPos back;
 
         /** What the writer is told of an entry that was written. */
@@ -731,6 +769,8 @@ final class TwohOverwriteWrites {
         if (outcome != null) clamp.became = became(player, target, outcome);
         if (form != null && outcome != null && outcome.representation() != target) {
             FormWatch.watch(player, outcome.representation(), form.result(), paid);
+            // whoever writes on himself is not bent
+            if (target != player) clamp.stands = standing(player, outcome);
         }
         if (form != null && form.createdItem() != null) sendPicker(player);
         int journalLimit = TwohConfig.value(TwohConfig.REWIND_JOURNAL_MAX_ENTRIES);
@@ -749,6 +789,29 @@ final class TwohOverwriteWrites {
             TwohPayloads.syncOverwrites(other);
         }
         return ResultCode.SUCCESS;
+    }
+
+    /** What a being was turned into, as a picture names it: another body or a thing, or the cell of a block. Null for none. */
+    private static @Nullable TargetDescriptor standing(ServerPlayer player, ConversionService.Outcome outcome) {
+        if (outcome.representation() != null) return standing(outcome.representation());
+        var cell = cellOf(player, outcome.recordId());
+        return cell == null ? null : standing(cell);
+    }
+
+    /** A body or a thing, as a picture names it. */
+    static TargetDescriptor standing(Entity body) {
+        return new TargetDescriptor(TargetRef.NONE, body.getId(), Component.empty(), null);
+    }
+
+    /** The block in this cell, as a picture names it. */
+    private static TargetDescriptor standing(BlockPos cell) {
+        return new TargetDescriptor(TargetRef.NONE, -1, Component.empty(), cell);
+    }
+
+    /** The first cell of the block that the being of this form is; null where it is none. */
+    private static @Nullable BlockPos cellOf(ServerPlayer player, UUID form) {
+        return ConversionService.record(player.server, form).map(ConversionService.RecordView::cells)
+                .filter(cells -> !cells.isEmpty()).map(List::getFirst).orElse(null);
     }
 
     /** Whether an erased player who was called back is offline and returns at his next login. */
@@ -887,6 +950,9 @@ final class TwohOverwriteWrites {
         if (code != Code.OK) return itemFormResult(code);
         if (form.area() == null) {
             note.became = madeOf(player, bound, form.plan().position());
+            // a being looks for its room itself; in the cell of the block before it the picture's target is the new one already
+            var cell = form.plan().reshaped() == null ? form.plan().position() : cellOf(player, form.plan().reshaped());
+            if (cell != null && !cell.equals(target.position())) note.stands = standing(cell);
         } else if (!objectTarget(player, standFor(player), bound).present()) {
             note.became = madeOf(player, bound, bound.object().selection().position());
         }
@@ -942,6 +1008,7 @@ final class TwohOverwriteWrites {
             return itemFormResult(outcome.itemRefusal() == null ? outcome.code() : itemFormRefusal(outcome.itemRefusal()));
         }
         note.became = TwohOverwritePage.Became.thing(OverwriteTargetLock.on(outcome.output(), standFor(player)));
+        note.stands = standing(outcome.output());
         NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Post(player, definition.id(), null, cost));
         operations.add(new OverwriteFxPayload.OperationFx(targetIndex, definition.id(),
                 OverwriteFxPayload.AttributeDelta.NONE, List.of()));

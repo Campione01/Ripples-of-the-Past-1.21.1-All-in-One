@@ -28,7 +28,7 @@
   "jojo_ripples.skill.rotp_sp_skill3.controls": "Удерживайте выбранную способность",
   "rotp_sp.chat.message.learnt_sp": "Теперь вы можете использовать Силу S",
   "rotp_sp.chat.message.new_sp_learner": "%s хочет начать изучение Силы S (взаимодействуйте с ним, чтобы обучить Силе S)",
-  "rotp_sp.chat.message.cant_learn_sp": "У вас уже есть сила, несовместимая с Силой S",
+  "rotp_sp.chat.message.cant_learn_sp": "У вас уже есть Сила S",
   "rotp_sp.hud_layout.element.speedwagon_energy": "Энергия Спидвагона",
   "jojo.message.action_condition.no_energy_speedwagon": "Я устал, босс",
   "jojo.message.action_condition.hat": "Где ваша шляпа с лезвием?",

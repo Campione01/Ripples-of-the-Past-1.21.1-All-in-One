@@ -1,5 +1,7 @@
 package rotp.addons.ger.state;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import javax.annotation.Nullable;
@@ -7,15 +9,18 @@ import javax.annotation.Nullable;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import rotp.core.api.playerpower.PlayerPowerTransitions;
+import rotp.core.api.playerpower.PlayerPowerTransitions.Snapshot;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
+import rotp.core.mechanics.UndeadBody;
 import rotp.core.mixin.history.AttachmentHolderHistoryAccessor;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.slots.StandSlotHolder;
@@ -110,15 +115,30 @@ final class GerRtzPowers {
             }
         }
         CompoundTag other = data.getCompound(OTHER);
-        if (other.contains("PowerType")) {
-            var power = PowerClass.PLAYER_POWER.attachGet(living);
-            if (!power.hasPower()) {
-                String type = other.getString("PowerType");
-                PlayerPowerTransitions.exchangeArchived(power, null, PlayerPowerTransitions.SlotSnapshot.of(
-                        ResourceLocation.parse(type), other.getCompound("powersData").getCompound(type)));
-            }
+        List<Snapshot> before = PlayerPowerTransitions.savedPowers(other);
+        if (!before.isEmpty()) {
+            PlayerPower power = PowerClass.PLAYER_POWER.attachGet(living);
+            giveBackLost(power, before);
             if (power.getLeapCooldown() > other.getInt(LEAP)) power.setLeapCooldown(other.getInt(LEAP));
         }
+    }
+
+    /**
+     * Each power that is gone comes back beside those held now, of which the chosen one stays the chosen one. A body that
+     * has become proof against sun and Hamon since does not turn into the Pillar Man's it came of again.
+     */
+    private static void giveBackLost(PlayerPower power, List<Snapshot> before) {
+        PlayerPowerType<?> chosen = power.getPowerType();
+        boolean becameProof = power.heldTypes().stream().anyMatch(type -> type.liftsUndeadBody(power.heldPower(type))
+                && before.stream().noneMatch(old -> old.powerTypeId().equals(type.getId())));
+        for (Snapshot old : before) {
+            PlayerPowerType<?> type = PlayerPowerType.fromId(old.powerTypeId());
+            if (power.holds(type) || becameProof && UndeadBody.comesWith(type)) continue;
+            boolean back = PlayerPowerTransitions.exchangeArchived(power, null,
+                    new PlayerPowerTransitions.SlotSnapshot(Optional.of(old))).isPresent();
+            if (back && chosen == null) chosen = type;
+        }
+        if (chosen != null) power.choosePower(chosen);
     }
 
     /** Leave the paid fruit pairing, cooldown, disc unlocks and enlightenment on the live player. */

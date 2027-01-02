@@ -9,6 +9,7 @@ import rotp.addons.beachboy.BeachBoyAddon;
 import rotp.addons.beachboy.entity.BeachBoyHookEntity;
 import rotp.addons.beachboy.util.BeachBoyStandUtil;
 import rotp.core.client.ui.marker.MarkerRenderer;
+import rotp.core.client.util.functions.ClientUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
@@ -45,7 +46,7 @@ public final class BeachBoyMarkers {
             BeachBoyHookEntity hook = BeachBoyStandUtil.findHook(mc.player);
             Entity host = hook != null ? hook.getHookedEntity() : null;
             if (host != null && host.isAlive()) {
-                list.add(new MarkerInstance(host.getRopeHoldPosition(partialTick).add(0.0, host.getBbHeight() * 1.1, 0.0),
+                list.add(new MarkerInstance(host.getRopeHoldPosition(ClientUtil.partialTick(host)).add(0.0, host.getBbHeight() * 1.1, 0.0),
                         true));
             }
         }

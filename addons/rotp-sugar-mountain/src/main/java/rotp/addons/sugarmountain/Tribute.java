@@ -32,6 +32,8 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.timestop.StoppedTime;
+import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -52,6 +54,23 @@ final class Tribute {
 
     private Tribute() {}
 
+    // Somebody frozen gets data ticks but no entity events. Read the current trial even after a rewind.
+    private record TrialClock(LivingEntity tried) implements TickingEntityData {
+        @Override
+        public void tick() {
+            Tribute trial = tried.getExistingDataOrNull(TRIAL.get());
+            if (trial == null || !StoppedTime.holds(tried)) {
+                return;
+            }
+            if (trial.creditor != null) {
+                trial.due++;
+            }
+            if (trial.examiner != null) {
+                trial.until++;
+            }
+        }
+    }
+
     /** A target that logs out or is unloaded mid-trial meets the same absolute deadlines when it comes back. */
     private static final class Saved implements IAttachmentSerializer<CompoundTag, Tribute> {
         @Override
@@ -69,6 +88,9 @@ final class Tribute {
                 trial.examiner = tag.getUUID("Examiner");
                 trial.until = tag.getLong("Until");
                 trial.bait = bait;
+            }
+            if (holder instanceof LivingEntity tried) {
+                new TrialClock(tried).addTicking(tried);
             }
             return trial;
         }
@@ -139,10 +161,16 @@ final class Tribute {
         }
         trial.creditor = user.getUUID();
         trial.due = target.level().getGameTime() + 160;
+        new TrialClock(target).addTicking(target);
         trial.stamina = stamina(target);
         trial.start = user.getEyePosition().add(0, -0.25, 0);
         VineEffects.coin((ServerLevel) target.level(), trial.start, target, 0);
         return true;
+    }
+
+    /** Whether only an unpaid coin, anybody's, keeps the user from sending the target another. */
+    static boolean stillOwes(LivingEntity user, LivingEntity target) {
+        return hostile(user, target) && target.hasData(TRIAL) && target.getData(TRIAL).creditor != null;
     }
 
     static boolean test(LivingEntity user, LivingEntity target) {
@@ -155,6 +183,7 @@ final class Tribute {
         }
         trial.examiner = user.getUUID();
         trial.until = target.level().getGameTime() + 40;
+        new TrialClock(target).addTicking(target);
         // A phantom pickup has no stack that a hopper, an unrelated player or another trial could collect.
         Vec3 forward = Vec3.directionFromRotation(0, target.getYRot());
         trial.bait = target.position().add(forward.scale(target.getBbWidth() * 0.5 + 0.95)).add(0, 0.25, 0);
@@ -216,16 +245,26 @@ final class Tribute {
             if (!(level.getEntity(creditor) instanceof LivingEntity user) || !hostile(user, target)) {
                 creditor = null;
             }
-            else if (now >= due) {
-                creditor = null;
-                VineEffects.root(user, target, 12.0F, 60, false);
-            }
             else {
-                VineEffects.coin(level, start, target, (int) (now - due + 160));
+                // The coin hangs still and the term waits while a stop of time holds its user.
+                if (StoppedTime.holds(user)) {
+                    due = Math.max(due, now) + 1;
+                }
+                if (now >= due) {
+                    creditor = null;
+                    VineEffects.root(user, target, 12.0F, 60, false);
+                }
+                else {
+                    VineEffects.coin(level, start, target, (int) (now - due + 160));
+                }
             }
         }
         if (examiner != null) {
-            if (now >= until || !(level.getEntity(examiner) instanceof LivingEntity user) || !hostile(user, target)) {
+            LivingEntity user = level.getEntity(examiner) instanceof LivingEntity living ? living : null;
+            if (StoppedTime.holds(user)) {
+                until++;
+            }
+            if (now >= until || user == null || !hostile(user, target)) {
                 examiner = null;
             }
             else if (target.getBoundingBox().inflate(0.35).contains(bait)) {
@@ -250,7 +289,8 @@ final class Tribute {
         Tribute trial = actor.getData(TRIAL);
         UUID source = trial.examiner;
         if (source != null && level.getGameTime() < trial.until
-                && level.getEntity(source) instanceof LivingEntity user && hostile(user, actor)) {
+                && level.getEntity(source) instanceof LivingEntity user && hostile(user, actor)
+                && !StoppedTime.holds(user)) {
             trial.examiner = null;
             VineEffects.root(user, actor, 8.0F, 40, true);
         }

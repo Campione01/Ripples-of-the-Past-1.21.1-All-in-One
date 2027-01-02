@@ -18,6 +18,7 @@ import rotp.core.api.client.render.WorldRenderBuffers;
 import rotp.core.client.entityanim.AnimationLoader;
 import rotp.core.client.entityanim.AnimationSet;
 import rotp.core.client.entityanim.RotpAnimDefinition;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -244,11 +245,12 @@ public final class AscensionFx {
                 continue;
             }
             if (mc.level.getEntity(effect.userId()) instanceof Player user) {
-                float yaw = Mth.rotLerp(partialTick, user.yBodyRotO, user.yBodyRot);
+                float drawn = ClientUtil.partialTick(user);
+                float yaw = Mth.rotLerp(drawn, user.yBodyRotO, user.yBodyRot);
                 float scale = user.getScale();
-                out.add(new Live(user, tick, new AscensionRelics.Pose(user.getPosition(partialTick), yaw,
-                        scale * ScaleUtils.getModelWidthScale(user, partialTick),
-                        scale * ScaleUtils.getModelHeightScale(user, partialTick)), effect.rite()));
+                out.add(new Live(user, tick, new AscensionRelics.Pose(user.getPosition(drawn), yaw,
+                        scale * ScaleUtils.getModelWidthScale(user, drawn),
+                        scale * ScaleUtils.getModelHeightScale(user, drawn)), effect.rite()));
             }
         }
         return out;
@@ -259,12 +261,12 @@ public final class AscensionFx {
         return mc.level != null ? mc.level.getGameTime() : 0L;
     }
 
-    private static Vec3 centre(Effect effect, float partialTick) {
+    private static Vec3 centre(Effect effect) {
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.level.getEntity(effect.userId()) instanceof Player user)) {
             return null;
         }
-        return user.getPosition(partialTick).add(0, user.getBbHeight() * 0.55, 0);
+        return user.getPosition(ClientUtil.partialTick(user)).add(0, user.getBbHeight() * 0.55, 0);
     }
 
     private static float moteRadius(int born) {
@@ -288,7 +290,7 @@ public final class AscensionFx {
         }
         for (Effect effect : ACTIVE) {
             float tick = effect.tick(partialTick);
-            Vec3 c = centre(effect, partialTick);
+            Vec3 c = centre(effect);
             if (!effect.rite() || c == null) {
                 continue;
             }
@@ -358,7 +360,7 @@ public final class AscensionFx {
         for (Live live : live(partialTick)) {
             if (live.rite()) {
                 AscensionClassic.relics(WorldRenderBuffers.ordered(mc.renderBuffers().bufferSource()), ctx,
-                        AscensionRelics.relics(live.tick(), live.pose(), ctx.camera(), steps),
+                        AscensionRelics.relics(live.tick(), live.pose(), steps),
                         mc.getEntityRenderDispatcher().getPackedLightCoords(live.user(), partialTick));
             }
         }
@@ -429,7 +431,7 @@ public final class AscensionFx {
             if (since < 0 || since >= 4) {
                 continue;
             }
-            strongest = Math.max(strongest, AscensionRelics.flash(since) * viewer(effect, partialTick));
+            strongest = Math.max(strongest, AscensionRelics.flash(since) * viewer(effect));
         }
         strongest = AscensionRelics.accessibleFlash(strongest, mc.options.screenEffectScale().get().floatValue(),
                 mc.options.hideLightningFlash().get());
@@ -440,12 +442,12 @@ public final class AscensionFx {
     }
 
     /** 1 for the user; for others, by distance (full within 16 blocks, none past 64) and by looking towards it. */
-    private static float viewer(Effect effect, float partialTick) {
+    private static float viewer(Effect effect) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player.getId() == effect.userId()) {
             return 1F;
         }
-        Vec3 c = centre(effect, partialTick);
+        Vec3 c = centre(effect);
         if (c == null) {
             return 0F;
         }

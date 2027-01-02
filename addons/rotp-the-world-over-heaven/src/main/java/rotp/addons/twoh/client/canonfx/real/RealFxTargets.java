@@ -100,6 +100,27 @@ public final class RealFxTargets {
         return made[g.ordinal()];
     }
 
+    /**
+     * Whether {@link #size}, {@link #releaseIdle} and {@link #need} of these groups would find everything as it has to be, and
+     * so do nothing in GL.
+     */
+    boolean settled(int w, int h, int budgetStep, long nowNanos, Group... needed) {
+        if (w != width || h != height || volumeScale(h, budgetStep) != volumeScale) {
+            return false;
+        }
+        for (Group g : needed) {
+            if (!has(g)) return false;
+        }
+        for (Group g : Group.values()) {
+            if (idle(g, nowNanos)) return false;
+        }
+        return true;
+    }
+
+    private boolean idle(Group g, long nowNanos) {
+        return made[g.ordinal()] && nowNanos - lastUsed[g.ordinal()] > IDLE_NANOS;
+    }
+
     /** Makes a group if it is not made at this size (outside a frame's middle: never inside the world's drawing). */
     public void need(Group g, long nowNanos) {
         lastUsed[g.ordinal()] = nowNanos;
@@ -194,7 +215,7 @@ public final class RealFxTargets {
     /** Drops the groups unused for ten seconds. */
     public void releaseIdle(long nowNanos) {
         for (Group g : Group.values()) {
-            if (made[g.ordinal()] && nowNanos - lastUsed[g.ordinal()] > IDLE_NANOS) {
+            if (idle(g, nowNanos)) {
                 release(g);
             }
         }

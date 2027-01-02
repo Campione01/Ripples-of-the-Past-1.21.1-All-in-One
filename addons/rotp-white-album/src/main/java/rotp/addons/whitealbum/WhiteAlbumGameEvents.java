@@ -1,8 +1,11 @@
 package rotp.addons.whitealbum;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModDamageTypes;
@@ -19,7 +22,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -45,6 +47,7 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 public final class WhiteAlbumGameEvents {
     private static final ResourceLocation ARMOR_MODIFIER =
             WhiteAlbumAddon.id("white_album_armor");
+    private static final ResourceLocation SUIT = WhiteAlbumAddon.id("suit");
 
     private WhiteAlbumGameEvents() {}
 
@@ -78,10 +81,12 @@ public final class WhiteAlbumGameEvents {
         LivingEntity resolved = resolveLiving(direct);
         LivingEntity attacker = resolved != user ? resolved : null;
         // The donor froze the direct entity, the Stand itself for a Stand's
-        // hit; Freeze refuses cold-immune Stands, as it did in 1.16.
-        LivingEntity frozen = direct instanceof StandEntity stand
-                ? stand
-                : attacker;
+        // hit; Freeze refuses cold-immune Stands, as it did in 1.16. A suit
+        // whose wearer a stop of time holds freezes nobody.
+        LivingEntity frozen = StoppedTime.holds(user) ? null
+                : direct instanceof StandEntity stand
+                        ? stand
+                        : attacker;
         // The same test LivingEntity.hurt makes before it subtracts lastHurt.
         boolean hurtCooldown = user.invulnerableTime > 10
                 && !event.getSource().is(
@@ -217,9 +222,7 @@ public final class WhiteAlbumGameEvents {
             return;
         }
         if (user.getMainHandItem().isEmpty()) {
-            user.addEffect(new MobEffectInstance(
-                    ModStatusEffects.INTEGRATED_STAND,
-                    20, 0, false, false, false));
+            NativeGifts.lend(user, SUIT, NativeGift.INTEGRATED_STAND, 1, 20);
         }
 
         StandPower power = StandPower.get(user);
@@ -325,9 +328,8 @@ public final class WhiteAlbumGameEvents {
     }
 
     private static void clearInactiveSuit(Player user, AttributeInstance armor) {
-        if (WhiteAlbumAddon.isWhiteAlbumUser(user)) {
-            user.removeEffect(ModStatusEffects.INTEGRATED_STAND);
-        }
+        NativeGifts.takeBack(user, SUIT);
+        NativeGifts.takeBack(user, WhiteAlbumControllerEntity.PUNCH);
         if (armor != null) {
             armor.removeModifier(ARMOR_MODIFIER);
         }
@@ -401,7 +403,8 @@ public final class WhiteAlbumGameEvents {
             controller = WhiteAlbumControllerEntity.recalled(user);
         }
         if (controller == null
-                || !controller.isGentlyWeepsActive()) {
+                || !controller.isGentlyWeepsActive()
+                || StoppedTime.holds(user)) {
             return;
         }
 
@@ -492,6 +495,10 @@ public final class WhiteAlbumGameEvents {
             Player user,
             WhiteAlbumControllerEntity controller,
             boolean guarding) {
+        // Owner, 2026-12-31: the cold around the suit rests in stopped time. Freezing by hand goes on.
+        if (StoppedTime.isStillAround(user)) {
+            return;
+        }
         float size = StandUserSize.moveSizeScale(user);
         for (LivingEntity target :
                 user.level().getEntitiesOfClass(
@@ -500,7 +507,8 @@ public final class WhiteAlbumGameEvents {
                                 WhiteAlbumSpec
                                         .AURA_SCAN_RADIUS * size),
                         target -> target.isAlive()
-                                && !target.isRemoved())) {
+                                && !target.isRemoved()
+                                && !StoppedTime.isStillAround(target))) {
             float distance = target.distanceTo(user) / size;
             if (distance
                             > WhiteAlbumSpec
@@ -516,6 +524,9 @@ public final class WhiteAlbumGameEvents {
                 continue;
             }
             if (!guarding && WhiteAlbumAddon.controller(target) != null) {
+                continue;
+            }
+            if (target.hasIndirectPassenger(user) || user.isAlliedTo(target) || target.isAlliedTo(user)) {
                 continue;
             }
             int amplifier = guarding

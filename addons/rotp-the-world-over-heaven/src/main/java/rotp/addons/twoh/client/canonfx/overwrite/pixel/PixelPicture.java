@@ -12,7 +12,7 @@ import java.util.Arrays;
 final class PixelPicture {
     /** No colour of the aura is this: an empty cell. */
     static final int EMPTY = 0;
-    /** An empty cell as well, but one that a front has passed: reftwirl.fsh tells the new block from the old one by it. */
+    /** An empty cell as well, but one that a front has passed: bend_layer.fsh tells the new block from the old one by it. */
     static final int PASSED = 0x00FFFFFF;
     private static final int RECT_NUMBERS = 4;
 

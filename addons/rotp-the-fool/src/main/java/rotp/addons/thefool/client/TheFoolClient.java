@@ -23,6 +23,7 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import rotp.addons.thefool.TheFoolAddon;
 import rotp.addons.thefool.TheFoolConfig;
 import rotp.addons.thefool.sand.ClientSandState;
+import rotp.core.client.ClientGlobals;
 import rotp.core.client.ui.hud_layout.HudAnchor;
 import rotp.core.client.ui.hud_layout.HudBox;
 import rotp.core.client.ui.hud_layout.HudLayout;
@@ -180,7 +181,7 @@ public final class TheFoolClient {
         drawRow(graphics, x, layout.sandY(), numberRoom, width,
                 () -> drawSandLine(graphics, font, x, layout.sandY(), width, cur, max));
         StandPower power = StandPower.get(mc.player);
-        if (!SandHudLayout.full(power != null && power.isSummoned())) {
+        if (!SandHudLayout.full(ClientGlobals.isStandRowShown(power != null && power.isSummoned()))) {
             return;
         }
         if (layout.twoRows()) {
@@ -287,7 +288,7 @@ public final class TheFoolClient {
         }
         TheFoolConfig cfg = TheFoolConfig.COMMON;
         boolean improved = ClientSandState.glideImproved;
-        double fall = improved ? cfg.glideFallSpeedImproved.get() : cfg.glideFallSpeed.get();
+        double fall = cfg.glideFall(improved);
         double speed = improved ? cfg.glideSpeedImproved.get() : cfg.glideSpeed.get();
         Vec3 motion = player.getDeltaMovement();
         double y = Math.max(motion.y, -fall);

@@ -18,6 +18,11 @@ public record EntityZipperStorageRecord(
     private static final String CREATED_AT_TAG = "CreatedAt";
     private static final String INVENTORY_TAG = "Inventory";
 
+    /** The same storage, in another entity. */
+    EntityZipperStorageRecord in(UUID target) {
+        return new EntityZipperStorageRecord(target, createdBy, createdAt, inventory);
+    }
+
     public CompoundTag toNbt(
             HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();

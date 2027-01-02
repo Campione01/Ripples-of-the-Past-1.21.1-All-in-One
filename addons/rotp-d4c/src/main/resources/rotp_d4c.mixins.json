@@ -21,12 +21,7 @@
       "CorpseWolfArmorMixin",
       "CorpseEnchantmentWearMixin",
       "CorpseSunHelmetMixin",
-      "CorpseStorageEntityStorageMixin",
-      "CorpseShapelessRecipeMixin",
-      "CorpseCraftingResultSlotMixin",
-      "CorpseCraftingMenuMixin",
-      "CorpseCraftingClickMixin",
-      "CorpseCrafterMixin"],
+      "CorpseStorageEntityStorageMixin"],
   "client": ["client.EntityRenderDispatcherMummyMixin", "client.ItemRendererMummyMixin",
       "client.SkullBlockRendererMummyMixin"],
   "injectors": { "defaultRequire": 1 }

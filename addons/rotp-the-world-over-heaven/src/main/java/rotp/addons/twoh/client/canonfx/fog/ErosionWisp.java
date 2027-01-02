@@ -12,6 +12,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.twoh.client.canonfx.FxClock;
 import rotp.addons.twoh.client.canonfx.FxDraw;
 import rotp.addons.twoh.client.canonfx.refvideo.SoulStar;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 import rotp.addons.twoh.fx.ErosionWispFxOptions;
 
 /**
@@ -72,7 +73,7 @@ public final class ErosionWisp {
     public static void render(FxDraw.Ctx ctx, ClientLevel level, float now, float partial) {
         for (Wisp w : WISPS) {
             Entity eroder = level.getEntity(w.eroderId);
-            Vec3 to = eroder != null ? chest(eroder, partial) : w.fallback;
+            Vec3 to = eroder != null ? chest(eroder, FxShapes.drawnTick(eroder, partial)) : w.fallback;
             SoulStar.drawClassic(ctx, w.from, to, now - w.start, w.duration, w.corpse, eroder != null);
         }
     }

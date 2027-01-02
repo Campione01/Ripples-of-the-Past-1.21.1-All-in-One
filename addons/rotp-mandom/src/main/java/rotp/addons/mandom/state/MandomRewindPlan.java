@@ -1,6 +1,7 @@
 package rotp.addons.mandom.state;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -21,6 +22,7 @@ import rotp.core.api.history.BlockRestore;
  * @param entities   by their UUID's text; none for one that is as it was
  * @param excluded   entities the rewind leaves as they are
  * @param retained   holders, a block's position or an entity's UUID, that keep what they hold now
+ * @param turnedBack by the id they have now or had last, the one under which those who turned since come back
  */
 record MandomRewindPlan(
         long targetTick,
@@ -30,7 +32,8 @@ record MandomRewindPlan(
         Set<BlockPos> rim,
         List<Mutation> entities,
         Set<UUID> excluded,
-        Set<Object> retained) {
+        Set<Object> retained,
+        Map<UUID, UUID> turnedBack) {
     enum Operation {
         RESTORE,
         REMOVE,

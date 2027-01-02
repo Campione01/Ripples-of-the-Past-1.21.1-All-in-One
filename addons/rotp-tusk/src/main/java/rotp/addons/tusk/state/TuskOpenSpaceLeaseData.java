@@ -6,7 +6,6 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,8 +24,6 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.piston.PistonHeadBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
@@ -36,18 +33,16 @@ import rotp.core.api.history.ProofItems;
 import rotp.core.api.history.WorldCopies;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.subsystems.history.copy.Halves;
-import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.mod.LogOnce;
 
 /**
- * The blocks Open Space took out of a dimension, each put back after {@link #OPEN_TICKS}. Replaces 1.16's block swapper
- * entity: the blocks are saved with the world with everything in them, nothing drops, no chunk is forced, a block is not
- * put back while a living entity stands in it, and a space someone has filled again is given up: only what the block held
- * comes out there. A door or a bed goes and comes back in both its parts.
+ * The blocks that ACT4's Open Space, a move the owner had taken out in R778, still held when an older version saved the
+ * world: they come back here, and no new ones are taken. No chunk is forced, a block is not put back while a living
+ * entity stands in it, and a space someone has filled again is given up: only what the block held comes out there. A door
+ * or a bed comes back in both its parts.
  */
 public final class TuskOpenSpaceLeaseData extends SavedData {
     private static final Logger LOGGER = LogUtils.getLogger();
-    public static final int OPEN_TICKS = 200;
     private static final int MAX_ENDED_LEASES = 1024;
     private static final String FILE_NAME = "rotp_t-open-space-leases";
     private static final String LEASES_TAG = "Leases";
@@ -60,8 +55,10 @@ public final class TuskOpenSpaceLeaseData extends SavedData {
     /** The last leases that ended, for a rewind of their place that brings the gap back. Not saved. */
     private final Deque<Ended> ended = new ArrayDeque<>();
 
-    public static TuskOpenSpaceLeaseData get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, FILE_NAME);
+    /** Server: what the dimension was saved with; null where Open Space was never used. */
+    @Nullable
+    public static TuskOpenSpaceLeaseData saved(ServerLevel level) {
+        return level.getDataStorage().get(FACTORY, FILE_NAME);
     }
 
     public static TuskOpenSpaceLeaseData load(CompoundTag tag, HolderLookup.Provider registries) {
@@ -92,71 +89,10 @@ public final class TuskOpenSpaceLeaseData extends SavedData {
         return tag;
     }
 
-    public boolean canOpen(ServerLevel level, LivingEntity owner, BlockPos position) {
-        return !takeWhole(level, owner, position).isEmpty();
-    }
-
-    /** The block with the part it breaks without; nothing if one of them has to stay. */
-    private List<BlockCopy> takeWhole(ServerLevel level, LivingEntity owner, BlockPos position) {
-        BlockCopy block = take(level, owner, position);
-        if (block == null) {
-            return List.of();
-        }
-        BlockPos otherPosition = Halves.otherPart(position, block.state());
-        if (otherPosition == null
-                || !position.equals(Halves.otherPart(otherPosition, level.getBlockState(otherPosition)))) {
-            return List.of(block);
-        }
-        BlockCopy other = take(level, owner, otherPosition);
-        if (other == null) {
-            return List.of();
-        }
-        // a piston's head breaks its base as it goes
-        return block.state().getBlock() instanceof PistonHeadBlock ? List.of(other, block) : List.of(block, other);
-    }
-
-    @Nullable
-    private BlockCopy take(ServerLevel level, LivingEntity owner, BlockPos position) {
-        if (leases.containsKey(position.asLong()) || !level.getWorldBorder().isWithinBounds(position)) {
-            return null;
-        }
-        BlockState state = level.getBlockState(position);
-        if (state.isAir() || state.is(Blocks.BEDROCK) || !state.getFluidState().isEmpty()
-                || state.getDestroySpeed(level, position) < 0.0F
-                || !JojoModUtil.breakingBlocksEnabled(level)
-                || !JojoModUtil.canEntityDestroy(level, position, state, owner)) {
-            return null;
-        }
-        BlockCopy copy = WorldCopies.takeBlock(level, position);
-        return copy != null && copy.knowsContents() ? copy : null;
-    }
-
-    /** @return how many blocks are gone now: all of the passage, or none */
-    public int open(ServerLevel level, LivingEntity owner, List<BlockPos> positions) {
-        Map<BlockPos, BlockCopy> taken = new LinkedHashMap<>();
-        for (BlockPos position : positions) {
-            List<BlockCopy> whole = takeWhole(level, owner, position);
-            if (whole.isEmpty()) {
-                break;
-            }
-            whole.forEach(copy -> taken.put(copy.pos(), copy));
-        }
-        List<BlockCopy> blocks = List.copyOf(taken.values());
-        List<BlockCopy> gap = blocks.stream()
-                .map(copy -> BlockCopy.of(copy.pos(), Blocks.AIR.defaultBlockState(), null)).toList();
-        if (blocks.isEmpty() || !exchange(level, blocks, gap)) {
-            return 0;
-        }
-        long createdAt = level.getGameTime();
-        for (BlockCopy copy : blocks) {
-            leases.put(copy.pos().asLong(), new Lease(owner.getUUID(), copy, createdAt, createdAt + OPEN_TICKS,
-                    NbtUtils.writeBlockState(copy.state())));
-        }
-        setDirty();
-        return blocks.size();
-    }
-
     public void tick(ServerLevel level) {
+        if (leases.isEmpty()) {
+            return;
+        }
         long gameTime = level.getGameTime();
         for (Lease lease : new ArrayList<>(leases.values())) {
             // gone with its other part, or a block of a mod that is not installed now

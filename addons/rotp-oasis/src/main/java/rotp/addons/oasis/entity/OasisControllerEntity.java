@@ -9,6 +9,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -19,16 +20,22 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.oasis.Melting;
 import rotp.addons.oasis.OasisAddon;
+import rotp.addons.oasis.OasisConfig;
 import rotp.addons.oasis.OasisSpec;
 import rotp.addons.oasis.OasisSuit;
+import rotp.addons.oasis.ability.DomainAbility;
 import rotp.addons.oasis.ability.ListenAbility;
 import rotp.addons.oasis.ability.OasisBarrageAbility;
 import rotp.addons.oasis.ability.OasisPunchAbility;
+import rotp.addons.oasis.building.SunkenBuildings;
+import rotp.addons.oasis.ground.Domain;
+import rotp.addons.oasis.ground.DomainView;
 import rotp.addons.oasis.ground.GroundHearing;
 import rotp.addons.oasis.ground.HardLand;
 import rotp.addons.oasis.ground.SoftGround;
 import rotp.addons.oasis.ground.Sunken;
 import rotp.addons.oasis.ground.SunkenBodies;
+import rotp.addons.oasis.melt.MeltSteps;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
@@ -54,6 +61,8 @@ public final class OasisControllerEntity extends StandEntity {
             SynchedEntityData.defineId(OasisControllerEntity.class, EntityDataSerializers.COMPOUND_TAG);
     private static final EntityDataAccessor<CompoundTag> SHOCKED_HARD_LAND =
             SynchedEntityData.defineId(OasisControllerEntity.class, EntityDataSerializers.COMPOUND_TAG);
+    private static final EntityDataAccessor<CompoundTag> DOMAIN =
+            SynchedEntityData.defineId(OasisControllerEntity.class, EntityDataSerializers.COMPOUND_TAG);
     public static final long HARD = -1;
     /** What the core reads as a block no blow of this Stand breaks. */
     private static final float UNBREAKABLE = -1;
@@ -61,6 +70,8 @@ public final class OasisControllerEntity extends StandEntity {
     private static final double SWUM_SQR = 0.25;
     /** Below this the core counts the stamina as spent. */
     private static final float SPENT_STAMINA = 2;
+    /** So often he looks whether blocks he has laid have come into his world. */
+    private static final int LAID_BLOCKS_EVERY_TICKS = 10;
 
     @Nullable private LivingEntity wearing;
     @Nullable private HardLand toldLand;
@@ -68,6 +79,10 @@ public final class OasisControllerEntity extends StandEntity {
     private int offGroundTicks;
     private long deafUntil;
     private Vec3 soundedAt = Vec3.ZERO;
+    @Nullable private Domain openDomain;
+    private int domainTicksLeft;
+    private long domainSince;
+    private int toldDomainChanges;
 
     public OasisControllerEntity(EntityType<? extends OasisControllerEntity> type, Level level) {
         super(type, level);
@@ -90,6 +105,7 @@ public final class OasisControllerEntity extends StandEntity {
         builder.define(SHOCKED_AT, BlockPos.ZERO);
         builder.define(HARD_LAND, new CompoundTag());
         builder.define(SHOCKED_HARD_LAND, new CompoundTag());
+        builder.define(DOMAIN, new CompoundTag());
     }
 
     public boolean isGroundSoft() {
@@ -134,6 +150,78 @@ public final class OasisControllerEntity extends StandEntity {
     /** The land the last ground shock left hard. On both sides, read anew at each call. */
     public HardLand shockedHardLand() {
         return HardLand.load(entityData.get(SHOCKED_HARD_LAND));
+    }
+
+    /** The domain he has open, on both sides, read anew at each call; null for none. */
+    @Nullable
+    public DomainView domain() {
+        return DomainView.load(entityData.get(DOMAIN));
+    }
+
+    /** Whether he has one open, on both sides. */
+    public boolean hasDomain() {
+        return !entityData.get(DOMAIN).isEmpty();
+    }
+
+    /**
+     * Server: opens a domain where the wearer stands, for as long as the server's settings say.
+     *
+     * @return false if he has one already or stands on nothing that softens; then nothing happens
+     */
+    public boolean openDomain() {
+        LivingEntity user = getUser();
+        BlockPos middle = level().isClientSide() || user == null || openDomain != null ? null : Domain.middleUnder(user);
+        if (middle == null) {
+            return false;
+        }
+        openDomain = SunkenBodies.softenSquare(this, user, middle, open -> open == openDomain);
+        domainTicksLeft = OasisConfig.domainTicks();
+        domainSince = level().getGameTime();
+        tellDomain();
+        level().playSound(null, middle, OasisAddon.DOMAIN.get(), getSoundSource(), 1, 1);
+        SunkenBuildings.begin(openDomain);
+        return true;
+    }
+
+    /**
+     * Server: ends his domain, for whatever reason; from now on the move cools down.
+     *
+     * @return false if he has none; then nothing happens
+     */
+    public boolean closeDomain() {
+        Domain ending = openDomain;
+        if (ending == null) {
+            return false;
+        }
+        openDomain = null;
+        entityData.set(DOMAIN, new CompoundTag());
+        ending.level().playSound(null, ending.middle(), OasisAddon.HARDEN.get(), getSoundSource(), 1, 1);
+        SunkenBuildings.end(ending);
+        StandPower power = StandPower.get(ending.wearer());
+        if (power != null && power.getAbility(OasisAddon.DOMAIN_MOVE) instanceof DomainAbility move) {
+            move.setCooldownOnUse(power);
+        }
+        return true;
+    }
+
+    private void tellDomain() {
+        toldDomainChanges = openDomain.land().changes();
+        entityData.set(DOMAIN, new DomainView(openDomain.middle(), domainSince, openDomain.land()).save());
+    }
+
+    private void keepDomain(LivingEntity user) {
+        if (openDomain == null) {
+            return;
+        }
+        if (domainTicksLeft-- <= 0 || user != openDomain.wearer() || user.level() != openDomain.level()) {
+            closeDomain();
+            return;
+        }
+        openDomain.askAgain();
+        if (toldDomainChanges != openDomain.land().changes()) {
+            tellDomain();
+        }
+        SunkenBuildings.tick(openDomain);
     }
 
     private void tellLand(LivingEntity user) {
@@ -194,6 +282,7 @@ public final class OasisControllerEntity extends StandEntity {
         if (user == null || !user.isAlive() || user.isRemoved()) {
             if (!level().isClientSide()) {
                 harden();
+                closeDomain();
             }
             return;
         }
@@ -214,7 +303,11 @@ public final class OasisControllerEntity extends StandEntity {
                 wearing = user;
                 OasisSuit.putOn(user);
                 keepSoft(user);
-                boolean elbow = isGroundSoft() && Sunken.find(user) instanceof Sunken sunken && sunken.way() == Sunken.Way.DIVER
+                keepDomain(user);
+                if (tickCount % LAID_BLOCKS_EVERY_TICKS == 0) {
+                    SunkenBodies.softenLaid(this, user);
+                }
+                boolean elbow = Sunken.find(user) instanceof Sunken sunken && sunken.way() == Sunken.Way.DIVER
                         && SoftGround.share(level(), user.getBoundingBox(), sunken.land()) >= OasisSpec.ELBOW_SHARE_IN_GROUND;
                 entityData.set(ELBOW, elbow);
                 double reach = elbow ? OasisSpec.ELBOW_REACH_BLOCKS : OasisSpec.REACH_BLOCKS;
@@ -223,6 +316,7 @@ public final class OasisControllerEntity extends StandEntity {
             }
             else {
                 harden();
+                closeDomain();
             }
         }
     }
@@ -233,7 +327,7 @@ public final class OasisControllerEntity extends StandEntity {
         if (user == null || level().getGameTime() < deafUntil) {
             return 0;
         }
-        if (isGroundSoft() && Sunken.find(user) instanceof Sunken sunken && sunken.isInside()) {
+        if (isInOwnGround()) {
             return OasisSpec.HEARS_IN_GROUND_BLOCKS;
         }
         EntityActionInstance action = LivingComponentAction.getCurEntityAction(this);
@@ -259,12 +353,19 @@ public final class OasisControllerEntity extends StandEntity {
 
     @Override
     public boolean hurtWithStandAttack(Entity contact, DamageSource source, float amount) {
-        return super.hurtWithStandAttack(contact, source, isElbowBlow() ? amount * OasisSpec.ELBOW_DAMAGE_FACTOR : amount);
+        boolean hurt = super.hurtWithStandAttack(contact, source, isElbowBlow() ? amount * OasisSpec.ELBOW_DAMAGE_FACTOR : amount);
+        if (hurt && !level().isClientSide()) {
+            MeltSteps.struck(this, contact);
+        }
+        return hurt;
     }
 
-    /** Server: whether the wearer is in his own soft ground, be it by a hair. None of his blows breaks a block from there. */
+    /**
+     * Server: whether the wearer is in his own soft ground, his round or his domain, be it by a hair. None of his blows breaks a
+     * block from there.
+     */
     public boolean isInOwnGround() {
-        return isGroundSoft() && getUser() instanceof LivingEntity user && Sunken.find(user) instanceof Sunken sunken
+        return getUser() instanceof LivingEntity user && Sunken.find(user) instanceof Sunken sunken
                 && sunken.way() == Sunken.Way.DIVER && sunken.isInside();
     }
 
@@ -280,6 +381,8 @@ public final class OasisControllerEntity extends StandEntity {
     }
 
     private void keepSoft(LivingEntity user) {
+        boolean inside = isInOwnGround();
+        actInside(user, inside);
         if (!isGroundSoft()) {
             return;
         }
@@ -289,8 +392,18 @@ public final class OasisControllerEntity extends StandEntity {
             return;
         }
         tellLand(user);
-        boolean inside = Sunken.find(user) instanceof Sunken sunken && sunken.isInside();
         offGroundTicks = inside || user.onGround() ? 0 : offGroundTicks + 1;
+        StandPower power = StandPower.get(user);
+        boolean paid = power != null && power.consumeStamina(
+                inside ? OasisSpec.IN_GROUND_STAMINA_PER_TICK : OasisSpec.SOFT_STAMINA_PER_TICK, true)
+                && (power.isStaminaInfinite() || power.getStamina() > SPENT_STAMINA);
+        if (!paid || offGroundTicks > OasisSpec.OFF_GROUND_TICKS) {
+            harden();
+        }
+    }
+
+    // One hears him swim, and whoever is sunk near him melts.
+    private void actInside(LivingEntity user, boolean inside) {
         if (tickCount % OasisSpec.SWIM_SOUND_EVERY_TICKS == 0) {
             if (inside && user.position().distanceToSqr(soundedAt) > SWUM_SQR) {
                 sound(OasisAddon.SWIM.get());
@@ -303,13 +416,6 @@ public final class OasisControllerEntity extends StandEntity {
                     Melting.hurt(level, body, user, OasisSpec.MELTS_NEAR_DAMAGE_PER_SECOND);
                 }
             }
-        }
-        StandPower power = StandPower.get(user);
-        boolean paid = power != null && power.consumeStamina(
-                inside ? OasisSpec.IN_GROUND_STAMINA_PER_TICK : OasisSpec.SOFT_STAMINA_PER_TICK, true)
-                && (power.isStaminaInfinite() || power.getStamina() > SPENT_STAMINA);
-        if (!paid || offGroundTicks > OasisSpec.OFF_GROUND_TICKS) {
-            harden();
         }
     }
 
@@ -329,6 +435,7 @@ public final class OasisControllerEntity extends StandEntity {
     public void remove(RemovalReason reason) {
         if (!level().isClientSide()) {
             harden();
+            closeDomain();
             GroundHearing.remove(this);
             if (wearing != null) {
                 OasisSuit.takeOff(wearing);
@@ -338,10 +445,27 @@ public final class OasisControllerEntity extends StandEntity {
         super.remove(reason);
     }
 
-    // The blows on the wearer are his: no guard, no rule of a Stand that stands before its user.
+    // It stands at the wearer's eyes, from where whoever strikes him close by would be below. So the angle is taken from that
+    // height of his body which is nearest to the blow.
     @Override
-    protected boolean guardsHitsOnUser() {
-        return false;
+    public boolean canBlockFromAngle(@Nullable Vec3 from) {
+        LivingEntity user = getUser();
+        return super.canBlockFromAngle(from == null || user == null ? from
+                : from.add(0, getY() - Mth.clamp(from.y, user.getY(), user.getEyeY()), 0));
+    }
+
+    // Heard by whoever hears a Stand, as its voice is.
+    @Override
+    public void playStandSummonSound() {
+        super.playStandSummonSound();
+        if (!level().isClientSide()) {
+            playSound(OasisAddon.THEME.get(), 1, 1);
+        }
+    }
+
+    @Override
+    protected SoundEvent getStandBlockSound(DamageSource source) {
+        return OasisAddon.GUARD.get();
     }
 
     // The core forgives a fall by the strength of a leap, also where the Stand has none.

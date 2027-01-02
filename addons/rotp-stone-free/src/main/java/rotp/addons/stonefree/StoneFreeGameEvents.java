@@ -1,6 +1,7 @@
 package rotp.addons.stonefree;
 
-import rotp.core.init.ModStatusEffects;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.powersystem.standpower.StandPower;
 
 import rotp.addons.stonefree.ability.StoneFreeStringAbility;
@@ -40,13 +41,7 @@ public final class StoneFreeGameEvents {
         }
 
         // 1.16 StoneFreeStandType.tickUser: the user's own attacks can hurt Stands
-        living.addEffect(new MobEffectInstance(
-                ModStatusEffects.INTEGRATED_STAND,
-                10,
-                0,
-                false,
-                false,
-                false));
+        NativeGifts.lend(living, StoneFreeAddon.id("integrated_stand"), NativeGift.INTEGRATED_STAND, 1, 10);
 
         StandPower power = StandPower.get(living);
         StoneFreeState state = StoneFreeState.get(living);

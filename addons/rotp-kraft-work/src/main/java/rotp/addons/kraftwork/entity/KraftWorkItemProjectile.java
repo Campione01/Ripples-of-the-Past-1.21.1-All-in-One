@@ -536,9 +536,6 @@ public final class KraftWorkItemProjectile
         }
         entityData.get(CONTROLLER_UUID).ifPresent(
                 uuid -> tag.putUUID(CONTROLLER_TAG, uuid));
-        if (!getItem().isEmpty()) {
-            tag.put(ITEM_TAG, getItem().save(registryAccess()));
-        }
         tag.putBoolean(
                 REMOVE_TAG,
                 entityData.get(REMOVE_ON_ENTITY_HIT));
@@ -570,11 +567,10 @@ public final class KraftWorkItemProjectile
                         ? Optional.of(tag.getUUID(CONTROLLER_TAG))
                         : Optional.empty());
         entityData.set(CONTROLLER_ENTITY_ID, -1);
-        if (tag.contains(ITEM_TAG)) {
-            setItem(ItemStack.parseOptional(
-                    registryAccess(),
-                    tag.getCompound(ITEM_TAG)));
-        }
+        // Old saves also had Item. The arrow keeps its stack even when pickup is disallowed.
+        setItem(tag.contains(ITEM_TAG)
+                ? ItemStack.parseOptional(registryAccess(), tag.getCompound(ITEM_TAG))
+                : getPickupItemStackOrigin());
         entityData.set(
                 REMOVE_ON_ENTITY_HIT,
                 tag.getBoolean(REMOVE_TAG));

@@ -37,6 +37,7 @@ import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.planetwaves.ability.PlanetWavesGrabAbility;
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -214,6 +215,33 @@ public final class PlanetWavesGrabGameTests {
             scene.stand.setYRot(90.0F);
             grab._tickAction();
             scene.assertFacesTheFeet(helper, "the turn must happen on every perform tick");
+            helper.succeed();
+        }
+    }
+
+    // The owner, 2026-12-31: a steered Stand goes by its own look, and so the grab's 7 blocks are the Stand's: the cow is
+    // 17 blocks from the user and 3 before the Stand.
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void aSteeredStandGrabsAndHoldsWhatIsBeforeItFarFromItsUser(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper, "PwGrabFar", new Vec3(1.5D, 2.0D, 18.5D), new Vec3(0, 10, 0))) {
+            StandEntityManualControlToggle.on(helper.getLevel(), scene.stand);
+            helper.assertTrue(scene.stand.isManuallyControlled(), "fixture: the Stand is not manually controlled");
+            scene.stand.setPos(scene.cow.position().add(0.0D, 0.0D, -3.0D));
+            scene.stand.lookAt(EntityAnchorArgument.Anchor.EYES, scene.cow.getEyePosition());
+            scene.power.setStamina(scene.power.getMaxStamina());
+
+            // no pick from the client: the Stand's own look line
+            scene.pressAt(ActionTarget.EMPTY);
+            ConditionCheck looked = scene.resolve("planet_waves_grab").conditionCheck;
+            helper.assertTrue(looked.isPositive(), "the steered Stand looks at the cow 3 blocks ahead, the grab says " + key(looked));
+
+            EntityActionInstance grab = scene.holdGrab();
+            for (int tick = 0; tick < 5; tick++) {
+                grab._tickAction();
+            }
+            helper.assertTrue(grab.getPhase() == ActionPhase.PERFORM && scene.cow.hasEffect(MobEffects.MOVEMENT_SLOWDOWN)
+                            && grab.getTaskTarget(helper.getLevel()).getEntity() == scene.cow,
+                    "the grab let go far from its user: " + grab.getPhase());
             helper.succeed();
         }
     }

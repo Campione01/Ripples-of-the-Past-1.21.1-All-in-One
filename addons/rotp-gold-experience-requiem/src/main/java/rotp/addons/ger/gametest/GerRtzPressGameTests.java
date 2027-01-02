@@ -124,10 +124,10 @@ public final class GerRtzPressGameTests {
     private static void blockedPresentation(GameTestHelper helper, Actor owner) {
         try (var ignored = GerBlockedDimension.block(helper.getLevel())) {
             GerRtzRewindService.syncPlayer(owner.user());
-            GerRtzRewindService.begin(helper.getLevel(), owner.user());
+            GerRtzRewindService.setMark(helper.getLevel(), owner.user());
             helper.assertTrue(!GoldExperienceRequiemAddon.playerState(owner.user()).returnToZeroPresentationActive()
                             && !owner.power().getAbility(RTZ).checkConditions(owner.power()).isPositive()
-                            && !GerRtzRewindService.forceClosePresentation(owner.user())
+                            && !GerRtzRewindService.pressDuringShow(owner.user())
                             && !GerRtzRewindService.isRunning(owner.user())
                             && GerRtzRewindService.hasActivePresentation(owner.user()),
                     "The original presentation became controllable or closed after entry");
@@ -138,11 +138,12 @@ public final class GerRtzPressGameTests {
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_rtz_close_press")
     public static void aRewindPressClosesItsPresentationOnCooldownWithNoStamina(GameTestHelper helper) {
-        new Sequence(helper, "rtz/close-press", 80) {
+        new Sequence(helper, "rtz/close-press", 140) {
             private final List<Object> events = new ArrayList<>();
             private Actor owner;
             private GerRtzUses uses;
             private boolean pressed;
+            private long shownAt;
 
             @Override
             boolean step() {
@@ -155,7 +156,8 @@ public final class GerRtzPressGameTests {
                     return false;
                 }
                 if (!pressed) {
-                    if (uses.begun() && uses.mayZero()) {
+                    // the show is as long, and may be ended only after its first ticks
+                    if (uses.begun() && uses.hasRunFor(GerRtzUses.TICKS_TO_A_LASTING_LOCKDOWN)) {
                         pressed = true;
                         GerRtzTimeStatesGameTests.releaseReturnToZero(owner);
                         pressAcrossEntry(scene, owner, events);
@@ -163,6 +165,12 @@ public final class GerRtzPressGameTests {
                     return false;
                 }
                 if (!GerRtzRewindService.hasActivePresentation(owner.user())) {
+                    return false;
+                }
+                if (shownAt == 0L) {
+                    shownAt = scene.level.getGameTime();
+                }
+                if (scene.level.getGameTime() - shownAt < GerRtzRewindService.SHOW_HASTE_TICKS) {
                     return false;
                 }
                 owner.power().setStamina(0);
@@ -186,14 +194,68 @@ public final class GerRtzPressGameTests {
         }.start();
     }
 
+    /** The end sound comes 200 ticks after the zero of a long mark; not after a show its user has ended before that. */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 1000, batch = "ger_rtz_end_sound")
+    public static void aShowEndedEarlyHasNoEndSound(GameTestHelper helper) {
+        new Sequence(helper, "rtz/end-sound", 950) {
+            private static final int SOUND_AFTER = GerRtzRewindService.END_SOUND_MIN_DURATION_TICKS;
+            private Actor owner;
+            private GerRtzUses uses;
+            private boolean endsEarly;
+            private long zeroedAt;
+
+            @Override
+            boolean step() {
+                if (owner == null) {
+                    owner = scene.listedActor();
+                }
+                if (uses == null) {
+                    owner.power().setStamina(owner.power().getMaxStamina());
+                    owner.power().resetAbilityCooldowns();
+                    scene.positionedSounds.clear();
+                    uses = new GerRtzUses(scene, owner);
+                }
+                if (zeroedAt == 0) {
+                    if (!uses.begun() || !uses.hasRunFor(SOUND_AFTER + 5) || !uses.zeroed()) {
+                        return false;
+                    }
+                    zeroedAt = scene.level.getGameTime();
+                    return false;
+                }
+                if (endsEarly && scene.level.getGameTime() == zeroedAt + GerRtzRewindService.SHOW_HASTE_TICKS) {
+                    GerRtzTimeStatesGameTests.releaseReturnToZero(owner);
+                    helper.assertTrue(GerRtzTimeStatesGameTests.pressReturnToZero(scene, owner)
+                                    && !GerRtzRewindService.hasActivePresentation(owner.user()),
+                            "The press did not end the show");
+                }
+                if (scene.level.getGameTime() < zeroedAt + SOUND_AFTER + 5) {
+                    return false;
+                }
+                boolean heard = scene.heard(GoldExperienceRequiemAddon.RTZ_END_SOUND);
+                helper.assertTrue(heard != endsEarly, "After a show " + (endsEarly ? "ended early" : "that ran out")
+                        + " the end sound " + (heard ? "came" : "did not come"));
+                if (endsEarly) {
+                    return true;
+                }
+                GerRtzTimeStatesGameTests.releaseReturnToZero(owner);
+                endsEarly = true;
+                uses = null;
+                zeroedAt = 0;
+                return false;
+            }
+        }.start();
+    }
+
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_rtz_payment_refusal")
-    public static void theFirstUseAsksForTheStaminaAndTheSecondIsNeverRefusedForIt(GameTestHelper helper) {
+    public static void theMarkIsFreeAndTheZeroAsksForAMarkAndForStamina(GameTestHelper helper) {
         new Sequence(helper, "rtz/payment-refusal", 60) {
             private static final float TOO_LITTLE = 75;
             private final List<Object> begun = new ArrayList<>();
             private Actor owner;
             private GerRtzUses uses;
+            private float staminaBefore;
             private float staminaAfter = -1;
             private int cooldownAfter;
             private boolean lit;
@@ -203,39 +265,44 @@ public final class GerRtzPressGameTests {
                 if (owner == null) {
                     owner = scene.listedActor();
                     scene.listen(ZeroingStartEvent.class, begun::add);
+                    refused("jojo.message.action_condition.ger_rtz_no_mark");
                     owner.power().setStamina(TOO_LITTLE);
-                    String answer = GerRtzTimeStatesGameTests.keyAnswer(scene, owner, RTZ);
-                    helper.assertTrue("jojo.message.action_condition.no_stamina".equals(answer)
-                                    && !GerRtzTimeStatesGameTests.pressReturnToZero(scene, owner),
-                            "The first use with too little stamina is answered with " + answer);
-                    return false;
-                }
-                if (uses == null) {
-                    helper.assertTrue(!GerRtzRewindService.isRunning(owner.user())
-                                    && owner.power().getAbilityCooldown(RTZ) == 0 && begun.isEmpty(),
-                            "A refused first use did something");
-                    owner.power().setStamina(owner.power().getMaxStamina());
                     uses = new GerRtzUses(scene, owner);
+                    uses.beforeZeroed(() -> staminaBefore = owner.power().getStamina());
                     uses.whenZeroed(() -> {
                         staminaAfter = owner.power().getStamina();
                         cooldownAfter = owner.power().getAbilityCooldown(RTZ);
                     });
+                    return false;
                 }
                 if (!lit) {
                     lit = uses.begun();
-                    helper.assertTrue(!lit || owner.power().getStamina() == owner.power().getMaxStamina(),
-                            "The first use took stamina");
+                    if (lit) {
+                        helper.assertTrue(owner.power().getStamina() >= TOO_LITTLE,
+                                "Setting the mark took stamina: " + owner.power().getStamina());
+                        GerRtzTimeStatesGameTests.releaseReturnToZero(owner);
+                        owner.power().setStamina(TOO_LITTLE);
+                        refused("jojo.message.action_condition.no_stamina");
+                        helper.assertTrue(GerRtzRewindService.isRunning(owner.user()), "The refused zero took the mark");
+                        owner.power().setStamina(owner.power().getMaxStamina());
+                    }
                     return false;
                 }
-                owner.power().setStamina(TOO_LITTLE);
                 if (!uses.zeroed()) {
                     return false;
                 }
-                helper.assertTrue(staminaAfter == owner.power().getMaxStamina() - STAMINA_COST
+                helper.assertTrue(staminaAfter == staminaBefore - STAMINA_COST
                                 && cooldownAfter == GerReturnToZeroAbility.COOLDOWN_TICKS,
-                        "The second use with too little stamina left " + staminaAfter + " stamina and "
-                                + cooldownAfter + " ticks of cooldown");
+                        "The zero left " + staminaAfter + " of " + staminaBefore + " stamina and " + cooldownAfter
+                                + " ticks of cooldown");
                 return true;
+            }
+
+            private void refused(String expected) {
+                String answer = GerRtzTimeStatesGameTests.keyAnswer(scene, owner, RTZ);
+                helper.assertTrue(expected.equals(answer) && !GerRtzTimeStatesGameTests.pressReturnToZero(scene, owner)
+                                && owner.power().getAbilityCooldown(RTZ) == 0 && begun.isEmpty(),
+                        "The zero is answered with " + answer + ", not " + expected);
             }
         }.start();
     }
@@ -437,6 +504,7 @@ public final class GerRtzPressGameTests {
             private Actor immunePlayer;
             private GerRtzUses uses;
             private IronGolem golem;
+            private Vec3 golemAtTheZero;
             private ObservedCow immuneCow;
             private ItemEntity bornSince;
             private ItemEntity discardedSince;
@@ -464,8 +532,9 @@ public final class GerRtzPressGameTests {
                     return false;
                 }
                 LivingEntity golemNow = (LivingEntity) scene.bodyOf(golem);
-                helper.assertTrue(golemNow != null && golemNow.getHealth() == full - 30 && near(golemNow, mark),
-                        scene.id + ": a golem that was after the user was treated as their side: " + golemNow);
+                helper.assertTrue(golemNow != null && golemNow.getHealth() == full - 30 && golemAtTheZero.distanceTo(mark) < 0.01D,
+                        scene.id + ": a golem that was after the user was treated as their side: " + golemNow
+                                + ", at the zero " + golemAtTheZero);
                 helper.assertTrue(!owner.user().hasEffect(MobEffects.POISON),
                         "C5 GerSelf: an exemption prevented the owner from undoing their own poison");
                 helper.assertTrue(!immuneCow.isRemoved() && near(immuneCow, immuneCowNow) && immuneCow.getHealth() == 150
@@ -494,6 +563,8 @@ public final class GerRtzPressGameTests {
             private void prepare() {
                 owner = scene.listedActor();
                 uses = new GerRtzUses(scene, owner);
+                // from the next tick on it is led there
+                uses.whenZeroed(() -> golemAtTheZero = scene.bodyOf(golem).position());
                 mark = scene.origin.add(3, 0, 0);
                 golem = EntityType.IRON_GOLEM.create(scene.level);
                 golem.setNoAi(true);
@@ -682,12 +753,12 @@ public final class GerRtzPressGameTests {
                     wrong.add("it left " + owner.power().getStamina() + " stamina and a cooldown of "
                             + owner.power().getAbilityCooldown(RTZ));
                 }
-                if (GerRtzRewindService.isRunning(owner.user())
+                if (!GerRtzRewindService.isRunning(owner.user())
                         || GerRtzRewindService.hasActivePresentation(owner.user())
                         || enemyBody != null && (state(enemyBody).returnToZeroDisabled()
                                 || MobAiPause.remainingTicks(enemyBody) != 0)
                         || state(otherBody).returnToZeroDisabled()) {
-                    wrong.add("the skill is still lit, or it locked someone down or paused the enemy");
+                    wrong.add("its mark is gone, or it locked someone down or paused the enemy");
                 }
                 long told = owner.received().stream()
                         .filter(packet -> packet instanceof ClientboundSystemChatPacket chat && chat.overlay()

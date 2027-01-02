@@ -14,8 +14,9 @@ import rotp.addons.beachboy.network.BeachBoyPayloads;
 import rotp.addons.beachboy.util.BeachBoyStandUtil;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
-import rotp.core.powersystem.PowerClass;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import rotp.core.subsystems.entityglow.EntityGlowChannel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SoundInstance;
@@ -101,7 +102,7 @@ public final class BeachBoyClientEvents {
 
     private static boolean isStandHudActive() {
         InputHandler input = InputHandler.getInstance();
-        return input == null || input.curPowerClassToggle == null || input.curPowerClassToggle == PowerClass.STAND;
+        return input == null || NoSummonStandType.standBarUp(input.getStandHud(), input.isOwnStandOut());
     }
 
     @SubscribeEvent
@@ -298,10 +299,10 @@ public final class BeachBoyClientEvents {
         if (hook != null && hook.isAlive()) {
             Entity owner = hook.getOwner();
             if (BeachBoyRemoteSenseClient.isRemoteVision() && !mc.options.getCameraType().isFirstPerson()) {
-                BeachBoyHookRenderer.renderHookFromWorld(hook, partialTicks, poseStack, buffer, camera);
+                BeachBoyHookRenderer.renderHookFromWorld(hook, ClientUtil.partialTick(hook), poseStack, buffer, camera);
             }
             if (owner != null) {
-                BeachBoyHookRenderer.renderLineFromWorld(hook, owner, partialTicks, poseStack, buffer, camera);
+                BeachBoyHookRenderer.renderLineFromWorld(hook, owner, ClientUtil.partialTick(hook), poseStack, buffer, camera);
             }
         }
         if (mc.player != null) {
@@ -341,7 +342,7 @@ public final class BeachBoyClientEvents {
     }
 
     private static void tickHookedLifeDetect(Minecraft mc) {
-        if (mc.level == null || !BeachBoyStandUtil.isSoundSenseEnabled(StandPower.get(mc.player))) {
+        if (mc.level == null || !BeachBoyStandUtil.isSensingSound(mc.player)) {
             clearLifeDetect(mc);
             return;
         }

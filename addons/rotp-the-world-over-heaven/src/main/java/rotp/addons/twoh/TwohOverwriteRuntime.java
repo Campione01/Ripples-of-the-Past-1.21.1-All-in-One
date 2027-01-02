@@ -224,6 +224,11 @@ public final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         long lastBadPacket = Long.MIN_VALUE / 2;
         /** The number of his last press that wants the facts of what it meets, until it has met something. */
         int awaitedTouch = TouchPress.NO_FACTS;
+        /**
+         * Whether his last press of a key of the overwrite came in the arms' mode. What he does after it without a key, on the
+         * strip or in the words beside its target, brings his Stand the same way.
+         */
+        boolean byArms;
         /** What the game has made in this tick of the one he touched for {@code session}. */
         @Nullable Turned turned;
     }
@@ -326,23 +331,44 @@ public final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
     }
 
     /**
-     * His Stand for a write that he presses now: it comes by itself when it is away, and stays when he was putting it away.
+     * His Stand for a write that he presses now: it comes by itself when it is away, and stays when he was putting it away. In
+     * the arms' mode ({@link UserState#byArms}) both its arms come instead, for a moment.
      *
      * @return null when it cannot come: he may not write at all now, he is held still, or it has lost its arms
      */
     static @Nullable StandEntity callStand(ServerPlayer player) {
-        var stand = standFor(player);
-        if (stand != null) {
-            if (isBeingPutAway(stand)) stand.stopRetraction();
-            return stand;
-        }
         var power = StandPower.get(player);
-        if (!canOverwrite(player) || silenced(player) || power == null || power.isSummoned()
-                || power.getStandInstance().filter(instance -> instance.hasPart(StandPart.ARMS)).isEmpty()
-                || !(power.getPowerType() instanceof EntityStandType type)
-                || !type.summon(player, power, prepared -> {}, false)) return null;
-        type.finalizeStandSummonFromAction(player, power, power.getSummonedStandEntity(), true);
-        return standFor(player);
+        boolean byArms = state(player).byArms;
+        var stand = standFor(player);
+        if (stand != null && isBeingPutAway(stand)) {
+            // he has gone over to the arms' mode, and its body is still leaving
+            if (byArms && !stand.isArmsOnlyMode() && !silenced(player) && power.getPowerType() instanceof EntityStandType type) {
+                type.finishRecall(player, power, stand);
+                stand = standFor(player);
+            } else {
+                stand.stopRetraction();
+            }
+        }
+        if (stand == null) {
+            if (!canOverwrite(player) || silenced(player) || power == null || power.isSummoned()
+                    || power.getStandInstance().filter(instance -> instance.hasPart(StandPart.ARMS)).isEmpty()
+                    || !(power.getPowerType() instanceof EntityStandType type)
+                    || !type.summon(player, power, prepared -> {
+                        if (byArms) prepared.setArmsOnlyMode();
+                    }, false)) return null;
+            if (byArms) power.getSummonedStandEntity().markArmsOfMode();
+            type.finalizeStandSummonFromAction(player, power, power.getSummonedStandEntity(), true);
+            stand = standFor(player);
+        }
+        if (stand != null && stand.isArmsOfMode()) {
+            if (byArms) {
+                stand.setArmsOnlyMode();
+                stand.keepArmsOfMode();
+            } else {
+                stand.fullSummonFromArms();
+            }
+        }
+        return stand;
     }
 
     static boolean isBeingPutAway(StandEntity stand) {
@@ -482,7 +508,7 @@ public final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
 
     @Override
     public void quickWheel(ServerPlayer player) {
-        if (available(player)) callStand(player);
+        if (available(player) && !state(player).byArms) callStand(player);
     }
 
     /** What this press writes: what the slot it names holds, or what he has chosen for the key. Null for nothing. */
@@ -749,6 +775,9 @@ public final class TwohOverwriteRuntime implements TwohOverwriteInputs.Handler {
         for (var player : new ArrayList<>(USERS.keySet())) {
             if (player.server != event.getServer() || !speaking(player)) continue;
             var data = state(player);
+            // the arms of the arms' mode do nothing while he speaks, and would go
+            var stand = standFor(player);
+            if (stand != null) stand.keepArmsOfMode();
             if (!canGoOn(player, data.charge)) cancel(player, ResultCode.CANCELLED);
             else if (held(player, data.charge) < data.charge.required()) updateCharge(player, data, data.charge);
             else if (AreaOverwrites.holds(player)) finishBetweenTicks(player, data, data.charge);

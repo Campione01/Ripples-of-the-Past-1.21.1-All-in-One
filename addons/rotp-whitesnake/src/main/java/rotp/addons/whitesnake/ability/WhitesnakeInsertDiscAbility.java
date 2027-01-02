@@ -1,6 +1,6 @@
 package rotp.addons.whitesnake.ability;
 
-import java.util.Iterator;
+import java.util.Objects;
 
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
@@ -16,6 +16,7 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -204,9 +205,10 @@ public final class WhitesnakeInsertDiscAbility extends StandEntityAbility {
         if (pressedBlock) {
             return ActionTarget.EMPTY;
         }
+        LivingEntity looker = ActionTargetRange.standLooker(user);
         target = HitResultUtil.clip(
-                user.getEyePosition(),
-                user.getLookAngle(),
+                looker.getEyePosition(),
+                looker.getLookAngle(),
                 targetRange(user),
                 targetRange(user),
                 level,
@@ -243,7 +245,7 @@ public final class WhitesnakeInsertDiscAbility extends StandEntityAbility {
             return false;
         }
         return target.getEntity().getBoundingBox().distanceToSqr(
-                user.getEyePosition()) <= Mth.square(targetRange(user));
+                ActionTargetRange.standLooker(user).getEyePosition()) <= Mth.square(targetRange(user));
     }
 
     private static double targetRange(LivingEntity user) {
@@ -359,16 +361,18 @@ public final class WhitesnakeInsertDiscAbility extends StandEntityAbility {
                 LivingEntity user,
                 StandPower userPower,
                 LivingEntity victim) {
-            Iterator<MobEffectInstance> effects =
-                    victim.getActiveEffects().iterator();
-            if (!effects.hasNext()) {
+            // what a power gives its holder does not come out
+            MobEffectInstance effect = victim.getActiveEffects().stream()
+                    .map(PassiveEffects::ofOthers)
+                    .filter(Objects::nonNull)
+                    .findFirst().orElse(null);
+            if (effect == null) {
                 if (user instanceof net.minecraft.world.entity.player.Player player) {
                     player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                             "message.rotp_whitesnake.no_buff_to_extract"), true);
                 }
                 return;
             }
-            MobEffectInstance effect = effects.next();
             int amplifier = effect.getAmplifier();
             int duration = effect.getDuration();
             victim.removeEffect(effect.getEffect());

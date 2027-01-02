@@ -25,6 +25,7 @@ import rotp.core.client.cosmos.CosmosRenderExtent;
 import rotp.core.client.cosmos.CosmosShellAtlas;
 import rotp.core.client.cosmos.CosmosShellDepth;
 import rotp.core.client.cosmos.CosmosVoidShell;
+import rotp.core.client.cosmos.CosmosWall;
 
 import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import net.minecraft.client.Minecraft;
@@ -47,6 +48,8 @@ final class CinematicShell {
     static final float DEPTH = CosmosShellDepth.underOne(5);
     static final float READ_BACK_DEPTH = CosmosShellDepth.underOne(6);
     private static final float COMPOSITE_DISTANCE = 32.0F;
+    /** Grey: before the black of the void any colour of the wall is seen on dark bodies. */
+    private static final int WALL = 0xFF747474;
     private static final CosmosDepthMask MASK =
             new CosmosDepthMask(CosmosShellDepth.bits(DEPTH), CosmosShellDepth.bits(READ_BACK_DEPTH));
     private static final CosmosShellAtlas ATLAS = new CosmosShellAtlas(MadeInHeavenAddon.id("universe/void_atlas"),
@@ -74,8 +77,13 @@ final class CinematicShell {
         return faulted || !CosmosDepthMask.supported();
     }
 
-    /** In the main pass at AFTER_ENTITIES, before the plates. */
-    static boolean draw() {
+    /**
+     * In the main pass at AFTER_ENTITIES, before the plates.
+     *
+     * @param painted whether this frame's sky is sure to be painted over the shell: then it is the wall a pack's exposure can
+     *        measure, else its own stars, which are seen
+     */
+    static boolean draw(boolean painted) {
         if (faulted() || !ATLAS.fill()) {
             return false;
         }
@@ -83,9 +91,10 @@ final class CinematicShell {
         if (type == null) {
             type = RenderType.entitySolid(ATLAS.texture());
         }
-        RenderType shellType = type;
+        RenderType shellType = painted ? CosmosWall.type() : type;
         try (ByteBufferBuilder storage = new ByteBufferBuilder(CosmosVoidShell.BUFFER_BYTES);
-                MeshData mesh = CosmosEntityIds.withEntityId(CosmosEntityIds.NO_ENTITY_ID, captured -> {
+                MeshData mesh = painted ? CosmosWall.mesh(storage, CORNERS, WALL)
+                        : CosmosEntityIds.withEntityId(CosmosEntityIds.NO_ENTITY_ID, captured -> {
                     BufferBuilder builder = new BufferBuilder(storage, shellType.mode(), shellType.format());
                     for (CosmosVoidShell.Corner corner : CORNERS) {
                         builder.addVertex(corner.x(), corner.y(), corner.z(), 0xFFFFFFFF,
@@ -171,6 +180,7 @@ final class CinematicShell {
         finally {
             try {
                 ATLAS.close();
+                UniverseSkyPass.close();
             }
             finally {
                 worldProjection = null;

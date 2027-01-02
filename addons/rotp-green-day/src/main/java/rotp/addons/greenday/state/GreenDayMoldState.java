@@ -9,8 +9,10 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
@@ -134,6 +136,10 @@ public final class GreenDayMoldState
         return sources.size();
     }
 
+    public boolean isExposedTo(UUID source) {
+        return sources.containsKey(source);
+    }
+
     public Set<UUID> sourceIds() {
         return Set.copyOf(sources.keySet());
     }
@@ -162,7 +168,8 @@ public final class GreenDayMoldState
             @Nullable UUID fieldId,
             long gameTime) {
         if (target.level().isClientSide()
-                || isImmune(target)) {
+                || isImmune(target)
+                || isProof(target, source)) {
             return;
         }
         if (fieldId != null) {
@@ -464,6 +471,15 @@ public final class GreenDayMoldState
                                 entity,
                                 ModPlayerPowers.ZOMBIE)
                         .isPresent();
+    }
+
+    // Only asks, for the field exposes whoever stands in it in every tick. What was there runs out by itself.
+    private static boolean isProof(LivingEntity target, UUID source) {
+        return PowerEffectImmunity.isProtected(target) && target.level() instanceof ServerLevel level
+                && PowerEffectImmunity.test(new PowerEffectImmunity.Query(target,
+                        level.getEntity(source) instanceof LivingEntity user ? user : null, PowerClass.STAND,
+                        GreenDayAddon.GREEN_DAY.getId(), PowerEffectImmunity.Kind.STATE,
+                        PowerEffectImmunity.Intent.HARMFUL, false, null)) != PowerEffectImmunity.Verdict.PASS;
     }
 
     private boolean pruneSources(long gameTime) {

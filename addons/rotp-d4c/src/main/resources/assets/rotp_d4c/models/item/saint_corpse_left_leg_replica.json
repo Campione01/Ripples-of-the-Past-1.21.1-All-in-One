@@ -1,0 +1,7 @@
+{
+  "parent": "rotp_d4c:item/saint_corpse_left_leg",
+  "textures": {
+    "all": "rotp_d4c:item/saint_corpse_left_leg_replica",
+    "particle": "rotp_d4c:item/saint_corpse_left_leg_replica"
+  }
+}

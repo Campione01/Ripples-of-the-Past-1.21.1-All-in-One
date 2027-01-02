@@ -33,11 +33,13 @@ import rotp.addons.ger.client.GerRtzVfxSettings.Mode;
 import rotp.addons.ger.state.GerRtzPackRoute;
 import rotp.core.client.cosmos.CosmosDepthMask;
 import rotp.core.client.cosmos.CosmosFinalPaint;
+import rotp.core.client.cosmos.CosmosPicture;
 import rotp.core.client.cosmos.CosmosShellDepth;
 import rotp.core.client.cosmos.CosmosVoidShell;
+import rotp.core.client.cosmos.CosmosWall;
 
 /**
- * Return to Zero's cosmos under a shader pack, behind everything that stands in the world instead of mixed over the whole image. A black
+ * Return to Zero's cosmos under a shader pack, behind everything that stands in the world instead of mixed over the whole image. A
  * camera-centred box goes through the pack's entity program at a depth of its own, after the entities, so that Stands, players and plates
  * stay in front of it. Before the composites the box's depth moves to a plain distance, because a pack takes what lies at the far plane for
  * its sky. A pack that declares the marker then draws the cosmos itself after its upscaler, with the envelope it reads from the box's sky
@@ -58,6 +60,8 @@ public final class GerRtzVoidShell {
     private static final int FALLBACK_LIGHT = LightTexture.pack(15, 0);
     // Not quite black: some packs discard a fragment whose vertex colour is, and then the depth holds no shell.
     private static final int BLACK = 0xFF010101;
+    // A violet near the cosmos.
+    private static final int WALL = 0xFF8165B2;
     private static final int SHELL_BYTES = 64 * 1024;
     private static final RenderType SHELL_TYPE =
             RenderType.entitySolid(ResourceLocation.withDefaultNamespace("textures/misc/white.png"));
@@ -65,6 +69,7 @@ public final class GerRtzVoidShell {
     // A 24-bit depth reads back within a step of the marker; the next value up is King Crimson's and the plates stop further down.
     private static final CosmosDepthMask MASK = new CosmosDepthMask(
             CosmosShellDepth.bits(MARKER), CosmosShellDepth.bits(CosmosShellDepth.underOne(3)));
+    private static final CosmosPicture PICTURE = new CosmosPicture();
 
     private static ShaderInstance paintProgram;
     private static Matrix4f worldProjection;
@@ -134,13 +139,16 @@ public final class GerRtzVoidShell {
 
     private static void drawShell(boolean declared, float envelope) {
         worldProjection = new Matrix4f(RenderSystem.getProjectionMatrix());
+        // Without our paint nothing covers the box, and it stays dark.
+        boolean wall = !declared && paintProgram != null;
         // The envelope in the sky light: the pack reads it back as the low byte of the data it keeps for each pixel.
         int light = declared
                 ? (ENVELOPE_LIGHT_ZERO + Math.round(Math.max(0.0F, Math.min(1.0F, envelope)) * ENVELOPE_LIGHT_RANGE)) << 16
                 : FALLBACK_LIGHT;
-        RenderType type = SHELL_TYPE;
+        RenderType type = wall ? CosmosWall.type() : SHELL_TYPE;
         try (ByteBufferBuilder storage = new ByteBufferBuilder(SHELL_BYTES);
-                MeshData mesh = GerRtzPackAccess.withEntityId(GerRtzPackRoute.MARKER_ID, declared, id -> {
+                MeshData mesh = wall ? CosmosWall.mesh(storage, CORNERS, WALL)
+                        : GerRtzPackAccess.withEntityId(GerRtzPackRoute.MARKER_ID, declared, id -> {
                     BufferBuilder builder = new BufferBuilder(storage, type.mode(), type.format());
                     for (CosmosVoidShell.Corner c : CORNERS) {
                         builder.addVertex(c.x(), c.y(), c.z(), BLACK, 0.5F, 0.5F, OverlayTexture.NO_OVERLAY, light, c.nx(), c.ny(), c.nz());
@@ -191,7 +199,8 @@ public final class GerRtzVoidShell {
         if (shader == null) return;
         var target = Minecraft.getInstance().getMainRenderTarget();
         int[] extent = GerRtzPackAccess.renderExtent(target.width, target.height);
-        CosmosFinalPaint.draw(shader, target.getDepthTextureId(), 1.0F, uniforms -> {
+        PICTURE.take();
+        CosmosFinalPaint.drawOver(shader, target.getDepthTextureId(), PICTURE.texture(), uniforms -> {
             uniforms.safeGetUniform("InvViewProj").set(new Matrix4f(projection).mul(view).invert());
             uniforms.safeGetUniform("Time").set(time);
             uniforms.safeGetUniform("Alpha").set(envelope);
@@ -204,6 +213,7 @@ public final class GerRtzVoidShell {
     public static void close() {
         RenderSystem.assertOnRenderThread();
         MASK.close();
+        PICTURE.close();
         worldProjection = null;
         drawn = false;
         moved = false;

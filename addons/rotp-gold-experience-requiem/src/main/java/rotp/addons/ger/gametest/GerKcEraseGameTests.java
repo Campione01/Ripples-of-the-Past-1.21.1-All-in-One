@@ -1,5 +1,6 @@
 package rotp.addons.ger.gametest;
 
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -7,7 +8,14 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Husk;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -19,8 +27,14 @@ import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.addons.ger.state.GerInvasion;
 import rotp.addons.ger.state.GerRtzRewindService;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
+import rotp.addons.kingcrimson.state.KingCrimsonCreatureErase;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
+import rotp.addons.kingcrimson.state.KingCrimsonTimeEraseStepService;
+import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.time.TimeEraseWitnesses;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
 
 /**
@@ -65,6 +79,260 @@ public final class GerKcEraseGameTests {
                 KingCrimsonTemporalStateService.terminate(eraser);
             }
         }
+
+        static boolean step(ServerPlayer eraser) {
+            return KingCrimsonTimeEraseStepService.step(eraser);
+        }
+
+        static boolean begin(Mob creature) {
+            return KingCrimsonCreatureErase.begin(creature);
+        }
+
+        static boolean erasing(Mob creature) {
+            return KingCrimsonCreatureErase.isErasing(creature);
+        }
+
+        static void end(Mob creature) {
+            KingCrimsonCreatureErase.end(creature);
+        }
+
+        static boolean isPart(Entity entity) {
+            return KingCrimsonCreatureErase.isPart(entity);
+        }
+    }
+
+    /**
+     * An erase, a step or a creature's erase beside a holder without a mark, whose zero then goes back to before it. The core
+     * takes its sample at the end of that tick, when the erase runs already and the step is over.
+     */
+    private abstract static class BeforeTheErase extends Sequence {
+        private static final int ZERO_AFTER_TICKS = 12;
+        Actor holder;
+        private int settled;
+        private boolean begun;
+        private int since;
+        private boolean pressed;
+
+        BeforeTheErase(GameTestHelper helper, String id) {
+            super(helper, "kc-erase/before-" + id, 200);
+        }
+
+        abstract void prepare();
+
+        /** @return whether it went off */
+        abstract boolean begin();
+
+        /** Each tick from the one after it on, until the zero. */
+        void whileItRuns(int ticks) {}
+
+        /** In the tick after the zero. */
+        abstract void verify();
+
+        void tickEraser() {}
+
+        @Override
+        final boolean step() {
+            if (holder == null) {
+                holder = scene.listedActor();
+                prepare();
+                return false;
+            }
+            tickEraser();
+            if (++settled < SETTLE_TICKS) {
+                return false;
+            }
+            if (!begun) {
+                scene.premise(!GerRtzRewindService.isRunning(holder.user()), "no mark stands before it");
+                begun = true;
+                scene.premise(begin(), "it begins");
+                helper.assertTrue(GerRtzRewindService.isRunning(holder.user()),
+                        scene.id + ": the holder beside it got no mark");
+                return false;
+            }
+            if (++since < ZERO_AFTER_TICKS) {
+                whileItRuns(since);
+                return false;
+            }
+            if (!pressed) {
+                pressed = true;
+                helper.assertTrue(GerRtzTimeStatesGameTests.pressReturnToZero(scene, holder),
+                        scene.id + ": the zero is refused");
+                return false;
+            }
+            if (GerRtzRewindService.isRunning(holder.user())) {
+                helper.assertTrue(since < ZERO_AFTER_TICKS + 40, scene.id + ": the zero does not come: "
+                        + GerRtzRewindService.lastRefusalForTests());
+                return false;
+            }
+            helper.assertTrue(GerRtzRewindService.hasActivePresentation(holder.user()),
+                    scene.id + ": the zero did not happen: " + GerRtzRewindService.lastRefusalForTests());
+            verify();
+            return true;
+        }
+    }
+
+    private static final class BeforeAPlayersErase extends BeforeTheErase {
+        private final boolean endsBefore;
+        private final Vec3 stood = scene.origin.add(3, 0, 0);
+        private Actor eraser;
+
+        BeforeAPlayersErase(GameTestHelper helper, boolean endsBefore) {
+            super(helper, endsBefore ? "ended" : "running");
+            this.endsBefore = endsBefore;
+        }
+
+        private ServerPlayer eraserNow() {
+            ServerPlayer listed = scene.level.getServer().getPlayerList().getPlayer(eraser.user().getUUID());
+            return listed != null ? listed : eraser.user();
+        }
+
+        @Override
+        void prepare() {
+            scene.premise(ModList.get().isLoaded("rotp_kingcrimson"), "King Crimson is loaded in the test server");
+            eraser = scene.listedStandUser(stood, Kc.stand());
+            eraser.power().setResolveLevel(RESOLVE_LEVEL);
+            eraser.user().addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 2000));
+            scene.onClose(() -> Kc.end(eraserNow()));
+        }
+
+        @Override
+        void tickEraser() {
+            eraserNow().doTick();
+        }
+
+        @Override
+        boolean begin() {
+            return Kc.begin(eraser.user());
+        }
+
+        @Override
+        void whileItRuns(int ticks) {
+            if (ticks == 1) {
+                scene.premise(Kc.erasing(eraser.user()) && eraser.user().hasEffect(MobEffects.INVISIBILITY)
+                        && !eraser.user().hasEffect(MobEffects.WEAKNESS), "the erase hides its eraser and holds their harm back");
+                eraser.user().teleportTo(stood.x, stood.y, stood.z + 4);
+            }
+            if (ticks == 5 && endsBefore) {
+                Kc.end(eraser.user());
+            }
+        }
+
+        @Override
+        void verify() {
+            ServerPlayer now = eraserNow();
+            helper.assertTrue(!Kc.erasing(now) && !now.hasEffect(MobEffects.INVISIBILITY)
+                            && now.hasEffect(MobEffects.WEAKNESS),
+                    scene.id + ": the zero does not bring back the moment before the erase: erasing " + Kc.erasing(now)
+                            + ", effects " + now.getActiveEffects());
+            GoldExperienceRequiemAddon.livingState(now).clearReturnToZeroDisablesExcept(owner -> false, now);
+            helper.assertTrue(now.position().distanceTo(stood) < 0.01D,
+                    scene.id + ": the eraser goes back to " + now.position() + ", they stood at " + stood);
+        }
+    }
+
+    /** The zero in the erase ends it: it counts as begun after the mark, though it began in the same tick. */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 250, batch = "ger_kc_erase_before_running")
+    public static void aZeroInAnErasePutsItsEraserBackToTheMomentBeforeIt(GameTestHelper helper) {
+        new BeforeAPlayersErase(helper, false).start();
+    }
+
+    /** The zero after an erase that is over does not bring it back out of the sample. */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 250, batch = "ger_kc_erase_before_ended")
+    public static void aZeroAfterAnEraseDoesNotBeginItAgain(GameTestHelper helper) {
+        new BeforeAPlayersErase(helper, true).start();
+    }
+
+    /** A step is over in its tick, and still whoever took it goes back to where they took it from. */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 250, batch = "ger_kc_erase_before_step")
+    public static void aZeroAfterAStepPutsWhoeverTookItBackToWhereItBegan(GameTestHelper helper) {
+        new BeforeTheErase(helper, "step") {
+            private final Vec3 stood = scene.origin.add(3, 0, 0);
+            private Actor eraser;
+
+            private ServerPlayer eraserNow() {
+                return scene.level.getServer().getPlayerList().getPlayer(eraser.user().getUUID());
+            }
+
+            @Override
+            void prepare() {
+                scene.premise(ModList.get().isLoaded("rotp_kingcrimson"), "King Crimson is loaded in the test server");
+                scene.wallBefore(stood);
+                eraser = scene.listedStandUser(stood, Kc.stand());
+                eraser.power().setResolveLevel(RESOLVE_LEVEL);
+            }
+
+            @Override
+            boolean begin() {
+                boolean stepped = Kc.step(eraser.user());
+                scene.premise(eraser.user().position().distanceTo(stood) > 2.0D,
+                        "the step takes them away: " + eraser.user().position().distanceTo(stood) + " blocks");
+                return stepped;
+            }
+
+            @Override
+            void verify() {
+                ServerPlayer now = eraserNow();
+                GoldExperienceRequiemAddon.livingState(now).clearReturnToZeroDisablesExcept(owner -> false, now);
+                helper.assertTrue(now.position().distanceTo(stood) < 0.01D,
+                        scene.id + ": whoever stepped goes back to " + now.position() + ", they stood at " + stood);
+            }
+        }.start();
+    }
+
+    /** A creature's erase sets a mark too, and the plain body it hunts with does not come back as a second creature. */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 250, batch = "ger_kc_erase_before_creature")
+    public static void aZeroAfterACreaturesEraseLeavesOneCreature(GameTestHelper helper) {
+        new BeforeTheErase(helper, "creature") {
+            private Husk husk;
+
+            @Override
+            void prepare() {
+                scene.premise(ModList.get().isLoaded("rotp_kingcrimson"), "King Crimson is loaded in the test server");
+                husk = EntityType.HUSK.create(scene.level);
+                husk.setNoAi(true);
+                husk.setPersistenceRequired();
+                scene.add(husk, scene.origin.add(3, 0, 0));
+                StandPower power = PowerClass.STAND.attachGet(husk);
+                scene.premise(StandPowerTransitions.insert(power, new StandInstance(Kc.stand())).status()
+                        == StandPowerTransitions.Status.APPLIED, "the husk carries King Crimson");
+                power.skipProgression();
+                power.setResolveLevel(RESOLVE_LEVEL);
+                power.setStamina(power.getMaxStamina());
+            }
+
+            @Override
+            boolean begin() {
+                return Kc.begin(husk);
+            }
+
+            @Override
+            void whileItRuns(int ticks) {
+                if (ticks == 1) {
+                    scene.premise(Kc.erasing(husk) && husks().size() == 2, "it hunts with a second body: " + husks());
+                }
+                if (ticks == 5) {
+                    Kc.end(husk);
+                    scene.premise(husks().size() == 1, "that body is gone with the erase: " + husks());
+                }
+            }
+
+            private List<Husk> husks() {
+                return scene.level.getEntitiesOfClass(Husk.class, AABB.ofSize(scene.origin, 32, 32, 32), Entity::isAlive);
+            }
+
+            @Override
+            void verify() {
+                List<Husk> now = husks();
+                now.stream().filter(one -> !scene.owned.contains(one)).forEach(scene.owned::add);
+                helper.assertTrue(now.size() == 1 && now.getFirst().getUUID().equals(husk.getUUID())
+                                && !Kc.erasing(now.getFirst()) && !Kc.isPart(now.getFirst()),
+                        scene.id + ": the zero leaves " + now.size() + " creatures of the one: " + now);
+            }
+        }.start();
     }
 
     private static Actor eraser(GerMeleeGameTestScene scene, Vec3 position) {

@@ -1,6 +1,7 @@
 package com.cheaptrick.addon.client;
 
 import com.cheaptrick.addon.CheapTrickAddon;
+import com.cheaptrick.addon.entity.CheapTrickEntity;
 import com.cheaptrick.addon.net.CheapTrickNetwork;
 import com.cheaptrick.addon.net.ClientState;
 import com.cheaptrick.addon.net.LookWatch;
@@ -10,6 +11,8 @@ import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -18,6 +21,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
+import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.config.client.StandSkinPresets;
 
@@ -29,6 +33,9 @@ public final class CheapTrickClient {
     public CheapTrickClient(IEventBus modBus) {
         modBus.addListener(CheapTrickClient::registerLayerDefinitions);
         modBus.addListener(CheapTrickClient::addLayers);
+        modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,
+                event -> event.registerEntityRenderer(CheapTrickAddon.BODY.get(), CheapTrickBodyRenderer::new));
+        CheapTrickEntity.pickableWhen(CheapTrickClient::meetsTheCrosshair);
         NeoForge.EVENT_BUS.addListener(CheapTrickClient::onClientTick);
         NeoForge.EVENT_BUS.addListener(CheapTrickClient::onLoggingOut);
     }
@@ -56,6 +63,13 @@ public final class CheapTrickClient {
     private static <T extends net.minecraft.world.entity.LivingEntity, M extends net.minecraft.client.model.EntityModel<T>>
             void addMobLayer(LivingEntityRenderer<T, M> renderer, CheapTrickModel rider) {
         renderer.addLayer(new CheapTrickLayer<>(renderer, rider));
+    }
+
+    // The camera is the player's own body, or the Stand they steer.
+    private static boolean meetsTheCrosshair(CheapTrickEntity body) {
+        LivingEntity host = body.host();
+        Entity camera = Minecraft.getInstance().getCameraEntity();
+        return host == null || camera != host && !PerceptionBlockers.isBlocked(camera, host);
     }
 
     // Cheap Trick is in nobody's Stand slot, so the skins tab only keeps the pick: the carrier's client sends it itself.

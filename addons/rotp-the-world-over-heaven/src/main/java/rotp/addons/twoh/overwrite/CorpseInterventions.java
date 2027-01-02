@@ -39,6 +39,7 @@ import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 import rotp.addons.twoh.overwrite.OverwriteStates.StateRecord;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Requirement;
 import rotp.core.api.entity.BossLikeEntities;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /** The Saint's Corpse writes use D4C's current custody and the ordinary overwrite ledger. */
@@ -63,6 +64,7 @@ public final class CorpseInterventions {
     private static final double PULL_RADIUS = 32;
     private static final DustParticleOptions GOLD = new DustParticleOptions(new Vector3f(1, 0.72F, 0.2F), 0.85F);
     private static final String CUSTODY_CHANGED = "message.rotp_twoh.corpse.custody_changed";
+    private static final String UNAVAILABLE = "gui.rotp_twoh.external.unavailable";
 
     private CorpseInterventions() {}
 
@@ -215,35 +217,70 @@ public final class CorpseInterventions {
         return applied;
     }
 
-    static boolean revert(@Nullable ServerPlayer actor, LivingEntity target, StateRecord record) {
-        if (!target.getUUID().equals(record.target()) || actor != null && !actor.getUUID().equals(record.author())) {
-            return false;
+    /** @param asker the author who takes it back, and is told why when it cannot be done; null when nobody asked */
+    static boolean revert(@Nullable ServerPlayer asker, LivingEntity target, StateRecord record) {
+        if (!target.getUUID().equals(record.target()) || asker != null && !asker.getUUID().equals(record.author())) {
+            return refused(asker, UNAVAILABLE);
         }
+        if (movesPart(record.operation()) && ofOlderVersion(record.option())) return true;
         if (isNpcWrite(record.operation())) {
             var custody = CorpseCustody.get();
-            if (custody == null || custody.npc == null || record.corpseData() == null) return false;
+            if (custody == null || custody.npc == null || record.corpseData() == null) return refused(asker, UNAVAILABLE);
             // A defeated holder's receipt lives on the writer. A live handover needs the writer's explicit undo.
-            if (target instanceof ServerPlayer owner && owner.getUUID().equals(record.author())) actor = owner;
+            var actor = target instanceof ServerPlayer owner && owner.getUUID().equals(record.author()) ? owner : asker;
             if (HANDOVER.equals(record.operation()) && actor == null) return false;
-            return custody.npc.restore(actor, target, record.corpseData());
+            return custody.npc.restore(actor, target, record.corpseData())
+                    || refused(asker, changedHands(custody, target, record) ? CUSTODY_CHANGED : UNAVAILABLE);
         }
-        if (!(target instanceof ServerPlayer writer) || !writer.getUUID().equals(record.author())) return false;
+        if (!(target instanceof ServerPlayer writer) || !writer.getUUID().equals(record.author())) {
+            return refused(asker, UNAVAILABLE);
+        }
         if (SIGHT.equals(record.operation())) return true;
         var custody = CorpseCustody.get();
-        if (custody == null || record.corpseData() == null || !writer.isAlive()) return false;
-        if (PULL.equals(record.operation())) return revertPull(writer, custody, record);
-        if (!REARRANGE.equals(record.operation()) || !custody.enforced(writer.serverLevel())) return false;
+        if (custody == null || record.corpseData() == null || !writer.isAlive()) return refused(asker, UNAVAILABLE);
+        if (PULL.equals(record.operation())) return revertPull(asker, writer, custody, record);
+        if (!REARRANGE.equals(record.operation()) || !custody.enforced(writer.serverLevel())) return refused(asker, UNAVAILABLE);
         var data = Rearrangement.load(record.corpseData());
         var part = ResourceLocation.tryParse(record.option());
-        if (data == null || part == null || !CorpsePower.PART_IDS.contains(part)) return false;
+        if (data == null || part == null) return refused(asker, UNAVAILABLE);
         var registry = custody.registry(writer.serverLevel());
         Item item = BuiltInRegistries.ITEM.get(part);
         DataComponentPatch components = DataComponentPatch.CODEC.parse(
                 writer.registryAccess().createSerializationContext(NbtOps.INSTANCE),
                 record.corpseData().getCompound(CARRIED_COMPONENTS)).result().orElse(DataComponentPatch.EMPTY);
         if (movePart(writer, custody, registry, item, data, components) != null) return true;
-        writer.displayClientMessage(Component.translatable(CUSTODY_CHANGED), true);
+        return refused(asker, has(custody, registry, item, data.token(), writer.getUUID()) ? UNAVAILABLE : CUSTODY_CHANGED);
+    }
+
+    private static boolean refused(@Nullable ServerPlayer asker, String reason) {
+        if (asker != null) asker.displayClientMessage(Component.translatable(reason), true);
         return false;
+    }
+
+    /** Whether the option of such a write is the part that it moved. */
+    private static boolean movesPart(ResourceLocation id) {
+        return REARRANGE.equals(id) || HANDOVER.equals(id) || UNSLOT.equals(id);
+    }
+
+    // Legs and eyes were pairs once. Such a part is gone, so there is nothing to give back.
+    private static boolean ofOlderVersion(String option) {
+        var part = ResourceLocation.tryParse(option);
+        return part != null && !CorpsePower.PART_IDS.contains(part);
+    }
+
+    /** Whether the part is not with the one any more whom this write on a creature gave it to. */
+    private static boolean changedHands(CorpseCustody custody, LivingEntity target, StateRecord record) {
+        var receipt = record.corpseData();
+        var part = ResourceLocation.tryParse(record.option());
+        if (!movesPart(record.operation()) || part == null || !receipt.hasUUID("token") || !receipt.hasUUID("npc")) return false;
+        return !has(custody, custody.registry((ServerLevel) target.level()), BuiltInRegistries.ITEM.get(part),
+                receipt.getUUID("token"), receipt.getUUID(receipt.hasUUID("writer") ? "writer" : "npc"));
+    }
+
+    /** Whether this very part is still with the holder, in the body or carried. */
+    private static boolean has(CorpseCustody custody, Object registry, Item part, UUID token, UUID holder) {
+        return custody.entries(registry, part).stream()
+                .anyMatch(entry -> token.equals(entry.token()) && holder.equals(entry.holder()));
     }
 
     static void forget(ServerPlayer writer, StateRecord record) {
@@ -295,7 +332,7 @@ public final class CorpseInterventions {
         for (ItemEntity drop : nearbyDrops(writer, custody, registry, SIGHT_RADIUS)) {
             show(writer, drop.position().add(0, 0.22, 0));
         }
-        for (ResourceLocation id : CorpseCustody.ITEMS) {
+        for (ResourceLocation id : CorpsePower.PART_IDS) {
             Item item = BuiltInRegistries.ITEM.get(id);
             for (CorpseCustody.Entry entry : custody.entries(registry, item)) {
                 BlockPos at = entry.position();
@@ -360,11 +397,11 @@ public final class CorpseInterventions {
         }
     }
 
-    private static boolean revertPull(ServerPlayer writer, CorpseCustody custody, StateRecord state) {
+    private static boolean revertPull(@Nullable ServerPlayer asker, ServerPlayer writer, CorpseCustody custody, StateRecord state) {
         Pull pull = Pull.load(state.corpseData());
-        if (pull == null) return false;
+        if (pull == null) return refused(asker, UNAVAILABLE);
         ServerLevel level = writer.server.getLevel(ResourceKey.create(Registries.DIMENSION, pull.dimension()));
-        if (level == null) return false;
+        if (level == null) return refused(asker, UNAVAILABLE);
         var registry = custody.registry(level);
         var restores = new LinkedHashMap<Drop, ItemEntity>();
         boolean missing = false;
@@ -372,15 +409,15 @@ public final class CorpseInterventions {
             ItemEntity drop = snapshot.resolve(level, custody, registry, state.id());
             if (drop == null) {
                 if (level.getEntity(snapshot.entity()) == null && snapshot.stillTracked(level, custody, registry)) {
-                    return false;
+                    return refused(asker, UNAVAILABLE);
                 }
                 missing = true;
                 continue;
             }
-            if (!snapshot.safe(level, drop)) return false;
+            if (!snapshot.safe(level, drop)) return refused(asker, UNAVAILABLE);
             restores.put(snapshot, drop);
         }
-        if (missing) writer.displayClientMessage(Component.translatable(CUSTODY_CHANGED), true);
+        if (missing) refused(asker, CUSTODY_CHANGED);
         restores.forEach((snapshot, drop) -> {
             drop.setPos(snapshot.position());
             drop.setDeltaMovement(snapshot.velocity());
@@ -527,7 +564,7 @@ public final class CorpseInterventions {
             var box = drop.getBoundingBox().move(position.subtract(drop.position()));
             return box.minY >= level.getMinBuildHeight() && box.maxY <= level.getMaxBuildHeight()
                     && level.getWorldBorder().isWithinBounds(box)
-                    && level.hasChunksAt(BlockPos.containing(box.minX, box.minY, box.minZ),
+                    && FinishedChunks.areReadyForCollision(level, BlockPos.containing(box.minX, box.minY, box.minZ),
                             BlockPos.containing(box.maxX, box.maxY, box.maxZ))
                     && level.noCollision(drop, box);
         }

@@ -21,6 +21,7 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -46,8 +47,8 @@ import rotp.core.api.stand.StandHeldItemLocks;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandUniquenessApi.Identity;
-import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.gametest.GameTestStandUsers;
 import rotp.core.gametest.GameTestTimeStops;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModSpecialActions;
@@ -174,16 +175,16 @@ public final class GerEvolutionSequenceGameTests {
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_evolution_early_stand_change")
     public static void theArrowIsReturnedWhenTheStandChangesBeforeTheImpact(GameTestHelper helper) {
-        standChange(helper, BEFORE_IMPACT, Outcome.RETURNED);
+        standChange(helper, BEFORE_IMPACT);
     }
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_evolution_late_stand_change")
-    public static void theArrowIsSpentWhenTheStandChangesAfterTheImpact(GameTestHelper helper) {
-        standChange(helper, 40, Outcome.SPENT);
+    public static void theArrowIsReturnedWhenTheStandChangesAfterTheImpact(GameTestHelper helper) {
+        standChange(helper, 40);
     }
 
-    private static void standChange(GameTestHelper helper, int atTick, Outcome outcome) {
-        new Evolution(helper, "evolution/stand-change-" + outcome.name()) {
+    private static void standChange(GameTestHelper helper, int atTick) {
+        new Evolution(helper, "evolution/stand-change-" + atTick) {
             @Override
             boolean check() {
                 if (!reach(atTick)) {
@@ -194,13 +195,57 @@ public final class GerEvolutionSequenceGameTests {
                         new StandInstance(theWorld)).applied(), "The World replaces Gold Experience");
                 scene.premise(theWorld.summon(user, actor.power()), "The World is summoned");
                 advance();
-                ended(outcome);
-                if (outcome == Outcome.RETURNED) {
+                ended(Outcome.RETURNED);
+                returnedToInventory();
+                return true;
+            }
+        }.start();
+    }
+
+    /** The owner, 2026-12-29: broken off before or after the stab, the arrow comes back. To the hand, the pack or the feet. */
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_evolution_arrow_hand")
+    public static void theArrowComesBackToItsHandElseToTheFeet(GameTestHelper helper) {
+        new Evolution(helper, "evolution/arrow-hand") {
+            private boolean full;
+
+            @Override
+            void takeArrow() {
+                user.setItemInHand(InteractionHand.OFF_HAND, arrow.copy());
+                if (!full) {
+                    user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                }
+                NeoForge.EVENT_BUS.post(new PlayerInteractEvent.RightClickItem(user, InteractionHand.OFF_HAND));
+                goldExperience = actor.power().getSummonedStandEntity();
+                require(goldExperience != null && state.isEvolving() && user.getOffhandItem().isEmpty(),
+                        "the arrow in the off hand was not taken");
+                hand = rightHand(goldExperience);
+                elapsed = 0;
+            }
+
+            @Override
+            boolean check() {
+                if (!reach(AFTER_IMPACT)) {
+                    return false;
+                }
+                scene.premise(user.gameMode.changeGameModeForPlayer(GameType.SPECTATOR), "the user becomes a spectator");
+                advance();
+                endedKeepingGoldExperience(Outcome.RETURNED);
+                if (!full) {
                     returnedToInventory();
+                    require(ItemStack.matches(user.getOffhandItem(), arrow) && user.getMainHandItem().isEmpty(),
+                            "the arrow of the off hand came back to another place");
+                    user.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+                    user.getInventory().items.replaceAll(slot -> new ItemStack(Items.DIRT, 64));
+                    full = true;
+                    takeArrow();
+                    user.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.DIRT, 64));
+                    return false;
                 }
-                else {
-                    noArrow();
-                }
+                List<ItemEntity> drops = arrowDrops();
+                scene.owned.addAll(drops);
+                require(inventoryArrows() == 0 && drops.size() == 1 && ItemStack.matches(drops.getFirst().getItem(), arrow),
+                        "with no room the arrow must lie at the feet once: " + inventoryArrows() + " carried, "
+                                + drops.size() + " on the ground");
                 return true;
             }
         }.start();
@@ -208,16 +253,16 @@ public final class GerEvolutionSequenceGameTests {
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_evolution_early_death")
     public static void aDeathBeforeTheImpactGivesTheArrowBack(GameTestHelper helper) {
-        death(helper, BEFORE_IMPACT, Outcome.RETURNED);
+        death(helper, BEFORE_IMPACT);
     }
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_evolution_late_death")
-    public static void aDeathAfterTheImpactSpendsTheArrow(GameTestHelper helper) {
-        death(helper, AFTER_IMPACT, Outcome.SPENT);
+    public static void aDeathAfterTheImpactGivesTheArrowBack(GameTestHelper helper) {
+        death(helper, AFTER_IMPACT);
     }
 
-    private static void death(GameTestHelper helper, int atTick, Outcome outcome) {
-        new Evolution(helper, "evolution/death-" + outcome.name(), 0, true) {
+    private static void death(GameTestHelper helper, int atTick) {
+        new Evolution(helper, "evolution/death-" + atTick, 0, true) {
             @Override
             boolean check() {
                 if (!reach(atTick)) {
@@ -227,21 +272,16 @@ public final class GerEvolutionSequenceGameTests {
                         "the mock player dies from generic damage");
                 List<ItemEntity> drops = arrowDrops();
                 scene.owned.addAll(drops);
-                ended(outcome);
+                ended(Outcome.RETURNED);
                 require(goldExperience.getItemInHand(hand).isEmpty(), "the dead player's Stand retained the Arrow");
                 if (actor.power().getSummonedStandEntity() == goldExperience) {
                     unlockedAndEmpty(goldExperience, hand);
                 }
-                if (outcome == Outcome.RETURNED) {
-                    int dropped = drops.stream().map(ItemEntity::getItem).mapToInt(ItemStack::getCount).sum();
-                    require(inventoryArrows() + dropped == 1, "death must leave exactly one refunded Arrow");
-                    require(user.getInventory().contains(arrow)
-                                    || drops.stream().anyMatch(item -> ItemStack.matches(item.getItem(), arrow)),
-                            "the Arrow refunded at death must keep its original components");
-                }
-                else {
-                    noArrow();
-                }
+                int dropped = drops.stream().map(ItemEntity::getItem).mapToInt(ItemStack::getCount).sum();
+                require(inventoryArrows() + dropped == 1, "death must leave exactly one refunded Arrow");
+                require(user.getInventory().contains(arrow)
+                                || drops.stream().anyMatch(item -> ItemStack.matches(item.getItem(), arrow)),
+                        "the Arrow refunded at death must keep its original components");
                 return true;
             }
         }.start();
@@ -301,7 +341,7 @@ public final class GerEvolutionSequenceGameTests {
                 user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                 GerPlayerState state = GoldExperienceRequiemAddon.playerState(user);
                 long start = scene.level.getGameTime() - atTick;
-                state.keepEvolutionArrow(arrow);
+                state.keepEvolutionArrow(arrow, InteractionHand.OFF_HAND);
                 state.beginEvolution(GerEvolutionTimeline.TOTAL, start);
                 state.skipEvolutionTo(atTick);
                 int sequence = state.evolutionSequence();
@@ -318,7 +358,7 @@ public final class GerEvolutionSequenceGameTests {
                         scene.id + ": login must settle the saved evolution and clear the escrow");
                 if (outcome == Outcome.RETURNED) {
                     helper.assertTrue(user.getInventory().countItem(arrow.getItem()) == 1
-                                    && user.getInventory().contains(arrow)
+                                    && ItemStack.matches(user.getOffhandItem(), arrow)
                                     && actor.power().getPowerType() == ModStands.GOLD_EXPERIENCE.get()
                                     && !actor.power().isSummoned(),
                             scene.id + ": an early login must return the original Arrow to the Gold Experience user");
@@ -491,22 +531,18 @@ public final class GerEvolutionSequenceGameTests {
                 ModConfigSpec.ConfigValue<Boolean> unique = uniquenessSetting("uniquePlayerStands");
                 ModConfigSpec.ConfigValue<Boolean> offline = uniquenessSetting("offlinePlayersHold");
                 ModConfigSpec.ConfigValue<Identity> identity = uniquenessSetting("standIdentity");
-                ModConfigSpec.ConfigValue<MultiplayerMode> mode = uniquenessSetting("multiplayerMode");
                 boolean uniqueBefore = unique.get();
                 boolean offlineBefore = offline.get();
                 Identity identityBefore = identity.get();
-                MultiplayerMode modeBefore = mode.get();
                 Map<UUID, ServerPlayer> players = indexedPlayers(user);
                 players.put(user.getUUID(), user);
                 players.put(holder.getUUID(), holder);
-                try {
+                try (var counted = GameTestStandUsers.playersCounted()) {
                     unique.set(true);
                     offline.set(false);
                     identity.set(Identity.STAND_ID);
-                    mode.set(MultiplayerMode.ALWAYS);
-                    scene.premise(StandUniquenessApi.isMultiplayer(user.getServer())
-                                    && !StandUniquenessApi.isSameStand(actor.type().getId(), ger.getId()),
-                            "core uniqueness treats GE and GER as distinct multiplayer Stands");
+                    scene.premise(!StandUniquenessApi.isSameStand(actor.type().getId(), ger.getId()),
+                            "core uniqueness treats GE and GER as distinct Stands");
                     scene.premise(StandUniquenessApi.isCountedPlayer(user) && StandUniquenessApi.isCountedPlayer(holder),
                             "both mock players count for core uniqueness");
                     StandUniqueness.Events.onLoggedIn(new PlayerEvent.PlayerLoggedInEvent(holder));
@@ -537,7 +573,6 @@ public final class GerEvolutionSequenceGameTests {
                         unique.set(uniqueBefore);
                         offline.set(offlineBefore);
                         identity.set(identityBefore);
-                        mode.set(modeBefore);
                     }
                 }
             }
@@ -619,7 +654,7 @@ public final class GerEvolutionSequenceGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_evolution_nullification")
-    public static void nullificationAfterImpactSpendsTheArrowAndUnlocksGoldExperience(GameTestHelper helper) {
+    public static void nullificationAfterImpactReturnsTheArrowAndUnlocksGoldExperience(GameTestHelper helper) {
         new Evolution(helper, "evolution/nullification") {
             @Override
             boolean check() {
@@ -628,15 +663,15 @@ public final class GerEvolutionSequenceGameTests {
                 }
                 GoldExperienceRequiemAddon.livingState(user).applyDisabler(UUID.randomUUID(), 20);
                 advance();
-                endedKeepingGoldExperience(Outcome.SPENT);
-                noArrow();
+                endedKeepingGoldExperience(Outcome.RETURNED);
+                returnedToInventory();
                 return true;
             }
         }.start();
     }
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_evolution_death_loop")
-    public static void anActiveDeathLoopSpendsTheArrowAndUnlocksGoldExperience(GameTestHelper helper) {
+    public static void anActiveDeathLoopReturnsTheArrowAndUnlocksGoldExperience(GameTestHelper helper) {
         new Evolution(helper, "evolution/death-loop") {
             @Override
             boolean check() {
@@ -648,8 +683,8 @@ public final class GerEvolutionSequenceGameTests {
                 try {
                     scene.premise(user.isAlive() && living.undieActive(), "the still-living user is marked by the loop");
                     advance();
-                    endedKeepingGoldExperience(Outcome.SPENT);
-                    noArrow();
+                    endedKeepingGoldExperience(Outcome.RETURNED);
+                    returnedToInventory();
                 }
                 finally {
                     living.clearUndie();

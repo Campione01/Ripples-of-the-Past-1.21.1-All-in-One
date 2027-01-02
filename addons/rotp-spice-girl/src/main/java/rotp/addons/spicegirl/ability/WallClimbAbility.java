@@ -1,5 +1,7 @@
 package rotp.addons.spicegirl.ability;
 
+import rotp.core.api.entity.SteeredMotion;
+import rotp.core.api.entity.WallContact;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -40,7 +42,7 @@ public final class WallClimbAbility
         }
         LivingEntity user = context != null ? context.getUser() : null;
         // 1.16 returned a plain NEGATIVE here: no press message.
-        return user != null && user.horizontalCollision
+        return user != null && WallContact.besideBody(user)
                 ? ConditionCheck.POSITIVE
                 : ConditionCheck.NEGATIVE;
     }
@@ -55,35 +57,33 @@ public final class WallClimbAbility
 
         @Override
         public void actionTick() {
-            if (getPhase() != ActionPhase.PERFORM
-                    || level().isClientSide()) {
+            if (getPhase() != ActionPhase.PERFORM) {
                 return;
             }
+            boolean server = !level().isClientSide();
             LivingEntity user = getPowerUser();
-            SpiceGirlStandEntity stand =
-                    getPerformer() instanceof SpiceGirlStandEntity spiceGirl
-                            ? spiceGirl
-                            : null;
             if (user == null
-                    || stand == null
+                    || !(getPerformer() instanceof SpiceGirlStandEntity stand)
                     || SpiceGirlAddon.activeStand(user) != stand
-                    || !user.horizontalCollision) {
-                startRecovery();
+                    || !WallContact.besideBody(user)) {
+                if (server) {
+                    startRecovery();
+                }
                 return;
             }
-            if (!playedVoice) {
-                // 1.16 wall_climb .shout(SPICE_GIRL_HEAVY_PUNCH_VOICE)
-                sayShoutOf(ability, user,
-                        SpiceGirlAddon.SG_PUNCH_HEAVY_VOICE);
-                playedVoice = true;
+            if (server) {
+                if (!playedVoice) {
+                    // 1.16 wall_climb .shout(SPICE_GIRL_HEAVY_PUNCH_VOICE)
+                    sayShoutOf(ability, user,
+                            SpiceGirlAddon.SG_PUNCH_HEAVY_VOICE);
+                    playedVoice = true;
+                }
+                user.fallDistance = 0.0F;
             }
-            Vec3 movement = user.isCrouching()
+            SteeredMotion.set(user, user.isCrouching()
                     ? Vec3.ZERO
                     : user.getLookAngle().scale(
-                            MOVEMENT_SCALE);
-            user.setDeltaMovement(movement);
-            user.hurtMarked = true;
-            user.fallDistance = 0.0F;
+                            MOVEMENT_SCALE));
         }
 
         @Override

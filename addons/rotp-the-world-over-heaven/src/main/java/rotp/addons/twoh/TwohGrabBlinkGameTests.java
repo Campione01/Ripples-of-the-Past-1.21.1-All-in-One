@@ -4,29 +4,25 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.commands.arguments.EntityAnchorArgument.Anchor;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.net.GrabBlinkPositionPayload;
@@ -231,16 +227,17 @@ public final class TwohGrabBlinkGameTests {
     public static void a51LegsExtendAimFrom15To25(GameTestHelper helper) {
         var s = new Scene(helper);
         var target = s.mob(EntityType.COW, s.origin.add(20, 0, 0));
-        var legs = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_legs");
         helper.runAtTickTime(READY, () -> {
             s.aim(target);
             helper.assertValueEqual(TwohGrabBlinkAbility.range(s.owner, DEFAULTS), 15.0, "A51 base grab blink range");
             helper.assertTrue(s.target() == null, "A51 starter grab exceeded 15 blocks");
-            if (BuiltInRegistries.ITEM.containsKey(legs)) {
-                s.owner.getInventory().setItem(0, new ItemStack(BuiltInRegistries.ITEM.get(legs)));
-                s.owner.tickCount = 20;
-                NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(s.owner));
-                helper.assertTrue(CorpsePower.partIds(s.owner).contains(legs), "A51 no published legs fixture");
+            if (CorpsePower.hasD4cPublication()) {
+                for (var leg : CorpsePower.BOTH_LEGS) {
+                    TwohMockPlayer.carry(s.owner, 0, List.of(leg));
+                    helper.assertValueEqual(CorpsePower.partIds(s.owner), Set.of(leg), "A51 one published leg");
+                    helper.assertValueEqual(TwohGrabBlinkAbility.range(s.owner, DEFAULTS), 15.0, "A51 one leg extends no reach");
+                }
+                TwohMockPlayer.carry(s.owner, 0, CorpsePower.BOTH_LEGS);
                 helper.assertValueEqual(TwohGrabBlinkAbility.range(s.owner, DEFAULTS), 25.0, "A51 held legs extend reach");
                 helper.assertTrue(s.target() == target, "A51 legs could not target a reachable mob at 20 blocks");
             }

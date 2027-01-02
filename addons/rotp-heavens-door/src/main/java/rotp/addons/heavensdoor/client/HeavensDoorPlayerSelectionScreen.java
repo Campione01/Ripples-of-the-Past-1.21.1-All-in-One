@@ -104,7 +104,8 @@ public final class HeavensDoorPlayerSelectionScreen extends Screen implements Hi
         Entity entity = minecraft.level.getEntity(
                 snapshot.entityId());
         LivingEntity target = entity instanceof LivingEntity living ? living : null;
-        if (!BookScreenSessionRules.shouldRemainOpen(
+        if (!HeavensDoorAddon.isHeavensDoorUser(minecraft.player)
+                || !BookScreenSessionRules.shouldRemainOpen(
                 minecraft.level.getGameTime(),
                 snapshot.sessionExpiresAt(),
                 target != null,

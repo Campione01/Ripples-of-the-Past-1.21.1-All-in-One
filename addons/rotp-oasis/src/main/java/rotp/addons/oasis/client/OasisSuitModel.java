@@ -22,10 +22,19 @@ public final class OasisSuitModel<T extends LivingEntity> extends PlayerModel<T>
     /** Without stitches on the legs. Leggings stand 0.4 off a leg, and these stitches would come through. */
     public static final ModelLayerLocation WIDE_UNDER_LEGGINGS = new ModelLayerLocation(OasisAddon.id("suit"), "under_leggings");
     public static final ModelLayerLocation SLIM_UNDER_LEGGINGS = new ModelLayerLocation(OasisAddon.id("suit_slim"), "under_leggings");
+    /** For a skin drawn as a player's is: without our stitches, with the second layer of its own picture. */
+    public static final ModelLayerLocation WIDE_LAYERED = new ModelLayerLocation(OasisAddon.id("suit"), "layered");
+    public static final ModelLayerLocation SLIM_LAYERED = new ModelLayerLocation(OasisAddon.id("suit_slim"), "layered");
+    /** The mud that runs over any of them. */
+    public static final ModelLayerLocation WIDE_MUD = new ModelLayerLocation(OasisAddon.id("suit"), "mud");
+    public static final ModelLayerLocation SLIM_MUD = new ModelLayerLocation(OasisAddon.id("suit_slim"), "mud");
 
     private static final int TEXTURE_SIZE = 64;
     /** How far the suit stands off the body. */
     private static final float GROWN = 0.2F;
+    /** Just over a second layer, which stands 0.25 off the suit; the yarn sticks out of it. */
+    private static final float MUD_GROWN = 0.5F;
+    private static final String[] OUTER_PARTS = { "hat", "jacket", "left_sleeve", "right_sleeve", "left_pants", "right_pants" };
     private static final float THREAD = 0.55F;
     // How far a stitch stands off the suit: on the head and arms, over the openings, and at the waist, where leggings stand 0.5 off.
     private static final float PROUD = 0.35F;
@@ -47,12 +56,25 @@ public final class OasisSuitModel<T extends LivingEntity> extends PlayerModel<T>
         super(root, slim);
     }
 
-    public static LayerDefinition create(boolean slim, boolean underLeggings) {
-        MeshDefinition mesh = PlayerModel.createMesh(new CubeDeformation(GROWN), slim);
-        PartDefinition root = mesh.getRoot();
-        for (String outer : new String[] { "hat", "jacket", "left_sleeve", "right_sleeve", "left_pants", "right_pants" }) {
-            root.addOrReplaceChild(outer, CubeListBuilder.create(), PartPose.ZERO);
+    public static LayerDefinition createLayered(boolean slim) {
+        return LayerDefinition.create(PlayerModel.createMesh(new CubeDeformation(GROWN), slim), TEXTURE_SIZE, TEXTURE_SIZE);
+    }
+
+    public static LayerDefinition createMud(boolean slim) {
+        return LayerDefinition.create(withoutOuterParts(MUD_GROWN, slim), TEXTURE_SIZE, TEXTURE_SIZE);
+    }
+
+    private static MeshDefinition withoutOuterParts(float grown, boolean slim) {
+        MeshDefinition mesh = PlayerModel.createMesh(new CubeDeformation(grown), slim);
+        for (String outer : OUTER_PARTS) {
+            mesh.getRoot().addOrReplaceChild(outer, CubeListBuilder.create(), PartPose.ZERO);
         }
+        return mesh;
+    }
+
+    public static LayerDefinition create(boolean slim, boolean underLeggings) {
+        MeshDefinition mesh = withoutOuterParts(GROWN, slim);
+        PartDefinition root = mesh.getRoot();
         root.addOrReplaceChild("head", head(), PartPose.ZERO);
         root.addOrReplaceChild("body", body(), PartPose.ZERO);
         float shoulder = slim ? 2.5F : 2;

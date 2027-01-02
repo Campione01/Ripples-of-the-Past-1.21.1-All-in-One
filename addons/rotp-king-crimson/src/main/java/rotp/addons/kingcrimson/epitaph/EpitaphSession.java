@@ -222,7 +222,15 @@ public final class EpitaphSession {
             roots.removeIf(target -> EpitaphTargeting.isExempt(target, user));
         }
         // The roots of a vision of fate are whole already: the user and his group are among them.
-        if (fate == null && !user.isPassenger()) {
+        if (manga && user.isPassenger()) {
+            // The manga form carries nobody: one who rides is lived with all aboard, and keeps his seat and his mount.
+            for (Entity member : EpitaphTargeting.aboardWith(user)) {
+                if (!roots.contains(member)) {
+                    roots.add(member);
+                }
+            }
+        }
+        if (fate == null && (manga || !user.isPassenger())) {
             roots.add(user);
         } else if (fate == null && userWalkedFromPress) {
             // A user who rides is one with what he rides (the owner, 2026-11-11), as a player he aims at is: both are
@@ -234,7 +242,7 @@ public final class EpitaphSession {
                 }
             }
         }
-        clipPressScope = manga ? EpitaphClipScope.atPress(user, roots) : null;
+        clipPressScope = manga ? EpitaphClipScope.atPress(user, roots, EpitaphTargeting.aimedAt(user, crosshair, roots)) : null;
         clipRandom = manga ? RandomSource.create(level.getRandom().nextLong()) : null;
         if (fate == null && crosshair instanceof ServerPlayer aimedPlayer && aimedPlayer != user
                 && !rotp.addons.kingcrimson.epitaph.human.PlayerHostility.hostile(aimedPlayer, user)) {
@@ -437,7 +445,12 @@ public final class EpitaphSession {
             // he had the caster in sight as he set on him
             awareness.knowFromTheStart(own);
         }
-        PhantomBrain.giveHuman(room, copy, foe -> hostile && foe == own || struckLately(copy, foe), awareness, !hostile);
+        PhantomBrain mind = PhantomBrain.giveHuman(room, copy, foe -> hostile && foe == own || struckLately(copy, foe), awareness,
+                !hostile);
+        // a foe is played with all he has, as ever: that is the danger the caster foresees
+        if (mind != null && !hostile && clipPressScope != null && (clipPressScope.aims() || clipPressScope.rides())) {
+            mind.showsNoMoreThanIsSeen();
+        }
     }
 
     // Who struck this phantom in the room a moment ago: fought back.
@@ -1211,7 +1224,8 @@ public final class EpitaphSession {
         var server = level.getServer();
         var fateSession = nodes.isEmpty() ? null : FateLedger.apply(server,
                 FateLedger.settled(server, KingCrimsonAddon.id("epitaph_clip"), nodes), EpitaphClipFates.request()).orElse(null);
-        EpitaphClipFates.add(user, id, fateSession, clip);
+        var chosen = EpitaphClipChooser.chosen(events, clip);
+        EpitaphClipFates.add(user, id, fateSession, clip, chosen == null || chosen.victim() == user.getId());
         tellClip(new EpitaphClipPayload(id, EpitaphClipPayload.Kind.BEGIN, clip.start() - now, clip.length(),
                 clip.peak() - clip.start(), EpitaphClipPayload.Reason.NONE));
         if (user.connection != null && !user.hasDisconnected()) {
@@ -1246,11 +1260,24 @@ public final class EpitaphSession {
         return bodies.get(id) instanceof LivingEntity living && level.getEntity(id) == living ? living : null;
     }
 
+    /**
+     * Whether a clip fixes what it shows in this event: only what is done to the one who foresees. A clip about the one under
+     * their crosshair is shown and binds nobody (decided 2026-12-30), neither that one nor whoever strikes it. This is the
+     * only place that says so: for what others do to that one to be fixed as well, the user's own blows never,
+     * {@code !event.attacker().equals(ActorKey.of(user))} is the answer.
+     */
+    private boolean fixes(EpitaphClipEvents.ClipEvent event) {
+        return event.victim() == user.getId();
+    }
+
     private boolean permitsClipFate(EpitaphClipEvents.ClipEvent event) {
+        if (!fixes(event)) {
+            return false;
+        }
         ActorKey direct = switch (event.op()) {
             case RecordedOp.Damage hit -> ActorKey.of(hit.source().getDirectEntity());
             case RecordedOp.Attack attack -> attack.attack();
-            default -> ActorKey.NONE;
+            case null, default -> ActorKey.NONE;
         };
         // a node of fate is the ledger's: nothing of the clip fixes it
         return !event.fated()
@@ -1552,8 +1579,9 @@ public final class EpitaphSession {
 
     /**
      * The decided clip of a manga vision, for the summary: clip=HIT, DODGE, DEATH or AFFLICTION at the room's tick of its
-     * moment, the attacker's type, unseen or not, its score, where the clip starts and how long it is, and how many events
-     * it was chosen from; clip=NOTHING when none could be cut; clip=undecided when it ended before the decision.
+     * moment (or what else the one under the crosshair does, whose type is then told as target), the attacker's type, unseen
+     * or not, its score, where the clip starts and how long it is, and how many events it was chosen from; clip=NOTHING when
+     * none could be cut; clip=undecided when it ended before the decision.
      */
     public String clipSummary() {
         return clipSummary != null ? clipSummary : "clip=undecided";
@@ -1567,14 +1595,18 @@ public final class EpitaphSession {
         if (chosen == null) {
             return "clip=? at=" + decided.clip().peak() + " events=" + decided.events().size();
         }
-        Entity attacker = room.phantom(chosen.attacker().id());
-        if (attacker == null) {
-            attacker = bodies.get(chosen.attacker().id());
+        return String.format(Locale.ROOT, "clip=%s%s at=%d in=%d attacker=%s%s%s score=%d start=%d length=%d events=%d",
+                chosen.kind(), chosen.fated() ? " fated" : "", chosen.hit(), chosen.hit() - decided.decidedAt(),
+                typeOf(chosen.attacker()), chosen.unseen() ? " unseen" : "",
+                chosen.victim() == user.getId() ? "" : " target=" + typeOf(new ActorKey(chosen.victim())), chosen.score(),
+                decided.clip().start(), decided.clip().length(), decided.events().size());
+    }
+
+    private String typeOf(ActorKey key) {
+        Entity entity = room.phantom(key.id());
+        if (entity == null) {
+            entity = bodies.get(key.id());
         }
-        String type = attacker == null ? "none" : String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(attacker.getType()));
-        return String.format(Locale.ROOT, "clip=%s%s at=%d in=%d attacker=%s%s score=%d start=%d length=%d events=%d",
-                chosen.kind(), chosen.fated() ? " fated" : "", chosen.hit(), chosen.hit() - decided.decidedAt(), type,
-                chosen.unseen() ? " unseen" : "", chosen.score(), decided.clip().start(), decided.clip().length(),
-                decided.events().size());
+        return entity == null ? "none" : String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()));
     }
 }

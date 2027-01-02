@@ -11,7 +11,10 @@ import rotp.addons.bastet.magnet.HeldItems;
 import rotp.addons.bastet.magnet.MagnetForceHandler;
 import rotp.addons.bastet.magnet.MagnetizedData;
 import rotp.core.api.history.event.WorldRewindEvent;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.api.timestop.StoppedTime;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -141,6 +144,17 @@ public final class BastetEvents {
             if (chunk == null || !(chunk.getBlockState(pos).getBlock() instanceof BastetOutletBlock)) {
                 continue;
             }
+            UUID owner = chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.IMMEDIATE)
+                    instanceof BastetOutletBlockEntity outlet ? outlet.getOwnerUUID() : null;
+            // 1.16 let the trap catch the one who had set it.
+            if (entity.getUUID().equals(owner)) {
+                continue;
+            }
+            Entity placer = owner != null && level instanceof ServerLevel world ? world.getEntity(owner) : null;
+            LivingEntity user = placer instanceof LivingEntity living ? living : null;
+            if (StoppedTime.holds(user)) {
+                continue;
+            }
             CompoundTag nbt = entity.getPersistentData();
             String key = OUTLET_HURT_PREFIX + pos.getX() + "_" + pos.getY() + "_" + pos.getZ();
             boolean fresh = !nbt.getBoolean(key);
@@ -149,26 +163,31 @@ public final class BastetEvents {
                 continue;
             }
             first = false;
-            UUID owner = chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.IMMEDIATE)
-                    instanceof BastetOutletBlockEntity outlet ? outlet.getOwnerUUID() : null;
-            Entity placer = owner != null && level instanceof ServerLevel world ? world.getEntity(owner) : null;
             if (placer instanceof Mob) {
                 MagnetizedData.rememberCreatureOutlet(entity, owner);
             }
             if (fresh) {
                 try (var running = StandDamageContext.enter(MagnetizedData.bastetPowerNear(entity))) {
-                    LivingEntity user = placer instanceof LivingEntity living && living != entity ? living : null;
                     Elements.hurtAs(entity, DamageTypes.MAGIC, OUTLET_DAMAGE, user, user);
                 }
                 nbt.putBoolean(key, true);
             }
-            if (!MagnetizedData.isMagnetized(entity)) {
+            if (!MagnetizedData.isMagnetized(entity) && !isProof(entity, placer, fresh)) {
                 MagnetizedData.magnetize(entity, owner);
             }
             if (fresh) {
                 return;
             }
         }
+    }
+
+    // The first touch strikes and may be answered; whoever stays in reach is only asked about, tick after tick.
+    private static boolean isProof(LivingEntity entity, Entity placer, boolean firstTouch) {
+        var query = new PowerEffectImmunity.Query(entity, placer instanceof LivingEntity living ? living : null,
+                PowerClass.STAND, BastetAddon.BASTET.getId(), PowerEffectImmunity.Kind.STATE,
+                PowerEffectImmunity.Intent.HARMFUL, false, null);
+        return (firstTouch ? PowerEffectImmunity.resolve(query) : PowerEffectImmunity.test(query))
+                != PowerEffectImmunity.Verdict.PASS;
     }
 
     // 1.16 MagnetArmorLockHandler: a magnetized player's iron armor gets Curse of Binding, and loses it again after

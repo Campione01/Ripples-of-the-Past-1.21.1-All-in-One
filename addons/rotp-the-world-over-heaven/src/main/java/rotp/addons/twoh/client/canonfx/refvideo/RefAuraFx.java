@@ -20,6 +20,7 @@ import rotp.addons.twoh.client.TwohStands;
 import rotp.addons.twoh.client.canonfx.FxDraw;
 import rotp.addons.twoh.client.canonfx.StoppedTime;
 import rotp.addons.twoh.client.fx.AscensionFx;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 import rotp.addons.twoh.client.overwrite.looks.LookRenderer;
 import rotp.addons.twoh.client.realm.HeavenRealm;
 import rotp.addons.twoh.client.realm.HeavenRealmState;
@@ -125,8 +126,9 @@ public final class RefAuraFx {
     }
 
     private static Body body(Entity e, float partial, double strength, boolean armament, double castTick) {
-        double yaw = e instanceof LivingEntity le ? Mth.rotLerp(partial, le.yBodyRotO, le.yBodyRot) : e.getYRot();
-        return new Body(e, e.getPosition(partial), e.getBbHeight(), e.getBbWidth(), e.getId(), strength, armament,
+        float drawn = FxShapes.drawnTick(e, partial);
+        double yaw = e instanceof LivingEntity le ? Mth.rotLerp(drawn, le.yBodyRotO, le.yBodyRot) : e.getYRot();
+        return new Body(e, e.getPosition(drawn), e.getBbHeight(), e.getBbWidth(), e.getId(), strength, armament,
                 castTick, yaw);
     }
 
@@ -212,8 +214,8 @@ public final class RefAuraFx {
             int aj = (int) Math.floor(dot(a, u) / RefAura.PX);
             int bi = (int) Math.floor(dot(c, r) / RefAura.PX);
             int bj = (int) Math.floor(dot(c, u) / RefAura.PX);
-            for (int[] q : MarkCracks.bresenham(ai, aj, bi, bj)) {
-                long key = MarkCracks.pack(q[0], q[1]);
+            for (int[] q : Texels.bresenham(ai, aj, bi, bj)) {
+                long key = Texels.pack(q[0], q[1]);
                 if (seen.add(key)) {
                     core.add(new long[] {q[0], q[1]});
                 }
@@ -223,13 +225,13 @@ public final class RefAuraFx {
         for (long[] q : core) {
             int i = (int) q[0];
             int j = (int) q[1];
-            out.put(MarkCracks.pack(i + 1, j), RefAura.BURST_GLOW);
-            out.put(MarkCracks.pack(i - 1, j), RefAura.BURST_GLOW);
-            out.put(MarkCracks.pack(i, j + 1), RefAura.BURST_GLOW);
-            out.put(MarkCracks.pack(i, j - 1), RefAura.BURST_GLOW);
+            out.put(Texels.pack(i + 1, j), RefAura.BURST_GLOW);
+            out.put(Texels.pack(i - 1, j), RefAura.BURST_GLOW);
+            out.put(Texels.pack(i, j + 1), RefAura.BURST_GLOW);
+            out.put(Texels.pack(i, j - 1), RefAura.BURST_GLOW);
         }
         for (long[] q : core) {
-            out.put(MarkCracks.pack((int) q[0], (int) q[1]), RefAura.BURST_CORE);
+            out.put(Texels.pack((int) q[0], (int) q[1]), RefAura.BURST_CORE);
         }
         return out;
     }
@@ -239,13 +241,13 @@ public final class RefAuraFx {
         Long2IntLinkedOpenHashMap out = new Long2IntLinkedOpenHashMap();
         for (int i = -1; i <= 1; i++) {
             for (int j = -1; j <= 1; j++) {
-                out.put(MarkCracks.pack(i, j), RefAura.BURST_CORE);
+                out.put(Texels.pack(i, j), RefAura.BURST_CORE);
             }
         }
-        out.put(MarkCracks.pack(2, 0), RefAura.BURST_GLOW);
-        out.put(MarkCracks.pack(-2, 0), RefAura.BURST_GLOW);
-        out.put(MarkCracks.pack(0, 2), RefAura.BURST_GLOW);
-        out.put(MarkCracks.pack(0, -2), RefAura.BURST_GLOW);
+        out.put(Texels.pack(2, 0), RefAura.BURST_GLOW);
+        out.put(Texels.pack(-2, 0), RefAura.BURST_GLOW);
+        out.put(Texels.pack(0, 2), RefAura.BURST_GLOW);
+        out.put(Texels.pack(0, -2), RefAura.BURST_GLOW);
         return out;
     }
 

@@ -2,6 +2,7 @@ package rotp.addons.kingcrimson.epitaph.window;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -29,7 +30,9 @@ import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.StandProofHistory;
+import rotp.core.subsystems.uniqueness.AppearedStandsData;
 
 /**
  * Carries out what the check found possible, all of it or nothing: what they made goes, the blocks and what they touched
@@ -103,6 +106,11 @@ final class PullBackCommit {
         for (Participant participant : checked.participants()) {
             seat(participant.entity, participant.snapshot.vehicle());
         }
+        journal.appeared.forEach((row, by) -> {
+            if (!by.hole) {
+                afterwards.add(() -> AppearedStandsData.get(level.getServer()).removeRecord(row));
+            }
+        });
     }
 
     private void step() {
@@ -184,6 +192,7 @@ final class PullBackCommit {
             if (!WorldCopies.addEntity(back.entity()) && !back.entity().isRemoved()) {
                 throw new IllegalStateException("what a participant took out of the world was not taken back in: " + back.entity());
             }
+            tellOfItsTurns(back.entity());
         } else {
             EntityCopy now = WorldCopies.takeEntity(present);
             if (now == null) {
@@ -221,7 +230,17 @@ final class PullBackCommit {
         back.entity().noPhysics = participant.snapshot.noPhysics();
         enter(back.entity());
         participant.entity = back.entity();
+        tellOfItsTurns(back.entity());
         layLater(back.entity().position(), back.over());
+    }
+
+    // A mark set or a place noted in the window may know the creature by what it had been turned into.
+    private void tellOfItsTurns(Entity back) {
+        HistoryRuntime marks = HistoryRuntime.of(level.getServer());
+        for (UUID body = journal.turns.get(back.getUUID()); body != null && marks != null; body = journal.turns.get(body)) {
+            UUID former = body;
+            afterwards.add(() -> marks.goesOnAs(former, back));
+        }
     }
 
     // A Stand is its user: out again if it was taken back in the window, and from here its track has its place.

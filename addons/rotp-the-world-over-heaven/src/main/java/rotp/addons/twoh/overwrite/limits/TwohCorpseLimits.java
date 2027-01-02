@@ -45,7 +45,12 @@ public final class TwohCorpseLimits {
     private static final ResourceLocation KEEP_INVENTORY = ResourceLocation.fromNamespaceAndPath("rotp_twoh", "keep_inventory");
     private static final FileToIdConverter FILES = FileToIdConverter.json("rotp_twoh/corpse_limits");
     private static final Set<ResourceLocation> PARTS = CorpsePower.allPartIds();
+    /** "eyes" stands in old data packs alone; "legs" is how a limit asks for both of them. */
     public static final ResourceLocation LEGACY_EYES = part("eyes");
+    public static final ResourceLocation LEGS = part("legs");
+    /** What a condition may name besides a single part, and the parts it takes, every one of them. */
+    static final Map<ResourceLocation, Set<ResourceLocation>> PAIRS = Map.of(
+            LEGACY_EYES, Set.of(CorpsePower.LEFT_EYE, CorpsePower.RIGHT_EYE), LEGS, CorpsePower.BOTH_LEGS);
     private static final Limits UNRESTRICTED = new Limits(Map.of(), Map.of(), List.of(), Map.of(), Map.of());
     private static volatile BooleanSupplier enabled = () -> true;
 
@@ -265,16 +270,14 @@ public final class TwohCorpseLimits {
     public record Requirement(@Nullable ResourceLocation part, int minimumParts, boolean allNine) {
         public Requirement {
             if (minimumParts < 0 || minimumParts > CorpsePower.PART_COUNT
-                    || part != null && !PARTS.contains(part) && !LEGACY_EYES.equals(part)
+                    || part != null && !PARTS.contains(part) && !PAIRS.containsKey(part)
                     || part == null && minimumParts == 0 && !allNine) {
                 throw new IllegalArgumentException("Invalid corpse requirement");
             }
         }
 
         boolean satisfied(Set<ResourceLocation> parts, boolean peak) {
-            boolean partMet = LEGACY_EYES.equals(part)
-                    ? parts.contains(CorpsePower.LEFT_EYE) && parts.contains(CorpsePower.RIGHT_EYE)
-                    : part == null || parts.contains(part);
+            boolean partMet = part == null || parts.containsAll(PAIRS.getOrDefault(part, Set.of(part)));
             return (!allNine || peak) && parts.size() >= minimumParts && partMet;
         }
 
@@ -333,8 +336,10 @@ public final class TwohCorpseLimits {
             object(json, "parts").entrySet().forEach(entry -> {
                 var part = requirePart(entry.getKey());
                 var changes = values(entry.getValue().getAsJsonObject());
-                if (LEGACY_EYES.equals(part)) {
-                    if (!tiers.isEmpty()) throw new IllegalArgumentException("Duplicate legacy eye upgrade");
+                if (PAIRS.containsKey(part)) {
+                    if (tiers.stream().anyMatch(tier -> part.equals(tier.requirement().part()))) {
+                        throw new IllegalArgumentException("Duplicate pair " + part);
+                    }
                     tiers.add(new Tier(new Requirement(part, 0, false), changes));
                 } else if (upgrades.putIfAbsent(part, changes) != null) {
                     throw new IllegalArgumentException("Duplicate part " + part);
@@ -407,7 +412,7 @@ public final class TwohCorpseLimits {
 
     private static ResourceLocation requirePart(String name) {
         var part = name.contains(":") ? ResourceLocation.parse(name) : part(name);
-        if (!PARTS.contains(part) && !LEGACY_EYES.equals(part)) {
+        if (!PARTS.contains(part) && !PAIRS.containsKey(part)) {
             throw new IllegalArgumentException("Unknown corpse part " + name);
         }
         return part;

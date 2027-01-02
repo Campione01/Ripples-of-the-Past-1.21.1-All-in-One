@@ -9,6 +9,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.overwrite.OwRows;
 import rotp.addons.twoh.client.overwrite.timeflow.TimeFlowSession.Asked;
@@ -29,7 +30,8 @@ public final class TimeFlowSessionGameTests {
     private TimeFlowSessionGameTests() {}
 
     private static TwohTimeFlow.Limits limits(int absorbed) {
-        return new TwohTimeFlow.Limits(true, 1, absorbed == 10, absorbed == 10, false, 0, 8, absorbed);
+        boolean whole = absorbed == CorpsePower.PART_COUNT;
+        return new TwohTimeFlow.Limits(true, 1, whole, whole, false, 0, 8, absorbed);
     }
 
     @GameTest(template = "empty", batch = BATCH)
@@ -93,7 +95,7 @@ public final class TimeFlowSessionGameTests {
     @GameTest(template = "empty", batch = BATCH)
     public static void hisAnswerIsAskedForInHisOwnDarkDimensionOnlyAndForOnePage(GameTestHelper helper) {
         var draft = new TimeFlowDraft();
-        var inside = new TwohTimeFlow.Limits(true, 1, true, true, true, 0, 8, 10);
+        var inside = new TwohTimeFlow.Limits(true, 1, true, true, true, 0, 8, CorpsePower.PART_COUNT);
         try {
             OwRows.realm(true, 0.1);
             draft.applyLimits(inside);
@@ -123,7 +125,7 @@ public final class TimeFlowSessionGameTests {
 
     @GameTest(template = "empty", batch = BATCH)
     public static void d26TheLocksCountThePartsTheServerCounts(GameTestHelper helper) {
-        for (var expected : Map.of(9, "all_nine", 10, "not_here").entrySet()) {
+        for (var expected : Map.of(10, "all_nine", 11, "not_here").entrySet()) {
             for (var scope : List.of(Scope.DIMENSION, Scope.UNIVERSE)) {
                 helper.assertValueEqual(TimeFlowText.lockKey(scope, limits(expected.getKey())),
                         "gui.rotp_twoh.timeflow.lock." + expected.getValue(), scope + " with " + expected.getKey() + " parts absorbed");

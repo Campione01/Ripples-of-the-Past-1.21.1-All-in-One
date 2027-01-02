@@ -101,9 +101,9 @@ public final class TwohPayloads {
                 (payload, context) -> TwohClientHooks.get().corpseLimits(payload));
         overwrite.versioned("5").playToClient(RaceOverwritePayloads.Status.TYPE, RaceOverwritePayloads.Status.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().raceStatus(payload));
-        overwrite.versioned("race-details-3").playToClient(RaceOverwritePayloads.Details.TYPE, RaceOverwritePayloads.Details.STREAM_CODEC,
+        overwrite.versioned("race-details-4").playToClient(RaceOverwritePayloads.Details.TYPE, RaceOverwritePayloads.Details.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().raceDetails(payload));
-        overwrite.versioned("6").playToServer(RaceOverwritePayloads.Request.TYPE, RaceOverwritePayloads.Request.STREAM_CODEC,
+        overwrite.versioned("7").playToServer(RaceOverwritePayloads.Request.TYPE, RaceOverwritePayloads.Request.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player && (switch (payload.action()) {
                         case VIEW, PREVIEW -> TwohOverwriteSession.acceptQuestion(player, payload.nonce());

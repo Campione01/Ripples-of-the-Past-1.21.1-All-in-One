@@ -2,6 +2,7 @@ package rotp.addons.twoh.overwrite.conversion.abilities;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
@@ -9,7 +10,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
@@ -38,6 +38,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.twoh.overwrite.FormTrials;
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.world.FinishedChunks;
 
 final class MorphProjectiles {
     private static final double GHAST_MUZZLE_OFFSET = 1.75;
@@ -303,8 +304,8 @@ final class MorphProjectiles {
     private static boolean canSpawn(ServerLevel level, @Nullable Projectile projectile, AABB bounds) {
         return bounds.minY >= level.getMinBuildHeight() && bounds.maxY <= level.getMaxBuildHeight()
                 && level.getWorldBorder().isWithinBounds(bounds)
-                && level.hasChunksAt(Mth.floor(bounds.minX - 1), Mth.floor(bounds.minZ - 1),
-                        Mth.floor(bounds.maxX + 1), Mth.floor(bounds.maxZ + 1))
+                && FinishedChunks.areReady(level, BlockPos.containing(bounds.minX - 1, bounds.minY, bounds.minZ - 1),
+                        BlockPos.containing(bounds.maxX + 1, bounds.maxY, bounds.maxZ + 1))
                 && level.noBlockCollision(projectile, bounds);
     }
 }

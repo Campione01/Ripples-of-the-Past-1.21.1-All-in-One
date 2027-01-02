@@ -1,12 +1,19 @@
 package rotp.addons.sugarmountain;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -25,6 +32,10 @@ import rotp.core.api.stand.StandArrowPoolOverrides;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
@@ -81,6 +92,95 @@ public final class SugarStandGameTests {
                 && before - power.getStamina() == 60, "The selected spring did not plant and charge exactly once");
         pools.getFirst().discard();
         user.discard();
+        helper.succeed();
+    }
+
+    // A click that can do nothing says why in one line and costs neither stamina nor cooldown.
+    @GameTest(template = "empty", templateNamespace = SugarMountainAddon.MOD_ID, batch = "sugar_stand", skyAccess = true)
+    public static void aMoveWithNothingToDoSaysWhy(GameTestHelper helper) {
+        List<String> told = new ArrayList<>();
+        ServerPlayer user = SpringPlayers.create(helper, "SugarRefusal", new Vec3(1.5, 2, 1.5), packet -> {
+            if (packet instanceof ClientboundSystemChatPacket line && line.overlay()
+                    && line.content().getContents() instanceof TranslatableContents text) {
+                told.add(text.getKey());
+            }
+        });
+        StandPower power = PowerClass.STAND.attachGet(user);
+        power.setStand(SugarStand.TYPE.get());
+        power.setStamina(power.getMaxStamina());
+        helper.assertTrue(SugarStand.TYPE.get().summon(user, power), "Could not summon the phenomenon");
+        told.clear();
+        float before = power.getStamina();
+        user.setXRot(-90);
+        press(user, power, "fair_trade");
+        press(user, power, "cursed_tribute");
+        press(user, power, "portable_spring");
+        Mob far = mob(helper, EntityType.IRON_GOLEM, 1.5);
+        far.setPos(user.position().add(0, 24, 0));
+        press(user, power, "cursed_tribute");
+        press(user, power, "test_of_honesty");
+        String key = "message.rotp_sugarmountain.refuse.";
+        helper.assertTrue(told.equals(List.of(key + "no_reward", key + "no_target", key + "no_target",
+                key + "too_far", key + "too_far")), "The refusals said " + told);
+        helper.assertTrue(power.getStamina() == before && power.getAbilityCooldown("cursed_tribute") == 0
+                && power.getAbilityCooldown("fair_trade") == 0, "A refused move was charged");
+        far.discard();
+        user.discard();
+        helper.succeed();
+    }
+
+    // With somebody under the cross-hair the line names the reason, never "no target"; for one's own side there is none.
+    @GameTest(template = "empty", templateNamespace = SugarMountainAddon.MOD_ID, batch = "sugar_stand")
+    public static void anAimedTargetIsNeverCalledMissing(GameTestHelper helper) {
+        List<String> told = new ArrayList<>();
+        ServerPlayer user = SpringPlayers.create(helper, "SugarCreditor", new Vec3(1.5, 2, 1.5), packet -> {
+            if (packet instanceof ClientboundSystemChatPacket line && line.overlay()
+                    && line.content().getContents() instanceof TranslatableContents text) {
+                told.add(text.getKey());
+            }
+        });
+        ServerPlayer other = null;
+        Mob target = mob(helper, EntityType.IRON_GOLEM, 3.5);
+        var scoreboard = helper.getLevel().getScoreboard();
+        var team = scoreboard.addPlayerTeam("smr-" + user.getStringUUID().substring(0, 8));
+        String key = "message.rotp_sugarmountain.refuse.";
+        try {
+            StandPower power = PowerClass.STAND.attachGet(user);
+            power.setStand(SugarStand.TYPE.get());
+            power.setStamina(power.getMaxStamina());
+            helper.assertTrue(SugarStand.TYPE.get().summon(user, power), "Could not summon the phenomenon");
+            told.clear();
+            press(user, power, "cursed_tribute");
+            helper.assertTrue(SugarStand.remaining(target) == 160 && told.isEmpty(), "Setup: the first coin was refused: " + told);
+            power.setAbilityCooldown("cursed_tribute", 0);
+            float before = power.getStamina();
+            press(user, power, "cursed_tribute");
+            helper.assertTrue(told.equals(List.of(key + "already_indebted")) && power.getStamina() == before
+                    && power.getAbilityCooldown("cursed_tribute") == 0, "A second coin for the same debtor said " + told);
+            told.clear();
+            scoreboard.addPlayerToTeam(user.getScoreboardName(), team);
+            scoreboard.addPlayerToTeam(target.getScoreboardName(), team);
+            press(user, power, "cursed_tribute");
+            helper.assertTrue(told.isEmpty(), "A coin for one's own side said " + told);
+            target.discard();
+
+            other = SpringPlayers.create(helper, "SugarBuyer", new Vec3(1.5, 2, 3.5));
+            other.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+            SunsetLedger.grant(user, GlobalPos.of(helper.getLevel().dimension(), user.blockPosition()), new ItemStack(Items.DIAMOND));
+            press(user, power, "fair_trade");
+            helper.assertTrue(told.equals(List.of(key + "no_food")) && power.getStamina() == before
+                    && power.getAbilityCooldown("fair_trade") == 0, "A trade with a buyer who holds a stick said " + told);
+            told.clear();
+            other.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BREAD));
+            press(user, power, "fair_trade");
+            helper.assertTrue(told.isEmpty() && FairTrade.pending(other), "A trade for bread was not offered: " + told);
+            SunsetLedger.purchase(user, user.getMainHandItem(), 1, ItemStack.EMPTY);
+        } finally {
+            scoreboard.removePlayerTeam(team);
+            target.discard();
+            if (other != null) other.discard();
+            user.discard();
+        }
         helper.succeed();
     }
 
@@ -244,6 +344,13 @@ public final class SugarStandGameTests {
         boolean reached = SugarStand.tribute(user, target);
         target.discard();
         return reached;
+    }
+
+    /** The key press as the server takes it from the player's packet. */
+    private static void press(ServerPlayer user, StandPower power, String move) {
+        Ability ability = power.getAbility(move);
+        AbilityInput.keyPress((short) 1, ability, user, null, InputMethod.CLICK, 0, BufferingState.clickCanBuffer(),
+                ability.getAbilityId());
     }
 
     private static Mob caster(GameTestHelper helper) {

@@ -11,6 +11,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 
 import rotp.addons.stickyfingers.StickyFingersPhase1Spec;
@@ -57,20 +58,21 @@ public final class StickyFingersOpenStorageAbility
             LivingEntity user, Level level) {
         double range = StickyFingersPhase1Spec.STORAGE_RANGE
                 * StandUserSize.stand(user).reachScale();
+        LivingEntity looker = ActionTargetRange.standLooker(user);
         ActionTarget target = HitResultUtil.clip(
-                user.getEyePosition(),
-                user.getLookAngle(),
+                looker.getEyePosition(),
+                looker.getLookAngle(),
                 range,
                 range,
                 level,
-                entity -> validEntityTarget(user, entity),
+                entity -> entity != looker && validEntityTarget(user, entity),
                 user,
                 0.0D,
                 // 1.16 OpenStorageInTarget (TargetRequirement.ANY) took the client crosshair: an OUTLINE pick
                 ClipContext.Block.OUTLINE);
         return HitResultUtil.isTargetWithinRange(
                         target,
-                        user,
+                        looker,
                         level,
                         range,
                         range)

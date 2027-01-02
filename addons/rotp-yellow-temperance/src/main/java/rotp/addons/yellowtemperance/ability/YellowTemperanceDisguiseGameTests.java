@@ -18,6 +18,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.block.Blocks;
 import rotp.addons.yellowtemperance.effect.ErosionService;
+import rotp.addons.yellowtemperance.effect.YellowTemperanceProtection;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.subsystems.target.ActionTarget;
 import net.minecraft.core.SectionPos;
@@ -35,7 +36,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
@@ -234,13 +234,15 @@ public final class YellowTemperanceDisguiseGameTests {
                 scene.controller.setDollEnabled(true);
                 float disguisedHeight = scene.heightScale();
                 helper.runAfterDelay(3, () -> {
-                    helper.assertTrue(scene.player.hasEffect(YellowTemperanceAddon.PROTECTION),
-                            "Fixture: a summoned Yellow Temperance gives its Protection");
+                    // a full stomach's: level IV
+                    helper.assertTrue(YellowTemperanceProtection.amplifier(scene.player) == 3
+                                    && !scene.player.hasEffect(YellowTemperanceAddon.PROTECTION),
+                            "Fixture: a summoned Yellow Temperance gives its Protection, and no effect for it");
                     scene.power.getPowerType().forceUnsummon(scene.player, scene.power);
                     helper.assertTrue(YellowTemperanceAddon.controller(scene.player) == null,
                             "Fixture: the recall left a controller");
-                    // The effect lives three ticks at a time: only a new one proves that the Protection goes on.
-                    scene.player.removeEffect(YellowTemperanceAddon.PROTECTION);
+                    // It is given for three ticks at a time: only a new one proves that the Protection goes on.
+                    YellowTemperanceProtection.end(scene.player);
                     helper.runAfterDelay(3, () -> {
                         YellowTemperanceDisguiseState state = scene.state();
                         helper.assertTrue(state.mode() == DisguiseMode.ENTITY && state.disguiseId().isPresent(),
@@ -249,7 +251,7 @@ public final class YellowTemperanceDisguiseGameTests {
                         helper.assertTrue(state.doll(), "The doll ended with the recall: " + state);
                         helper.assertTrue(scene.heightScale() == disguisedHeight && disguisedHeight != 1.0F,
                                 "The disguise's size ended with the recall: " + scene.heightScale());
-                        helper.assertTrue(scene.player.hasEffect(YellowTemperanceAddon.PROTECTION),
+                        helper.assertTrue(YellowTemperanceProtection.isProtected(scene.player),
                                 "The Protection ended with the recall");
                         Zombie zombie = EntityType.ZOMBIE.create(scene.level);
                         zombie.setPos(scene.player.position());
@@ -326,7 +328,7 @@ public final class YellowTemperanceDisguiseGameTests {
                     helper.assertTrue(scene.state().isEmpty(), ending.name() + " left the state: " + scene.state());
                     helper.assertTrue(scene.heightScale() == 1.0F,
                             ending.name() + " left the disguise's size: " + scene.heightScale());
-                    helper.assertTrue(!scene.player.hasEffect(YellowTemperanceAddon.PROTECTION),
+                    helper.assertTrue(!YellowTemperanceProtection.isProtected(scene.player),
                             ending.name() + " left the Protection");
                     nextEnding(helper, scene, endings);
                 });
@@ -419,13 +421,14 @@ public final class YellowTemperanceDisguiseGameTests {
             helper.assertTrue(scene.state().protection(), "Fixture: the Protection did not go on: " + scene.state());
             scene.player.getFoodData().setFoodLevel(0);
             helper.runAfterDelay(3, () -> {
-                helper.assertTrue(!scene.state().protection() && !scene.player.hasEffect(YellowTemperanceAddon.PROTECTION),
-                        "An empty food bar must end the Protection: " + scene.state() + ", effect "
-                                + scene.player.getEffect(YellowTemperanceAddon.PROTECTION));
+                helper.assertTrue(!scene.state().protection() && !YellowTemperanceProtection.isProtected(scene.player),
+                        "An empty food bar must end the Protection: " + scene.state() + ", amplifier "
+                                + YellowTemperanceProtection.amplifier(scene.player));
                 scene.player.getFoodData().setFoodLevel(20);
                 helper.runAfterDelay(3, () -> {
-                    MobEffectInstance effect = scene.player.getEffect(YellowTemperanceAddon.PROTECTION);
-                    helper.assertTrue(effect == null, "Food alone must not bring it back with no Stand out: " + effect);
+                    helper.assertTrue(!YellowTemperanceProtection.isProtected(scene.player),
+                            "Food alone must not bring it back with no Stand out: "
+                                    + YellowTemperanceProtection.amplifier(scene.player));
                     scene.level.removePlayerImmediately(scene.player, Entity.RemovalReason.DISCARDED);
                     LogUtils.getLogger().info("R772_YT_RECALL_PASS food");
                     helper.succeed();

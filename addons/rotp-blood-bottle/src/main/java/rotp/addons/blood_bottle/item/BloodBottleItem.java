@@ -2,7 +2,13 @@ package rotp.addons.blood_bottle.item;
 
 import rotp.addons.blood_bottle.service.BloodBottlePowerService;
 import rotp.addons.blood_bottle.service.BloodBottlePowerService.DrinkResult;
+import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.powersystem.playerpower.PlayerPower;
 
+import java.util.List;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.stats.Stats;
@@ -14,11 +20,13 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUtils;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.Level;
 
 public final class BloodBottleItem extends Item {
     private static final int USE_DURATION = 16;
+    private static final int HAMON_USE_DURATION = 60;
     private static final int NUTRITION = 2;
     private static final float SATURATION_MODIFIER = 10.0F;
 
@@ -76,7 +84,18 @@ public final class BloodBottleItem extends Item {
     @Override
     public int getUseDuration(
             ItemStack stack, LivingEntity entity) {
+        // It makes an undead whom their own Hamon burns, so a careless click must not be enough.
+        if (entity instanceof Player player
+                && PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).isPresent()) {
+            return HAMON_USE_DURATION;
+        }
         return USE_DURATION;
+    }
+
+    @Override
+    public void appendHoverText(
+            ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+        tooltip.add(Component.translatable("item.rotp_bb.blood_bottle.hint").withStyle(ChatFormatting.GRAY));
     }
 
     @Override

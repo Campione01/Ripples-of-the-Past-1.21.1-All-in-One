@@ -1,0 +1,24 @@
+{
+  "vertex": "geraddon:life_shot",
+  "fragment": "geraddon:life_shot",
+  "samplers": [],
+  "uniforms": [
+    {"name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "FogStart", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "FogEnd", "type": "float", "count": 1, "values": [1.0]},
+    {"name": "FogShape", "type": "int", "count": 1, "values": [0]},
+    {"name": "Start", "type": "float", "count": 3, "values": [0.0, 0.0, 0.0]},
+    {"name": "Across", "type": "float", "count": 3, "values": [1.0, 0.0, 0.0]},
+    {"name": "Up", "type": "float", "count": 3, "values": [0.0, 1.0, 0.0]},
+    {"name": "Axis", "type": "float", "count": 3, "values": [0.0, 0.0, 1.0]},
+    {"name": "Eye", "type": "float", "count": 3, "values": [0.0, 0.0, 0.0]},
+    {"name": "BeamLength", "type": "float", "count": 1, "values": [1.0]},
+    {"name": "BeamRadius", "type": "float", "count": 1, "values": [0.088]},
+    {"name": "Age", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Seed", "type": "float", "count": 1, "values": [0.5]},
+    {"name": "Dissolve", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Opacity", "type": "float", "count": 1, "values": [1.0]},
+    {"name": "SolidOnly", "type": "float", "count": 1, "values": [0.0]}
+  ]
+}

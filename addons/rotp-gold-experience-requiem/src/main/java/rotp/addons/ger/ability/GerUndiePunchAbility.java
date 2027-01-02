@@ -1,6 +1,7 @@
 package rotp.addons.ger.ability;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -115,7 +116,8 @@ public final class GerUndiePunchAbility
                     && JojoModUtil.canHarm(owner, victim)
                     && GoldExperienceRequiemGameEvents
                             .canEnterUndieLoop(victim)
-                    && trueDamage(stand, struck, damageAmount)
+                    && LateDefences.past(victim, trueHit,
+                                    trueDamage(stand, struck, damageAmount))
                             >= victim.getHealth()
                                     + victim.getAbsorptionAmount();
             if (kills) {

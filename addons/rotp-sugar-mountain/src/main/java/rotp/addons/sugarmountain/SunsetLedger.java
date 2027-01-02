@@ -52,7 +52,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
-import rotp.core.api.stand.SaintCorpseHolders;
+import rotp.core.api.stand.StandNullificationEvent;
 
 /** The debt follows the visitor across dimensions, including time spent offline. */
 public final class SunsetLedger extends SavedData {
@@ -66,6 +66,8 @@ public final class SunsetLedger extends SavedData {
     private final TreeMap<Long, Set<UUID>> byDeadline = new TreeMap<>();
     private final Map<GlobalPos, List<UUID>> fruit = new HashMap<>();
     private final Set<UUID> condemned = new HashSet<>();
+    /** Where the fruit of somebody condemned was hung, until they are taken. Not saved: after a restart it stays on the tree. */
+    private final Map<UUID, List<GlobalPos>> hungSince = new HashMap<>();
 
     static final class Debt {
         final UUID owner;
@@ -207,7 +209,8 @@ public final class SunsetLedger extends SavedData {
         return payer(trader, first) ? 0 : payer(trader, second) ? 1 : -1;
     }
 
-    private static boolean payer(Player trader, ItemStack payment) {
+    /** Whether the trader still owes for these goods, as far as their side knows. */
+    static boolean payer(Player trader, ItemStack payment) {
         if (trader instanceof ServerPlayer buyer) return owned(buyer, payment);
         CompoundTag stamp = stampOf(payment);
         return trader != null && stamp != null && stamp.getUUID("Owner").equals(trader.getUUID());
@@ -401,6 +404,39 @@ public final class SunsetLedger extends SavedData {
         }
     }
 
+    /**
+     * A gift thrown, stored or displayed condemns its trial only as long as it is away: once the visitor carries all
+     * that is outstanding again, the violation is taken back. What was destroyed or is in other hands stays missing.
+     */
+    @SubscribeEvent
+    public static void takeBack(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        SunsetLedger ledger = get(player.server);
+        // Somebody who came back condemned, and had only just come into the world then.
+        if (!ledger.condemned.isEmpty()) ledger.assimilate(player);
+        boolean settled = false;
+        for (var trial : List.copyOf(ledger.trials(player.getUUID()).entrySet())) {
+            Debt debt = trial.getValue();
+            if (!debt.violated || !carries(player, trial.getKey(), debt)) continue;
+            debt.violated = false;
+            ledger.setDirty();
+            if (debt.count == 0) {
+                ledger.settle(player, trial.getKey(), debt);
+                settled = true;
+            }
+        }
+        if (settled) SpringPackets.sync(player);
+    }
+
+    /** Whether the visitor's own inventory, not a menu or its previews, holds every outstanding reward of the trial. */
+    private static boolean carries(ServerPlayer player, UUID trial, Debt debt) {
+        Map<UUID, Integer> held = new HashMap<>();
+        Inventory inventory = player.getInventory();
+        for (int i = 0; i < inventory.getContainerSize(); i++) hold(player, held, inventory.getItem(i));
+        return held.getOrDefault(trial, 0) >= debt.count - debt.relics.size()
+                && debt.relics.stream().allMatch(token -> SpringRelics.heldBy(player, token));
+    }
+
     record BarkWarning(int flakes, double height, boolean creak) {}
 
     static BarkWarning warning(ServerPlayer player, long now, int tick) {
@@ -455,23 +491,84 @@ public final class SunsetLedger extends SavedData {
     }
 
     private void expire(MinecraftServer server, UUID id, Debt debt) {
-        for (UUID token : debt.relics) {
-            if (!SpringRelics.returnToSource(server, token, id)) {
-                com.mojang.logging.LogUtils.getLogger().warn("D4C declined recall for trial {} token {}", id, token);
-            }
-        }
+        recallRelics(server, id, debt);
         if (debt.tree) {
             List<UUID> queue = fruit.computeIfAbsent(debt.source, pos -> new ArrayList<>());
-            if (!queue.contains(debt.owner)) queue.add(debt.owner);
+            if (!queue.contains(debt.owner)) {
+                queue.add(debt.owner);
+                hungSince.computeIfAbsent(debt.owner, owner -> new ArrayList<>()).add(debt.source);
+            }
         }
         condemned.add(debt.owner);
         forget(id, debt);
         setDirty();
     }
 
+    private static void recallRelics(MinecraftServer server, UUID id, Debt debt) {
+        for (UUID token : debt.relics) {
+            if (!SpringRelics.returnToSource(server, token, id)) {
+                com.mojang.logging.LogUtils.getLogger().warn("D4C declined recall for trial {} token {}", id, token);
+            }
+        }
+    }
+
+    /** The tree takes the visitor as soon as they can be hurt, also when they leave and come back before. */
+    static void condemn(ServerPlayer player) {
+        SunsetLedger ledger = get(player.server);
+        ledger.condemned.add(player.getUUID());
+        ledger.setDirty();
+    }
+
     void assimilate(ServerPlayer player) {
-        if (!player.isAlive() || !condemned.remove(player.getUUID())) return;
+        if (!player.isAlive() || !condemned.contains(player.getUUID())) return;
+        takeGoods(player);
+        if (Assimilation.mustWait(player)) return;
+        condemned.remove(player.getUUID());
         setDirty();
+        List<GlobalPos> hung = hungSince.remove(player.getUUID());
+        if (Assimilation.isRefused(player)) {
+            if (hung != null) hung.forEach(source -> letFruitGo(source, player.getUUID()));
+            return;
+        }
+        player.serverLevel().sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.SPRUCE_WOOD.defaultBlockState()),
+                player.getX(), player.getY(0.5), player.getZ(), 95, 0.32, 0.7, 0.32, 0.06);
+        player.sendSystemMessage(Component.translatable("message.rotp_sugarmountain.assimilated"));
+        Assimilation.take(player);
+    }
+
+    private void letFruitGo(GlobalPos source, UUID owner) {
+        List<UUID> queue = fruit.get(source);
+        if (queue != null && queue.remove(owner) && queue.isEmpty()) fruit.remove(source);
+    }
+
+    /**
+     * A Stand nullification that reaches a visitor, whoever nullifies, the visitor too, ends the contracts that still run: the
+     * goods and relics go back and the tree has no claim. Not on mere contact, or The World Over Heaven could never deal with it.
+     */
+    @SubscribeEvent
+    public static void onNullified(StandNullificationEvent.Others event) {
+        if (event.isContact() && !event.isTargetMode()) return;
+        for (ServerPlayer visitor : event.getLevel().getEntitiesOfClass(ServerPlayer.class, event.getRegion(),
+                player -> player.isAlive() && event.isInRange(player))) {
+            boolean freed = visitor == event.getCaster() || visitor == event.getTarget();
+            if (freed || !event.isCaster(visitor)) get(visitor.server).cancel(visitor);
+        }
+    }
+
+    private void cancel(ServerPlayer visitor) {
+        var running = List.copyOf(trials(visitor.getUUID()).entrySet());
+        if (running.isEmpty()) return;
+        for (var trial : running) {
+            recallRelics(visitor.server, trial.getKey(), trial.getValue());
+            forget(trial.getKey(), trial.getValue());
+        }
+        setDirty();
+        takeGoods(visitor);
+        SpringPackets.sync(visitor);
+    }
+
+    /** Whatever the visitor still has of trials that are over. */
+    private void takeGoods(ServerPlayer player) {
         Inventory inventory = player.getInventory();
         for (int i = 0; i < inventory.getContainerSize(); i++) {
             if (failed(player, inventory.getItem(i))) inventory.setItem(i, ItemStack.EMPTY);
@@ -486,10 +583,6 @@ public final class SunsetLedger extends SavedData {
                         && failed(player, slot.getItem())) slot.set(ItemStack.EMPTY);
             }
         }
-        player.serverLevel().sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.SPRUCE_WOOD.defaultBlockState()),
-                player.getX(), player.getY(0.5), player.getZ(), 95, 0.32, 0.7, 0.32, 0.06);
-        player.sendSystemMessage(Component.translatable("message.rotp_sugarmountain.assimilated"));
-        player.hurt(SaintCorpseHolders.asAttack(player.damageSources().genericKill()), Float.MAX_VALUE);
     }
 
     /** A reward of the player's own from a trial the sunset closed. */

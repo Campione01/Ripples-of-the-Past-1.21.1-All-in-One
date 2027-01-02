@@ -2,7 +2,7 @@
 // The reference-video aura's realistic version (ADDENDUM-55 sections 1, 9; refvideo_proto.real_aura_pass_v2), one body
 // per pass: on a plane turned to the camera BEHIND blocks behind the body's centre, a rising violet mist (first) and the
 // flame tongues over it (oldest first) as premultiplied colour into the VOLUME layer (Mode 0), or their glows into
-// EMISSION (Mode 1). Hidden where the opaque scene is nearer than the plane.
+// EMISSION (Mode 1). Hidden, softly, where the opaque scene is nearer than the plane.
 #include "realfx_common.glsl"
 #include "realfx_noise.glsl"
 
@@ -38,6 +38,10 @@ const float TONGUE_ALPHA = 0.7;
 const float TONGUE_WIDEN = 1.4;
 const float TONGUE_GLOW = 0.6;
 const float PI = 3.14159265358979;
+// So many blocks before the plane the scene hides it wholly, and up to there little by little: the ground before the plane
+// would cut the flame off in a straight line. Less than the plane lies behind the body's middle (RefAura.BEHIND), so only
+// limbs that reach back come into it. As the core's aura has it.
+const float HIDDEN_FROM = 0.25;
 
 out vec4 fragColor;
 
@@ -55,6 +59,14 @@ float massEdge(float phi) {
 vec2 spinePoint(int t, int i) {
     vec4 v = Tongue[t * 5 + i / 2];
     return (i & 1) == 0 ? v.xy : v.zw;
+}
+
+// how far p is from the straight line between tongue t's root and its tip: nothing of the tongue is farther off than its bound
+float fromChord(int t, vec2 p) {
+    vec2 a = Tongue[t * 5].xy;
+    vec2 u = Tongue[t * 5 + 3].xy - a;
+    float q = clamp(dot(p - a, u) / max(dot(u, u), 1.0e-12), 0.0, 1.0);
+    return length(a + u * q - p);
 }
 
 // (s along the spine 0..1, distance) of the closest point of tongue t's spine
@@ -80,7 +92,9 @@ void main() {
     vec3 n = -Fwd;
     float dn = dot(d, n);
     float tt = dot(PlaneO, n) / (abs(dn) < 1.0e-9 ? 1.0e-9 : dn);
-    if (tt <= 0.0 || tt * dot(d, Fwd) >= sceneViewZ(px)) discard;
+    if (tt <= 0.0) discard;
+    float shown = 1.0 - smoothstep(0.0, HIDDEN_FROM, tt * dot(d, Fwd) - sceneViewZ(px));
+    if (shown <= 0.0) discard;
     vec3 rel = d * tt - PlaneO;
     vec2 p = vec2(dot(rel, CamRight), dot(rel, CamUp));
 
@@ -102,8 +116,7 @@ void main() {
         if (t >= Count) break;
         vec4 tail = Tongue[t * 5 + 3];
         vec4 more = Tongue[t * 5 + 4];
-        // nothing of the tongue reaches past its bounding circle round spine point 3
-        if (length(p - spinePoint(t, 3)) > more.z) continue;
+        if (fromChord(t, p) > more.z) continue;
         float life = more.x;
         float g = tail.w;
         vec2 sd = closest(t, p);
@@ -123,5 +136,5 @@ void main() {
             glow += TONGUE_GLOW * K * life * exp(-r * r) * tip * tip * LiteGlow;
         }
     }
-    fragColor = Mode == 0 ? vec4(col, alpha) : vec4(glow, 0.0);
+    fragColor = shown * (Mode == 0 ? vec4(col, alpha) : vec4(glow, 0.0));
 }

@@ -22,7 +22,6 @@ import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -44,8 +43,9 @@ import rotp.addons.stonefree.StoneFreeServices;
 import rotp.addons.stonefree.entity.StoneFreeStandEntity;
 import rotp.addons.stonefree.entity.StoneFreeStringEntity;
 import rotp.addons.stonefree.state.StoneFreeState;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.init.ModDataAttachmentTypes;
-import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -162,8 +162,8 @@ public final class StoneFreeBarrierGameTests {
                 entrant.setPos(middle.subtract(0.0D, entrant.getBbHeight() * 0.5D, 0.0D));
                 helper.assertTrue(helper.getLevel().addFreshEntity(entrant), "Could not add metadata contact fixture");
                 PowerClass.STAND.attachGet(entrant).setStand(StoneFreeAddon.STONE_FREE.get());
-                // A Stone Free user carries integrated_stand from its first tick; this one has not ticked yet.
-                entrant.addEffect(integratedStand());
+                // A Stone Free user is one with its Stand from its first tick; this one has not ticked yet.
+                integrate(entrant);
                 barrier.tick();
                 helper.assertTrue(barrier.barrierHealth() == 2 && barrier.isBarrierAlerted(),
                         "Production contact did not dirty health and alert metadata");
@@ -496,7 +496,7 @@ public final class StoneFreeBarrierGameTests {
             // 1.16 SFUBarrierEntity.isStand: a Stand power alone is not a Stand body.
             Cow entrant = toucher(helper, fixture, EntityType.COW, middle, 0.0D);
             PowerClass.STAND.attachGet(entrant).setStand(StoneFreeAddon.STONE_FREE.get());
-            entrant.removeEffect(ModStatusEffects.INTEGRATED_STAND);
+            NativeGifts.takeBack(entrant, StoneFreeAddon.id("integrated_stand"));
             entrant.setDeltaMovement(0.3D, 0.0D, 0.2D);
             barrier.tick();
             helper.assertTrue(barrier.isBarrierAlerted(), "Foreign contact did not alert the placed barrier");
@@ -544,7 +544,7 @@ public final class StoneFreeBarrierGameTests {
             StoneFreeStringEntity barrier = attachedBarrier(helper, fixture);
             Vec3 middle = middle(fixture);
             Cow integrated = toucher(helper, fixture, EntityType.COW, middle, 0.0D);
-            integrated.addEffect(integratedStand());
+            integrate(integrated);
             barrier.tick();
             helper.assertTrue(barrier.barrierHealth() == 2 && barrier.isBarrierAlerted(),
                     "A toucher with integrated_stand did not alert the barrier and take one of its three points:"
@@ -585,10 +585,10 @@ public final class StoneFreeBarrierGameTests {
         Fixture fixture = fixture(helper, true);
         placePair(helper, fixture, () -> {
             StoneFreeStringEntity barrier = attachedBarrier(helper, fixture);
-            // A Stone Free user that has ticked: it has both the power and integrated_stand.
+            // A Stone Free user that has ticked: it has the power and is one with its Stand.
             Cow ripper = toucher(helper, fixture, EntityType.COW, middle(fixture), 0.0D);
             PowerClass.STAND.attachGet(ripper).setStand(StoneFreeAddon.STONE_FREE.get());
-            ripper.addEffect(integratedStand());
+            integrate(ripper);
             Vec3 inside = ripper.position();
             Vec3 outside = fixture.home.add(0.0D, 0.0D, 2.0D);
             for (int left = 2; left > 0; left--) {
@@ -669,7 +669,7 @@ public final class StoneFreeBarrierGameTests {
 
                 // A Stand body: in normal time its contact would also take one of the three points.
                 Cow intruder = toucher(helper, fixture, EntityType.COW, middle, 0.0D);
-                intruder.addEffect(integratedStand());
+                integrate(intruder);
                 intruder.setDeltaMovement(0.3D, 0.0D, 0.2D);
                 stoppedTick(time, barrier);
                 helper.assertTrue(alertTicks(barrier) == DONOR_ALERT_TICKS && barrier.barrierHealth() == 3,
@@ -849,8 +849,9 @@ public final class StoneFreeBarrierGameTests {
         return mob;
     }
 
-    private static MobEffectInstance integratedStand() {
-        return new MobEffectInstance(ModStatusEffects.INTEGRATED_STAND, 2000, 0, false, false, false);
+    /** One with a Stand, as StoneFreeGameEvents makes a user on every tick; longer than any scene here. */
+    private static void integrate(LivingEntity being) {
+        NativeGifts.lend(being, StoneFreeAddon.id("integrated_stand"), NativeGift.INTEGRATED_STAND, 1, 2000);
     }
 
     private static void tick(StoneFreeStringEntity barrier, int ticks) {

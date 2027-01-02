@@ -1,5 +1,7 @@
 package rotp.addons.rhcp.ability;
 
+import rotp.core.client.sound.ClientsideSoundsHelper;
+import rotp.core.entityattachment.syncheddata.SynchedDataBuilder;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -10,7 +12,6 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
@@ -21,6 +22,9 @@ import rotp.addons.rhcp.ability.RhcpAbility.Mode;
 import rotp.addons.rhcp.entity.RhcpStandEntity;
 import rotp.addons.rhcp.state.RhcpState;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.LivingEntity;
@@ -71,8 +75,19 @@ public final class RhcpBarrageAbility extends StandEntityBarrageAbility
     }
 
     public static final class RhcpBarrage extends StandEntityBarrage {
+        // Server to clients: this barrage has the RHCP noise (only the server knows the potency of another's Stand).
+        public static final EntityDataAccessor<Boolean> NOISE =
+                SynchedEntityData.defineId(RhcpBarrage.class, EntityDataSerializers.BOOLEAN);
+        private boolean noisePlayed;
+
         public RhcpBarrage(EntityActionType ability) {
             super(ability);
+        }
+
+        @Override
+        public void defineSynchedData(SynchedDataBuilder builder) {
+            super.defineSynchedData(builder);
+            builder.define(NOISE, false);
         }
 
         // 1.16 RHCPBarrage.onTaskSet: setTaskTarget of the held lock
@@ -99,12 +114,9 @@ public final class RhcpBarrageAbility extends StandEntityBarrageAbility
         public void actionPerformStart() {
             super.actionPerformStart();
             if (!level().isClientSide()
-                    && getPowerUser() instanceof ServerPlayer player) {
-                RhcpStandEntity stand = RhcpService.activeStand(player);
-                if (stand != null && RhcpAddon.state(player).potency() > 3) {
-                    StandUtil.playStandEntitySound(stand,
-                            RhcpAddon.RHCP_NOISE.get(), 1.0F, 1.0F);
-                }
+                    && getPowerUser() instanceof ServerPlayer player
+                    && RhcpAddon.state(player).potency() > 3) {
+                synchedData.set(NOISE, true);
             }
         }
 
@@ -114,6 +126,13 @@ public final class RhcpBarrageAbility extends StandEntityBarrageAbility
         public void actionTick() {
             boolean performing = getPhase() == ActionPhase.PERFORM;
             super.actionTick();
+            // the noise is the held barrage's and ends with it
+            if (performing && !noisePlayed && level().isClientSide() && synchedData.get(NOISE)
+                    && performer instanceof StandEntity stand) {
+                noisePlayed = true;
+                ClientsideSoundsHelper.playStandActionClip(RhcpAddon.RHCP_NOISE.get(),
+                        stand, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+            }
             if (performing && getPhase() == ActionPhase.PERFORM
                     && !level().isClientSide()
                     && getPowerUser() instanceof ServerPlayer player) {

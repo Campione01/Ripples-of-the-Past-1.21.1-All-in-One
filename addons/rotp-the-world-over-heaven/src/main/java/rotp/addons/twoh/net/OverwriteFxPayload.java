@@ -127,6 +127,17 @@ public record OverwriteFxPayload(FxKind kind, String group, int casterEntityId, 
         this(kind, group, casterEntityId, targets, sizeHint, result, targetWarning, casterDirection, List.of());
     }
 
+    /**
+     * Whether this target is only what the one before it has been turned into: no operation names it. It is bent, and nothing
+     * else is shown on it. Either side.
+     *
+     * @param targetIndex in {@link #targets()}
+     */
+    public boolean isWhatItBecame(int targetIndex) {
+        return kind == FxKind.SUCCESS && !operations.isEmpty()
+                && operations.stream().noneMatch(operation -> operation.targetIndex() == targetIndex);
+    }
+
     /** CONTACT_NEGATED puts the C12 category on the wire in one byte. */
     public Kind contactKind() {
         return Kind.valueOf(group);

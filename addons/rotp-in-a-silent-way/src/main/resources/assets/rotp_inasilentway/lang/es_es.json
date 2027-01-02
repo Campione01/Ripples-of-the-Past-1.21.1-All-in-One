@@ -39,6 +39,7 @@
   "jojo_ripples.skill.in_a_silent_way.detonate.desc": "Libera los sellos sonoros colocados cerca.",
   "jojo_ripples.skill.in_a_silent_way.detonate.controls": "Habilidad especial",
   "rotp_inasilentway.message.capture_first": "Aprende primero el sonido necesario",
+  "rotp_inasilentway.message.no_target": "Sin objetivo",
   "rotp_inasilentway.message.no_sound_left": "Aprende o elige primero un sonido",
   "rotp_inasilentway.message.construct_limit": "Ya hay demasiados constructos activos",
   "rotp_inasilentway.message.aim_at_surface": "Apunta a un bloque cercano o a la superficie del agua",

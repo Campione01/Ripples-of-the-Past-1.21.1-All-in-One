@@ -2,14 +2,20 @@ package rotp.addons.d4c.client;
 
 import java.util.OptionalInt;
 
+import rotp.core.api.client.render.AbilityHotbarVisibility;
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
+import rotp.core.api.power.NightVisionAbility;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.VariationKey;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.AbilityId;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CParallelItemService;
 import rotp.addons.d4c.D4CPhase2BSpec;
+import rotp.addons.d4c.D4CRuntimeRules;
 import rotp.addons.d4c.D4CSelectionPredicates;
 import rotp.addons.d4c.D4CSaintCorpse;
 import rotp.addons.d4c.entity.D4CMinionEntity;
@@ -95,6 +101,11 @@ public final class D4CClientEvents {
                         portal, RenderType.translucent());
             }
         });
+        // the sight is Love Train's, and so is its switch beside Light Wall
+        AbilityHotbarVisibility.register(new AbilityId(PowerClass.STAND, D4CAddon.D4C.getId(), NightVisionAbility.NAME), () -> {
+            var player = Minecraft.getInstance().player;
+            return player != null && player.hasEffect(D4CAddon.LOVE_TRAIN);
+        });
     }
 
     @SubscribeEvent
@@ -152,18 +163,17 @@ public final class D4CClientEvents {
         AbilitySelectionVisualPolicies.register(
                 D4CAddon.id("phase2b_selection"),
                 query -> {
+                    String abilityName = query.ability().getAbilityId().nameInMoveset();
                     LivingEntity user = query.power() != null
                             ? query.power().getUser()
                             : null;
-                    int ownedMinions = user != null
+                    int ownedMinions = "summon_player_minion".equals(abilityName) && user != null
                             ? countOwnedMinions(user)
                             : 0;
-                    boolean aimedOwnedMinion = user != null
+                    boolean aimedOwnedMinion = "swap_with_minion".equals(abilityName) && user != null
                             && hasAimedOwnedMinion(user);
                     return D4CSelectionPredicates.donorGreenSelection(
-                                    query.ability()
-                                            .getAbilityId()
-                                            .nameInMoveset(),
+                                    abilityName,
                                     ownedMinions,
                                     aimedOwnedMinion,
                                     query.conditionCheck()
@@ -231,17 +241,10 @@ public final class D4CClientEvents {
     private static boolean hasAimedOwnedMinion(
             LivingEntity user) {
         double range = 20.0D * StandUserSize.stand(user).rangeScale();
-        double halfRange = range / 2.0D;
-        Vec3 origin = user.position();
-        Vec3 look = user.getLookAngle();
-        Vec3 center = origin.add(look.scale(halfRange));
-        AABB bounds = new AABB(
-                center.x - halfRange,
-                center.y - halfRange,
-                center.z - halfRange,
-                center.x + halfRange,
-                center.y + halfRange,
-                center.z + halfRange);
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 origin = looker.position();
+        Vec3 look = looker.getLookAngle();
+        AABB bounds = user.getBoundingBox().inflate(range);
         return user.level().getEntitiesOfClass(
                         D4CMinionEntity.class,
                         bounds,
@@ -252,11 +255,8 @@ public final class D4CClientEvents {
                             return minion.isAlive()
                                     && minion.isOwnedBy(
                                             user.getUUID())
-                                    && difference.lengthSqr()
-                                            > 0.0D
-                                    && look.dot(
-                                            difference.normalize())
-                                            > 0.8D;
+                                    && D4CRuntimeRules.inSwapCone(look.x, look.y, look.z,
+                                            difference.x, difference.y, difference.z);
                         })
                 .size() > 0;
     }

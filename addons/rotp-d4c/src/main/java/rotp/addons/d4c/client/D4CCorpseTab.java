@@ -54,7 +54,7 @@ public final class D4CCorpseTab {
         TabCategory category = new TabCategory() {
             @Override
             public void renderIcon(GuiGraphics graphics, int x, int y) {
-                graphics.renderItem(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()), x, y);
+                graphics.renderItem(new ItemStack(D4CAddon.SAINT_CORPSE_HEAD.get()), x, y);
             }
         }.withName(Component.translatable("effect.rotp_d4c.saints_corpse"));
         tab = new Tab(category) {
@@ -67,7 +67,7 @@ public final class D4CCorpseTab {
 
             @Override
             public void renderIcon(GuiGraphics graphics, int x, int y) {
-                graphics.renderItem(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()), x, y);
+                graphics.renderItem(new ItemStack(D4CAddon.SAINT_CORPSE_HEAD.get()), x, y);
             }
         }.withName(Component.translatable("effect.rotp_d4c.saints_corpse"))
                 .withScreen(t -> new Page(t, new D4CCorpseInfoBlock()));

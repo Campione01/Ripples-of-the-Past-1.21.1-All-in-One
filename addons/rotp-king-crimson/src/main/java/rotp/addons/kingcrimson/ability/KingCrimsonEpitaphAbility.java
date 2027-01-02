@@ -75,9 +75,9 @@ public final class KingCrimsonEpitaphAbility extends Ability {
         }
         float plain = KingCrimsonConfig.epitaphStamina();
         float dear = KingCrimsonConfig.epitaphPlayerStamina();
-        ConditionCheck either = StandAbilityStamina.check(context, Math.max(plain, dear));
+        ConditionCheck either = StandAbilityStamina.check(this, context, Math.max(plain, dear), false);
         // The crosshair is looked along only for a bar that cannot pay for both kinds of press.
-        return either.isPositive() ? either : StandAbilityStamina.check(context, costNow(context.getUser()));
+        return either.isPositive() ? either : StandAbilityStamina.check(this, context, costNow(context.getUser()), false);
     }
 
     /**

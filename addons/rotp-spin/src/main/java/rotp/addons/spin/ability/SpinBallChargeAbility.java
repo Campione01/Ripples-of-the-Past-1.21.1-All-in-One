@@ -1,9 +1,7 @@
 package rotp.addons.spin.ability;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -31,6 +29,7 @@ public final class SpinBallChargeAbility extends SpinActionAbility {
     private static final DustParticleOptions GOLD = new DustParticleOptions(new Vector3f(0.92F, 0.78F, 0.19F), 1);
     private static final DustParticleOptions GOLD_SMALL = new DustParticleOptions(new Vector3f(0.92F, 0.78F, 0.19F), 0.6F);
     private static final int FADE_TICKS = 5;
+    private static final int GRIND_SOUND_INTERVAL_TICKS = 10;
 
     public SpinBallChargeAbility(AbilityType<?> type, AbilityId id) {
         super(type, id, 1, ChargeAction::new);
@@ -130,7 +129,7 @@ public final class SpinBallChargeAbility extends SpinActionAbility {
             if (slowness >= 0) {
                 player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5, slowness, false, false, false));
             }
-            if (!full && heldTicks % 4 == 0) {
+            if (!full && heldTicks % GRIND_SOUND_INTERVAL_TICKS == 0) {
                 server.playSound(null, player, SoundEvents.GRINDSTONE_USE, SoundSource.PLAYERS, 0.35F, 0.6F + (float) fraction);
             }
             if (full && !wasFull) {
@@ -142,10 +141,6 @@ public final class SpinBallChargeAbility extends SpinActionAbility {
                 }
                 server.sendParticles(ParticleTypes.ENCHANTED_HIT, player.getX(), player.getY(0.6), player.getZ(),
                         20, 0.4, 0.4, 0.4, 0.2);
-            }
-            if (heldTicks % 5 == 0 || full && !wasFull) {
-                player.displayClientMessage(Component.translatable("rotp_spin.message.ball_charge", SpinCharge.percent(fraction))
-                        .withStyle(full ? ChatFormatting.GOLD : ChatFormatting.YELLOW), true);
             }
         }
 

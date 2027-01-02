@@ -1,7 +1,14 @@
 package rotp.addons.heavensdoor.client;
 
+import java.util.UUID;
+
 public final class BookScreenSessionRules {
     private BookScreenSessionRules() {}
+
+    static boolean shouldCloseOnSync(boolean active, UUID owner, UUID writer) {
+        // A renewal can reach the page before or after its new expiry.
+        return !active || !writer.equals(owner);
+    }
 
     public static boolean shouldRemainOpen(
             long clientGameTime,

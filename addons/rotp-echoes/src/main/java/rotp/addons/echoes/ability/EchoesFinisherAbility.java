@@ -10,6 +10,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 
 import rotp.addons.echoes.state.EchoesGravityService;
@@ -68,9 +69,10 @@ public final class EchoesFinisherAbility extends StandEntityHeavyPunchAbility {
                 return;
             }
             double range = RANGE * StandUserSize.stand(player).reachScale();
+            LivingEntity looker = ActionTargetRange.standLooker(stand, player);
             ActionTarget aimed = HitResultUtil.clip(
-                    player.getEyePosition(),
-                    player.getLookAngle(),
+                    looker.getEyePosition(),
+                    looker.getLookAngle(),
                     range,
                     range,
                     player.level(),

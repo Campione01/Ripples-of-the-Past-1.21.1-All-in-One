@@ -25,6 +25,7 @@ import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
 import rotp.addons.twoh.overwrite.slots.CellLedger.Change;
 import rotp.addons.twoh.overwrite.slots.CellLedger.Row;
 import rotp.addons.twoh.overwrite.undo.WriteRun;
+import rotp.core.subsystems.history.items.ItemEvents;
 
 /**
  * Takes one write on cells back. What it had taken returns to its cell, else to another free one of the same store, else to
@@ -180,6 +181,10 @@ public final class CellUndo {
         int count = Math.min(Pockets.count(author, change.was()), change.was().getCount());
         if (cell == null || count == 0) return Step.OVER;
         var back = change.was().copyWithCount(count);
+        cell.ref().holder().ifLeft(place -> {
+            var level = cell.level();
+            ItemEvents.replayingBlockUse(author, level, place.pos(), level.getBlockState(place.pos()));
+        });
         var now = lay(server, cell, back);
         if (now == null) return Step.NO_ROOM;
         noteLaid(change, now);

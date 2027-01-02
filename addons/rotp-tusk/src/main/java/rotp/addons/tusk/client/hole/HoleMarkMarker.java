@@ -24,7 +24,7 @@ public final class HoleMarkMarker extends MarkerRenderer {
         TuskState state = mc.player != null ? TuskAddon.state(mc.player) : null;
         LivingEntity target = state != null ? state.holeMark().target() : null;
         if (target != null) {
-            list.add(new MarkerInstance(target.getPosition(partial).add(0.0, target.getBbHeight() + 0.35, 0.0), true));
+            list.add(new MarkerInstance(drawnPosition(target).add(0.0, target.getBbHeight() + 0.35, 0.0), true));
         }
     }
 }

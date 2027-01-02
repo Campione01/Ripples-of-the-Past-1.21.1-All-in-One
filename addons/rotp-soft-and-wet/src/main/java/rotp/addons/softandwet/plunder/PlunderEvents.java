@@ -31,6 +31,7 @@ import rotp.addons.softandwet.entity.PlunderBubbleEntity;
 import rotp.addons.softandwet.entity.PlunderBubbleEntity.Zone;
 import rotp.addons.softandwet.plunder.PlunderedState.Entry;
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.api.stand.StandHearersSoundEvent;
 import rotp.core.powersystem.standpower.StandUtil;
 
 @EventBusSubscriber(modid = SoftAndWetAddon.MOD_ID)
@@ -178,7 +179,9 @@ public final class PlunderEvents {
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onSoundAtPosition(PlayLevelSoundEvent.AtPosition event) {
         Entity source = SOUND_SOURCE.get();
-        if (source != null && !source.position().equals(event.getPosition())) {
+        if (event instanceof StandHearersSoundEvent heard && heard.getEmitter() != null) {
+            source = heard.getEmitter();
+        } else if (source != null && !source.position().equals(event.getPosition())) {
             source = null;
         }
         captureSound(event, event.getPosition(), source);
@@ -197,7 +200,8 @@ public final class PlunderEvents {
         }
         PlunderBubbleEntity bubble = soundBubble(level, position, source);
         if (bubble != null) {
-            bubble.captureSound(event.getSound(), event.getSource(), event.getNewVolume(), event.getNewPitch());
+            bubble.captureSound(event.getSound(), event.getSource(), event.getNewVolume(), event.getNewPitch(),
+                    event instanceof StandHearersSoundEvent);
             event.setCanceled(true);
         }
     }

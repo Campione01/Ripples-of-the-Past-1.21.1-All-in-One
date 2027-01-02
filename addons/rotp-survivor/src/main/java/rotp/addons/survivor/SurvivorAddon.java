@@ -3,10 +3,13 @@ package rotp.addons.survivor;
 import javax.annotation.Nullable;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.entity.PlayerDataCarryOver;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.PowerType;
 import rotp.core.powersystem.standpower.StandPower;
@@ -19,6 +22,8 @@ import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 import rotp.core.util.sound.OstSoundList;
 
 import rotp.addons.survivor.entity.SurvivorEntity;
+import rotp.addons.survivor.util.AngerHelper;
+import rotp.addons.survivor.util.WetHelper;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
@@ -84,6 +89,8 @@ public final class SurvivorAddon {
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
         modEventBus.addListener(SurvivorAddon::registerAttributes);
+        PlayerDataCarryOver.register(AngerHelper.ANGER, AngerHelper.ANGER_TIMER, AngerHelper.WARMUP_TIMER,
+                WetHelper.WET, WetHelper.WET_TIMER);
         modContainer.registerConfig(ModConfig.Type.COMMON, SurvivorConfig.SPEC, CONFIG_FILE);
     }
 
@@ -91,10 +98,23 @@ public final class SurvivorAddon {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
     }
 
-    /** 1.16 checked only the Stand type, so a Survivor user acts whether the Stand is summoned or not. */
+    /** Whoever has Survivor, summoned or not: neither struck by the angry nor made angry. */
     public static boolean isSurvivorUser(LivingEntity entity) {
         StandPower power = StandPower.get(entity);
         return power != null && power.getPowerType() == SURVIVOR.get();
+    }
+
+    /** Whether another power keeps Survivor's rage from this creature. Only asks: the rage lies over a place. Server side. */
+    public static boolean isProof(LivingEntity entity) {
+        return PowerEffectImmunity.isProtected(entity)
+                && PowerEffectImmunity.test(new PowerEffectImmunity.Query(entity, null, PowerClass.STAND, SURVIVOR.getId(),
+                PowerEffectImmunity.Kind.CONTROL, PowerEffectImmunity.Intent.HARMFUL, false, null))
+                != PowerEffectImmunity.Verdict.PASS;
+    }
+
+    /** Whoever has Survivor out just now: only then does it work on others (1.16 worked without being summoned). */
+    public static boolean isSurvivorOut(LivingEntity entity) {
+        return isSurvivorUser(entity) && StandPower.get(entity).isSummoned();
     }
 
     private static void registerAttributes(EntityAttributeCreationEvent event) {

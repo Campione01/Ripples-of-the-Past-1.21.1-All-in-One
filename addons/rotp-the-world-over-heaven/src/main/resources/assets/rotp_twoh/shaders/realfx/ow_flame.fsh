@@ -45,6 +45,7 @@ const float MIST_GLOW = 0.3;
 const float TONGUE_ALPHA = 0.7;
 const float TONGUE_WIDEN = 1.4;
 const float TONGUE_GLOW = 0.6;
+const float HIDDEN_FROM = 0.25;
 const float PI = 3.14159265358979;
 
 // with Iris the composite shows at 60 % what lies over a body, and so the aura is seen; without it as much light as comes to
@@ -69,6 +70,14 @@ float massEdge(float phi) {
 vec2 spinePoint(int t, int i) {
     vec4 v = Tongue[t * 5 + i / 2];
     return (i & 1) == 0 ? v.xy : v.zw;
+}
+
+// how far p is from the straight line between tongue t's root and its tip: nothing of the tongue is farther off than its bound
+float fromChord(int t, vec2 p) {
+    vec2 a = Tongue[t * 5].xy;
+    vec2 u = Tongue[t * 5 + 3].xy - a;
+    float q = clamp(dot(p - a, u) / max(dot(u, u), 1.0e-12), 0.0, 1.0);
+    return length(a + u * q - p);
 }
 
 // (s along the spine 0..1, distance) of the closest point of tongue t's spine
@@ -100,7 +109,7 @@ void main() {
         float along = dot(d, Fwd);
         float tt = dot(PlaneO, Fwd) / (abs(along) < 1.0e-9 ? 1.0e-9 : along);
         if (tt <= 0.0) discard;
-        auras = tt * along >= sceneViewZ(px) ? 0.0 : 1.0;
+        auras = 1.0 - smoothstep(0.0, HIDDEN_FROM, tt * along - sceneViewZ(px));
         // the body wears the flare; what stands before the body hides it
         vec4 there = surfaceAt(DepthB, px);
         float nearer = there.w > 0.0 ? dot(Middle, Fwd) - dot(there.xyz, Fwd) : -1.0e9;
@@ -108,7 +117,7 @@ void main() {
         // on the body alone: on the ground before the flame's plane it would cut the flame off in a straight line
         vec3 on = there.xyz - Middle;
         bool worn = there.w > 0.0 && max(abs(on.x), abs(on.z)) < HalfWide + 0.34 && on.y > Feet + 0.02;
-        if (worn && auras < 0.5) flares *= OVER_A_BODY;
+        if (worn) flares *= mix(OVER_A_BODY, 1.0, auras);
         if (max(auras, flares) <= 0.0) discard;
         vec3 rel = d * tt - PlaneO;
         p = vec2(dot(rel, CamRight), dot(rel, CamUp));
@@ -140,8 +149,7 @@ void main() {
         if (t >= Count) break;
         vec4 tail = Tongue[t * 5 + 3];
         vec4 more = Tongue[t * 5 + 4];
-        // nothing of the tongue reaches past its bounding circle round spine point 3
-        if (length(p - spinePoint(t, 3)) > more.z) continue;
+        if (fromChord(t, p) > more.z) continue;
         float life = more.x * (more.w > 0.5 ? flares : auras);
         float g = tail.w;
         vec2 sd = closest(t, p);

@@ -36,11 +36,14 @@ import net.minecraft.world.phys.Vec3;
 // idle loop ran on through it
 public final class DevolutionAbility extends NoPoseStandEntityAbility {
     public static final float STAMINA_COST = 2000.0F;
+    /** The hold before the Stand is swapped, as long as Shadow The World's evolution. 1.16 swapped it at the click. */
+    public static final int HOLD_TICKS = 60;
 
     public DevolutionAbility(
             AbilityType<?> abilityType,
             AbilityId abilityId) {
         super(abilityType, abilityId, DevolutionAction::new);
+        setDefaultPhaseLength(ActionPhase.BUTTON_CHARGE, HOLD_TICKS);
         setDefaultPhaseLength(ActionPhase.PERFORM, 40);
         setDefaultPhaseLength(ActionPhase.RECOVERY, 30);
         cooldown(1800, 3600);
@@ -86,6 +89,13 @@ public final class DevolutionAbility extends NoPoseStandEntityAbility {
             extends EntityActionInstance {
         public DevolutionAction(EntityActionType ability) {
             super(ability);
+        }
+
+        @Override
+        public void onButtonStopHold() {
+            if (getPhase() == ActionPhase.BUTTON_CHARGE) {
+                forceStop();
+            }
         }
 
         @Override

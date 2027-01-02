@@ -1,5 +1,7 @@
 package rotp.addons.vampire_climb.ability;
 
+import rotp.core.api.entity.SteeredMotion;
+import rotp.core.api.entity.WallContact;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -12,7 +14,6 @@ import rotp.core.impl.powers.vampirism.abilities.VampirismActionAbility;
 import rotp.addons.vampire_climb.VampireClimbAddon;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class VampireWallClimbAbility
@@ -58,20 +59,9 @@ public final class VampireWallClimbAbility
         if (!user.getMainHandItem().isEmpty()) {
             return ConditionCheck.createNegative("hand");
         }
-        return hasWallContact(user)
+        return WallContact.besideBody(user)
                 ? ConditionCheck.POSITIVE
                 : ConditionCheck.createNegative("wall");
-    }
-
-    private static boolean hasWallContact(LivingEntity user) {
-        // Movement packets contain already-clipped positions, not the client's
-        // collision flag, and a straight climb up never sets it. Both sides probe
-        // the blocks beside the box, without floor/ceiling contact.
-        AABB sides = user.getBoundingBox()
-                .deflate(0.0D, 1.0E-4D, 0.0D)
-                .inflate(1.0E-3D, 0.0D, 1.0E-3D);
-        return user.level().getBlockCollisions(user, sides)
-                .iterator().hasNext();
     }
 
     @Override
@@ -103,18 +93,22 @@ public final class VampireWallClimbAbility
                 return;
             }
             LivingEntity user = getPowerUser();
-            if (user == null || user.level().isClientSide()) {
+            if (user == null) {
                 return;
             }
-            if (!(user instanceof Player player && player.getAbilities().instabuild)
+            if (user.level().isClientSide()) {
+                // off the wall it is the server that ends the climb, a little later
+                if (!WallContact.besideBody(user)) {
+                    return;
+                }
+            }
+            else if (!(user instanceof Player player && player.getAbilities().instabuild)
                     && !consumeBlood(user, BLOOD_COST_PER_TICK)) {
                 forceStop();
                 syncPhaseChanges();
                 return;
             }
-            user.setDeltaMovement(
-                    climbVelocity(user.getLookAngle()));
-            user.hurtMarked = true;
+            SteeredMotion.set(user, climbVelocity(user.getLookAngle()));
         }
 
         @Override

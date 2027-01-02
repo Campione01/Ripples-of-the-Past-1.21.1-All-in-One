@@ -25,6 +25,9 @@ import rotp.core.util.functions.DamageUtil;
 /** In sbraddon the suspended drops cut a prisoner who moves. Standing still is safe. */
 public final class RainPrisonEffect extends StandEffectInstance {
     public static final int DURATION_TICKS = 200;
+    public static final float CAST_COST = 80.0F;
+    private static final float MIN_STAMINA = 5.0F;
+    private static final float TICK_COST = 0.6F;
     UUID generation = UUID.randomUUID();
     UUID timerWrite;
     UUID capWrite;
@@ -38,12 +41,16 @@ public final class RainPrisonEffect extends StandEffectInstance {
         needsTarget = true;
     }
 
+    public static float firstUpkeep(StandPower power) {
+        return Math.max(MIN_STAMINA, power.getStaminaCostShare(TICK_COST));
+    }
+
     public static void cast(StandPower power) {
         LivingEntity user = power.getUser();
         double range = range(power);
         Vec3 eye = user.getEyePosition();
         Vec3 look = user.getLookAngle();
-        power.consumeStamina(80.0F, true);
+        power.consumeStamina(CAST_COST, true);
         var targets = user.level().getEntitiesOfClass(LivingEntity.class, user.getBoundingBox().inflate(range),
                 target -> target != user && target.isAlive() && !target.isSpectator()
                         && !(target instanceof StandEntity stand && stand.getUser() == user)
@@ -75,7 +82,7 @@ public final class RainPrisonEffect extends StandEffectInstance {
     static boolean canMaintain(StandPower power, LivingEntity target) {
         LivingEntity user = power.getUser();
         return target != null && target.isAlive() && target.level() == user.level()
-                && power.isSummoned() && power.getStamina() >= 5.0F
+                && power.isSummoned() && power.getStamina() >= MIN_STAMINA
                 && user.distanceTo(target) <= range(power) * 1.5D
                 && RainExposure.isExposedToRain(target);
     }
@@ -90,7 +97,7 @@ public final class RainPrisonEffect extends StandEffectInstance {
             remove();
             return;
         }
-        userPower.consumeStamina(0.6F, true);
+        userPower.consumeStamina(TICK_COST, true);
         if (!canMaintain(userPower, target)) {
             remove();
             return;

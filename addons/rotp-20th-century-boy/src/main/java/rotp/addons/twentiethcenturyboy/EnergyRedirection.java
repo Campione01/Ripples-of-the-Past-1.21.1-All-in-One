@@ -29,6 +29,7 @@ import net.neoforged.neoforge.event.level.ExplosionKnockbackEvent;
 @EventBusSubscriber(modid = TwentiethCenturyBoyAddon.MOD_ID)
 final class EnergyRedirection {
     static final TagKey<DamageType> PIERCING = TagKey.create(Registries.DAMAGE_TYPE, id("pierces_stasis"));
+    static final int LIGHT_IMPACT_INTERVAL_TICKS = 10;
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void damage(LivingIncomingDamageEvent event) {
@@ -96,9 +97,15 @@ final class EnergyRedirection {
 
     private static void impact(ServerLevel level, LivingEntity user, boolean projectile, boolean heavy) {
         DefenseState state = DefenseState.find(user);
-        state.impactEnd = level.getGameTime() + 7;
-        state.heavyImpact = heavy;
         ConductionZone.redirect(level, user, heavy);
+        long now = level.getGameTime();
+        // A cancelled hit starts no invulnerability, so fire, lava or a slime strikes again every tick.
+        if (!projectile && !heavy && now < state.nextLightImpact) {
+            return;
+        }
+        state.nextLightImpact = now + LIGHT_IMPACT_INTERVAL_TICKS;
+        state.impactEnd = now + 7;
+        state.heavyImpact = heavy;
         state.send(user);
         level.playSound(null, user.getX(), user.getY(), user.getZ(), projectile ? RICOCHET.get() : REDIRECT.get(),
                 user.getSoundSource(), 0.8F, (projectile ? 1.0F : 0.95F) + user.getRandom().nextFloat() * 0.1F);

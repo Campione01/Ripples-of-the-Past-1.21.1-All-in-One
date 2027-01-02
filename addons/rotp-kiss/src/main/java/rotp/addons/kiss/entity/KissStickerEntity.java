@@ -6,6 +6,7 @@ import java.util.UUID;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.kiss.service.KissService;
 import rotp.addons.kiss.service.KissTokenService;
@@ -89,9 +90,10 @@ public final class KissStickerEntity extends Entity {
     public void launch(ServerPlayer owner, StandEntity stand) {
         bindOwner(owner, stand);
         setMode(Mode.FLYING);
-        setPos(owner.getEyePosition().add(owner.getLookAngle().scale(0.35D)));
+        LivingEntity looker = ActionTargetRange.standLooker(stand, owner);
+        setPos(looker.getEyePosition().add(looker.getLookAngle().scale(0.35D)));
         launchOrigin = position();
-        setDeltaMovement(owner.getLookAngle().normalize().scale(FLIGHT_SPEED));
+        setDeltaMovement(looker.getLookAngle().normalize().scale(FLIGHT_SPEED));
         hasImpulse = true;
     }
 

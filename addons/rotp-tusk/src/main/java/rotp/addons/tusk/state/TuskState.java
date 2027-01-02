@@ -55,7 +55,6 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     private static final int SHOT_DURATION = 10;
     private static final int SHOCKWAVE_RELEASE_TICK = 11;
     private static final int SHOCKWAVE_DURATION = 14;
-    private static final int REMOTE_FACE_DURATION = 12;
     // At full fire every nail that comes back leaves at once; only a longer rest is a gap.
     private static final int NOTICEABLE_GAP_TICKS = 10;
 
@@ -93,8 +92,6 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     private int airThrowTicks;
     private int airThrowMask;
     private HumanoidArm airThrowArm = HumanoidArm.RIGHT;
-    private Vec3 remoteFacePoint;
-    private int remoteFaceTicks;
 
     public TuskState(Player owner) {
         this.owner = owner;
@@ -453,7 +450,6 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         resetCharge();
         loadNails(0);
         charging = true;
-        faceRemoteShot();
         if (act == TuskAddon.ACT_1) {
             playBurstChargeSound(1);
         }
@@ -560,8 +556,6 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         shotTicks = 0;
         shotNails = 0;
         shockTicks = -1;
-        remoteFacePoint = null;
-        remoteFaceTicks = 0;
         holes.stop(false);
     }
 
@@ -574,7 +568,6 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         if (slot < 0 || !payForNails(1)) {
             return;
         }
-        faceRemoteShot();
         fired = true;
         shotNails = 1 << slot;
         shotTicks = SHOT_DURATION;
@@ -625,7 +618,8 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         if (count == 0 || !payForNails(count)) {
             return;
         }
-        Vec3 remoteAim = faceRemoteShot();
+        // through a steered ACT4's eyes; the user's own body stays as it stands (the owner, 2026-12-31)
+        Vec3 remoteAim = Act1PointShot.aimView(owner) == owner ? null : Act1PointShot.aimPoint(owner);
         fired = true;
         shotNails = nails;
         shotTicks = SHOT_DURATION;
@@ -846,47 +840,6 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         }
     }
 
-    private Vec3 faceRemoteShot() {
-        if (Act1PointShot.aimView(owner) == owner) {
-            return null;
-        }
-        remoteFacePoint = Act1PointShot.aimPoint(owner);
-        remoteFaceTicks = REMOTE_FACE_DURATION;
-        return remoteFacePoint;
-    }
-
-    private void tickRemoteFacing() {
-        if (remoteFaceTicks <= 0) {
-            return;
-        }
-        if (!owner.isAlive() || owner.isRemoved() || owner.isUsingItem() || Act1PointShot.aimView(owner) == owner) {
-            remoteFacePoint = null;
-            remoteFaceTicks = 0;
-            return;
-        }
-        if (charging) {
-            remoteFacePoint = Act1PointShot.aimPoint(owner);
-        }
-        Vec3 delta = remoteFacePoint.subtract(owner.getEyePosition());
-        if (delta.lengthSqr() >= 1.0E-8) {
-            float yaw = delta.horizontalDistanceSqr() > 1.0E-8
-                    ? (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0) : owner.getYRot();
-            float pitch = (float) -Math.toDegrees(Math.atan2(delta.y, delta.horizontalDistance()));
-            owner.setYRot(turn(owner.getYRot(), yaw, 60.0F));
-            owner.setXRot(turn(owner.getXRot(), pitch, 35.0F));
-            owner.yHeadRot = owner.getYRot();
-            owner.yBodyRot = owner.getYRot();
-        }
-        if (!charging && --remoteFaceTicks == 0) {
-            remoteFacePoint = null;
-        }
-    }
-
-    private static float turn(float current, float target, float maximum) {
-        float error = Mth.wrapDegrees(target - current);
-        return current + (Math.abs(error) < 0.5F ? error : Mth.clamp(error * 0.7F, -maximum, maximum));
-    }
-
     public void tick() {
         if (airThrowTicks > 0) {
             airThrowTicks--;
@@ -899,7 +852,6 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         }
         holes.tick();
         holeMark.tick();
-        tickRemoteFacing();
         if (shotTicks > 0) {
             shotTicks--;
         }
@@ -1008,12 +960,6 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         tag.putInt("ShotNails", shotNails);
         tag.putInt("Act2FireDelay", act2FireDelay);
         tag.putInt("ShockTicks", shockTicks);
-        tag.putInt("RemoteFaceTicks", remoteFaceTicks);
-        if (remoteFacePoint != null) {
-            tag.putDouble("RemoteFaceX", remoteFacePoint.x);
-            tag.putDouble("RemoteFaceY", remoteFacePoint.y);
-            tag.putDouble("RemoteFaceZ", remoteFacePoint.z);
-        }
         holes.write(tag);
         holeMark.write(tag);
         return tag;
@@ -1048,26 +994,9 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         act2FireDelay = Mth.clamp(tag.getInt("Act2FireDelay"), 0, Act2Nails.FIRE_DELAY);
         shockTicks = tag.contains("ShockTicks", Tag.TAG_ANY_NUMERIC)
                 ? Mth.clamp(tag.getInt("ShockTicks"), -1, SHOCKWAVE_DURATION) : -1;
-        readRemoteFacing(tag);
         holes.read(tag);
         holeMark.read(tag);
         stateSynced = true;
-    }
-
-    private void readRemoteFacing(CompoundTag tag) {
-        remoteFacePoint = null;
-        remoteFaceTicks = Mth.clamp(tag.getInt("RemoteFaceTicks"), 0, REMOTE_FACE_DURATION);
-        if (remoteFaceTicks > 0 && tag.contains("RemoteFaceX", Tag.TAG_ANY_NUMERIC)
-                && tag.contains("RemoteFaceY", Tag.TAG_ANY_NUMERIC) && tag.contains("RemoteFaceZ", Tag.TAG_ANY_NUMERIC)) {
-            double x = tag.getDouble("RemoteFaceX");
-            double y = tag.getDouble("RemoteFaceY");
-            double z = tag.getDouble("RemoteFaceZ");
-            if (Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)) {
-                remoteFacePoint = new Vec3(x, y, z);
-                return;
-            }
-        }
-        remoteFaceTicks = 0;
     }
 
     public void fromNBT(CompoundTag tag) {

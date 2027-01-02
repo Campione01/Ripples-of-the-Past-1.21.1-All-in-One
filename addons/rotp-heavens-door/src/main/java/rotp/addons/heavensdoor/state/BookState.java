@@ -7,10 +7,12 @@ import javax.annotation.Nullable;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.common.util.INBTSerializable;
+import rotp.core.api.history.BodyTraces;
 
 public final class BookState
-        implements INBTSerializable<CompoundTag> {
+        implements INBTSerializable<CompoundTag>, BodyTraces {
     public static final int SERIALIZATION_VERSION = 5;
 
     private static final String VERSION_TAG = "Version";
@@ -51,6 +53,8 @@ public final class BookState
     private ResourceLocation pageDimension;
     private long pageGeneration;
     private long pageOwnerEpoch;
+    // not saved
+    private boolean toldToClients;
 
     public boolean active() {
         return active
@@ -256,6 +260,22 @@ public final class BookState
         return changed;
     }
 
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        // both tell the clients, which hear of no removal otherwise
+        BookStateService.clear(body);
+        BookStateService.clearPages(body);
+    }
+
+    /** Whether the clients were sent this state since it was made or loaded; false right after a load. Server side. */
+    public boolean toldToClients() {
+        return toldToClients;
+    }
+
+    public void markToldToClients() {
+        toldToClients = true;
+    }
+
     /** Closes the temporary book, never the independently torn pages. */
     public boolean clear() {
         boolean changed = active
@@ -335,6 +355,7 @@ public final class BookState
     @Override
     public void deserializeNBT(
             HolderLookup.Provider provider, CompoundTag tag) {
+        toldToClients = false;
         clear();
         clearPages();
         generation = 0L;

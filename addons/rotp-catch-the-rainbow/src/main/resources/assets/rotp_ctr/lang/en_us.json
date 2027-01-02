@@ -53,6 +53,7 @@
   "action.rotp_ctr.catch_the_rainbow_rain_shield": "Rain Shield",
   "action.rotp_ctr.catch_the_rainbow_rain_prison": "Rain Prison",
   "action.rotp_ctr.catch_the_rainbow_release_prison": "Release Prison",
+  "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_redemption.desc": "Seal fatal wounds with rainwater, but die upon leaving the rain.",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_shield.desc": "While in the rain, suspend raindrops around you to deflect incoming projectiles.",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_shield.controls": "Hold Special ability; hold again to lower",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_prison.desc": "Freeze the rain around targets ahead, cutting them whenever they move.",

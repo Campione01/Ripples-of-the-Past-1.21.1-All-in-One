@@ -2,8 +2,10 @@ package rotp.addons.ultimate_lifeform.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.hamon.HamonChargeableProjectile;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.IProjectileEvasion;
+import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
@@ -40,7 +42,7 @@ import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 import net.neoforged.neoforge.event.EventHooks;
 
 public final class UltimateScaleProjectileEntity extends Projectile
-        implements IEntityWithComplexSpawn, IProjectileEvasion {
+        implements IEntityWithComplexSpawn, IProjectileEvasion, HamonChargeableProjectile {
     private static final EntityDataAccessor<Float> DAMAGE =
             SynchedEntityData.defineId(UltimateScaleProjectileEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> HAMON =
@@ -64,6 +66,9 @@ public final class UltimateScaleProjectileEntity extends Projectile
     // 1.16 kept the first resolved owner, so a dead or departed owner still ends the scale
     @Nullable
     private LivingEntity knownOwner;
+    // asked as the scale leaves its shooter, so not saved
+    private float hamonOfArrow;
+    private float hamonPriceOfArrow;
 
     public UltimateScaleProjectileEntity(
             EntityType<? extends UltimateScaleProjectileEntity> type, Level level) {
@@ -112,6 +117,22 @@ public final class UltimateScaleProjectileEntity extends Projectile
         entityData.set(LIFE_TICKS, Math.max(lifeTicks, 1));
         Vec3 aim = Vec3.directionFromRotation(owner.getXRot(), owner.getYRot());
         shoot(aim.x, aim.y, aim.z, speed, inaccuracy);
+    }
+
+    /** Before the scale joins the level: the Hamon charge it takes from its owner and the price, as shares of an arrow's. */
+    public void setHamonCharge(float ofArrow, float priceOfArrow) {
+        hamonOfArrow = ofArrow;
+        hamonPriceOfArrow = priceOfArrow;
+    }
+
+    @Override
+    public float hamonChargeOfArrow() {
+        return hamonOfArrow;
+    }
+
+    @Override
+    public float hamonChargeEnergy() {
+        return hamonPriceOfArrow * HamonUtil.ProjectileChargeProperties.ABSTRACT_ARROW.energyRequired;
     }
 
     @Override

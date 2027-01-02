@@ -4,6 +4,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.timestop.StoppedTime;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -49,7 +52,9 @@ public final class LockStateService {
             return false;
         }
         LockState state = TheLockAddon.lockState(target);
-        if (state.active()) {
+        if (state.active()
+                || PowerEffectImmunity.isImmune(target, owner, PowerClass.STAND,
+                        TheLockAddon.THE_LOCK.getId(), PowerEffectImmunity.Kind.STATE)) {
             return false;
         }
         state.lock(owner.getUUID(),
@@ -105,7 +110,7 @@ public final class LockStateService {
             return false;
         }
         LockState state = TheLockAddon.lockState(attacker);
-        if (!state.active()) {
+        if (!state.active() || isOwnerHeld(attacker, state)) {
             return false;
         }
         return addGuilt(
@@ -149,12 +154,19 @@ public final class LockStateService {
             return false;
         }
         LockState state = TheLockAddon.lockState(target);
-        if (!state.markChatCharged()) {
+        if (isOwnerHeld(target, state) || !state.markChatCharged()) {
             return false;
         }
         state.addGuilt(LockRules.CHAT_GUILT);
         TheLockAddon.syncLockState(target);
         return true;
+    }
+
+    private static boolean isOwnerHeld(LivingEntity target, LockState state) {
+        return state.ownerUuid() != null
+                && target.level() instanceof ServerLevel level
+                && level.getEntity(state.ownerUuid()) instanceof LivingEntity owner
+                && StoppedTime.holds(owner);
     }
 
     public static boolean clear(LivingEntity rawTarget) {

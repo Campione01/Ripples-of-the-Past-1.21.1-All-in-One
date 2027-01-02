@@ -15,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -35,12 +36,14 @@ import rotp.addons.thefool.sand.SandUtil;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.world.FinishedChunks;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -49,6 +52,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 
 /** The Fool's sand attacks: Stand actions performed by the body, each paid in sand as it performs. */
@@ -117,6 +121,11 @@ public final class FoolSandAbility extends StandEntityAbility {
     }
 
     @Override
+    public boolean shouldSetCooldownOnKeyPress(InputMethod inputMethod) {
+        return move != Move.SAND_BULLET && move != Move.SAND_BULLET_BARRAGE && super.shouldSetCooldownOnKeyPress(inputMethod);
+    }
+
+    @Override
     public float getStaminaCost(Power<?> context) {
         return move.stamina;
     }
@@ -150,7 +159,7 @@ public final class FoolSandAbility extends StandEntityAbility {
         if (move.isClone() && countClones(user) >= TheFoolConfig.COMMON.cloneMax.get()) {
             return ConditionCheck.createNegative(Component.translatable("rotp_the_fool.message.too_many_clones"));
         }
-        ConditionCheck sand = SandUtil.requireBoth(user, power, sandCost(), move.stamina);
+        ConditionCheck sand = SandUtil.requireBoth(this, power, sandCost(), move.stamina);
         if (!sand.isPositive()) {
             return sand;
         }
@@ -201,19 +210,20 @@ public final class FoolSandAbility extends StandEntityAbility {
     Entity pickTarget(LivingEntity user) {
         double range = (move.entityTargetRange() > 0 ? move.entityTargetRange() : 20)
                 * StandUserSize.stand(user).rangeScale();
+        LivingEntity looker = ActionTargetRange.standLooker(user);
         ActionTarget aim = LivingComponentAction.getAimTarget(user);
         if (aim != null) {
             Entity aimed = aim.copy().resolveEntityId(user.level()).getEntity();
-            if (aimed != null && aimed.isAlive() && !isOwnStand(user, aimed) && aimed.distanceToSqr(user) <= range * range) {
+            if (aimed != null && aimed.isAlive() && !isOwnStand(user, aimed) && aimed.distanceToSqr(looker) <= range * range) {
                 return aimed;
             }
         }
-        Vec3 eye = user.getEyePosition();
-        Vec3 end = eye.add(user.getLookAngle().scale(range));
+        Vec3 eye = looker.getEyePosition();
+        Vec3 end = eye.add(looker.getLookAngle().scale(range));
         // ends at a wall, or before land that is not there yet
         end = HitResultUtil.clipBlocks(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user), user.level())
                 .getLocation();
-        AABB box = user.getBoundingBox().expandTowards(end.subtract(eye)).inflate(1.0);
+        AABB box = looker.getBoundingBox().expandTowards(end.subtract(eye)).inflate(1.0);
         EntityHitResult hit = ProjectileUtil.getEntityHitResult(user, eye, end, box,
                 e -> !e.isSpectator() && e.isAlive() && e != user && !isOwnStand(user, e), eye.distanceToSqr(end));
         return hit != null ? hit.getEntity() : null;
@@ -262,19 +272,16 @@ public final class FoolSandAbility extends StandEntityAbility {
             Level level = stand.level();
             switch (sandAbility.move) {
                 case SAND_BULLET -> {
-                    StandUtil.playStandEntitySound(stand, ModSoundEvents.STAND_PUNCH_LIGHT, 1.0F, 1.0F);
-                    payStamina(power);
-                    if (SandManager.consume(user, sandAbility.sandCost())) {
+                    if (payFirstShot(user, power)) {
                         SandBulletEntity bullet = new SandBulletEntity(user, level);
                         bullet.setShootingPosOf(stand);
                         bullet.shootFromRotation(stand, SandBulletEntity.SPEED, 0.5F);
                         level.addFreshEntity(bullet);
+                        StandUtil.playStandEntitySound(stand, ModSoundEvents.STAND_PUNCH_LIGHT, 1.0F, 1.0F);
                     }
                 }
                 case SAND_BULLET_BARRAGE -> {
-                    payStamina(power);
-                    performTicks = 0;
-                    fired = 0;
+                    // actionTick already handled the first volley this tick.
                 }
                 case SAND_WALL -> payStaminaIf(power, wall((ServerLevel) level, user));
                 case SAND_PRISON -> payStaminaIf(power, prison((ServerLevel) level, user));
@@ -284,6 +291,23 @@ public final class FoolSandAbility extends StandEntityAbility {
                 }
                 default -> payStaminaIf(power, clone((ServerLevel) level, user));
             }
+        }
+
+        private boolean payFirstShot(LivingEntity user, StandPower power) {
+            ConditionCheck stamina = SandUtil.requireStamina(sandAbility, power, sandAbility.move.stamina);
+            if (!stamina.isPositive()) {
+                ConditionCheck.sendActionFailedMessage(sandAbility, stamina, user);
+            }
+            else if (!SandManager.consume(user, sandAbility.sandCost())) {
+                TheFoolStandType.notifyNoSand(user);
+            }
+            else {
+                payStamina(power);
+                sandAbility.setCooldownOnUse(power);
+                return true;
+            }
+            forceStop();
+            return false;
         }
 
         private void payStamina(StandPower power) {
@@ -313,7 +337,10 @@ public final class FoolSandAbility extends StandEntityAbility {
             performTicks++;
             Level level = stand.level();
             for (; fired < shouldHaveFired; fired++) {
-                if (!SandManager.consume(user, sandAbility.sandCost())) {
+                if (fired == 0) {
+                    if (!payFirstShot(user, power)) return;
+                }
+                else if (!SandManager.consume(user, sandAbility.sandCost())) {
                     forceStop();
                     return;
                 }
@@ -331,7 +358,7 @@ public final class FoolSandAbility extends StandEntityAbility {
             if (constructs.size() >= cfg.maxConstructBlocksPerWorld.get()) {
                 return false;
             }
-            Direction facing = user.getDirection();
+            Direction facing = ActionTargetRange.standLooker(user).getDirection();
             Direction side = facing.getClockWise();
             float size = StandUserSize.moveSizeScale(user);
             int width = Math.max(1, Math.round(cfg.wallWidth.get() * size));
@@ -384,8 +411,9 @@ public final class FoolSandAbility extends StandEntityAbility {
 
         private void spikes(Level level, LivingEntity user) {
             TheFoolConfig cfg = TheFoolConfig.COMMON;
-            Vec3 eye = user.getEyePosition();
-            Vec3 end = eye.add(user.getLookAngle().scale(cfg.spikeRange.get() * StandUserSize.stand(user).rangeScale()));
+            LivingEntity looker = ActionTargetRange.standLooker(user);
+            Vec3 eye = looker.getEyePosition();
+            Vec3 end = eye.add(looker.getLookAngle().scale(cfg.spikeRange.get() * StandUserSize.stand(user).rangeScale()));
             BlockHitResult hit = HitResultUtil.clipBlocks(
                     new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, user), level);
             Vec3 at;
@@ -454,8 +482,15 @@ public final class FoolSandAbility extends StandEntityAbility {
             return SandManager.consumeIf(user, sandAbility.sandCost(), () -> {
                 SandCloneEntity clone = SandCloneEntity.create(level, user, type, skinOwner, skinName, move.cloneMode());
                 double angle = Math.toRadians(user.getYRot() + 90.0F + level.random.nextInt(120) - 60.0F);
-                clone.moveTo(user.getX() + Math.cos(angle) * 1.8, user.getY(), user.getZ() + Math.sin(angle) * 1.8,
-                        user.getYRot(), 0.0F);
+                Vec3 feet = user.position().add(Math.cos(angle) * 1.8, 0, Math.sin(angle) * 1.8);
+                EntityDimensions size = clone.getDimensions(clone.getPose());
+                if (!StandingPlaces.canStand(level, clone, size, feet, user.getY())) {
+                    Vec3 inside = StandingPlaces.find(level, clone, size, user.position(), user.getY(), 1, 0, 0);
+                    if (inside != null) {
+                        feet = inside;
+                    }
+                }
+                clone.moveTo(feet.x, feet.y, feet.z, user.getYRot(), 0.0F);
                 if (!level.addFreshEntity(clone)) {
                     return false;
                 }

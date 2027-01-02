@@ -27,6 +27,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
@@ -254,7 +255,7 @@ public class KingCrimsonProjectileThrowAbility
             LargeFireball fireball = new LargeFireball(
                     level,
                     player,
-                    player.getLookAngle(),
+                    ActionTargetRange.standLooker(player).getLookAngle(),
                     FIRE_CHARGE_EXPLOSION_POWER);
             fireball.getPersistentData().putBoolean(STAND_THROWN, true);
             return fireball;
@@ -417,7 +418,8 @@ public class KingCrimsonProjectileThrowAbility
                 projectiles.add(projectile);
             }
 
-            Vec3 direction = player.getLookAngle();
+            LivingEntity looker = ActionTargetRange.standLooker(player);
+            Vec3 direction = looker.getLookAngle();
             for (int index = 0;
                     index < projectiles.size();
                     index++) {
@@ -425,9 +427,9 @@ public class KingCrimsonProjectileThrowAbility
                         index, projectiles.size());
                 Projectile projectile = projectiles.get(index);
                 projectile.setPos(
-                        player.getX() + offset.x,
-                        player.getEyeY() + offset.y,
-                        player.getZ() + offset.z);
+                        looker.getX() + offset.x,
+                        looker.getEyeY() + offset.y,
+                        looker.getZ() + offset.z);
                 projectile.shoot(
                         direction.x,
                         direction.y,

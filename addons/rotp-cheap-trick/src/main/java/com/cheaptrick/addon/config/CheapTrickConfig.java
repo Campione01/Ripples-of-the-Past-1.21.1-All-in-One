@@ -194,7 +194,7 @@ public final class CheapTrickConfig {
         GAZE_CHECK_INTERVAL = b.comment("How often to check looks, in ticks (1–20).").defineInRange("checkIntervalTicks", 4, 1, 20);
         TRANSFER_GRACE_TICKS = b.comment("Protection of a new carrier from another transfer right after a transfer, in ticks (prevents chain kills).")
             .defineInRange("transferGraceTicks", 100, 0, 12000);
-        RESPAWN_GRACE_TICKS = b.comment("Protection of the carrier after respawning / after a death caused by a mob, in ticks.").defineInRange("respawnGraceTicks", 100, 0, 12000);
+        RESPAWN_GRACE_TICKS = b.comment("Protection of the carrier after coming back from the End, in ticks.").defineInRange("respawnGraceTicks", 100, 0, 12000);
         IGNORE_CREATIVE_OBSERVERS = b.comment("Do not count players in creative mode as observers.").define("ignoreCreativeObservers", false);
         b.pop();
         b.comment("Cheap Trick's lines in the carrier's chat").push("phrases");

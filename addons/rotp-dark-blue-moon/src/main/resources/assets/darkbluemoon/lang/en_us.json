@@ -38,6 +38,9 @@
 
   "message.darkbluemoon.no_scales": "No scales to fire",
   "message.darkbluemoon.not_enough_space": "Not enough space around",
+  "message.darkbluemoon.no_barnacle_in_hand": "Hold a barnacle",
+  "message.darkbluemoon.not_enough_barnacles": "Not enough barnacles",
+  "message.darkbluemoon.no_water_nearby": "No water nearby",
 
 
   "darkbluemoon.configuration.darkbluemoon.chopWaterDamage": "Chop - Underwater Damage",

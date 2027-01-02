@@ -3,7 +3,9 @@ package rotp.addons.chocolatedisco;
 import static rotp.addons.chocolatedisco.ChocolateDiscoAddon.*;
 
 import io.netty.buffer.Unpooled;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -26,6 +28,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.minecraft.world.phys.EntityHitResult;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -128,6 +132,39 @@ public final class ChocolateDiscoGameTests {
         });
         test.runAfterDelay(20, () -> {
             test.assertTrue(!b.grid.selecting() && b.grid.selectedCell() == 71, "Release kept following aim");
+            test.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = MOD_ID)
+    public static void sweepingOverSquaresSoundsOnlyAtPressAndRelease(GameTestHelper test) {
+        Board b = board(test);
+        List<Float> heard = new ArrayList<>();
+        Consumer<PlayLevelSoundEvent.AtPosition> ear = event -> {
+            if (event.getLevel() == b.level && event.getSound() != null && event.getSound().value() == SLOT.get()
+                    && event.getPosition().distanceToSqr(b.user.position()) < 4) heard.add(event.getOriginalVolume());
+        };
+        NeoForge.EVENT_BUS.addListener(PlayLevelSoundEvent.AtPosition.class, ear);
+        b.user.setXRot((float) Math.toDegrees(Math.atan(b.user.getEyeHeight() / 4.0)));
+        HeldInput held = b.power.getAbility(SELECT).onKeyPress(b.level, b.user, null,
+                InputMethod.HOLD, 0, BufferingState.clickOnly());
+        test.assertTrue(held != null && b.grid.selectedCell() == 49 && heard.equals(List.of(0.8F)),
+                "The press did not sound once: " + heard);
+        // The aim moves on by one square every two ticks.
+        for (int step = 1; step <= 3; step++) {
+            float distance = 4.0F + step;
+            test.runAfterDelay(3 + 2 * step, () ->
+                    b.user.setXRot((float) Math.toDegrees(Math.atan(b.user.getEyeHeight() / distance))));
+        }
+        test.runAfterDelay(12, () -> {
+            test.assertTrue(b.grid.selectedCell() == 82 && heard.size() == 1,
+                    "Sweeping to square " + b.grid.selectedCell() + " sounded " + heard);
+            held.onKeyRelease(b.user);
+            test.assertTrue(heard.equals(List.of(0.8F, 0.8F)), "Letting go did not sound once: " + heard);
+        });
+        test.runAfterDelay(17, () -> {
+            NeoForge.EVENT_BUS.unregister(ear);
+            test.assertTrue(heard.size() == 2, "The selection went on sounding after the release: " + heard);
             test.succeed();
         });
     }

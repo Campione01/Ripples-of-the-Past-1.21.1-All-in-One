@@ -1,7 +1,9 @@
 package rotp.addons.shadowtheworld.ability;
 
 import rotp.addons.shadowtheworld.ShadowTheWorldAddon;
+import rotp.core.powersystem.standpower.StandUtil;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -18,6 +20,11 @@ final class ShadowAbilitySupport {
     }
 
     static void unsummonIfUnstable(LivingEntity user) {
+        unsummonIfUnstable(user, false);
+    }
+
+    // blinkForAll: the barrage's recall, which 1.16 sounded through the world; the others are for Stand users
+    static void unsummonIfUnstable(LivingEntity user, boolean blinkForAll) {
         if (user == null
                 || user.level().isClientSide()
                 || isStable(user)) {
@@ -32,17 +39,31 @@ final class ShadowAbilitySupport {
                                 .SHADOW_THE_WORLD
                                 .get()) {
             // 1.16 broadcast (null except): the user hears it too
-            user.level().playSound(
-                    null,
-                    user.getX(),
-                    user.getY(),
-                    user.getZ(),
-                    ShadowTheWorldAddon
-                            .SHADOW_WORLD_TIME_STOP_BLINK
-                            .get(),
-                    SoundSource.AMBIENT,
-                    1.0F,
-                    0.9F);
+            if (blinkForAll) {
+                user.level().playSound(
+                        null,
+                        user.getX(),
+                        user.getY(),
+                        user.getZ(),
+                        ShadowTheWorldAddon
+                                .SHADOW_WORLD_TIME_STOP_BLINK
+                                .get(),
+                        SoundSource.AMBIENT,
+                        1.0F,
+                        0.9F);
+            } else {
+                StandUtil.playSoundToStandHearers(
+                        (ServerLevel) user.level(),
+                        user,
+                        user.position(),
+                        BuiltInRegistries.SOUND_EVENT.wrapAsHolder(
+                                ShadowTheWorldAddon
+                                        .SHADOW_WORLD_TIME_STOP_BLINK
+                                        .get()),
+                        SoundSource.AMBIENT,
+                        1.0F,
+                        0.9F);
+            }
             // The core keeps the Stand HUD after a forced unsummon, as the
             // 1.16 Stand mode stayed open (EntityStandType.forceUnsummon).
             power.getPowerType().forceUnsummon(user, power);

@@ -125,7 +125,7 @@ public final class D4CCorpseFinderGameTests {
         helper.succeed();
     }
 
-    private static boolean received(D4CRecordingServerPlayer recording, String key) {
+    static boolean received(D4CRecordingServerPlayer recording, String key) {
         return recording.packets(ClientboundSystemChatPacket.class).stream().anyMatch(packet ->
                 packet.content().getContents() instanceof TranslatableContents text && key.equals(text.getKey()));
     }
@@ -296,7 +296,8 @@ public final class D4CCorpseFinderGameTests {
                                 && registry.entry(arm).state() == D4CCorpseRegistry.State.STACK,
                         "the chest did not get the registry's real left arm: " + stack);
                 helper.assertTrue(D4CCorpseAttractionGameTests.roll(helper, D4CAddon.id("chests/devil_palm"),
-                                other, 0.0D).isEmpty() && registry.unassigned(helper.getLevel().getGameTime()).size() == 9,
+                                other, 0.0D).isEmpty() && registry.unassigned(helper.getLevel().getGameTime()).size()
+                                        == D4CSaintCorpse.parts().size() - 1,
                         "a natural Palm issued another part after the Finder placed the left arm");
             }
             finally {

@@ -1,8 +1,7 @@
 package rotp.addons.ger.state;
 
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -14,10 +13,10 @@ import com.mojang.logging.LogUtils;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.network.GerRtzPayloads;
+import rotp.addons.ger.network.GerRtzPayloads.GhostPose;
 import rotp.addons.ger.network.GerRtzPayloads.GhostTrail;
 import rotp.addons.ger.network.GerRtzPayloads.StartPayload;
 import rotp.addons.ger.network.GerRtzPayloads.StopPayload;
-import rotp.addons.ger.state.GerRtzMark.PoseFrame;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -111,6 +110,7 @@ final class GerRtzPresentations {
                             elapsed,
                             payload.mode(),
                             payload.center(),
+                            payload.walkTicks(),
                             payload.trails()));
         }
     }
@@ -122,6 +122,8 @@ final class GerRtzPresentations {
             LivingEntity performer,
             GerRtzMark mark,
             Set<UUID> held,
+            Map<UUID, List<GhostPose>> ways,
+            int walkTicks,
             int keepTicks,
             int mode,
             Set<UUID> erasingAfterRewind) {
@@ -130,12 +132,8 @@ final class GerRtzPresentations {
             Entity entity = level.getEntity(uuid);
             if (entity instanceof LivingEntity living
                     && !erasesOn(living, erasingAfterRewind)) {
-                GoldExperienceRequiemAddon
-                        .livingState(living)
-                        .startReturnToZeroDisable(
-                                owner.getUUID(),
-                                living,
-                                keepTicks);
+                // the mark can have been noted while another show led them
+                GoldExperienceRequiemAddon.livingState(living).settleReturnToZeroDisable(living);
                 disabled.add(uuid);
             }
         }
@@ -153,7 +151,9 @@ final class GerRtzPresentations {
                 0,
                 mode,
                 Vec3.atCenterOf(mark.center()),
-                buildTrails(level, mark));
+                walkTicks,
+                trails(level, disabled, ways));
+        hold(level, disabled, payload);
         history.presentations.put(
                 owner.getUUID(),
                 new Presentation(
@@ -181,45 +181,64 @@ final class GerRtzPresentations {
         return body != null && erasers.contains(body.getUUID());
     }
 
-    private static List<GhostTrail> buildTrails(
-            ServerLevel level, GerRtzMark mark) {
-        List<GhostTrail> trails = new ArrayList<>();
-        List<Map.Entry<UUID, Deque<PoseFrame>>> ordered =
-                new ArrayList<>(mark.poseFrames().entrySet());
-        ordered.sort(Comparator.comparing(
-                entry -> entry.getKey().toString()));
-        for (Map.Entry<UUID, Deque<PoseFrame>> entry :
-                ordered) {
-            if (trails.size()
-                    >= GerRtzPayloads.MAX_TRAIL_ENTITIES) {
-                break;
+    /** Until the show is over everybody it holds is led along the way their clients are told, or stands at their goal. */
+    private static void hold(ServerLevel level, Set<UUID> held, StartPayload show) {
+        Map<Integer, List<GhostPose>> ways = new HashMap<>();
+        show.trails().forEach(trail -> ways.put(trail.entityId(), trail.poses()));
+        List<LivingEntity> bodies = held.stream().map(level::getEntity).map(LivingEntity.class::cast).toList();
+        for (LivingEntity body : bodies) {
+            List<GhostPose> way = ways.getOrDefault(body.getId(), List.of(GhostPose.of(body)));
+            if (body instanceof StandEntity stand && stand.getUser() != null
+                    && ways.getOrDefault(stand.getUser().getId(), List.of()).size() > 1) {
+                way = List.of();
             }
-            Entity entity = level.getEntity(entry.getKey());
-            if (entity == null) {
+            GoldExperienceRequiemAddon.livingState(body)
+                    .startReturnToZeroDisable(show.owner(), body, presentationTicks(show), way, show.walkTicks());
+        }
+    }
+
+    /** At the beginning of a tick, before anybody is sent where the others are. */
+    static void placeHeld(MinecraftServer server, GerRtzHistory history) {
+        for (Presentation show : history.presentations.values()) {
+            ServerLevel level = server.getLevel(show.dimension());
+            if (level == null) {
                 continue;
             }
-            List<Vec3> points = new ArrayList<>();
-            List<PoseFrame> frames =
-                    new ArrayList<>(entry.getValue());
-            for (int index = frames.size() - 1;
-                    index >= 0
-                            && points.size()
-                                    < GerRtzRewindService.MAX_GHOST_POINTS_PER_ENTITY;
-                    index--) {
-                Vec3 point = frames.get(index).position();
-                if (points.isEmpty()
-                        || points.get(points.size() - 1)
-                                .distanceTo(point)
-                                >= GerRtzRewindService.MIN_GHOST_DISTANCE) {
-                    points.add(point);
+            for (UUID uuid : show.disabledLiving()) {
+                if (level.getEntity(uuid) instanceof LivingEntity body && body.isAlive()) {
+                    GoldExperienceRequiemAddon.livingState(body).enforceReturnToZeroDisable(body);
                 }
             }
-            if (!points.isEmpty()) {
-                trails.add(new GhostTrail(
-                        entity.getId(), points));
+        }
+    }
+
+    /** One for each the show holds, whoever has a way back first. */
+    private static List<GhostTrail> trails(
+            ServerLevel level, Set<UUID> held, Map<UUID, List<GhostPose>> ways) {
+        List<GhostTrail> walking = new ArrayList<>();
+        List<GhostTrail> standing = new ArrayList<>();
+        for (UUID uuid : held) {
+            if (!(level.getEntity(uuid) instanceof LivingEntity being)) {
+                continue;
+            }
+            GhostPose goal = GhostPose.of(being);
+            List<GhostPose> way = being instanceof StandEntity ? null : ways.get(uuid);
+            if (way != null && !being.isPassenger() && !being.isVehicle() && hasMoved(way, goal)) {
+                List<GhostPose> poses = new ArrayList<>(GerRtzPath.evenly(way, GerRtzPayloads.MAX_TRAIL_POINTS));
+                // where the core has put them, which can be a tick from the first place noted
+                poses.set(poses.size() - 1, goal);
+                walking.add(new GhostTrail(being.getId(), poses));
+            }
+            else {
+                standing.add(new GhostTrail(being.getId(), List.of(goal)));
             }
         }
-        return List.copyOf(trails);
+        walking.addAll(standing);
+        return List.copyOf(walking.subList(0, Math.min(walking.size(), GerRtzPayloads.MAX_TRAIL_ENTITIES)));
+    }
+
+    private static boolean hasMoved(List<GhostPose> way, GhostPose goal) {
+        return way.stream().anyMatch(pose -> pose.position().distanceToSqr(goal.position()) >= 1.0D);
     }
 
     static boolean closePresentation(
@@ -250,7 +269,7 @@ final class GerRtzPresentations {
             if (entity instanceof LivingEntity living) {
                 GoldExperienceRequiemAddon
                         .livingState(living)
-                        .clearReturnToZeroDisable(owner);
+                        .clearReturnToZeroDisable(owner, living);
             }
         }
         if (broadcastStop) {

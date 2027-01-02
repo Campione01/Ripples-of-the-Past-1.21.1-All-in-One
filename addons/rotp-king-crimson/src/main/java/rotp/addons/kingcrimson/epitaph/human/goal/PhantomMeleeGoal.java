@@ -148,7 +148,8 @@ public final class PhantomMeleeGoal extends Goal {
             room.attack(body, null, target, RecordedOp.AttackKind.MELEE);
         }
         readyAt = 0.9F + mind.getRandom().nextFloat() * 0.1F;
-        crit = mind.getRandom().nextFloat() < CRIT_SHARE;
+        // nobody leaps for a blow out of a saddle: he would wait for the way down for ever
+        crit = mind.getRandom().nextFloat() < CRIT_SHARE && !body.isPassenger();
     }
 
     // Against a foe that shoots, a step aside between blows.

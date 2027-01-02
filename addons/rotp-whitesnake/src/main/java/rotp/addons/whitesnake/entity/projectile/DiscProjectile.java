@@ -257,14 +257,16 @@ public final class DiscProjectile extends ModdedProjectileEntity {
         }
     }
 
-    // PATCH1 effect_disc: the living entity hit takes the disc's effects and the disc is spent, blank or not
+    // PATCH1 effect_disc: the living entity hit takes the disc's effects and the disc is spent, blank or not. One that kills
+    // falls to the ground instead when its blow did not land.
     private void applyEffectPayload(Entity target) {
         if (!(target instanceof LivingEntity living)
                 || !living.isAlive()) {
             return;
         }
-        DiscItem.applyEffectTo(living, carrier.copy());
-        consumePayload();
+        if (DiscItem.applyEffectTo(living, carrier.copy(), this, getOwner())) {
+            consumePayload();
+        }
     }
 
     @Nullable

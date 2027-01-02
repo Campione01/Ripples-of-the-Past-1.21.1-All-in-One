@@ -1,0 +1,41 @@
+{
+  "vertex": "jojo_ripples:stand_aura_composite",
+  "fragment": "rotp_twoh:bend_mark",
+  "samplers": [
+    { "name": "uEntityDepthTex" },
+    { "name": "uSceneDepthTex" },
+    { "name": "uSceneColorTex" },
+    { "name": "uShift" },
+    { "name": "uAir" },
+    { "name": "uPaths" }
+  ],
+  "uniforms": [
+    { "name": "uDepthRange", "type": "float", "count": 2, "values": [ 0.05, 0.0 ] },
+    { "name": "uHidden", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+    { "name": "uField", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+    { "name": "uFirst", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+    { "name": "uTexelPixels", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "uTexelBlocks", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "uEye", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+    { "name": "uAhead", "type": "float", "count": 3, "values": [ 0.0, 0.0, 1.0 ] },
+    { "name": "uAcross", "type": "float", "count": 3, "values": [ 1.0, 0.0, 0.0 ] },
+    { "name": "uUpwards", "type": "float", "count": 3, "values": [ 0.0, 1.0, 0.0 ] },
+    { "name": "uStruck", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+    { "name": "uBlow", "type": "float", "count": 3, "values": [ 0.0, 0.0, 1.0 ] },
+    { "name": "uStruckAt", "type": "float", "count": 3, "values": [ 0.0, 0.0, 1.0 ] },
+    { "name": "uBlockPixels", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "uFist", "type": "float", "count": 2, "values": [ 1.0, 0.0 ] },
+    { "name": "uSize", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "uParts", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uReach", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uOpened", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uShade", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uSheetWidth", "type": "float", "count": 1, "values": [ 1.35 ] },
+    { "name": "uSpark", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uArcTick", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uArcs", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uInk", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uSeconds", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uSeed", "type": "float", "count": 1, "values": [ 0.0 ] }
+  ]
+}

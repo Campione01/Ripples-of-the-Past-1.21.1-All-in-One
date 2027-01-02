@@ -1,6 +1,7 @@
 package rotp.addons.sexpistols.content.revolver.casing;
 
 import rotp.addons.sexpistols.SexPistolsIds;
+import rotp.core.api.entity.HostIdChangedEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -18,6 +19,12 @@ public final class RevolverCasingServerEvents {
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         RevolverCasings.tick(event.getServer());
+    }
+
+    @SubscribeEvent
+    public static void onHostIdChanged(HostIdChangedEvent event) {
+        CasingCompensationData.get(event.getHost().server)
+                .creditGoesOnTo(event.getFormerId(), event.getHost().getUUID());
     }
 
     @SubscribeEvent

@@ -1,5 +1,6 @@
 {
   "item.rotp_bb.blood_bottle": "Пляшка крові",
+  "item.rotp_bb.blood_bottle.hint": "Випивши, ви станете вампіром",
   "rotp_bb.ability.vampirism_blood_refill": "Поповнення крові",
   "jojo_ripples.ability.vampirism_blood_refill": "Поповнення крові",
   "action.jojo.vampirism_blood_refill": "Поповнення крові",

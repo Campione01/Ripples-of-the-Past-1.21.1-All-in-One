@@ -51,6 +51,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerDestroyItemEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.BlockDropsEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
 import net.neoforged.neoforge.items.SlotItemHandler;
@@ -102,6 +103,11 @@ public final class ConversionEvents {
     record Change(Cause cause, boolean covered, boolean perished) {}
 
     private ConversionEvents() {}
+
+    @SubscribeEvent
+    static void onServerStopped(ServerStoppedEvent event) {
+        PENDING.remove(event.getServer());
+    }
 
     static Pending pending(MinecraftServer server) {
         return PENDING.computeIfAbsent(server, key -> new Pending());

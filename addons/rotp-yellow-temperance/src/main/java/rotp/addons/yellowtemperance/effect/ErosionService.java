@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
@@ -86,7 +87,7 @@ public final class ErosionService {
         if (erosion == null) {
             return;
         }
-        if (target.hasEffect(YellowTemperanceAddon.PROTECTION)) {
+        if (YellowTemperanceProtection.isProtected(target)) {
             remove(target);
             return;
         }
@@ -193,8 +194,8 @@ public final class ErosionService {
                 && !target.level().isClientSide()
                 && target.isAlive()
                 && !target.isRemoved()
-                && !target.hasEffect(
-                        YellowTemperanceAddon.PROTECTION);
+                && !CreatureBonds.isBondedTo(target, caster.getUUID())
+                && !YellowTemperanceProtection.isProtected(target);
     }
 
     @Nullable

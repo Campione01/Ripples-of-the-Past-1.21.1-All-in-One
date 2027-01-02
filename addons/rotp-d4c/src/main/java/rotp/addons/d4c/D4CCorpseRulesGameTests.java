@@ -160,22 +160,22 @@ public final class D4CCorpseRulesGameTests {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             try (var scene = recording(helper, "BodyFigure", OWNER)) {
                 var player = scene.player;
-                var assembled = D4CCorpseUniquenessGameTests.issueComplete(helper, registry, player);
                 var heart = D4CAddon.SAINT_CORPSE_HEART;
-                UUID token = registry.entry(heart.get()).token();
-                D4CCorpseEvents.absorb(player, assembled);
-                helper.assertTrue(D4CSaintCorpse.absorbedMask(player) == 1023 && D4CLoveTrainManga.holdsCorpse(player),
-                        "Ten absorbed originals must qualify for Love Train");
+                int parts = D4CSaintCorpse.parts().size();
+                UUID token = D4CCorpseTestPlayers.issueWhole(helper, registry, player, 0).get(heart.get());
+                helper.assertTrue(D4CCorpseEvents.absorbAllSilently(player), "Could not absorb the originals");
+                helper.assertTrue(D4CSaintCorpse.absorbedMask(player) == (1 << parts) - 1 && D4CCorpseLoan.canLend(player),
+                        "Every part absorbed must qualify for Love Train");
                 var packet = new ServerboundCustomPayloadPacket(new ExtractCorpsePartPayload(heart.getId()));
                 NetworkRegistry.handleModdedPayload(player.connection, packet);
                 NetworkRegistry.handleModdedPayload(player.connection, packet);
-                helper.assertTrue(D4CSaintCorpse.absorbed(player).size() == 9
-                                && !D4CSaintCorpse.hasAbsorbed(player, heart.get()) && !D4CLoveTrainManga.holdsCorpse(player)
+                helper.assertTrue(D4CSaintCorpse.absorbed(player).size() == parts - 1
+                                && !D4CSaintCorpse.hasAbsorbed(player, heart.get()) && D4CCorpseLoan.canLend(player)
                                 && player.getInventory().countItem(heart.get()) == 1
                                 && player.getInventory().items.stream().anyMatch(stack -> stack.is(heart.get())
                                         && token.equals(stack.get(D4CSaintCorpse.TOKEN.get())))
-                                && player.getData(D4CSaintCorpse.HELD).size() == 10,
-                        "A withdrawal must move exactly the chosen identity and keep all ten held");
+                                && player.getData(D4CSaintCorpse.HELD).size() == parts,
+                        "A withdrawal must move exactly the chosen identity and keep every part held");
             }
         });
         helper.succeed();
@@ -295,16 +295,18 @@ public final class D4CCorpseRulesGameTests {
                 var owner = scene.player;
                 var pet = helper.spawnWithNoFreeWill(net.minecraft.world.entity.EntityType.WOLF, 2, 2, 1);
                 pet.tame(owner);
-                var full = D4CCorpseUniquenessGameTests.issueComplete(helper, registry, owner);
-                owner.getInventory().setItem(12, full);
-                var absorb = new ServerboundCustomPayloadPacket(new AbsorbCompanionCorpsePayload(pet.getUUID(), 12,
-                        D4CAddon.COMPLETE_SAINT_CORPSE.getId()));
-                helper.assertFalse(D4CCorpseSlots.absorbCompanion(owner, pet.getUUID(), 12, D4CAddon.SAINT_CORPSE_EARS.getId()),
+                int parts = D4CSaintCorpse.parts().size();
+                D4CCorpseTestPlayers.issueWhole(helper, registry, owner, 12);
+                helper.assertFalse(D4CCorpseSlots.absorbCompanion(owner, pet.getUUID(), 12, D4CAddon.SAINT_CORPSE_SPINE.getId()),
                         "A changed selection must not consume another item");
-                NetworkRegistry.handleModdedPayload(owner.connection, absorb);
-                helper.assertTrue(owner.getInventory().getItem(12).isEmpty() && D4CSaintCorpse.absorbedAll(pet)
-                                && scene.payloads(OpenCompanionCorpsePayload.class).getLast().mask() == 1023,
-                        "The companion figure did not show its ten parts");
+                for (int i = 0; i < parts; i++) {
+                    NetworkRegistry.handleModdedPayload(owner.connection, new ServerboundCustomPayloadPacket(
+                            new AbsorbCompanionCorpsePayload(pet.getUUID(), 12 + i, D4CSaintCorpse.id(D4CSaintCorpse.parts().get(i)))));
+                    helper.assertTrue(owner.getInventory().getItem(12 + i).isEmpty()
+                                    && D4CSaintCorpse.absorbed(pet).size() == i + 1
+                                    && scene.payloads(OpenCompanionCorpsePayload.class).getLast().mask() == (1 << i + 1) - 1,
+                            "The companion figure did not show its " + (i + 1) + " parts");
+                }
                 var id = D4CAddon.SAINT_CORPSE_LEFT_ARM.getId();
                 var packet = new ServerboundCustomPayloadPacket(new ExtractCompanionCorpsePartPayload(pet.getUUID(), id));
                 NetworkRegistry.handleModdedPayload(other.player.connection, packet);
@@ -317,7 +319,7 @@ public final class D4CCorpseRulesGameTests {
                 pet.setPos(at);
                 NetworkRegistry.handleModdedPayload(owner.connection, packet);
                 helper.assertTrue(owner.getInventory().countItem(D4CAddon.SAINT_CORPSE_LEFT_ARM.get()) == 1
-                                && !D4CSaintCorpse.absorbed(pet).contains(id) && D4CSaintCorpse.absorbed(pet).size() == 9,
+                                && !D4CSaintCorpse.absorbed(pet).contains(id) && D4CSaintCorpse.absorbed(pet).size() == parts - 1,
                         "The selected arm did not reach the owner");
                 pet.discard();
             }

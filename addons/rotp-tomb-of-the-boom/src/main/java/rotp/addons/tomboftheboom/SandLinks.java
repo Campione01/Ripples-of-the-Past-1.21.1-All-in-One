@@ -11,6 +11,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -56,7 +57,7 @@ final class SandLinks {
         double range = TombCombat.range(user, ChainConfig.range());
         return target.isAlive() && target.level() == user.level() && target.distanceToSqr(user) <= range * range
                 && (chaseStand || !TombCombat.protectedFromMob(user, target))
-                && !PowerEffectImmunity.isImmune(target, user, PowerEffectImmunity.Kind.CONTROL);
+                && !PowerEffectImmunity.isProof(target, user, PowerEffectImmunity.Kind.CONTROL);
     }
 
     static boolean tether(ServerLevel level, LivingEntity user, Link link, StandPower power) {
@@ -95,15 +96,19 @@ final class SandLinks {
                     * (1 + tier * ChainConfig.gain.getAsDouble());
             double factor = StandStatFormulas.rangeStrengthFactor(effective, ChainConfig.range(), user.distanceTo(a) / block);
             Vec3 impulse = end.subtract(start).normalize().scale(tension * factor);
-            push(a, impulse);
-            if (b != null && !(b instanceof TombStandEntity)) push(b, impulse.reverse());
+            push(user, a, impulse);
+            if (b != null && !(b instanceof TombStandEntity)) push(user, b, impulse.reverse());
             power.addExp(ChainConfig.experience.get().floatValue());
         }
         if (level.getGameTime() % 3 == 0) draw(level, start, end, stretch, link.anchor);
         return true;
     }
 
-    private static void push(LivingEntity target, Vec3 impulse) {
+    private static void push(LivingEntity user, LivingEntity target, Vec3 impulse) {
+        if (target instanceof ServerPlayer player) {
+            SteeredMotion.push(user, player, impulse, Double.POSITIVE_INFINITY);
+            return;
+        }
         target.setDeltaMovement(target.getDeltaMovement().add(impulse));
         target.hurtMarked = true;
     }

@@ -18,7 +18,6 @@ import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
-import rotp.core.api.stand.StandUniquenessApi.MobRuleScope;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.standpower.StandPower;
@@ -134,8 +133,7 @@ public final class MobStandRollGameTests {
     }
 
     /**
-     * The core's uniqueness rule 1 (R773): a creature never rolls a Stand a player holds, whatever gave the roll in
-     * mobRuleScope; a baby villager is not made the kid of a Boy II Man a player holds (SKIP), or is made one without it
+     * The core's uniqueness rule (R773): a creature never rolls a Stand a player holds, whatever gave the roll; a baby villager is not made the kid of a Boy II Man a player holds (SKIP), or is made one without it
      * (NO_STAND). The player is an offline one, whose saved file holds the Stand: the core reads it back with its resync,
      * as after a rewind, and an offline player keeps blocking.
      */
@@ -144,10 +142,8 @@ public final class MobStandRollGameTests {
         MinecraftServer server = helper.getLevel().getServer();
         List<? extends String> blocked = MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.get();
         boolean kids = MobPowerConfig.SPAWN_BOY_2_MAN.get();
-        ModConfigSpec.ConfigValue<MobRuleScope> scope = uniqueness("mobRuleScope");
         ModConfigSpec.ConfigValue<FixedStandMobPolicy> policy = uniqueness("fixedStandMobsWhenBlocked");
         ModConfigSpec.ConfigValue<Boolean> offlineHold = uniqueness("offlinePlayersHold");
-        MobRuleScope scopeBefore = scope.get();
         FixedStandMobPolicy policyBefore = policy.get();
         boolean offlineHoldBefore = offlineHold.get();
         ServerPlayer holder = new RollTestPlayer(helper);
@@ -160,17 +156,11 @@ public final class MobStandRollGameTests {
             holdOffline(helper, server, holder, file, crazyDiamond);
             helper.assertTrue(MobPowerUtil.randomStandPool().contains(crazyDiamond),
                     "The unfiltered draw keeps every Stand: " + ids(MobPowerUtil.randomStandPool()));
-            for (MobStandSource source : List.of(MobStandSource.SPAWN, MobStandSource.ARROW, MobStandSource.RANDOM_COMMAND)) {
+            for (MobStandSource source : List.of(MobStandSource.SPAWN, MobStandSource.ARROW, MobStandSource.RANDOM_COMMAND,
+                    MobStandSource.STAND_ABILITY)) {
                 helper.assertFalse(MobPowerUtil.randomStandPool(server, source).contains(crazyDiamond),
                         "A creature's " + source + " roll drew the Stand a player holds");
             }
-            helper.assertTrue(MobPowerUtil.randomStandPool(server, MobStandSource.STAND_ABILITY).contains(crazyDiamond),
-                    "A Stand ability's random give is out of rule 1 by default");
-            scope.set(MobRuleScope.ARROW_AND_SPAWN);
-            helper.assertTrue(MobPowerUtil.randomStandPool(server, MobStandSource.RANDOM_COMMAND).contains(crazyDiamond)
-                            && !MobPowerUtil.randomStandPool(server, MobStandSource.SPAWN).contains(crazyDiamond),
-                    "ARROW_AND_SPAWN leaves random commands free and keeps spawns from it");
-            scope.set(scopeBefore);
 
             MobPowerConfig.SPAWN_BOY_2_MAN.set(true);
             holdOffline(helper, server, holder, file, ModStands.BOY_II_MAN.get());
@@ -191,7 +181,6 @@ public final class MobStandRollGameTests {
         finally {
             MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.set(blocked);
             MobPowerConfig.SPAWN_BOY_2_MAN.set(kids);
-            scope.set(scopeBefore);
             policy.set(policyBefore);
             if (Files.isRegularFile(file)) {
                 // a file without a Stand frees the holder's entry; then the file goes

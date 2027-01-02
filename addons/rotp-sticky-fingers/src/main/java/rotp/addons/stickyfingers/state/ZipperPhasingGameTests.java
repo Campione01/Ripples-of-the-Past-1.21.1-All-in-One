@@ -3,6 +3,7 @@ package rotp.addons.stickyfingers.state;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -27,6 +28,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -106,8 +108,10 @@ import rotp.core.api.history.BlockCopy;
 import rotp.core.api.history.BlockRestore;
 import rotp.core.api.history.ProofItems;
 import rotp.core.api.history.WorldCopies;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModBlocks;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
@@ -2738,6 +2742,90 @@ public final class ZipperPhasingGameTests {
                     "1.16 healed the target by half the damage the unzip punch dealt ("
                             + punch[0].lastDamageDealtToLiving + "): it gained " + healed[0]);
         });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = STAND_SCENE_TIMEOUT_TICKS)
+    public static void theFollowUpTakesNoLimbOfTheWorldOverHeavensUser(GameTestHelper helper) {
+        unzipAPlayersLeg(helper, true);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = STAND_SCENE_TIMEOUT_TICKS)
+    public static void theFollowUpTakesALimbOfAnOrdinaryPlayer(GameTestHelper helper) {
+        unzipAPlayersLeg(helper, false);
+    }
+
+    // The blow and the half of it that is given back are the same for both, as in 1.16 where a part could not come off.
+    private static void unzipAPlayersLeg(GameTestHelper helper, boolean proof) {
+        FakePlayer player = staminaUser(helper, new Vec3(2.5D, 3.0D, 0.5D), 0.0F, 35.0F);
+        StandPower power = StandPower.get(player);
+        StandEntity stand = power.getSummonedStandEntity();
+        ServerLevel level = helper.getLevel();
+        ZipperCombatData data = ZipperCombatData.get(level);
+        GameProfile profile = new GameProfile(UUID.randomUUID(), "sticky-target");
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+        ServerPlayer target = new ServerPlayer(level.getServer(), level, profile, cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        NetworkRegistry.configureMockConnection(connection);
+        level.getServer().getPlayerList().placeNewPlayer(connection, target, cookie);
+        target.setGameMode(GameType.SURVIVAL);
+        target.setNoGravity(true);
+        target.teleportTo(level, player.getX(), player.getY(), player.getZ() + 2.5D, 180.0F, 0.0F);
+        if (proof) {
+            var type = JojoRegistries.DEFAULT_STANDS_REG.get(
+                    ResourceLocation.fromNamespaceAndPath("rotp_twoh", "the_world_over_heaven"));
+            helper.assertTrue(type != null, "fixture: The World Over Heaven is not in the test server");
+            PowerClass.STAND.attachGet(target).setStand(type);
+            EventHooks.firePlayerTickPre(target);
+        }
+        EntityActionInstance[] punch = {null};
+        Set<DetachedPartType> taken = EnumSet.noneOf(DetachedPartType.class);
+        // read in the Stand's tick: the user is in no player list, so the parts are closed once the server tick ends
+        Consumer<EntityTickEvent.Post> post = event -> {
+            if (event.getEntity() == stand) {
+                taken.addAll(data.partsFor(target.getUUID()));
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, EntityTickEvent.Post.class, post);
+        Runnable close = () -> {
+            NeoForge.EVENT_BUS.unregister(post);
+            closeUnzipScene(helper, player, null);
+            data.closeTargeted(level, target.getUUID(), ZipperCombatCloseReason.ORPHAN_RECOVERY);
+            detachedPartsAround(helper, target).forEach(Entity::discard);
+            target.connection.disconnect(Component.literal("Sticky Fingers test complete"));
+        };
+        float health = target.getHealth();
+        startWhenTheSceneTicks(helper, player, target, close, () -> {
+            helper.assertTrue(PowerEffectImmunity.isProtected(target) == proof, "fixture: the wrong one is proof");
+            endSpawnProtection(target);
+            aimUnzipScene(player, stand, target);
+            punch[0] = pressUnzipFinisher(helper, player);
+            AbilityConditionCheck key = resolveKey(power, "heavy_punch");
+            helper.assertTrue(key != null && key.ability.name().equals(StickyFingersAddon.UNZIP_LEG_NAME),
+                    "fixture: the heavy key does not offer the leg: " + describeKey(key));
+            pressHeavyKey(player, key);
+            helper.assertTrue(punch[0].getPunchModifiers().size() == 1, "fixture: the follow-up is not on the punch");
+        }, () -> {
+            helper.assertTrue(punch[0].isOver(), "the unzip punch still runs");
+            helper.assertTrue(taken.size() == (proof ? 0 : 1), "The follow-up took " + taken + " off a player who is "
+                    + (proof ? "" : "not ") + "proof");
+            float dealt = punch[0].lastDamageDealtToLiving;
+            helper.assertTrue(dealt > 0.0F && Math.abs(health - dealt
+                            * (1.0F - StickyFingersPhase1Spec.UNZIP_DAMAGE_REFUND_MULTIPLIER) - target.getHealth()) < 1.0E-3F,
+                    "The punch dealt " + dealt + ", and of " + health + " health " + target.getHealth() + " is left");
+        });
+    }
+
+    // a player's first 60 ticks, which this scene does not wait for
+    private static void endSpawnProtection(ServerPlayer player) {
+        try {
+            Field left = ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
+            left.setAccessible(true);
+            left.setInt(player, 0);
+        }
+        catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("ServerPlayer.spawnInvulnerableTime is not reachable", e);
+        }
     }
 
     // 1.16 sticky_fingers_unzip_head / _arm / _leg had resolveLevelToUnlock(1), StickyFingersUnzipBodyPart took only a

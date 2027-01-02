@@ -11,8 +11,7 @@
     "StandRemoverMixin",
     "StandDiscMixin",
     "StandCommandMixin",
-    "TemporaryDiscMixin",
-    "WhitesnakeDiscMixin"
+    "TemporaryDiscMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -35,15 +35,15 @@ import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 public final class CheapTrickLayer<T extends LivingEntity, M extends EntityModel<T>> extends RenderLayer<T, M> {
     static final ResourceLocation STAND = CheapTrickAddon.id("cheap_trick");
     static final ResourceLocation ORIGINAL_SKIN = CheapTrickAddon.id("cheap_trick_original");
-    private static final ResourceLocation TEXTURE = CheapTrickAddon.id("textures/entity/cheap_trick.png");
+    static final ResourceLocation TEXTURE = CheapTrickAddon.id("textures/entity/cheap_trick.png");
     private static final ActionAnimIdentifier IDLE = ActionAnimIdentifier.getOrCreate("idle", true);
-    private static final float DONOR_SCALE = 0.7F;
+    static final float DONOR_SCALE = 0.7F;
     private static final float ARMOR_STANDOFF = 0.0625F;
     private static final float PLAYER_HEIGHT = 1.8F;
     /** Half a player's body depth: the back the author's model sits on. */
     private static final float PLAYER_BACK = 2.0F / 16;
     /** The baked model's origin is a player's feet, 24 units under the model's zero. */
-    private static final float FEET = 1.5F;
+    static final float FEET = 1.5F;
 
     private final CheapTrickModel donorModel;
 
@@ -62,8 +62,7 @@ public final class CheapTrickLayer<T extends LivingEntity, M extends EntityModel
             return;
         }
         StandSkin skin = carriedSkin();
-        SimpleEntityModel<LivingEntity> model = skin != null && !ORIGINAL_SKIN.equals(skin.skinId)
-                ? skin.getModel(STAND, CheapTrickLayer::bake) : null;
+        SimpleEntityModel<LivingEntity> model = modelOf(skin);
         poseStack.pushPose();
         try {
             if (model != null) {
@@ -84,9 +83,15 @@ public final class CheapTrickLayer<T extends LivingEntity, M extends EntityModel
 
     /** The look the carrier picked; the default without a pick, or when this client does not have that skin. */
     @Nullable
-    private static StandSkin carriedSkin() {
+    static StandSkin carriedSkin() {
         StandSkinsLoader loader = StandSkinsLoader.getInstance();
         return loader != null ? loader.getSkinFromId(STAND, ClientState.look()) : null;
+    }
+
+    /** The model of a skin; null for the look "Original", which has none, and without a skin. */
+    @Nullable
+    static SimpleEntityModel<LivingEntity> modelOf(@Nullable StandSkin skin) {
+        return skin != null && !ORIGINAL_SKIN.equals(skin.skinId) ? skin.getModel(STAND, CheapTrickLayer::bake) : null;
     }
 
     private static SimpleEntityModel<LivingEntity> bake(LayerDefinition layer) {
@@ -96,7 +101,7 @@ public final class CheapTrickLayer<T extends LivingEntity, M extends EntityModel
         return model;
     }
 
-    private static void pose(SimpleEntityModel<LivingEntity> model, StandSkin skin, float ageInTicks, float netHeadYaw,
+    static void pose(SimpleEntityModel<LivingEntity> model, StandSkin skin, float ageInTicks, float netHeadYaw,
             float headPitch) {
         // A skin caches its baked model across hosts. Reset every joint and all clip-only parts before reuse.
         ((Model_1_21_2plus) model).jojo_ripples$allParts().forEach(ModelPart::resetPose);

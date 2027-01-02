@@ -2,6 +2,7 @@ package rotp.addons.rokakaka;
 
 import static rotp.addons.rokakaka.PlantBlock.*;
 
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -16,6 +17,7 @@ import net.minecraft.world.item.BoneMealItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -28,6 +30,7 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.powersystem.standpower.type.UsableInHand;
 
 @GameTestHolder(RokakakaAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -82,6 +85,29 @@ public final class PlantInteractionGameTests {
             NeoForge.EVENT_BUS.post(new PlayerInteractEvent.RightClickBlock(user, InteractionHand.MAIN_HAND, pos, hit));
             test.assertTrue(user.getHealth() == start - 1 && plant.getBlockState().getValue(FRUITS) == 1
                     && level.getBlockState(pos.above()).getValue(FRUITS) == 1, "Bare harvest omitted thorns or crown update");
+        }
+        test.succeed();
+    }
+
+    /** They answer in an event, so the core knows them by its tag alone; else the Stand's arms would break them. */
+    @GameTest(template = "empty")
+    public static void theArmsModeLeavesAnEmptyHandToThePlants(GameTestHelper test) {
+        try (var scene = new FusionScene(test)) {
+            var level = scene.level;
+            var user = scene.player(1, 0);
+            BlockPos pos = test.absolutePos(new BlockPos(2, 2, 3));
+            var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false);
+            for (String path : List.of(LOWER, UPPER, POT, GRAFT, BURIAL, SHRINE, SAPLING, EMPTY_POT, SOIL)) {
+                var state = Content.block(path).defaultBlockState();
+                level.setBlock(pos, state.hasProperty(BLESSED) ? Plants.bless(state) : state, Block.UPDATE_CLIENTS);
+                user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                boolean answers = NeoForge.EVENT_BUS.post(new PlayerInteractEvent.RightClickBlock(user,
+                        InteractionHand.MAIN_HAND, pos, hit)).isCanceled();
+                test.assertTrue(UsableInHand.takesRightClick(user, hit) == answers, path + " answers an empty hand: " + answers);
+                user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD));
+                test.assertTrue(!UsableInHand.takesRightClick(user, hit), path + " keeps the click from a sword");
+            }
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
         }
         test.succeed();
     }

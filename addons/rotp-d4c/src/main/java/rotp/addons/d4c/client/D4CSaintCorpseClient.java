@@ -20,6 +20,7 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /** Held eye use and the Corpse Finder's Devil's Palm marker. */
 @EventBusSubscriber(modid = D4CAddon.MOD_ID, value = Dist.CLIENT)
@@ -52,6 +53,12 @@ public final class D4CSaintCorpseClient {
     public static void onClientTick(ClientTickEvent.Post event) {
         if (heldEye != null && !Minecraft.getInstance().options.keyUse.isDown()) heldEye = null;
         MARKERS.values().removeIf(particle -> particle == null || !particle.isAlive());
+    }
+
+    @SubscribeEvent
+    static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) MARKERS.values().removeIf(p ->
+                p instanceof D4CParticle marker && marker.markerLevel() == event.getLevel());
     }
 
     @SubscribeEvent

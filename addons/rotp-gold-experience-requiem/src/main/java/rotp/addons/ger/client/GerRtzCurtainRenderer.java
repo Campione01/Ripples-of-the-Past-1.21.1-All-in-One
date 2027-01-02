@@ -94,8 +94,7 @@ final class GerRtzCurtainRenderer {
         if (center == null || level.dimension() != state.returnToZeroLevel()) {
             return null;
         }
-        long began = state.returnToZeroEndsAt() - GerReturnToZeroAbility.DURATION_TICKS;
-        return new Lit(center, level.getGameTime() - began + partialTick);
+        return new Lit(center, level.getGameTime() - state.returnToZeroSetAt() + partialTick);
     }
 
     // ---------------------------------------------------------------------------------------------- events

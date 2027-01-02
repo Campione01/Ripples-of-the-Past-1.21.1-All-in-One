@@ -71,7 +71,6 @@
   "item.rotp_spin.spin_master_egg": "Яйце виклику Майстра Обертання",
   "entity.rotp_spin.spin_master.horse": "Кінь Майстра Обертання",
   "rotp_spin.message.master_spin_given": "\"Урок перший. Якщо є воля — зроби це.\" Ви вивчили Обертання.",
-  "rotp_spin.message.master_has_other": "\"Ти вже йдеш іншим шляхом. Я не можу навчити тебе Обертання.\"",
   "rotp_spin.message.master_status": "Урок %1$s \"%2$s\", влучання кулею %3$s, перехоплення м'язів %4$s, золоті влучання %5$s",
   "rotp_spin.message.master_learn_all": "Вивчити всі доступні прийоми",
   "action.rotp_spin.spin_golden_frame": "Золотий прямокутник",

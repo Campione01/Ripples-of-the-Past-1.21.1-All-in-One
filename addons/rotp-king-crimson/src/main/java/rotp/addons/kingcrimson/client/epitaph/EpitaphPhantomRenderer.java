@@ -61,6 +61,7 @@ public final class EpitaphPhantomRenderer extends EntityRenderer<KingCrimsonPhan
             Vec3 at = puppet.getPosition(part).subtract(carrier.getPosition(partialTick)).add(renderer.getRenderOffset(puppet, part));
             own.translate(at.x, at.y, at.z);
             EpitaphClientSession.look().draw(renderer, puppet, Mth.lerp(part, puppet.yRotO, puppet.getYRot()), part, own, buffer, near);
+            EpitaphPhantomHalo.drawn(puppet, near);
         }
         catch (RuntimeException failure) {
             if (!failureLogged) {

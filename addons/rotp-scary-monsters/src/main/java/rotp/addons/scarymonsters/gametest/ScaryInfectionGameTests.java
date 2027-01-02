@@ -320,58 +320,44 @@ public final class ScaryInfectionGameTests {
                     "Corpse IDs or the two-minute increment were not recognized");
             ResourceLocation leftEye = d4c("saint_corpse_left_eye");
             ResourceLocation rightEye = d4c("saint_corpse_right_eye");
-            ResourceLocation bundle = d4c("saint_corpse_eye_bundle");
-            ResourceLocation completeCorpse = d4c("complete_saint_corpse");
-            ResourceLocation legacyEyes = d4c("saint_corpse_eyes");
             ResourceLocation replica = d4c("saint_corpse_replica");
             List<ResourceLocation> allParts = List.of("ears", "head", "heart", "left_arm", "right_arm",
-                            "legs", "thorax", "spine", "left_eye", "right_eye").stream()
+                            "left_leg", "right_leg", "thorax", "spine", "left_eye", "right_eye").stream()
                     .map(part -> d4c("saint_corpse_" + part)).toList();
 
             helper.assertTrue("rotp_d4c:saint_corpse_parts".equals(ScaryInfections.SAINT_CORPSE_PARTS.location().toString())
-                            && ScaryInfections.isCorpsePart(leftEye) && ScaryInfections.isCorpsePart(rightEye)
-                            && ScaryInfections.isCorpsePart(bundle),
-                    "The new eyes or the eye bundle do not receive corpse item protection");
-            helper.assertTrue(ScaryInfections.distinctCorpseParts(List.of(completeCorpse), Set.of()) == 10
-                            && ScaryInfections.distinctCorpseParts(List.of(), allParts) == 10
-                            && ScaryInfections.distinctCorpseParts(List.of(), allParts.subList(0, 9)) == 9
-                            && ScaryInfections.playerDuration(10) == 25200,
-                    "The complete corpse and absorption do not agree on ten parts and 25200 ticks");
+                            && allParts.stream().allMatch(ScaryInfections::isCorpsePart),
+                    "A part does not receive corpse item protection");
+            helper.assertTrue(ScaryInfections.distinctCorpseParts(allParts, Set.of()) == 11
+                            && ScaryInfections.distinctCorpseParts(List.of(), allParts) == 11
+                            && ScaryInfections.distinctCorpseParts(allParts.subList(0, 5), allParts.subList(3, 10)) == 10
+                            && ScaryInfections.playerDuration(11) == 27600,
+                    "Carried and absorbed parts do not agree on eleven parts and 27600 ticks");
             helper.assertTrue(ScaryInfections.distinctCorpseParts(List.of(leftEye, leftEye), Set.of(leftEye)) == 1
                             && ScaryInfections.distinctCorpseParts(List.of(leftEye), Set.of(rightEye)) == 2
                             && ScaryInfections.distinctCorpseParts(List.of(rightEye), Set.of()) == 1,
                     "The eyes do not count separately with the same side deduplicated");
-            helper.assertTrue(ScaryInfections.distinctCorpseParts(List.of(bundle), Set.of()) == 2
-                            && ScaryInfections.distinctCorpseParts(List.of(bundle, leftEye, bundle), Set.of(rightEye)) == 2,
-                    "The eye bundle does not contribute exactly the two eyes across all channels");
-            helper.assertTrue(!ScaryInfections.isCorpsePart(legacyEyes) && !ScaryInfections.isCorpsePart(replica)
-                            && ScaryInfections.distinctCorpseParts(List.of(legacyEyes, replica),
-                                    Set.of(legacyEyes, replica, bundle, completeCorpse)) == 0,
-                    "A legacy eye, replica, or non-part attachment entry contributed to infection time");
+            helper.assertTrue(!ScaryInfections.isCorpsePart(replica)
+                            && ScaryInfections.distinctCorpseParts(List.of(replica), Set.of(replica)) == 0,
+                    "A replica contributed to infection time");
             if (Boolean.getBoolean("scary.testWithD4c")) {
                 helper.assertTrue(item.isPresent(), "D4C was missing from the integration run");
-                for (ResourceLocation id : List.of(leftEye, rightEye, bundle)) {
+                for (ResourceLocation id : allParts) {
                     var protectedItem = BuiltInRegistries.ITEM.getOptional(id);
                     helper.assertTrue(protectedItem.isPresent()
                                     && protectedItem.get().getDefaultInstance().is(ScaryInfections.SAINT_CORPSE_PARTS),
                             "D4C did not register and tag " + id);
                 }
-                var legacyItem = BuiltInRegistries.ITEM.getOptional(legacyEyes);
-                helper.assertTrue(legacyItem.isPresent()
-                                && !ScaryInfections.isCorpsePart(legacyItem.get().getDefaultInstance()),
-                        "D4C did not keep the legacy eyes as an inert item");
             }
             int duration = 1200;
             if (item.isPresent()) {
                 var stack = new net.minecraft.world.item.ItemStack(item.get());
                 target.getInventory().setItem(0, stack);
                 target.getInventory().setItem(3, stack.copy());
-                duration = 3600;
-            }
-            var complete = BuiltInRegistries.ITEM.getOptional(completeCorpse);
-            if (complete.isPresent()) {
-                target.getInventory().setItem(1, complete.get().getDefaultInstance());
-                duration = 25200;
+                for (int slot = 0; slot < allParts.size(); slot++) {
+                    target.getInventory().setItem(10 + slot, BuiltInRegistries.ITEM.get(allParts.get(slot)).getDefaultInstance());
+                }
+                duration = 27600;
             }
             BuiltInRegistries.ITEM.getOptional(replica).ifPresent(itemReplica ->
                     target.getInventory().setItem(2, itemReplica.getDefaultInstance()));
@@ -379,9 +365,9 @@ public final class ScaryInfectionGameTests {
             var saved = ScaryInfectionData.get(f.level).get(target.getUUID());
             helper.assertTrue(saved != null && saved.duration() == duration,
                     "The infection's base duration did not reflect the player's Saint Corpse inventory");
-            int countdown = complete.isPresent() ? duration * 2 : duration;
+            int countdown = item.isPresent() ? duration * 2 : duration;
             helper.assertTrue(infection(target) != null && infection(target).getDuration() == countdown,
-                    "The countdown did not reflect the base duration and the complete Corpse's left eye");
+                    "The countdown did not reflect the base duration and the left eye");
             helper.succeed();
         });
     }

@@ -2,6 +2,7 @@ package rotp.addons.heavensdoor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Queue;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
@@ -17,11 +18,14 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.item.Item;
@@ -34,9 +38,15 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.heavensdoor.entity.HeavensDoorStandEntity;
 import rotp.addons.heavensdoor.item.PageData;
 import rotp.addons.heavensdoor.item.PageItem;
+import rotp.addons.heavensdoor.network.BookStateSyncPayload;
+import rotp.addons.heavensdoor.state.BookCommandLeaseService;
+import rotp.addons.heavensdoor.state.BookCommandSessionService;
+import rotp.addons.heavensdoor.state.BookCommandState;
 import rotp.addons.heavensdoor.state.BookState;
 import rotp.addons.heavensdoor.state.BookStateService;
 import rotp.addons.heavensdoor.state.PageOwnerSavedData;
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.powersystem.standpower.StandPower;
@@ -177,10 +187,11 @@ public final class HeavensDoorPageLifetimeGameTests {
                         "Recast after timeout failed");
                 owner.setPos(target.position().add(30.0D, 0.0D, 0.0D));
                 BookStateService.tick(target);
-                helper.assertTrue(!state.active(), "Owner range did not close book");
+                helper.assertTrue(state.active(), "The writer's distance closed the book; 1.16 had no such rule");
                 assertTorn(helper, target, page, health, gravity);
                 helper.assertTrue(!BookStateService.returnHeldPage(owner), "Out-of-range return was accepted");
                 owner.setPos(target.position().add(-2.0D, 0.0D, 0.0D));
+                helper.assertTrue(BookStateService.clear(target) && !state.active(), "Explicit close must close the book");
 
                 Cow foreign = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 2);
                 foreign.setItemInHand(InteractionHand.MAIN_HAND, page.copy());
@@ -261,7 +272,168 @@ public final class HeavensDoorPageLifetimeGameTests {
         }
     }
 
-    private static void tear(GameTestHelper helper, ServerPlayer owner, Cow target) {
+    /** King Crimson's Epitaph and every other rewind of a living body go by EntityStateRestore. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void aBodyPutBackToBeforeItsFirstPageIsWhole(GameTestHelper helper) {
+        ServerPlayer owner = owner(helper, "hd-pages-body");
+        ServerPlayer reader = owner(helper, "hd-pages-reader");
+        Cow cow = helper.spawnWithNoFreeWill(EntityType.COW, 2, 2, 2);
+        try {
+            for (LivingEntity target : List.of(cow, reader)) {
+                owner.setPos(target.position().add(-2.0D, 0.0D, 0.0D));
+                helper.assertTrue(!target.hasData(HeavensDoorAddon.BOOK_STATE), "Fixture: " + target + " was a book before");
+                target.setHealth(target.getMaxHealth());
+                float health = target.getHealth();
+                double gravity = target.getAttributeValue(Attributes.GRAVITY);
+                EntityStateRestore.Snapshot before = EntityStateRestore.capture(target);
+
+                tear(helper, owner, target);
+                helper.assertTrue(target.getMaxHealth() < health && target.getAttributeValue(Attributes.GRAVITY) < gravity
+                        && target.hasEffect(HeavensDoorAddon.FORGOT_SECOND_HAND), "Fixture: the page took nothing from " + target);
+                EntityStateRestore.restore(target, before, ProofItems.STAY);
+
+                helper.assertTrue(!target.hasData(HeavensDoorAddon.BOOK_STATE)
+                                && !target.hasEffect(HeavensDoorAddon.FORGOT_SECOND_HAND),
+                        target + " put back to before its first page still misses one");
+                helper.assertTrue(target.getMaxHealth() == health && target.getHealth() == health
+                                && target.getAttributeValue(Attributes.GRAVITY) == gravity,
+                        target + " put back to before its first page has " + target.getHealth() + " of " + target.getMaxHealth()
+                                + " health and " + target.getAttributeValue(Attributes.GRAVITY) + " gravity instead of "
+                                + health + " and " + gravity);
+            }
+            helper.succeed();
+        }
+        finally {
+            cow.discard();
+            disconnect(reader);
+            disconnect(owner);
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40)
+    public static void clientsLearnThatABodyWasPutBackToBeforeItsFirstBook(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            ServerPlayer owner = owner(helper, "hd-told-writer");
+            ServerPlayer reader = owner(helper, "hd-told-reader");
+            Cow cow = helper.spawnWithNoFreeWill(EntityType.COW, 2, 2, 2);
+            try {
+                helper.assertTrue(BookCommandLeaseService.toggleBehavior(cow, owner)
+                        && BookCommandLeaseService.toggleCombat(cow, reader, owner), "Fixture: the commands were refused");
+                int goals = cow.goalSelector.getAvailableGoals().size();
+                for (LivingEntity target : List.of(cow, reader)) {
+                    owner.setPos(target.position().add(-2.0D, 0.0D, 0.0D));
+                    helper.assertTrue(!target.hasData(HeavensDoorAddon.BOOK_STATE), "Fixture: " + target + " was a book before");
+                    watch(helper, owner, target);
+                    EntityStateRestore.Snapshot before = EntityStateRestore.capture(target);
+                    tear(helper, owner, target);
+                    helper.assertTrue(BookCommandSessionService.issue(owner, target) != null, "Fixture: no page opened");
+                    for (ServerPlayer client : clientsOf(owner, target)) {
+                        List<BookStateSyncPayload> told = toldOf(client, target);
+                        helper.assertTrue(!told.isEmpty() && told.getLast().active() && told.getLast().pageCount() == 1,
+                                "Fixture: " + client + " was not told of the book on " + target + ": " + told);
+                        sentTo(client).clear();
+                    }
+
+                    EntityStateRestore.restore(target, before, ProofItems.STAY);
+
+                    helper.assertTrue(!target.hasData(HeavensDoorAddon.BOOK_STATE), target + " kept its book");
+                    for (ServerPlayer client : clientsOf(owner, target)) {
+                        List<BookStateSyncPayload> told = toldOf(client, target);
+                        helper.assertTrue(!told.isEmpty() && !told.getLast().active() && told.getLast().pageCount() == 0,
+                                client + " still sees the book the rewind took from " + target + ": " + told);
+                    }
+                    helper.assertTrue(!owner.getPersistentData().contains("rotp_hd.BookCommandSession"),
+                            "The writer's page on " + target + " outlived the book");
+                }
+                BookCommandLeaseService.tickSubject(cow);
+                BookCommandState commands = HeavensDoorAddon.bookCommandState(cow);
+                helper.assertTrue(commands.combatActive() && commands.behaviorActive()
+                                && cow.goalSelector.getAvailableGoals().size() == goals,
+                        "Commands written before the moment gone back to went with the book");
+                helper.succeed();
+            }
+            finally {
+                cow.discard();
+                disconnect(reader);
+                disconnect(owner);
+            }
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40)
+    public static void clientsLearnTheBookABodyIsPutBackTo(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> {
+            ServerPlayer owner = owner(helper, "hd-back-writer");
+            ServerPlayer reader = owner(helper, "hd-back-reader");
+            Cow cow = helper.spawnWithNoFreeWill(EntityType.COW, 2, 2, 2);
+            try {
+                owner.setPos(cow.position().add(-2.0D, 0.0D, 0.0D));
+                reader.setPos(cow.position().add(-2.0D, 0.0D, 1.5D));
+                for (LivingEntity target : List.of(cow, reader)) {
+                    watch(helper, owner, target);
+                    BookStateService.markFromHit(HeavensDoorAddon.controller(owner), target);
+                    EntityStateRestore.Snapshot open = EntityStateRestore.capture(target);
+                    helper.assertTrue(BookStateService.clear(target), "Fixture: no book to close");
+                    EntityStateRestore.Snapshot closed = EntityStateRestore.capture(target);
+                    tear(helper, owner, target);
+                    putBackAndAssertToldOnce(helper, owner, target, closed, false);
+                    putBackAndAssertToldOnce(helper, owner, target, open, true);
+                }
+                helper.succeed();
+            }
+            finally {
+                cow.discard();
+                disconnect(reader);
+                disconnect(owner);
+            }
+        });
+    }
+
+    private static void putBackAndAssertToldOnce(GameTestHelper helper, ServerPlayer owner, LivingEntity target,
+            EntityStateRestore.Snapshot snapshot, boolean active) {
+        clientsOf(owner, target).forEach(client -> sentTo(client).clear());
+        EntityStateRestore.restore(target, snapshot, ProofItems.STAY);
+        // in this very tick: the next one's tracking drops the watcher again
+        for (int tick = 0; tick < 3; tick++) {
+            helper.getLevel().tickNonPassenger(target);
+        }
+        helper.assertTrue(HeavensDoorAddon.bookState(target).active() == active,
+                "Fixture: the book of " + target + " is not the one of that moment");
+        for (ServerPlayer client : clientsOf(owner, target)) {
+            List<BookStateSyncPayload> told = toldOf(client, target);
+            helper.assertTrue(told.size() == 1 && told.getFirst().active() == active && told.getFirst().pageCount() == 0,
+                    client + " must be told once that the book of " + target + " is " + (active ? "open" : "closed")
+                            + " again, and was told " + told);
+        }
+    }
+
+    // the writer watches; a player's own client is told too
+    private static List<ServerPlayer> clientsOf(ServerPlayer owner, LivingEntity target) {
+        return target instanceof ServerPlayer player ? List.of(owner, player) : List.of(owner);
+    }
+
+    // a mock client acknowledges no chunks, so no tracker takes it by itself
+    private static void watch(GameTestHelper helper, ServerPlayer watcher, LivingEntity target) {
+        ChunkMap.TrackedEntity tracked = helper.getLevel().getChunkSource().chunkMap.entityMap.get(target.getId());
+        helper.assertTrue(tracked != null, "Fixture: " + target + " is not tracked");
+        tracked.seenBy.add(watcher.connection);
+    }
+
+    private static Queue<Object> sentTo(ServerPlayer client) {
+        return ((EmbeddedChannel) client.connection.getConnection().channel()).outboundMessages();
+    }
+
+    private static boolean isBookOf(Object packet, LivingEntity target) {
+        return packet instanceof ClientboundCustomPayloadPacket custom
+                && custom.payload() instanceof BookStateSyncPayload book && book.entityId() == target.getId();
+    }
+
+    private static List<BookStateSyncPayload> toldOf(ServerPlayer client, LivingEntity target) {
+        return sentTo(client).stream().filter(packet -> isBookOf(packet, target))
+                .map(packet -> (BookStateSyncPayload) ((ClientboundCustomPayloadPacket) packet).payload()).toList();
+    }
+
+    private static void tear(GameTestHelper helper, ServerPlayer owner, LivingEntity target) {
         HeavensDoorStandEntity stand = HeavensDoorAddon.controller(owner);
         helper.assertTrue(stand != null, "Missing summoned Heaven's Door");
         BookStateService.markFromHit(stand, target);

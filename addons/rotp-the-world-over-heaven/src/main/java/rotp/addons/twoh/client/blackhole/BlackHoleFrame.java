@@ -13,6 +13,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.twoh.blackhole.BlackHoleAim;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * One frame's lenses (BLACKHOLE-FX.md 5.8, 6.2): the holes (the nearest four within 64 blocks), the charges' dots and
@@ -178,7 +179,8 @@ final class BlackHoleFrame {
             if (BlackHoleCast.showsMarker(c, localPlayerId) && !aimActive) {
                 Entity caster = level.getEntity(c.casterId);
                 Entity stand = c.standId >= 0 ? level.getEntity(c.standId) : null;
-                BlackHoleAim.Target target = BlackHoleCast.target(level, c, caster, stand, partial);
+                BlackHoleAim.Target target = BlackHoleCast.target(level, c, caster, stand,
+                        ClientUtil.partialTickOfOther(caster, partial));
                 aimActive = true;
                 aimTarget = target.centre();
                 aimClamped = target.clamped();

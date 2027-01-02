@@ -37,6 +37,7 @@ import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
 import rotp.addons.twoh.overwrite.conversion.FormAnswers;
 import rotp.addons.twoh.overwrite.position.PositionInput;
 import rotp.addons.twoh.timeflow.TwohTimeFlow;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude, String shape, String option,
                           boolean permanent, @Nullable UUID record, @Nullable ResultSelection result,
@@ -456,7 +457,8 @@ record TwohOverwriteOrder(ResourceLocation id, TargetMode mode, double magnitude
                 yield new PositionInput.ReturnPoint(tag.getInt("slot"), tag.getBoolean("save"));
             }
             case "throw" -> new PositionInput.Throw(tag.contains("x", Tag.TAG_ANY_NUMERIC)
-                    ? new Vec3(tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z")) : player.getLookAngle());
+                    ? new Vec3(tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z"))
+                    : ActionTargetRange.standLooker(player).getLookAngle());
             default -> throw new IllegalArgumentException("Invalid wheel position");
         };
     }

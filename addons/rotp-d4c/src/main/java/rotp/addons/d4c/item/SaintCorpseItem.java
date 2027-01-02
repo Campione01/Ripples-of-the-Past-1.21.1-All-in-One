@@ -16,7 +16,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
-/** Ground-item behavior shared by the parts, eye bundle and complete corpse. */
+/** How a part of the corpse behaves on the ground. */
 public abstract class SaintCorpseItem extends Item {
     protected SaintCorpseItem(Properties properties) {
         super(properties.fireResistant());

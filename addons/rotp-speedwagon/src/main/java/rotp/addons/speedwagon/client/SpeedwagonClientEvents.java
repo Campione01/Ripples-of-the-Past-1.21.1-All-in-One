@@ -6,8 +6,10 @@ import rotp.core.client.ui.hud_layout.HudLayout;
 import rotp.core.client.ui.hud_layout.HudSpec;
 import rotp.core.client.ui.hud_layout.HudStack;
 import rotp.core.client.ui.hud_layout.HudTier;
+import rotp.core.client.ui.hud_power.PowerHud;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -67,5 +69,12 @@ public final class SpeedwagonClientEvents {
                         SpeedwagonEnergyHud.numberWidth(frame.textWidth(SpeedwagonEnergyHud.NUMBER_SAMPLE)), frame.width()))
                 .visible(SpeedwagonEnergyHud::shown).relevant(SpeedwagonEnergyHud::shown)
                 .preview((graphics, frame, box) -> SpeedwagonEnergyHud.preview(graphics)).build());
+    }
+
+    // last: the core makes its HUD in this same event
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void registerHeldEnergy(
+            RegisterGuiLayersEvent event) {
+        PowerHud.abilityHUDInstance.addHeldEnergy(SpeedwagonEnergyHud.held());
     }
 }

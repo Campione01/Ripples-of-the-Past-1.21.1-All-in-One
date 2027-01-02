@@ -12,6 +12,7 @@ uniform sampler2D Surface;   // mode 0: surface light (frame size)
 uniform vec2 SrcTexel;
 uniform vec2 Direction;
 uniform float Sigma;
+uniform int Radius;          // mode 1: texels each way (RealFxBloom, which reckons by it what part of each level is needed)
 uniform float Factor;        // mode 0: frame pixels per texel of this level
 
 out vec4 fragColor;
@@ -31,10 +32,9 @@ void main() {
         return;
     }
     vec2 uv = gl_FragCoord.xy * SrcTexel;
-    int radius = int(ceil(Sigma * 3.0));
     vec3 sum = vec3(0.0);
     float wsum = 0.0;
-    for (int i = -radius; i <= radius; i++) {
+    for (int i = -Radius; i <= Radius; i++) {
         float w = exp(-0.5 * float(i * i) / (Sigma * Sigma));
         sum += texture(Src, uv + Direction * float(i) * SrcTexel).rgb * w;
         wsum += w;

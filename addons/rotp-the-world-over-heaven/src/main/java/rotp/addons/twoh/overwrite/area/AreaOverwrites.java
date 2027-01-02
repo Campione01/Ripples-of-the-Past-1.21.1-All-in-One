@@ -28,6 +28,7 @@ import rotp.core.api.history.AreaMemory;
 import rotp.core.api.history.SilentBlocks;
 import rotp.core.api.overwrite.OverwriteProviders;
 import rotp.core.api.time.TimeImmunities.Rewinder;
+import rotp.core.api.time.event.RewindStartEvent;
 
 /**
  * Three writes on a place around the writer: it goes back some seconds, it is noted down as it is now, and it becomes again
@@ -147,6 +148,14 @@ public final class AreaOverwrites {
     /** Whether their charge ends with a place that goes back, which can be written at the safe point only. */
     public static boolean holds(ServerPlayer writer) {
         return AreaLooks.of(writer).holds();
+    }
+
+    /** Once the held write is queued, before this tick's marks are sampled. */
+    public static void announce(ServerPlayer writer) {
+        var place = AreaLooks.of(writer).heldPlace();
+        var level = writer.server.getLevel(place.dimension());
+        if (level != null) RewindStartEvent.post(writer, level, place.shape().bounds(),
+                place.note() == null ? REWIND : RETURN, place.shape().centre().getCenter());
     }
 
     /** Their charge is over, {@code written} or not. Does nothing if it held no place. */

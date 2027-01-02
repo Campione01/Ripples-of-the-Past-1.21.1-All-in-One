@@ -25,6 +25,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.CommonHooks;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.util.functions.JojoModUtil;
 
 /** One selection for both preview and payment. No virtual stock, including in creative mode. */
@@ -170,7 +171,7 @@ final class Metal {
         ServerLevel level = player.serverLevel();
         double reach = reach(player);
         if (!(player.pick(reach, 1, false) instanceof BlockHitResult hit)
-                || hit.getType() != HitResult.Type.BLOCK || !level.isLoaded(hit.getBlockPos())) return null;
+                || hit.getType() != HitResult.Type.BLOCK || !FinishedChunks.isReady(level, hit.getBlockPos())) return null;
         BlockState state = level.getBlockState(hit.getBlockPos());
         BalloonForm form;
         if (state.is(Blocks.IRON_BARS) || state.is(Blocks.CHAIN)) {
@@ -201,7 +202,7 @@ final class Metal {
 
         private boolean intact() {
             BlockPos pos = hit.getBlockPos();
-            return level.isLoaded(pos) && level.getBlockState(pos) == state
+            return FinishedChunks.isReadyWithNeighbours(level, pos) && level.getBlockState(pos) == state
                     && (!state.is(Blocks.IRON_DOOR) || level.getBlockState(otherHalf()) == state.cycle(DoorBlock.HALF));
         }
 

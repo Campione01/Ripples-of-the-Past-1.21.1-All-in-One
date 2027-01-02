@@ -9,6 +9,7 @@ import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,7 +23,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import rotp.core.api.stand.StandStaminaCostFactors;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.mechanics.resolve.ResolveModeEffect;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.itemtracking.ItemTracker;
@@ -35,6 +40,10 @@ final class SoundTraps {
     static final String CONTEXT = "rotp_inasilentway:sound";
     private static final String ENTRIES = "marks";
     private static final int MAX_TRAPS = 6;
+    private static final int HAND_COST = 15;
+    private static final int INVENTORY_COST = 20;
+    private static final int DETONATION_COST = 15;
+    private static final ConditionCheck SHORT_BAR = ConditionCheck.createNegative("not_enough_stamina");
 
     private SoundTraps() {}
 
@@ -72,9 +81,20 @@ final class SoundTraps {
                 && entries(user).size() < MAX_TRAPS;
     }
 
+    // Placement and the sound itself debit the power directly. Only the remote press has ability cost factors.
+    private static boolean canPay(StandPower power, int cost, float pressCost) {
+        return power != null && (power.isStaminaInfinite() || power.getStamina() >= power.getStaminaCostShare(cost) + pressCost
+                || ResolveModeEffect.getResolveEffectLvl(power.getUser()) >= 0);
+    }
+
+    static ConditionCheck checkImbue(LivingEntity user, boolean inventory) {
+        return canPay(InASilentWayAddon.power(user), inventory ? INVENTORY_COST : HAND_COST, 0)
+                ? ConditionCheck.POSITIVE : SHORT_BAR;
+    }
+
     private static boolean place(LivingEntity user, SoundMark mark, Vec3 pos, int cost) {
-        // consumeStamina empties a short bar and still reports nothing, so the price is weighed before the stamp.
-        if (!StandAbilityStamina.canPay(InASilentWayAddon.power(user), cost)) return false;
+        StandPower power = InASilentWayAddon.power(user);
+        if (mark.tracker != null ? !canPay(power, cost, 0) : !StandAbilityStamina.canPay(power, cost)) return false;
         SoundBank bank = SoundBank.get(user);
         mark.arm(user, bank.selected());
         mark.setPos(pos);
@@ -84,7 +104,6 @@ final class SoundTraps {
         if (mark.tracker != null) record.putUUID("item", mark.tracker);
         entries(user).put(mark.getStringUUID(), record);
         user.getData(SoundBank.TRAPS).putLong("next", user.level().getGameTime() + 30);
-        StandPower power = InASilentWayAddon.power(user);
         if (power != null) {
             power.consumeStamina(cost);
             power.addExp(0.02F);
@@ -140,10 +159,10 @@ final class SoundTraps {
         // a result slot (crafting, trading, smelting) shows a product only taking it pays for
         if (!slot.mayPlace(stack)) return false;
         if (stack.getCount() == 1) {
-            if (!imbue(player, player, stack, 20)) return false;
+            if (!imbue(player, player, stack, INVENTORY_COST)) return false;
         } else {
             ItemStack single = stack.copyWithCount(1);
-            if (!imbue(player, player, single, 20)) return false;
+            if (!imbue(player, player, single, INVENTORY_COST)) return false;
             stack.shrink(1);
             ItemUtil.giveItemTo(player, single, true);
         }
@@ -158,14 +177,14 @@ final class SoundTraps {
                 || !stand.getMainHandItem().isEmpty()) ? stand : user;
         if (holder instanceof StandEntity body && (body.isHeldItemLocked(InteractionHand.MAIN_HAND)
                 || body.isHeldItemLocked(InteractionHand.OFF_HAND))) return false;
-        if (!holder.getOffhandItem().isEmpty()) return imbue(user, holder, holder.getOffhandItem(), 15);
+        if (!holder.getOffhandItem().isEmpty()) return imbue(user, holder, holder.getOffhandItem(), HAND_COST);
         ItemStack main = holder.getMainHandItem();
         if (main.isEmpty()) return false;
         if (main.getCount() == 1 && InASilentWayAddon.HAS_ANUBIS && AnubisBond.inhabited(main)) {
-            return imbue(user, holder, main, 15);
+            return imbue(user, holder, main, HAND_COST);
         }
         ItemStack single = main.copyWithCount(1);
-        if (!imbue(user, holder, single, 15)) return false;
+        if (!imbue(user, holder, single, HAND_COST)) return false;
         main.shrink(1);
         holder.setItemInHand(InteractionHand.OFF_HAND, single);
         return true;
@@ -271,14 +290,39 @@ final class SoundTraps {
         for (String id : List.copyOf(entries(user).getAllKeys())) forget(user, id);
     }
 
+    static ConditionCheck checkDetonation(LivingEntity user) {
+        return detonate(user, false);
+    }
+
     static boolean detonate(LivingEntity user) {
+        return detonate(user, true).isPositive();
+    }
+
+    private static ConditionCheck detonate(LivingEntity user, boolean perform) {
+        StandPower power = InASilentWayAddon.power(user);
+        if (power == null) return ConditionCheck.NEGATIVE;
+        Ability ability = power.getAbility("detonate");
+        float fee = power.getStaminaCostShare(StandStaminaCostFactors.apply(ability, power, DETONATION_COST, false));
         boolean fired = false;
+        boolean shortBar = false;
+        boolean inRange = false;
         for (SoundMark mark : loaded(user)) {
-            if (mark.distanceToSqr(user) <= 24 * 24) {
-                mark.detonate(user);
-                fired = true;
+            if (mark.distanceToSqr(user) > 24 * 24) continue;
+            inRange = true;
+            Entity target = mark.detonationTarget(user);
+            if (target == null) continue;
+            if (!canPay(power, mark.sound().stamina(), fired ? 0 : fee)) {
+                shortBar = true;
+                continue;
             }
+            if (!perform) return ConditionCheck.POSITIVE;
+            if (!fired) StandAbilityStamina.consume(ability, power, DETONATION_COST, false);
+            mark.detonate(user, target);
+            fired = true;
         }
-        return fired;
+        if (fired) return ConditionCheck.POSITIVE;
+        if (shortBar) return SHORT_BAR;
+        return inRange ? ConditionCheck.createNegative(Component.translatableWithFallback(
+                "rotp_inasilentway.message.no_target", "No target")) : ConditionCheck.NEGATIVE;
     }
 }

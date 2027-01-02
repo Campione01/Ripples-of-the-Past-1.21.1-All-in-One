@@ -63,7 +63,7 @@ public final class ManualHeldInput {
         // 1.16 setHeldAction let go of the previous hold first.
         release(user);
         PowerClass<?> powerClass = ability.abilityId.powerClass();
-        Power<?> power = powerClass != null ? powerClass.get(user) : null;
+        Power<?> power = powerClass != null ? ability.getUserPower(user) : null;
         // 1.16 UseRandomAction pressed at AddonUtil.getActionTarget.
         ActionTarget aim = AbstractPowerMobGoal.aimAlong(
                 user, AbstractPowerMobGoal.lookTarget(user, power));

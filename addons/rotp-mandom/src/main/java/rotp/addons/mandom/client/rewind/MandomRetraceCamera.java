@@ -193,7 +193,7 @@ public final class MandomRetraceCamera {
 
     /**
      * The view for this frame, if it retraces: then {@link #x()} and the rest hold it. Called from Camera.setup for
-     * the entity the camera follows.
+     * the entity the camera follows, with that entity's own partial tick; the retrace itself runs on with the frames.
      */
     public static boolean pose(Entity entity, float partialTick) {
         if (!active) {
@@ -204,7 +204,7 @@ public final class MandomRetraceCamera {
         if (entity != player || player != recordedPlayer) {
             return false;
         }
-        double now = MandomRewindClient.time(partialTick);
+        double now = MandomRewindClient.time(minecraft.getTimer().getGameTimeDeltaPartialTick(true));
         float elapsed = (float) (now - startTime);
         if (elapsed >= RewindTimeline.RETRACE_TICKS
                 || RetraceCancelRule.ends(

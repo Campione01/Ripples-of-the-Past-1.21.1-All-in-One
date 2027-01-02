@@ -43,7 +43,7 @@ public final class GerNullification {
             if (state.undieActive() && !event.isCaster(state.undieCaster())) {
                 GoldExperienceRequiemGameEvents.leaveUndieLoop(living, state);
             }
-            state.clearReturnToZeroDisablesExcept(event::isCaster);
+            state.clearReturnToZeroDisablesExcept(event::isCaster, living);
         }
     }
 }

@@ -1,6 +1,7 @@
 package rotp.addons.ultimate_lifeform.client;
 
 import rotp.core.client.particle.CustomParticlesHelper;
+import rotp.core.impl.powers.hamon.client.particle.HamonSparkParticle;
 import rotp.core.impl.powers.hamon.client.particle.custom.HamonSparkEntityOffsetParticle;
 
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
@@ -73,7 +74,7 @@ public final class UltimateLifeformClientEffects {
         }
         if (emitterTicks > 0) {
             CustomParticlesHelper.createParticlesEmitter(
-                    entity, new UltimateParticle.ScaledSpark(fxScale), emitterTicks);
+                    entity, HamonSparkParticle.scaled(UltimateLifeformAddon.RAINBOW_SPARK.get(), fxScale), emitterTicks);
         }
     }
 }

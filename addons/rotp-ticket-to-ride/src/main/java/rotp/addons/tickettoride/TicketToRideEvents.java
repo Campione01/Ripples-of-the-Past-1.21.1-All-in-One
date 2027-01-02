@@ -8,11 +8,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.init.ModParticles;
-import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -158,13 +160,7 @@ public final class TicketToRideEvents {
         // 1.16 StandAggroHandler.onPlayerTick: the user's own attacks can hurt Stands
         if (!player.level().isClientSide()
                 && TicketToRideAddon.isTicketToRideUser(player)) {
-            player.addEffect(new MobEffectInstance(
-                    ModStatusEffects.INTEGRATED_STAND,
-                    10,
-                    0,
-                    false,
-                    false,
-                    true));
+            NativeGifts.lend(player, TicketToRideAddon.id("integrated_stand"), NativeGift.INTEGRATED_STAND, 1, 10);
         }
     }
 
@@ -194,14 +190,17 @@ public final class TicketToRideEvents {
         if (event.getSource().getEntity() instanceof LivingEntity marked
                 && TearsWoundService.isMarked(marked)
                 && marked.getRandom().nextFloat() < WOUND_RECOIL_CHANCE) {
-            try (var running = StandDamageContext.enter(TearsHazardService.markersStand(marked))) {
-                Elements.hurtAs(marked, DamageTypes.GENERIC,
-                        event.getAmount() * WOUND_RECOIL_MULTIPLIER, null, null);
+            StandPower marker = TearsHazardService.markersStand(marked);
+            if (marker == null || !StoppedTime.holds(marker.getUser())) {
+                try (var running = StandDamageContext.enter(marker)) {
+                    Elements.hurtAs(marked, DamageTypes.GENERIC,
+                            event.getAmount() * WOUND_RECOIL_MULTIPLIER, null, null);
+                }
+                marked.playSound(
+                        SoundEvents.PLAYER_HURT,
+                        1.0F,
+                        0.8F + marked.getRandom().nextFloat() * 0.4F);
             }
-            marked.playSound(
-                    SoundEvents.PLAYER_HURT,
-                    1.0F,
-                    0.8F + marked.getRandom().nextFloat() * 0.4F);
         }
         if (event.getAmount() <= 0.0F) {
             return;
@@ -239,15 +238,15 @@ public final class TicketToRideEvents {
     }
 
     // 1.16 TearsEffects.applyEffectTick (TEARS and the Love Train passenger
-    // effect): a player holding it loses Regeneration every tick; other
-    // healing still works.
+    // effect): a player holding it loses Regeneration every tick, a
+    // potion's and the one of a vampire's nature; other healing still works.
     private static void dropRegeneration(LivingEntity living) {
         if (living instanceof Player
                 && (living.hasEffect(TicketToRideAddon.TEARS)
                         || living.hasEffect(
-                                TicketToRideAddon.SHARED_LOVE_TRAIN))
-                && living.hasEffect(MobEffects.REGENERATION)) {
+                                TicketToRideAddon.SHARED_LOVE_TRAIN))) {
             living.removeEffect(MobEffects.REGENERATION);
+            NativeGifts.withhold(living, NativeGift.HEALING, 2);
         }
     }
 
@@ -467,6 +466,9 @@ public final class TicketToRideEvents {
             LivingEntity protectedEntity,
             Entity attacker,
             LivingEntity protector) {
+        if (StoppedTime.holds(protector)) {
+            return;
+        }
         List<LivingEntity> candidates = level.getEntitiesOfClass(
                 LivingEntity.class,
                 protectedEntity.getBoundingBox()

@@ -6,6 +6,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import rotp.addons.anubis.AnubisAddon;
 import rotp.addons.anubis.AnubisConfig;
 import rotp.addons.anubis.AnubisConfig.WillOverPlayers;
 import rotp.addons.anubis.AnubisVoice;
@@ -19,6 +20,8 @@ import rotp.addons.anubis.grip.Grip;
 import rotp.addons.anubis.ledger.HolderRecord;
 import rotp.addons.anubis.ledger.SpiritRecord;
 import rotp.core.api.control.PlayerSteering;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 
 /**
@@ -68,7 +71,15 @@ final class Mind {
 
     /** How far it may go with this player now. */
     static WillOverPlayers allowedOver(ServerPlayer holder) {
-        return holder.isCreative() || holder.isSpectator() ? WillOverPlayers.OFF : AnubisConfig.settings().willOverPlayers();
+        return holder.isCreative() || holder.isSpectator() || isProof(holder) ? WillOverPlayers.OFF
+                : AnubisConfig.settings().willOverPlayers();
+    }
+
+    /** Whether another power keeps them from being taken. Only asks: a will that lies in wait is no attack to be answered. */
+    private static boolean isProof(ServerPlayer holder) {
+        return PowerEffectImmunity.test(new PowerEffectImmunity.Query(holder, null, PowerClass.STAND, AnubisAddon.id("will"),
+                PowerEffectImmunity.Kind.CONTROL, PowerEffectImmunity.Intent.HARMFUL, false, null))
+                != PowerEffectImmunity.Verdict.PASS;
     }
 
     void begin(Wielder wielder, ServerPlayer holder, boolean backAgain) {
@@ -128,6 +139,13 @@ final class Mind {
             pull.letGo();
             writeDown(wielder);
         }
+    }
+
+    /** Driven out of them: nothing is left of how far it had come with them. */
+    void driveOut(Wielder wielder) {
+        standBack(wielder, WillPhase.WHISPER);
+        wielder.grip().setErosion(0);
+        writeDown(wielder);
     }
 
     private void standBack(Wielder wielder, WillPhase phase) {

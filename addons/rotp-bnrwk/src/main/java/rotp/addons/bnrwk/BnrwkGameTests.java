@@ -37,6 +37,7 @@ import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -74,6 +75,7 @@ import rotp.addons.bnrwk.BnrwkAbility.Move;
 import rotp.addons.bnrwk.entity.BnrwkStandEntity;
 import rotp.addons.bnrwk.entity.ClockBombEntity;
 import rotp.addons.bnrwk.network.UseKeyTracker;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerSkillUnlocks;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.interplay.Element;
@@ -213,6 +215,11 @@ public final class BnrwkGameTests {
         Scene scene = new Scene(helper, 66);
         scene.refuse(Move.ITEM_BOMB, "Empty-handed Item Bomb");
         scene.user.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.DIRT, 3));
+        scene.user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD));
+        scene.refuse(Move.ITEM_BOMB, "Item Bomb with a sword in hand");
+        scene.check(scene.user.getMainHandItem().is(Items.DIAMOND_SWORD) && scene.user.getOffhandItem().getCount() == 3
+                && scene.pins().isEmpty(), "Item Bomb took a sword, or the dirt beside it");
+        scene.user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         float stamina = scene.power.getStamina();
         scene.press(Move.ITEM_BOMB);
         helper.runAfterDelay(2, () -> {
@@ -438,6 +445,64 @@ public final class BnrwkGameTests {
         scene.check(pins.size() == 1 && pins.getFirst().isAttachedTo(target) && target.getMainHandItem().isEmpty()
                 && ItemStack.matches(off, target.getOffhandItem()), "An empty hand hit must pin only the body");
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 20)
+    public static void plantBombLeavesTheStackOfAPlayerWhoIsProof(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 294);
+        Player target = facingPlayer(scene);
+        plantOnTheStackOfWhoeverIsProof(scene, target, target.position().add(0.33, 0.84, -0.24));
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 20)
+    public static void plantBombLeavesTheStackOfACreatureThatIsProof(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 306);
+        Zombie zombie = EntityType.ZOMBIE.create(scene.level);
+        zombie.setNoAi(true);
+        zombie.setNoGravity(true);
+        zombie.setLeftHanded(false);
+        zombie.moveTo(scene.origin.add(0, 0, 2.5), 180, 0);
+        zombie.yBodyRot = 180;
+        scene.check(scene.level.addFreshEntity(zombie), "Could not add the carrier");
+        scene.extras.add(zombie);
+        plantOnTheStackOfWhoeverIsProof(scene, zombie, zombie.position().add(0.33, 1.31, -0.62));
+    }
+
+    private static void plantOnTheStackOfWhoeverIsProof(Scene scene, LivingEntity holder, Vec3 grip) {
+        ItemStack stack = new ItemStack(Items.DIAMOND, 64);
+        holder.setItemInHand(InteractionHand.MAIN_HAND, stack.copy());
+        Vec3 eye = scene.user.getEyePosition();
+        scene.stand.setPos(eye.x, eye.y - scene.stand.getEyeHeight(), eye.z);
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, grip);
+        List<PowerEffectImmunity.Kind> answered = new ArrayList<>();
+        ResourceLocation refuser = BnrwkAddon.id("gametest_proof_" + holder.getId());
+        var registration = PowerEffectImmunity.register(refuser, 0, new PowerEffectImmunity.Provider() {
+            @Override public PowerEffectImmunity.Mode mode() { return PowerEffectImmunity.Mode.VOID; }
+            @Override public boolean protects(Entity entity) { return entity == holder; }
+            @Override public PowerEffectImmunity.Verdict test(PowerEffectImmunity.Query query) {
+                return PowerEffectImmunity.Verdict.VOID;
+            }
+            @Override public PowerEffectImmunity.Verdict commit(PowerEffectImmunity.Query query) {
+                answered.add(query.kind());
+                return PowerEffectImmunity.Verdict.VOID;
+            }
+        });
+        PowerEffectImmunity.protect(refuser, holder);
+        float before = scene.power.getStamina();
+        scene.press(Move.PLANT_BOMB);
+        scene.helper.runAfterDelay(4, () -> {
+            registration.close();
+            int carried = holder instanceof Player player ? player.getInventory().countItem(Items.DIAMOND)
+                    : holder.getMainHandItem().getCount() + holder.getOffhandItem().getCount();
+            scene.check(carried == 64 && ItemStack.matches(stack, holder.getMainHandItem()),
+                    "Whoever is proof had 64 diamonds and has " + carried + ", in the hand " + holder.getMainHandItem());
+            scene.check(answered.equals(List.of(PowerEffectImmunity.Kind.INVENTORY)), "Asked more or less than once: " + answered);
+            scene.check(scene.pins().isEmpty(), "The refused bomb went onto the body");
+            scene.check(scene.power.getStamina() >= before && scene.power.getAbilityCooldown(InventoryItemBombAbility.ID) == 0
+                    && scene.power.getAbilityCooldown(Move.PLANT_BOMB.id) == 0,
+                    "A bomb that was not planted cost " + (before - scene.power.getStamina()) + " stamina or a cooldown");
+            scene.helper.succeed();
+        });
     }
 
     @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, batch = "bnrwk_stand_proof", timeoutTicks = 40)

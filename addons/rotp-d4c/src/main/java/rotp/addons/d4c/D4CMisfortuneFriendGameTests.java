@@ -24,8 +24,12 @@ import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 
 /**
  * Owner 2026-11-25 (gap 8.3, 「排除友方」): Love Train's misfortune never goes to the D4C user's friends: himself, his
@@ -194,6 +198,31 @@ public final class D4CMisfortuneFriendGameTests {
                 level.getScoreboard().removePlayerTeam(team);
             }
         });
+    }
+
+    // Owner #856: the Love Train turns away what would take hold of its holder; however often it is tried in a row, it is
+    // one misfortune. Without the Love Train the same grab takes.
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "d4c_love_train_ward")
+    public static void aGrabIsTurnedAwayAndIsOneMisfortune(GameTestHelper helper) {
+        run(helper, h -> {
+            ServerPlayer user = player(h, "d4c_ward_user", 0.0D);
+            Husk husk = mob(h, EntityType.HUSK, 4.0D);
+            user.addEffect(new MobEffectInstance(D4CAddon.LOVE_TRAIN, 200, 0, false, false, true));
+            NeoForge.EVENT_BUS.post(new EntityTickEvent.Pre(user));
+            h.assertTrue(!grabs(husk, user), "The grab took hold of a Love Train user");
+            h.assertTrue(husk.getHealth() < husk.getMaxHealth(), "Nobody near had the misfortune");
+            husk.setHealth(husk.getMaxHealth());
+            husk.invulnerableTime = 0;
+            h.assertTrue(!grabs(husk, user) && husk.getHealth() == husk.getMaxHealth(),
+                    "The same harm, tried again, took hold or was a second misfortune: " + husk.getHealth());
+            user.removeEffect(D4CAddon.LOVE_TRAIN);
+            h.assertTrue(grabs(husk, user), "Without the Love Train the grab was refused");
+        });
+    }
+
+    private static boolean grabs(Mob grabber, LivingEntity target) {
+        grabber.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(target);
+        return LivingComponentGrab.getEntityGrabbing(target) == grabber;
     }
 
     // ------------------------------------------------------------------ fixtures

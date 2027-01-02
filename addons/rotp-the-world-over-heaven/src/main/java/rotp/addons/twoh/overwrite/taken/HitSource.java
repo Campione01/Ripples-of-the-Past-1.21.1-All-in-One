@@ -101,10 +101,11 @@ public record HitSource(Object key, @Nullable UUID attacker, HitKind kind, @Null
                 : direct != null && direct != attacker ? direct.getName() : kind.words();
         var scope = PowerAbilityScope.current();
         if (scope == null || scope.user() != attacker || scope.powerClass() == null || scope.sourceId() == null) return other;
-        Power<?> power = scope.powerClass().get(attacker);
+        // A move's id is the id of its power with the name of the move behind it.
         String path = scope.sourceId().getPath();
-        var move = power == null || !power.hasPower() ? null
-                : power.getMoveset().getAbility(path.substring(path.lastIndexOf('/') + 1));
+        int name = path.lastIndexOf('/');
+        Power<?> power = scope.powerClass().of(attacker, name > 0 ? scope.sourceId().withPath(path.substring(0, name)) : null);
+        var move = power == null || !power.hasPower() ? null : power.getMoveset().getAbility(path.substring(name + 1));
         if (move == null) return other;
         // Ability.getName() loads the client's Stand skins. Some moves have a text only there, or none, and some names have
         // room for numbers that only the skill bar knows.

@@ -29,6 +29,7 @@ import rotp.addons.cmoon.ability.InversionUtil;
 import rotp.addons.cmoon.entity.CMoonStandEntity;
 import rotp.addons.cmoon.field.GravityField;
 import rotp.core.api.gravity.DirectionalGravityApi;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.ModStatusEffects;
@@ -113,7 +114,7 @@ public final class CMoonNullificationGameTests {
         CMoonStandEntity own = f.shifting(target);
         own.setCounterActive(true);
         own.setAutoAttackTarget(bystander);
-        target.addEffect(new MobEffectInstance(CMoonAddon.CM_SHIFT, 100, 2));
+        lendShiftSpeed(target);
         target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1));
         InversionUtil.applyStandard(target, external);
         InversionUtil.applyStandard(bystander, unrelated);
@@ -129,7 +130,7 @@ public final class CMoonNullificationGameTests {
                         && bystander.hasEffect(CMoonAddon.CM_INVERSION) && isMisshapen(bystander),
                 "The overlapping bystander must keep its own chase and effects");
         helper.assertTrue(own.getAutoAttackTarget() == bystander && own.isShiftActive() && own.isCounterActive()
-                        && target.hasEffect(CMoonAddon.CM_SHIFT),
+                        && hasShiftSpeed(target),
                 "The target must keep its own Destroy, Shift and Counter");
         helper.assertTrue(protectedChase.getAutoAttackTarget() == target, "The dispeller's Destroy chase must continue");
         helper.assertTrue(target.hasEffect(MobEffects.MOVEMENT_SLOWDOWN), "The ordinary Slowness must stay");
@@ -257,6 +258,16 @@ public final class CMoonNullificationGameTests {
                 .thenSucceed();
     }
 
+    /** As the Stand's own tick lends it (CMoonStandEntity.tickGravityShift). */
+    private static void lendShiftSpeed(LivingEntity user) {
+        NativeGifts.lendModifiers(user, CMoonAddon.CM_SHIFT.getId(), CMoonAddon.CM_SHIFT, 1, 100);
+    }
+
+    private static boolean hasShiftSpeed(LivingEntity user) {
+        return user.getAttribute(Attributes.MOVEMENT_SPEED).getModifiers().stream()
+                .anyMatch(modifier -> modifier.id().getPath().startsWith(CMoonAddon.CM_SHIFT.getId().getPath()));
+    }
+
     private static boolean isMisshapen(LivingEntity entity) {
         return entity.hasEffect(ModStatusEffects.MISSHAPEN_ARMS) || entity.hasEffect(ModStatusEffects.MISSHAPEN_LEGS)
                 || entity.hasEffect(ModStatusEffects.MISSHAPEN_FACE);
@@ -276,7 +287,8 @@ public final class CMoonNullificationGameTests {
         for (CMoonStandEntity stand : List.of(otherStand, casterStand, awayStand)) {
             stand.setCounterActive(true);
         }
-        other.addEffect(new MobEffectInstance(CMoonAddon.CM_SHIFT, 100, 2));
+        lendShiftSpeed(other);
+        helper.assertTrue(hasShiftSpeed(other), "Premise: the shift gives no speed");
         helper.assertTrue(DirectionalGravityApi.getEffectiveDirection(other) != Direction.DOWN
                         && DirectionalGravityApi.getEffectiveDirection(caster) != Direction.DOWN
                         && DirectionalGravityApi.getEffectiveDirection(away) != Direction.DOWN,
@@ -286,7 +298,7 @@ public final class CMoonNullificationGameTests {
 
         helper.assertTrue(!otherStand.isShiftActive() && DirectionalGravityApi.getEffectiveDirection(other) == Direction.DOWN,
                 "The shift of another user in range must end and his gravity come back");
-        helper.assertTrue(!other.hasEffect(CMoonAddon.CM_SHIFT), "The shift's speed stayed on another user in range");
+        helper.assertTrue(!hasShiftSpeed(other), "The shift's speed stayed on another user in range");
         helper.assertTrue(!otherStand.isCounterActive(), "The counter of another user's Stand in range stayed armed");
         helper.assertTrue(casterStand.isShiftActive() && casterStand.isCounterActive()
                         && DirectionalGravityApi.getEffectiveDirection(caster) != Direction.DOWN,

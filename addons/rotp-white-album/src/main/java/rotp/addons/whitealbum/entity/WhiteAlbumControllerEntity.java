@@ -2,7 +2,8 @@ package rotp.addons.whitealbum.entity;
 
 import javax.annotation.Nullable;
 
-import rotp.core.init.ModStatusEffects;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -11,7 +12,7 @@ import rotp.addons.whitealbum.WhiteAlbumAddon;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -31,6 +32,8 @@ public final class WhiteAlbumControllerEntity extends StandEntity {
             FREEZE_FLOOR_ACTIVE = SynchedEntityData.defineId(
                     WhiteAlbumControllerEntity.class,
                     EntityDataSerializers.BOOLEAN);
+    /** Who lends the user a blow that hurts Stands for the time of a punch. */
+    public static final ResourceLocation PUNCH = WhiteAlbumAddon.id("punch");
     private boolean wasStandBlocking;
     // The owner's rule of 2026-11-05: both toggles go on through a recall, on the removed entity, until the next summon
     // takes them over or the user dies, leaves, changes level or loses the Stand.
@@ -210,9 +213,7 @@ public final class WhiteAlbumControllerEntity extends StandEntity {
                             == WhiteAlbumAddon.WHITE_ALBUM.get()
                     && action.ability == power.getAbility(
                             WhiteAlbumAddon.PUNCH_NAME)) {
-                user.addEffect(new MobEffectInstance(
-                        ModStatusEffects.INTEGRATED_STAND,
-                        40, 0, false, false, false));
+                NativeGifts.lend(user, PUNCH, NativeGift.INTEGRATED_STAND, 1, 40);
             }
         }
         return super.onActionSet(action);

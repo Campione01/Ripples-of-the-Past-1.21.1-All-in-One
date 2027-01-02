@@ -15,6 +15,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.spicegirl.SpiceGirlAddon;
 import rotp.addons.spicegirl.entity.SpiceGirlStandEntity;
@@ -105,23 +106,24 @@ public final class ElasticLiftAbility
             // 1.16 .shout(SG_ABILITY2_VOICE) from the user
             sayShoutOf(ability, getPowerUser(), SpiceGirlAddon.SG_ABILITY2_VOICE);
 
-            Vec3 look = owner.getLookAngle().normalize();
+            LivingEntity looker = ActionTargetRange.standLooker(stand, owner);
+            Vec3 look = looker.getLookAngle().normalize();
             double range = RANGE * StandUserSize.stand(owner).moveSizeScale();
             List<Entity> targets = level().getEntities(
                     stand,
-                    owner.getBoundingBox().inflate(range),
+                    looker.getBoundingBox().inflate(range),
                     entity -> entity != owner
                             && entity != stand
                             && entity.isAlive()
                             && !entity.isRemoved()
                             && entity.onGround()
-                            && owner.distanceToSqr(entity)
+                            && looker.distanceToSqr(entity)
                                     <= range * range
-                            && frontDot(owner, look, entity)
+                            && frontDot(looker, look, entity)
                                     >= MIN_FRONT_DOT);
             targets.sort(
                     Comparator.comparingDouble(
-                            owner::distanceToSqr));
+                            looker::distanceToSqr));
             targets.stream()
                     .limit(MAX_TARGETS)
                     .forEach(target -> {
@@ -160,11 +162,11 @@ public final class ElasticLiftAbility
         }
 
         private static double frontDot(
-                ServerPlayer owner,
+                LivingEntity looker,
                 Vec3 look,
                 Entity target) {
             Vec3 offset = target.position()
-                    .subtract(owner.position());
+                    .subtract(looker.position());
             return offset.lengthSqr() > 1.0E-6D
                     ? offset.normalize().dot(look)
                     : 1.0D;

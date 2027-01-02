@@ -98,6 +98,9 @@ import rotp.addons.echoes.state.EchoesOnomatopoeia;
 import rotp.addons.echoes.state.EchoesOnomatopoeiaService;
 import rotp.addons.echoes.state.EchoesSoundService;
 import rotp.addons.echoes.state.EchoesUserState;
+import rotp.core.gametest.GameTestPlayers;
+import rotp.core.subsystems.movement_input_sync.ClPlayerMovementInputPacket;
+import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
 import rotp.addons.echoes.state.GravityInfusion;
 import rotp.addons.echoes.state.GravityMarkSavedData;
 import rotp.core.api.item.LivingHandUseBlockers;
@@ -922,6 +925,58 @@ public final class EchoesPilotGameTests {
         helper.succeed();
     }
 
+    /** Youhuo draws whoever stands; keys held away from it, by where the player looks, free them for 30 s. */
+    @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot", timeoutTicks = 40,
+            batch = "rotpEchoesYouhuoWalkAway")
+    public static void whoeverWalksAwayFromYouhuoIsFree(GameTestHelper helper) {
+        ServerPlayer user = connectedFreezer(helper, "EchoesYouhuo");
+        Zombie marked = null;
+        ServerPlayer walker = null;
+        try {
+            PowerClass.STAND.attachGet(user).setStand(EchoesStands.ECHOES_ACT2.get());
+            user.setYRot(0.0F);
+            user.setXRot(0.0F);
+            marked = standingZombie(helper, user, 3.0D);
+            EchoesOnomatopoeiaService.select(user, EchoesOnomatopoeia.YOUHUO);
+            helper.assertTrue(EchoesOnomatopoeiaService.attachInAim(user), "Setup: the zombie did not get the word");
+            walker = GameTestPlayers.addServerPlayer(helper, "YouhuoWalker",
+                    marked.position().add(4.0D, 0.0D, 0.0D), packet -> {});
+            EchoesUserState state = RotpEchoes.userState(walker);
+            long now = helper.getLevel().getGameTime();
+
+            keys(walker, 0.0F, 0.0F);
+            EchoesOnomatopoeiaService.tickMarked(marked);
+            helper.assertTrue(!state.youhuoImmune(now) && walker.getDeltaMovement().x < -0.14D,
+                    "Youhuo must draw a player who stands: free " + state.youhuoImmune(now) + ", " + walker.getDeltaMovement());
+
+            // the zombie lies west: forward goes towards it for whoever looks west, away for whoever looks east
+            walker.setYRot(90.0F);
+            keys(walker, 0.0F, 1.0F);
+            EchoesOnomatopoeiaService.tickMarked(marked);
+            helper.assertTrue(!state.youhuoImmune(now), "Walking towards the word set the player free");
+
+            walker.setYRot(-90.0F);
+            walker.setDeltaMovement(Vec3.ZERO);
+            EchoesOnomatopoeiaService.tickMarked(marked);
+            helper.assertTrue(state.youhuoImmune(now + 599) && !state.youhuoImmune(now + 601)
+                            && walker.getDeltaMovement().equals(Vec3.ZERO),
+                    "Walking away must free the player for 30 s: free now " + state.youhuoImmune(now) + ", "
+                            + walker.getDeltaMovement());
+        } finally {
+            EchoesOnomatopoeiaService.takeBackMarks(user);
+            if (marked != null) marked.discard();
+            if (walker != null) walker.discard();
+            disconnect(user);
+        }
+        helper.succeed();
+    }
+
+    // as the player's own client tells them
+    private static void keys(ServerPlayer player, float left, float forward) {
+        PlayerMovementInputData.handleServerboundPacket(
+                new ClPlayerMovementInputPacket(player.getId(), left, forward, false, false, false), player);
+    }
+
     // its middle at the user's eyes, straight ahead of a user who looks along yaw 0
     private static Zombie standingZombie(GameTestHelper helper, ServerPlayer user, double blocks) {
         Zombie zombie = new Zombie(EntityType.ZOMBIE, helper.getLevel());
@@ -1129,7 +1184,7 @@ public final class EchoesPilotGameTests {
             for (user.tickCount = 18; user.tickCount <= 21; user.tickCount++) {
                 EchoesGravityService.tickUser(user);
             }
-            helper.assertTrue(Math.abs(power.getStamina() - 9.95F) < 1.0E-4F
+            helper.assertTrue(Math.abs(paidOnTheBarsTick(helper, power, 10.0F) - 0.05F) < 1.0E-4F
                             && state.activeSkill() == EchoesUserState.ActiveSkill.FREEZE_SELF,
                     "A self freeze drains 0.05 of the stamina a second; the bar went from 10 to " + power.getStamina());
             user.setOnGround(false);
@@ -1160,6 +1215,18 @@ public final class EchoesPilotGameTests {
     }
 
     /**
+     * What the bar's next tick takes beside the regeneration. Until then the bar keeps its value: an upkeep taken from it
+     * at once makes a full bar flicker on the user's screen.
+     */
+    private static float paidOnTheBarsTick(GameTestHelper helper, StandPower power, float before) {
+        helper.assertTrue(power.getStamina() == before,
+                "The upkeep left the bar before the bar's own tick: " + before + " -> " + power.getStamina());
+        float regenerated = power.getStaminaTickGain();
+        power.tick();
+        return before + regenerated - power.getStamina();
+    }
+
+    /**
      * R772.1 (EV-STANDCFG item4): the self freeze's upkeep is a stamina cost, so it is paid in the Stands page's stamina
      * share and weighed in it: at 50 % the bar loses 0.025 a second, where the direct set took the whole 0.05, and a bar
      * of 0.03 still pays it.
@@ -1185,14 +1252,14 @@ public final class EchoesPilotGameTests {
             for (user.tickCount = 18; user.tickCount <= 21; user.tickCount++) {
                 EchoesGravityService.tickUser(user);
             }
-            helper.assertTrue(Math.abs(power.getStamina() - 9.975F) < 1.0E-4F,
+            helper.assertTrue(Math.abs(paidOnTheBarsTick(helper, power, 10.0F) - 0.025F) < 1.0E-4F,
                     "At a 50% stamina share the self freeze's upkeep is 0.025 a second; the bar went from 10 to "
                             + power.getStamina());
             power.setStamina(0.03F);
             user.tickCount = 40;
             EchoesGravityService.tickUser(user);
             helper.assertTrue(state.activeSkill() == EchoesUserState.ActiveSkill.FREEZE_SELF
-                            && Math.abs(power.getStamina() - 0.005F) < 1.0E-4F,
+                            && Math.abs(paidOnTheBarsTick(helper, power, 0.03F) - 0.025F) < 1.0E-4F,
                     "A bar of 0.03 pays the halved upkeep of 0.025 and the freeze goes on; it is "
                             + state.activeSkill() + " at " + power.getStamina());
         } finally {
@@ -2497,6 +2564,14 @@ public final class EchoesPilotGameTests {
                 EchoesChatService.tickPassive(user);
             }
             helper.assertTrue(user.lines.size() == 2, "ACT3 keeps its idle lines: " + user.lines);
+
+            long now = helper.getLevel().getGameTime();
+            RotpEchoes.userState(user).setLastActiveTalk(now - EchoesChatService.ACTIVE_TALK_COOLDOWN_TICKS + 1);
+            for (int tick = 0; tick < PASSIVE_TRIES; tick++) {
+                EchoesChatService.tickPassive(user);
+            }
+            helper.assertTrue(user.lines.size() == 2 && EchoesChatService.ACTIVE_TALK_COOLDOWN_TICKS == 10 * 60 * 20,
+                    "ACT3 talked to itself again within ten minutes: " + user.lines);
         } finally {
             remove(helper, user);
         }

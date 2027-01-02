@@ -44,6 +44,7 @@ import rotp.core.api.overwrite.SubjectRef;
 import rotp.core.api.overwrite.WritePlan;
 import rotp.core.api.overwrite.WriteRequest;
 import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.PowerClass;
 
 /** A world write intercepts energy at the affected block or body, including blasts from outside. */
@@ -253,7 +254,7 @@ final class ConductionZone implements OverwriteProvider {
     // Called once at the suit's impact, never by the later cosmetic ripples.
     static void redirect(ServerLevel level, LivingEntity wearer, boolean heavy) {
         Zone zone = at(level, wearer.blockPosition());
-        if (zone == null || !zone.mode().equals("reflect")) {
+        if (zone == null || !zone.mode().equals("reflect") || StoppedTime.holds(wearer)) {
             return;
         }
         Vec3 from = wearer.position();

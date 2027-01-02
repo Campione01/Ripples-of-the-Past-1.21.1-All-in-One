@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 
 /**
  * Everybody on the server who has Survivor, so that a wet creature need not search a hundred blocks around itself to find that
@@ -38,14 +39,18 @@ public final class SurvivorUsers {
         USERS.clear();
     }
 
-    /** Server side. The users whose influence, which follows each user's own size, covers the creature. */
+    /**
+     * Server side. The users with Survivor out whose influence, which follows each user's own size, covers the creature;
+     * none that a stop of time holds.
+     */
     public static <T extends LivingEntity> List<T> inRange(Class<T> type, LivingEntity creature, double range) {
         if (USERS.isEmpty()) return List.of();
         AABB body = creature.getBoundingBox();
         var near = new ArrayList<T>();
         for (LivingEntity user : USERS) {
             if (type.isInstance(user) && user.isAlive() && user.level() == creature.level()
-                    && user.level().getEntity(user.getId()) == user && SurvivorAddon.isSurvivorUser(user)
+                    && user.level().getEntity(user.getId()) == user && SurvivorAddon.isSurvivorOut(user)
+                    && !StoppedTime.holds(user)
                     && user.getBoundingBox().intersects(body.inflate(range * StandUserSize.stand(user).rangeScale()))) {
                 near.add(type.cast(user));
             }

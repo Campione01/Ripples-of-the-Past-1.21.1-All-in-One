@@ -50,11 +50,9 @@
   "pucci_punch": {
     "subtitle": "rotp_whitesnake.subtitle.pucci_punch",
     "sounds": [
-      "rotp_whitesnake:stand_user/pucci_punch",
       "rotp_whitesnake:stand_user/pucci_punch2",
       "rotp_whitesnake:stand_user/pucci_punch3",
       "rotp_whitesnake:stand_user/pucci_punch4",
-      "rotp_whitesnake:stand_user/pucci_punch5",
       "rotp_whitesnake:stand_user/pucci_punch6",
       "rotp_whitesnake:stand_user/pucci_punch7",
       "rotp_whitesnake:stand_user/pucci_punch8",

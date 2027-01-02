@@ -241,7 +241,7 @@ public final class MadeInHeavenServerConfig {
             int budgetMillisPerTick,
             int clusterRadius,
             int maxTargets) {
-        public static final Fate DEFAULTS = new Fate(true, 5, 60, 30, 8, 32, 24);
+        public static final Fate DEFAULTS = new Fate(true, 5, 20, 300, 8, 32, 24);
 
         public Fate withSchedule(int lead, int interval, int radius) {
             return new Fate(enabled, lead, minutesAfterCompletion, interval, budgetMillisPerTick, radius, maxTargets);

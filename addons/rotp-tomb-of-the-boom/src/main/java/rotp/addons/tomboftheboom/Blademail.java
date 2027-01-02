@@ -31,6 +31,7 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandDamageContext;
@@ -60,6 +61,7 @@ public final class Blademail extends MobEffect {
         EFFECTS.register(modBus);
         ATTACHMENTS.register(modBus);
         modBus.addListener(Blademail::setup);
+        LateDefences.register(TombOfTheBoomAddon.id("blademail_shell"), Blademail::pastShell);
     }
 
     private static void setup(FMLCommonSetupEvent event) {
@@ -128,10 +130,14 @@ public final class Blademail extends MobEffect {
 
     @SubscribeEvent
     public static void protect(LivingDamageEvent.Pre event) {
-        LivingEntity wearer = event.getEntity();
+        event.setNewDamage(pastShell(event.getEntity(), event.getSource(), event.getNewDamage()));
+    }
+
+    /** What the wearer's own shell leaves of a blow, also asked before it lands: changes nothing, server only. */
+    static float pastShell(LivingEntity wearer, DamageSource source, float amount) {
         if (!(wearer.level() instanceof ServerLevel) || !wearer.hasEffect(EFFECT) || !wearer.hasData(CASTER)
-                || !wearer.getUUID().equals(wearer.getData(CASTER)) || !stoppedByShell(event.getSource())) return;
-        event.setNewDamage((float) (event.getNewDamage() * (1.0 - ArmorConfig.shellReduction.getAsDouble())));
+                || !wearer.getUUID().equals(wearer.getData(CASTER)) || !stoppedByShell(source)) return amount;
+        return (float) (amount * (1.0 - ArmorConfig.shellReduction.getAsDouble()));
     }
 
     private static boolean stoppedByShell(DamageSource source) {

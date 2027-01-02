@@ -190,7 +190,7 @@ final class Releases {
             return new Written(true, -1, r.arrived != null ? r.arrived : r.feet, r.width, r.height, age, share, ownSeed(r) + 1,
                     r.seenFrom, false, null, null);
         }
-        WritePlace place = e != null ? WritePlace.of(e, partialTick)
+        WritePlace place = e != null ? WritePlace.of(e, FxShapes.drawnTick(e, partialTick))
                 : new WritePlace(r.feet, r.entityId < 0 ? PLACE_WIDTH : r.width, r.height);
         return new Written(true, r.entityId, place.feet(), place.width(), place.height(), age,
                 share, ownSeed(r), r.seenFrom, onViewer(r), null, null);

@@ -13,6 +13,7 @@ import com.mojang.authlib.GameProfile;
 
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -43,8 +44,11 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
@@ -64,6 +68,8 @@ import rotp.addons.madeinheaven.state.TimeAccelerationService;
 import rotp.addons.madeinheaven.state.TimeAccelerationState;
 import rotp.addons.madeinheaven.state.TimeLagRates;
 import rotp.addons.madeinheaven.state.TimeLagService;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.LevelTimeRates;
 import rotp.core.customobjects.AfterimageEntity;
@@ -201,9 +207,7 @@ public final class LightSpeedDashGameTests {
                 helper.assertTrue(LivingComponentAction.getCurEntityAction(fixture.stand()) == null,
                         "1.16 re-asked the 50 stamina condition on every held tick, so a dash left with 49 ends on"
                                 + " its first tick; it kept running");
-                helper.assertTrue(!fixture.player().hasEffect(MobEffects.MOVEMENT_SPEED)
-                                && !fixture.player().hasEffect(MobEffects.DAMAGE_RESISTANCE)
-                                && !fixture.player().hasEffect(MobEffects.DOLPHINS_GRACE),
+                helper.assertTrue(hasNoDashGifts(fixture.player()),
                         "A dash that ended on its first tick left its effects on the user");
                 helper.assertTrue(fixture.listener().overlayMessages().size() == messages,
                         "1.16 ended that hold with a silent NEGATIVE, but the user was sent "
@@ -233,7 +237,7 @@ public final class LightSpeedDashGameTests {
                 helper.assertTrue(tryDash(fixture, InputMethod.HOLD), "Setup: the dash did not start");
                 tickStand(fixture);
                 helper.assertTrue(LivingComponentAction.getCurEntityAction(fixture.stand()) != null
-                                && player.hasEffect(MobEffects.MOVEMENT_SPEED),
+                                && hasDashGifts(player),
                         "Setup: the dash was not running after its first tick");
                 int messages = fixture.listener().overlayMessages().size();
 
@@ -247,9 +251,7 @@ public final class LightSpeedDashGameTests {
                 helper.assertTrue(sent.size() == messages + 1 && NO_ACCELERATION.equals(sent.getLast()),
                         "1.16 ended that hold with the acceleration message, but the user was sent "
                                 + sent.subList(messages, sent.size()));
-                helper.assertTrue(!player.hasEffect(MobEffects.MOVEMENT_SPEED)
-                                && !player.hasEffect(MobEffects.DAMAGE_RESISTANCE)
-                                && !player.hasEffect(MobEffects.DOLPHINS_GRACE)
+                helper.assertTrue(hasNoDashGifts(player)
                                 && power.getAbilityCooldown(MadeInHeavenAddon.DASH_NAME) == 100,
                         "A dash that lost its acceleration must drop its effects and take the cooldown, got "
                                 + power.getAbilityCooldown(MadeInHeavenAddon.DASH_NAME));
@@ -284,9 +286,11 @@ public final class LightSpeedDashGameTests {
                     helper.assertTrue(power.getStamina() == 50.0F,
                             "The 150 stamina are taken once, on the first perform tick; after tick " + tick + ": "
                                     + power.getStamina());
-                    assertEffect(helper, player.getEffect(MobEffects.DAMAGE_RESISTANCE), 14, "Resistance", tick);
-                    assertEffect(helper, player.getEffect(MobEffects.MOVEMENT_SPEED), multiplier * 10, "Speed", tick);
-                    assertEffect(helper, player.getEffect(MobEffects.DOLPHINS_GRACE), 14, "Dolphin's Grace", tick);
+                    assertGift(helper, player, NativeGift.RESISTANCE, 15, tick);
+                    assertGift(helper, player, NativeGift.SPEED, multiplier * 10 + 1, tick);
+                    assertGift(helper, player, NativeGift.SWIMMING, 1, tick);
+                    helper.assertTrue(player.getActiveEffects().isEmpty(),
+                            "The dash gives its user potion effects: " + player.getActiveEffects());
                 }
                 helper.assertTrue(dashAfterimages(fixture).size() == 1,
                         "1.16 spawns one afterimage of the user per dash, found " + dashAfterimages(fixture).size());
@@ -296,9 +300,7 @@ public final class LightSpeedDashGameTests {
                 tickStand(fixture);
                 helper.assertTrue(LivingComponentAction.getCurEntityAction(fixture.stand()) == null,
                         "1.16 holdType(5): the hold ends after 5 ticks, but the dash is still running");
-                helper.assertTrue(!player.hasEffect(MobEffects.MOVEMENT_SPEED)
-                                && !player.hasEffect(MobEffects.DAMAGE_RESISTANCE)
-                                && !player.hasEffect(MobEffects.DOLPHINS_GRACE),
+                helper.assertTrue(hasNoDashGifts(player),
                         "1.16 onTaskStopped removes the three effects when the dash ends");
                 helper.assertTrue(power.getStamina() == 50.0F, "The dash cost more than 150 stamina: "
                         + power.getStamina());
@@ -343,7 +345,7 @@ public final class LightSpeedDashGameTests {
                                 && LivingComponentAction.getCurEntityAction(summoned) != armDash,
                         "The off arm's dash did not end after its 5 held ticks");
                 helper.assertTrue(retracted.power().getAbilityCooldown(MadeInHeavenAddon.DASH_NAME) == 100
-                                && !retracted.player().hasEffect(MobEffects.MOVEMENT_SPEED),
+                                && hasNoDashGifts(retracted.player()),
                         "A dash that the off arm's retraction replaces must still take its cooldown and drop its"
                                 + " effects; cooldown "
                                 + retracted.power().getAbilityCooldown(MadeInHeavenAddon.DASH_NAME));
@@ -528,14 +530,12 @@ public final class LightSpeedDashGameTests {
                 tickStand(fixture);
                 EntityActionInstance held = LivingComponentAction.getCurEntityAction(fixture.stand());
                 helper.assertTrue(held != null && held.getPhase() == ActionPhase.PERFORM
-                                && player.hasEffect(MobEffects.MOVEMENT_SPEED),
+                                && hasDashGifts(player),
                         "Setup: the dash was not running after two held ticks");
                 AbilityInput.keyRelease(DASH_KEY, player);
                 helper.assertTrue(held.isOver(),
                         "1.16 stoppedHolding: letting go of the key ends the dash, but it kept running");
-                helper.assertTrue(!player.hasEffect(MobEffects.MOVEMENT_SPEED)
-                                && !player.hasEffect(MobEffects.DAMAGE_RESISTANCE)
-                                && !player.hasEffect(MobEffects.DOLPHINS_GRACE),
+                helper.assertTrue(hasNoDashGifts(player),
                         "Letting go of the key left the dash effects on the user");
                 tickStand(fixture);
                 helper.assertTrue(LivingComponentAction.getCurEntityAction(fixture.stand()) == null
@@ -680,7 +680,7 @@ public final class LightSpeedDashGameTests {
                 tickStand(fixture);
                 EntityActionInstance dash = LivingComponentAction.getCurEntityAction(fixture.stand());
                 helper.assertTrue(dash != null && dash.getPhase() == ActionPhase.PERFORM
-                                && player.hasEffect(MobEffects.MOVEMENT_SPEED),
+                                && hasDashGifts(player),
                         "Setup: the dash was not running after its first held tick");
                 helper.assertTrue(dash.isHoldTypeStandAction(),
                         "1.16 mih_dash was a holdType(5) Stand action, ended by another action of the power that went"
@@ -699,9 +699,7 @@ public final class LightSpeedDashGameTests {
                                 && current.ability == checked.ability,
                         "1.16 StandEntityAction.isCancelable: a punch pressed mid-dash replaces the dash on the press,"
                                 + " but it was " + (state.shouldBuffer ? "buffered until the dash ends" : "refused"));
-                helper.assertTrue(!player.hasEffect(MobEffects.MOVEMENT_SPEED)
-                                && !player.hasEffect(MobEffects.DAMAGE_RESISTANCE)
-                                && !player.hasEffect(MobEffects.DOLPHINS_GRACE),
+                helper.assertTrue(hasNoDashGifts(player),
                         "1.16 onTaskStopped removes the three dash effects when another action cuts the dash");
                 helper.assertTrue(power.getAbilityCooldown(MadeInHeavenAddon.DASH_NAME) == 100,
                         "1.16 stopHeldAction starts the 50 + 50 cooldown when the dash is cut, got "
@@ -800,6 +798,76 @@ public final class LightSpeedDashGameTests {
                 AbilityInput.keyRelease(AURA_KEY, fixture.player());
                 cleanup(fixture);
             }
+            helper.succeed();
+        });
+    }
+
+    /*
+     * R778 B2: the held aura leaps once in ten ticks, not on every one, and each enemy around still takes as much a
+     * second as with a leap a tick: seven at each end of its hurt cooldown, whichever of them the aura leapt to.
+     */
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 80, batch = "mihAuraLeaps")
+    public static void timeAuraLeapsOnceInTenTicksAndHurtsEachEnemyAsBefore(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = helper.absolutePos(BlockPos.ZERO);
+        ChunkPos chunk = new ChunkPos(base);
+        BlockPos middle = new BlockPos(chunk.getMiddleBlockX(), base.getY() + 5, chunk.getMiddleBlockZ());
+        List<BlockPos> floor = new ArrayList<>();
+        BlockPos.betweenClosed(middle.offset(-6, -1, -6), middle.offset(6, -1, 6)).forEach(pos -> floor.add(pos.immutable()));
+        floor.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState()));
+        Fixture fixture = user(helper, "mih-aura-leaps", false);
+        ServerPlayer player = fixture.player();
+        Vec3 origin = Vec3.atBottomCenterOf(middle);
+        player.moveTo(origin.x, origin.y, origin.z, 0.0F, 0.0F);
+        List<Cow> cows = new ArrayList<>();
+        Runnable close = () -> {
+            AbilityInput.keyRelease(AURA_KEY, player);
+            cleanup(fixture, cows.toArray(Entity[]::new));
+            floor.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+        };
+        guarded(close, () -> {
+            // farther apart than the three blocks the blow at one of them reaches
+            for (double side : new double[] {-1.7D, 1.7D}) {
+                Cow cow = EntityType.COW.create(level);
+                cow.setNoAi(true);
+                cow.getAttribute(Attributes.MAX_HEALTH).setBaseValue(200.0D);
+                cow.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1.0D);
+                cow.setHealth(200.0F);
+                cow.setPos(origin.add(side, 0.0D, 0.0D));
+                helper.assertTrue(level.addFreshEntity(cow), "Setup: a cow was not added");
+                cows.add(cow);
+            }
+            StandPower power = fixture.power();
+            helper.assertTrue(MadeInHeavenAddon.MADE_IN_HEAVEN.get().summon(player, power), "Setup: no Stand");
+            fixture.stand().summonLockTicks = 0;
+            power.setStamina(power.getMaxStamina());
+            helper.assertTrue(tryAbility(fixture, power.getAbility(MadeInHeavenAddon.TIME_AURA_NAME), AURA_KEY,
+                    InputMethod.HOLD), "Setup: the aura did not start");
+        });
+        List<Long> leaps = new ArrayList<>();
+        Vec3[] at = {player.position()};
+        int ticks = 3 * TimeAuraAbility.STRIKE_INTERVAL_TICKS - 2;
+        for (int tick = 1; tick <= ticks; tick++) {
+            helper.runAfterDelay(tick, () -> {
+                if (player.position().distanceToSqr(at[0]) > 0.01D) {
+                    at[0] = player.position();
+                    leaps.add(level.getGameTime());
+                }
+            });
+        }
+        helper.runAfterDelay(ticks + 1, () -> {
+            guarded(close, () -> {
+                helper.assertTrue(leaps.size() == 3, "The aura held for " + ticks + " ticks leapt at " + leaps);
+                for (int leap = 1; leap < leaps.size(); leap++) {
+                    helper.assertTrue(leaps.get(leap) - leaps.get(leap - 1) >= TimeAuraAbility.STRIKE_INTERVAL_TICKS,
+                            "Two leaps came sooner than ten ticks after each other: " + leaps);
+                }
+                for (Cow cow : cows) {
+                    helper.assertTrue(200.0F - cow.getHealth() >= 14.0F, "A cow beside the one leapt to took only "
+                            + (200.0F - cow.getHealth()) + " in three strikes");
+                }
+            });
+            close.run();
             helper.succeed();
         });
     }
@@ -2066,7 +2134,7 @@ public final class LightSpeedDashGameTests {
                             boolean continueExpected=afterEffective>=50,continuing=LivingComponentAction.getCurEntityAction(fixture.stand())!=null;
                             assertions.check(after==expectedStored,"first native perform tick takes150 once or retains genuine infinite storage");
                             assertions.check(continuing==continueExpected,"post-debit continuation uses the same physical50 getter floor");
-                            boolean effects=fixture.player().hasEffect(MobEffects.MOVEMENT_SPEED)&&fixture.player().hasEffect(MobEffects.DAMAGE_RESISTANCE)&&fixture.player().hasEffect(MobEffects.DOLPHINS_GRACE);
+                            boolean effects=hasDashGifts(fixture.player());
                             assertions.check(effects==continueExpected,"ended dash removes all three effects; admitted hold keeps them");
                             assertions.check(fixture.listener().overlayMessages().size()==messages,"stamina continuation refusal stays silent");
                             assertions.check(fixture.power().getAbilityCooldown(MadeInHeavenAddon.DASH_NAME)==(continueExpected?0:50),"finite Resolve stopped-hold cooldown preserves its technical50 split");
@@ -2112,13 +2180,13 @@ public final class LightSpeedDashGameTests {
                         }else if(mode.equals("HELD_OFF")){
                             helper.assertTrue(tryDash(fixture,InputMethod.HOLD),"Setup: rule-on HOLD starts through native input");
                             tickStand(fixture);
-                            helper.assertTrue(LivingComponentAction.getCurEntityAction(fixture.stand())!=null&&fixture.player().hasEffect(MobEffects.MOVEMENT_SPEED)&&storedStamina(fixture)==450,"Setup: native first tick takes150 and remains held before changing the rule");
+                            helper.assertTrue(LivingComponentAction.getCurEntityAction(fixture.stand())!=null&&hasDashGifts(fixture.player())&&storedStamina(fixture)==450,"Setup: native first tick takes150 and remains held before changing the rule");
                             int messages=fixture.listener().overlayMessages().size();
                             overworld.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false,overworld.getServer());
                             helper.assertTrue(!overworld.getGameRules().getBoolean(GameRules.RULE_DAYLIGHT)&&state.isOwner(fixture.player().getUUID())&&state.phase()==4,"Setup: current Overworld rule is off while the actual owner cache stays admitted");
                             tickStand(fixture);
                             assertions.check(LivingComponentAction.getCurEntityAction(fixture.stand())==null,"held native action stops on the changed current Overworld rule");
-                            assertions.check(!fixture.player().hasEffect(MobEffects.MOVEMENT_SPEED)&&!fixture.player().hasEffect(MobEffects.DAMAGE_RESISTANCE)&&!fixture.player().hasEffect(MobEffects.DOLPHINS_GRACE),"held rule refusal removes all three dash effects");
+                            assertions.check(hasNoDashGifts(fixture.player()),"held rule refusal removes all three dash effects");
                             List<String> sent=fixture.listener().overlayMessages();
                             assertions.check(sent.size()==messages+1&&NO_ACCELERATION.equals(sent.getLast()),"held rule refusal retains the one acceleration warning");
                             assertions.check(storedStamina(fixture)==450,"changed-rule stop does not take another150 debit");
@@ -2131,12 +2199,12 @@ public final class LightSpeedDashGameTests {
                             helper.assertTrue(pressed,"Setup: positive rule-on native input succeeded");
                             tickStand(fixture);
                             assertions.check(storedStamina(fixture)==450&&LivingComponentAction.getCurEntityAction(fixture.stand())!=null,"rule-on native tick retains the one150 debit/hold");
-                            assertions.check(fixture.player().hasEffect(MobEffects.MOVEMENT_SPEED)&&fixture.player().hasEffect(MobEffects.DAMAGE_RESISTANCE)&&fixture.player().hasEffect(MobEffects.DOLPHINS_GRACE),"rule-on hold keeps native dash effects");
+                            assertions.check(hasDashGifts(fixture.player()),"rule-on hold keeps native dash effects");
                             EntityActionInstance released=LivingComponentAction.getCurEntityAction(fixture.stand());
                             AbilityInput.keyRelease(DASH_KEY,fixture.player());
                             helper.assertTrue(released!=null&&released.isOver(),"Setup: native release marks the current hold over before its clearing tick");
                             tickStand(fixture);
-                            assertions.check(LivingComponentAction.getCurEntityAction(fixture.stand())==null&&!fixture.player().hasEffect(MobEffects.MOVEMENT_SPEED)&&fixture.power().getAbilityCooldown(MadeInHeavenAddon.DASH_NAME)==100,"normal HOLD release/cleanup/cooldown remain unchanged");
+                            assertions.check(LivingComponentAction.getCurEntityAction(fixture.stand())==null&&hasNoDashGifts(fixture.player())&&fixture.power().getAbilityCooldown(MadeInHeavenAddon.DASH_NAME)==100,"normal HOLD release/cleanup/cooldown remain unchanged");
                             assertions.check(state.isOwner(fixture.player().getUUID())&&state.phase()==4&&dashAfterimages(fixture).size()==1,"normal release preserves owner/phase and user afterimage");
                         }else{
                             ConditionCheck below=fixture.dash().checkConditions(fixture.power());
@@ -2179,12 +2247,12 @@ public final class LightSpeedDashGameTests {
                             tickStand(fixture);
                             EntityActionInstance current=LivingComponentAction.getCurEntityAction(fixture.stand());
                             assertions.check(current==action&&current.getPhase()==ActionPhase.PERFORM&&current.userWalkSpeed==1.0F&&effectiveWalkField(fixture)==1.0F,"natural held perform tick"+tick+" keeps full walk speed");
-                            assertions.check(fixture.player().getDeltaMovement().equals(velocity)&&storedStamina(fixture)==450&&fixture.player().hasEffect(MobEffects.MOVEMENT_SPEED)&&fixture.player().getEffect(MobEffects.DAMAGE_RESISTANCE).getAmplifier()==14&&fixture.player().getEffect(MobEffects.DOLPHINS_GRACE).getAmplifier()==14&&dashAfterimages(fixture).size()==1,"native action fields preserve velocity/one150 debit/effects/user image on tick"+tick);
+                            assertions.check(fixture.player().getDeltaMovement().equals(velocity)&&storedStamina(fixture)==450&&hasDashGifts(fixture.player())&&dashAfterimages(fixture).size()==1,"native action fields preserve velocity/one150 debit/effects/user image on tick"+tick);
                             dashLog("NATURAL fix=09 tick="+tick+" rawWalk="+current.userWalkSpeed+" effectiveWalk="+effectiveWalkField(fixture)+" velocity="+fixture.player().getDeltaMovement());
                         }
                         tickStand(fixture);
                         assertions.check(LivingComponentAction.getCurEntityAction(fixture.stand())==null&&effectiveWalkField(fixture)==1&&fixture.power().getAbilityCooldown(MadeInHeavenAddon.DASH_NAME)==100,"natural five-tick clear returns effective walk1 and unchanged cooldown");
-                        assertions.check(storedStamina(fixture)==450&&fixture.player().getDeltaMovement().equals(velocity)&&!fixture.player().hasEffect(MobEffects.MOVEMENT_SPEED)&&dashAfterimages(fixture).size()==1,"natural clear preserves velocity/cost/image and removes dash effects");
+                        assertions.check(storedStamina(fixture)==450&&fixture.player().getDeltaMovement().equals(velocity)&&hasNoDashGifts(fixture.player())&&dashAfterimages(fixture).size()==1,"natural clear preserves velocity/cost/image and removes dash effects");
                     }else{
                         EntityActionInstance.InputLifecycleSnapshot original=action.captureInputLifecycle();
                         for(ActionPhase phase:ActionPhase.values()){
@@ -2323,12 +2391,21 @@ public final class LightSpeedDashGameTests {
     }
     private static void dashLog(String message){JojoMod.getLogger().info("D-MIH-DASH "+message);}
 
-    private static void assertEffect(
-            GameTestHelper helper, MobEffectInstance effect, int amplifier, String name, int tick) {
-        helper.assertTrue(effect != null && effect.getAmplifier() == amplifier && effect.getDuration() == 10
-                        && !effect.isVisible(),
-                "1.16 standTickPerform gives hidden " + name + " " + amplifier + " for 10 ticks on every held tick;"
-                        + " after tick " + tick + ": " + effect);
+    private static void assertGift(GameTestHelper helper, ServerPlayer player, NativeGift gift, int level, int tick) {
+        helper.assertTrue(NativeGifts.level(player, gift) == level,
+                "1.16 standTickPerform gives " + gift + " of level " + level + " on every held tick; after tick " + tick
+                        + " it is " + NativeGifts.level(player, gift));
+    }
+
+    /** Speed, resistance and swimming, as the running dash lends them to its user. */
+    private static boolean hasDashGifts(ServerPlayer player) {
+        return NativeGifts.level(player, NativeGift.SPEED) > 0 && NativeGifts.level(player, NativeGift.RESISTANCE) == 15
+                && NativeGifts.level(player, NativeGift.SWIMMING) == 1;
+    }
+
+    private static boolean hasNoDashGifts(ServerPlayer player) {
+        return NativeGifts.level(player, NativeGift.SPEED) == 0 && NativeGifts.level(player, NativeGift.RESISTANCE) == 0
+                && NativeGifts.level(player, NativeGift.SWIMMING) == 0;
     }
 
     private static boolean tryAbility(Fixture fixture, Ability ability, short key, InputMethod method) {

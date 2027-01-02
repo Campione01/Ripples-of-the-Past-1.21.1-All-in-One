@@ -2,6 +2,7 @@ package rotp.addons.madeinheaven;
 
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.api.control.PlayerFlightTransit;
+import rotp.core.api.entity.HostIdChangedEvent;
 import rotp.addons.madeinheaven.flight.FlightChunkSkip;
 
 import rotp.addons.madeinheaven.state.TimeAccelerationService;
@@ -57,6 +58,11 @@ public final class MadeInHeavenGameEvents {
             ServerTickEvent.Pre event) {
         FlightChunkSkip.INSTANCE.tickStart(event.getServer());
         TimeAccelerationService.reassertDayTime(event.getServer());
+    }
+
+    @SubscribeEvent
+    public static void onHostIdChanged(HostIdChangedEvent event) {
+        UniverseResetService.onHostIdChanged(event.getHost(), event.getFormerId());
     }
 
     @SubscribeEvent

@@ -1,12 +1,21 @@
 package rotp.addons.milagroman;
 
+import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
+
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.network.chat.Component;
@@ -19,15 +28,20 @@ import net.minecraft.util.Unit;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.powersystem.PowerClass;
 
 /** What the curse does. Everything that changes whose the money is goes through here and is written into the {@link Ledger}. */
 public final class Curse {
@@ -42,6 +56,8 @@ public final class Curse {
     private static final int EFFECT_TICKS = 40;
     private static final int CRUSH_SOUND_TICKS = 40;
     private static final int SHOW_AGAIN_TICKS = 50;
+    private static final String PLAYER_FILE_ENDING = ".dat";
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     private static long lastShown = -SHOW_AGAIN_TICKS;
 
@@ -49,6 +65,17 @@ public final class Curse {
 
     static boolean isReal(ServerPlayer player) {
         return !(player instanceof FakePlayer) && !EntitySimulations.isSimulated(player);
+    }
+
+    /**
+     * Whether another power keeps the curse from this player. It has no user, so nobody is answered or told anything.
+     *
+     * @param strikes true when it would come over them this very moment, which some powers have to pay for
+     */
+    static boolean isProof(ServerPlayer player, boolean strikes) {
+        var query = new PowerEffectImmunity.Query(player, null, PowerClass.STAND, MilagromanAddon.id("curse"),
+                PowerEffectImmunity.Kind.STATE, PowerEffectImmunity.Intent.HARMFUL, false, null);
+        return (strikes ? PowerEffectImmunity.resolve(query) : PowerEffectImmunity.test(query)) != PowerEffectImmunity.Verdict.PASS;
     }
 
     @Nullable
@@ -87,6 +114,29 @@ public final class Curse {
         for (Ledger.Out out : outs) clear(server, new MoneyMark(serial, out.note), out);
         if (villager != null) villager.removeData(Content.CURSED_VILLAGER);
         if (host != null) setFree(host);
+    }
+
+    /**
+     * A Stand nullification lifts the curse off the host it reaches, whoever nullifies, the host too, and off the cursed
+     * villager. Nobody owns this curse, so nobody's side is asked for.
+     */
+    static void nullified(StandNullificationEvent.Others event) {
+        MinecraftServer server = event.getLevel().getServer();
+        Ledger ledger = Ledger.get(server);
+        ServerPlayer host = online(server, ledger.host());
+        if (isReachedBy(event, host)) release(server);
+        Villager villager = findVillager(server, ledger.villager);
+        if (isReachedBy(event, villager)) {
+            ledger.villager = null;
+            ledger.changed();
+            villager.removeData(Content.CURSED_VILLAGER);
+        }
+    }
+
+    private static boolean isReachedBy(StandNullificationEvent event, @Nullable LivingEntity body) {
+        if (body == null || event.isContact() && !event.getContactBodies().contains(body)) return false;
+        boolean freed = body == event.getCaster() || body == event.getTarget();
+        return event.isInRange(body) && (freed || !event.isCaster(body));
     }
 
     /** What is left of the curse on a player who is not the host any more. */
@@ -133,13 +183,47 @@ public final class Curse {
         ledger.changed();
     }
 
+    /** The one way out for somebody who has nobody to pass the money to: a villager takes all of it, wherever it is, and has the curse. */
+    static void passToVillager(ServerPlayer host, Villager villager) {
+        release(host.server);
+        Traces.nothingLeft();
+        curseVillager(host.server, villager);
+        sound(host, Content.CURSE_TRANSFER.get(), 1.0F, 0.8F);
+    }
+
+    /**
+     * Whether nobody but this player has ever been in this world. The game keeps a file of everybody who was, also of guests
+     * over the local network and in worlds from before this rule. Files under a name the world's own host had before are theirs.
+     */
+    static boolean hasNeverHadASecondPlayer(MinecraftServer server, UUID player) {
+        for (ServerPlayer other : server.getPlayerList().getPlayers()) {
+            if (isReal(other) && !other.getUUID().equals(player)) return false;
+        }
+        Path folder = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+        if (!Files.isDirectory(folder)) return true;
+        var own = new HashSet<String>();
+        own.add(player + PLAYER_FILE_ENDING);
+        Ledger.get(server).formerIds().forEach(id -> own.add(id + PLAYER_FILE_ENDING));
+        try (var files = Files.newDirectoryStream(folder, "*" + PLAYER_FILE_ENDING)) {
+            for (Path file : files) {
+                if (!own.contains(file.getFileName().toString())) return false;
+            }
+            return true;
+        } catch (IOException | DirectoryIteratorException unreadable) {
+            LOGGER.warn("Milagro Man cannot tell who has been in this world; the curse stays with its host", unreadable);
+            return false;
+        }
+    }
+
     // -- Every tick of the host ----------------------------------------------------------------------------------------------
 
     static void tick(ServerPlayer player) {
         Ledger ledger = Ledger.get(player.server);
         if (!ledger.isHost(player.getUUID()) || !player.isAlive() || !isReal(player)) return;
         count(player, ledger);
-        if (!player.serverLevel().getData(ModDataAttachmentTypes.TIME_STOP.get()).isTimeStopped(player)) {
+        if (isProof(player, false)) {
+            player.removeData(Content.BURIED_SINCE);
+        } else if (!player.serverLevel().getData(ModDataAttachmentTypes.TIME_STOP.get()).isTimeStopped(player)) {
             long now = Ledger.time(player.server);
             comeBack(player, ledger, now);
             // Looking for the money can have found it with the one before, who has the curse again then.
@@ -399,7 +483,8 @@ public final class Curse {
         // Whoever has left cannot be buried. The money is not gone then, it only comes back.
         if (player == null || !isReal(player)) return;
         boolean hosts = ledger.isHost(last);
-        if (!hosts && !MilagromanConfig.PASSES_TO_PLAYERS.get()) {
+        if (!hosts && !MilagromanConfig.PASSES_TO_PLAYERS.get() || isProof(player, !hosts)) {
+            // What the host themself has destroyed is found missing at the next count and comes back later.
             if (out != null) hasten(ledger, out);
             return;
         }
@@ -417,7 +502,7 @@ public final class Curse {
         Ledger ledger = Ledger.get(carrier.server);
         if (ledger.host() == null || !carrier.isAlive() || !isReal(carrier)) return;
         if (ledger.isHost(carrier.getUUID())) {
-            count(carrier, ledger, true);
+            count(carrier, ledger, !isProof(carrier, false));
             return;
         }
         if (carrier.containerMenu != carrier.inventoryMenu) return;
@@ -456,7 +541,7 @@ public final class Curse {
         if (host != null) count(host, ledger);
 
         boolean former = !ledger.above.isEmpty() && ledger.above.getLast().equals(player.getUUID())
-                && MilagromanConfig.PASSES_TO_PLAYERS.get();
+                && MilagromanConfig.PASSES_TO_PLAYERS.get() && !isProof(player, true);
         boolean[] good = {false};
         long due = Ledger.time(player.server) + TAKEN_TICKS;
         Hands.eachMoney(player, held -> {

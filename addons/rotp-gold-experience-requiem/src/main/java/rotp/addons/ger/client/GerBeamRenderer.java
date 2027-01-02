@@ -56,16 +56,30 @@ public final class GerBeamRenderer
                         - (entity.level().getGameTime()
                                 + partialTick));
         float fade = Mth.clamp(remaining / 8.0F, 0.0F, 1.0F);
+        // Light throws no shadow.
         if (visualContext == null
                 || visualContext.effectiveAlpha() <= 0.0F
-                || fade <= 0.0F) {
+                || fade <= 0.0F
+                || GerRtzPackAccess.inShadowPass()) {
             return;
         }
 
-        Vec3 delta = entity.getEnd().subtract(entity.position());
+        Vec3 from = GerBeamStart.of(entity, partialTick)
+                .subtract(entity.position());
+        Vec3 to = entity.getEnd().subtract(entity.position());
+        Vec3 delta = to.subtract(from);
         if (delta.lengthSqr() <= 1.0E-6D) {
             return;
         }
+        if (GerBeamLight.queue(
+                entity,
+                poseStack.last().pose().transformPosition(from.toVector3f()),
+                poseStack.last().pose().transformPosition(to.toVector3f()),
+                partialTick,
+                visualContext.effectiveAlpha())) {
+            return;
+        }
+        // Without the beam's own programs: two crossed strips.
         Vec3 direction = delta.normalize();
         Vec3 side = direction.cross(new Vec3(0.0D, 1.0D, 0.0D));
         if (side.lengthSqr() <= 1.0E-6D) {
@@ -80,8 +94,8 @@ public final class GerBeamRenderer
                         visualContext.effectiveAlpha() * fade);
         VertexConsumer vertices = standBuffer.getBuffer(
                 ModRenderTypes.standEmissive(TEXTURE));
-        quad(poseStack, vertices, delta, side);
-        quad(poseStack, vertices, delta, up);
+        quad(poseStack, vertices, from, to, side);
+        quad(poseStack, vertices, from, to, up);
         super.render(
                 entity,
                 yRotation,
@@ -94,10 +108,11 @@ public final class GerBeamRenderer
     private static void quad(
             PoseStack poseStack,
             VertexConsumer vertices,
+            Vec3 start,
             Vec3 end,
             Vec3 halfWidth) {
-        vertex(poseStack, vertices, halfWidth.scale(-1), 0.0F, 0.0F);
-        vertex(poseStack, vertices, halfWidth, 0.0F, 1.0F);
+        vertex(poseStack, vertices, start.subtract(halfWidth), 0.0F, 0.0F);
+        vertex(poseStack, vertices, start.add(halfWidth), 0.0F, 1.0F);
         vertex(poseStack, vertices, end.add(halfWidth), 1.0F, 1.0F);
         vertex(
                 poseStack,

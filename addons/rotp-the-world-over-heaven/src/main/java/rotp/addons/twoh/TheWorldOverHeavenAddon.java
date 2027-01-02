@@ -15,6 +15,7 @@ import rotp.addons.twoh.overwrite.TwohScaleContributor;
 import rotp.addons.twoh.overwrite.rewind.OverwriteRewind;
 import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
 import rotp.addons.twoh.overwrite.conversion.abilities.MorphAbilityService;
+import rotp.core.api.creature.HandAnswers;
 import rotp.core.api.history.HistoryPreservation;
 import rotp.core.api.stand.StandOxygenTanks;
 import rotp.core.api.stand.StandUserSize;
@@ -105,6 +106,7 @@ public final class TheWorldOverHeavenAddon {
         TwohSoulEnergy.register(modBus);
         CorpsePower.register(modBus);
         rotp.addons.twoh.overwrite.conversion.weaknesses.MorphWeaknesses.register();
+        HandAnswers.register(id("walking_chest"), rotp.addons.twoh.overwrite.conversion.body.BodyChest::opensFor);
         modBus.addListener((net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent event) ->
                 event.enqueueWork(() -> rotp.addons.twoh.overwrite.ExternalLedger.install(TwohPayloads::syncOverwrites)));
         rotp.addons.twoh.overwrite.race.RacePhaseTwoEvents.register();
@@ -237,26 +239,26 @@ public final class TheWorldOverHeavenAddon {
                 new MovesetBuilder()
                         .addHumanoidStandStuff()
                         .addAbility("punch", TwohFistPunches.LIGHT, punch -> {
-                            punch.standAutoSummonMode(AutoSummonMode.DISABLED);
+                            punch.standAutoSummonMode(AutoSummonMode.DISABLED).standArmsForm(AutoSummonMode.MAIN_ARM);
                             punch.detachedLightCounterKnockback();
                             punch.laterPhaseEntryTiming();
                             punch.punchImpactSound(ModSoundEvents.THE_WORLD_PUNCH_LIGHT).standCrySound(ModSoundEvents.DIO_MUDA);
                         })
                         .addAbility("barrage", TwohUtilityAbilities.BARRAGE, barrage -> {
-                            barrage.standAutoSummonMode(AutoSummonMode.DISABLED);
+                            barrage.standAutoSummonMode(AutoSummonMode.DISABLED).standArmsForm(AutoSummonMode.ARMS);
                             barrage.characterShout(sound("barrage_voice"));
                             barrage.barrageHitSound(ModSoundEvents.THE_WORLD_PUNCH_BARRAGE)
                                     .barrageCrySound(ModSoundEvents.THE_WORLD_MUDA_MUDA_MUDA);
                         })
                         .addAbility("heavy_punch", TwohFistPunches.HEAVY, punch -> {
-                            punch.standAutoSummonMode(AutoSummonMode.DISABLED);
+                            punch.standAutoSummonMode(AutoSummonMode.DISABLED).standArmsForm(AutoSummonMode.ARMS);
                             punch.detachedPunchKnockback();
                             punch.recoveryPhaseEntryTiming();
                         })
                         // verifyStandCrossCuttingRules follows a bare holder name to its registration.
                         .addAbility("heavy_charged", CHARGED)
                         .addAbility("guard", ModStandAbilities.GUARD,
-                                guard -> guard.standAutoSummonMode(AutoSummonMode.DISABLED))
+                                guard -> guard.standAutoSummonMode(AutoSummonMode.DISABLED).standArmsForm(AutoSummonMode.ARMS))
                         .addAbility("grab", TwohUtilityAbilities.GRAB,
                                 grab -> grab.standAutoSummonMode(AutoSummonMode.DISABLED))
                         .addAbility("grab_throw", ModStandAbilities.GRAB_THROW)

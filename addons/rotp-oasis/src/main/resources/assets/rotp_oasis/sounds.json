@@ -1,7 +1,7 @@
 {
   "oasis_summon": {
     "subtitle": "rotp_oasis.subtitle.summon",
-    "sounds": [{ "name": "minecraft:item.armor.equip_leather", "type": "event", "pitch": 0.7 }]
+    "sounds": [{ "name": "rotp_oasis:oasis_stand_summon" }]
   },
   "oasis_unsummon": {
     "subtitle": "rotp_oasis.subtitle.unsummon",
@@ -62,6 +62,38 @@
   "oasis_spike_land": {
     "subtitle": "rotp_oasis.subtitle.spike_land",
     "sounds": [{ "name": "minecraft:block.pointed_dripstone.land", "type": "event" }]
+  },
+  "oasis_barrage": {
+    "subtitle": "rotp_oasis.subtitle.barrage",
+    "sounds": [{ "name": "rotp_oasis:oasis_barrage" }]
+  },
+  "oasis_theme": {
+    "subtitle": "rotp_oasis.subtitle.summon",
+    "sounds": [{ "name": "rotp_oasis:oasis_stand_bgm", "stream": true }]
+  },
+  "oasis_domain": {
+    "subtitle": "rotp_oasis.subtitle.domain",
+    "sounds": [{ "name": "minecraft:entity.warden.dig", "type": "event", "pitch": 0.8, "volume": 0.8 }]
+  },
+  "oasis_guard": {
+    "subtitle": "rotp_oasis.subtitle.guard",
+    "sounds": [{ "name": "minecraft:block.mud.break", "type": "event", "pitch": 0.9 }]
+  },
+  "oasis_ears": {
+    "subtitle": "rotp_oasis.subtitle.ears",
+    "sounds": [{ "name": "minecraft:entity.turtle.egg_break", "type": "event", "pitch": 0.6 }]
+  },
+  "oasis_ringing": {
+    "subtitle": "rotp_oasis.subtitle.ears",
+    "sounds": [{ "name": "rotp_oasis:oasis_ringing" }]
+  },
+  "oasis_liquefy": {
+    "subtitle": "rotp_oasis.subtitle.liquefy",
+    "sounds": [{ "name": "minecraft:block.honey_block.place", "type": "event", "pitch": 0.8 }]
+  },
+  "oasis_item_sink": {
+    "subtitle": "rotp_oasis.subtitle.item_sink",
+    "sounds": [{ "name": "minecraft:block.mud.step", "type": "event", "pitch": 0.8 }]
   },
   "oasis_no_cry": {
     "sounds": []

@@ -31,8 +31,10 @@ public final class BookStateRules {
     public static final int TEAR_HOLD_TICKS = 20;
     public static final int TEAR_COOLDOWN_TICKS = 30;
     public static final float TEAR_STAMINA_COST = 100.0F;
+    public static final float OPEN_BOOK_STAMINA_PER_TICK = 1.0F;
+    /** An open book takes its stamina on every tick of the written being but each one of this number (1.16). */
+    public static final int OPEN_BOOK_FREE_TICK_INTERVAL = 5;
     public static final double ACTION_RANGE = 4.5D;
-    public static final double OWNER_RANGE = 12.0D;
     public static final double RETURN_PAGE_RANGE = 24.0D;
     public static final int FORGOTTEN_EFFECT_DURATION = 3600;
     // The author's 1.2 build of 2026-08-01 gives flat Resolve points instead of shares of the maximum

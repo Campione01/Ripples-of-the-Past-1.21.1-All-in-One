@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -34,6 +35,7 @@ final class StandOverwriteRecords extends LedgerData<StandOverwriteRecords.Store
     private static final String FILE = "rotp_twoh_stand_overwrites";
     private static final String ROWS = "rows";
     private static final String GONE = "gone";
+    private static final String OTHERS = "other_ids";
     private static final Factory<StandOverwriteRecords> FACTORY =
             new Factory<>(StandOverwriteRecords::new, StandOverwriteRecords::load);
     private static final Codec<Operation> OPERATION = Codec.STRING.xmap(
@@ -64,6 +66,10 @@ final class StandOverwriteRecords extends LedgerData<StandOverwriteRecords.Store
                 CompoundTag.CODEC.optionalFieldOf("stand").forGetter(Write::stand),
                 CompoundTag.CODEC.optionalFieldOf("progression").forGetter(Write::progression)
         ).apply(instance, Write::new));
+
+        private Write of(UUID user) {
+            return new Write(row.of(user), slot, previousLevel, writtenLevel, stand, progression);
+        }
     }
 
     record Stored(Write write, Optional<Write> coveredPermanent) {
@@ -75,6 +81,10 @@ final class StandOverwriteRecords extends LedgerData<StandOverwriteRecords.Store
         Row row() {
             return write.row();
         }
+
+        private Stored of(UUID user) {
+            return new Stored(write.of(user), coveredPermanent.map(covered -> covered.of(user)));
+        }
     }
 
     private record TargetOperation(Key key, Operation operation) {
@@ -85,12 +95,18 @@ final class StandOverwriteRecords extends LedgerData<StandOverwriteRecords.Store
 
     private static final Codec<List<Stored>> CODEC = Stored.CODEC.listOf();
     private static final Codec<List<UUID>> USERS = UUIDUtil.CODEC.listOf();
+    private static final Codec<Map<UUID, List<UUID>>> OTHER_IDS = Codec.unboundedMap(UUIDUtil.STRING_CODEC, USERS);
     private final Map<UUID, Stored> byId = new HashMap<>();
     private final Map<UUID, Map<TargetOperation, Stored>> byUser = new HashMap<>();
     private final Map<UUID, Map<UUID, Stored>> byAuthor = new HashMap<>();
     private final Map<UUID, Stored> requiringRefresh = new HashMap<>();
     /** Users that died or were taken out of the world. A rewind or an undo can bring them back, so their rows stay. */
     private final Set<UUID> gone = new HashSet<>();
+    /**
+     * By a user with rows, the ids under which that creature was another one: before it turned, or after it if the turn was
+     * taken back. A rewind, an undo or a server that died can have it be that one again.
+     */
+    private final Map<UUID, Set<UUID>> otherIds = new HashMap<>();
 
     static StandOverwriteRecords get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, FILE);
@@ -105,6 +121,7 @@ final class StandOverwriteRecords extends LedgerData<StandOverwriteRecords.Store
         }
         USERS.parse(NbtOps.INSTANCE, tag.getList(GONE, Tag.TAG_INT_ARRAY)).result().ifPresent(data.gone::addAll);
         data.gone.retainAll(data.byUser.keySet());
+        OTHER_IDS.parse(NbtOps.INSTANCE, tag.getCompound(OTHERS)).result().ifPresent(data::knowOthers);
         data.loadUnsure(tag);
         return data;
     }
@@ -116,8 +133,19 @@ final class StandOverwriteRecords extends LedgerData<StandOverwriteRecords.Store
         heldBack().forEach(stored -> rows.putIfAbsent(TargetOperation.of(stored.row()), stored));
         tag.put(ROWS, CODEC.encodeStart(RegistryOps.create(NbtOps.INSTANCE, registries), List.copyOf(rows.values())).getOrThrow());
         tag.put(GONE, USERS.encodeStart(NbtOps.INSTANCE, List.copyOf(gone)).getOrThrow());
+        if (!otherIds.isEmpty()) {
+            var others = new HashMap<UUID, List<UUID>>();
+            otherIds.forEach((user, ids) -> others.put(user, List.copyOf(ids)));
+            tag.put(OTHERS, OTHER_IDS.encodeStart(NbtOps.INSTANCE, others).getOrThrow());
+        }
         saveUnsure(tag);
         return tag;
+    }
+
+    private void knowOthers(Map<UUID, ? extends Collection<UUID>> others) {
+        others.forEach((user, ids) -> {
+            if (byUser.containsKey(user)) otherIds.computeIfAbsent(user, ignored -> new HashSet<>()).addAll(ids);
+        });
     }
 
     /** An erased Stand stays its user's by a reservation in there. */
@@ -148,6 +176,35 @@ final class StandOverwriteRecords extends LedgerData<StandOverwriteRecords.Store
         }
         setDirty();
         return true;
+    }
+
+    /**
+     * This user is another creature from now on, or again.
+     *
+     * @param goes which of their rows go with them; the others stay with the old body
+     * @return whether any did
+     */
+    boolean goOnAs(UUID user, UUID now, Predicate<Row> goes) {
+        var rows = forUser(user).stream().filter(stored -> goes.test(stored.row())).toList();
+        if (rows.isEmpty()) {
+            return false;
+        }
+        var others = new HashSet<>(otherIds.getOrDefault(user, Set.of()));
+        for (Stored stored : rows) {
+            unindex(stored);
+            index(stored.of(now));
+        }
+        others.add(user);
+        others.remove(now);
+        knowOthers(Map.of(now, others));
+        writeSoon();
+        return true;
+    }
+
+    /** The user with rows who has been this one, or was it once; null if there is none. */
+    @Nullable
+    UUID userAlsoKnownAs(UUID id) {
+        return otherIds.entrySet().stream().filter(entry -> entry.getValue().contains(id)).map(Map.Entry::getKey).findFirst().orElse(null);
     }
 
     int userCount(UUID user) {
@@ -214,6 +271,7 @@ final class StandOverwriteRecords extends LedgerData<StandOverwriteRecords.Store
     /** After a rewind has put this in the place of {@code before} and all rows are in it. */
     void follow(StandOverwriteRecords before) {
         takeOver(before);
+        knowOthers(before.otherIds);
         for (var stored : before.writes()) {
             if (find(stored.row().id()) == null && stored.row().operation() != Operation.SEAL_ALL) {
                 givenBack(stored.row().id(), stored);
@@ -231,6 +289,7 @@ final class StandOverwriteRecords extends LedgerData<StandOverwriteRecords.Store
         if (records.isEmpty()) {
             byUser.remove(row.key().userId());
             gone.remove(row.key().userId());
+            otherIds.remove(row.key().userId());
         }
         var authored = byAuthor.get(row.author());
         authored.remove(row.id());

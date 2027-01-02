@@ -25,7 +25,7 @@ uniform vec4 Sky55;         // the sky additions: style (1 realistic), meteors, 
 uniform vec2 Sky55More;     // debris pieces packed (those that can show), of which the ring's
 
 uniform sampler2D Sampler0; // the shell mask (depth before the move), general route only
-uniform sampler2D Sampler1; // sky_cube.png
+uniform sampler2D Sampler7; // sky_cube.png (Sampler1 is the pack's finished picture, cosmos_edge.glsl)
 uniform sampler2D Sampler2; // galaxy.png
 uniform sampler2D Sampler3; // galaxy_wash.png
 uniform sampler2D Sampler4; // 64 x 1 RGBA32F: ripples 0..23, bodies 24..39, streaks 40..43, streak alpha 44..47
@@ -52,7 +52,9 @@ out vec4 fragColor;
 
 // ===== STATIC ===== (shaders/include/heaven_static.glsl, shared with heaven_rift)
 
+#define Sampler1 Sampler7
 #moj_import <rotp_twoh:heaven_static.glsl>
+#undef Sampler1
 
 // ===== OVERLAY =====
 
@@ -240,26 +242,7 @@ bool isMarked(float depth) {
     return bits == uint(MarkerA) || bits == uint(MarkerB);
 }
 
-// How much of this display pixel is the shell: the mask eroded by one render pixel, because an upscaler's edge and the
-// mask's jitter need not agree; that edge then shows what the pack drew of the shell's own picture.
-float shellCoverage(vec2 uv) {
-    if (UseMask == 0) return 1.0;
-    ivec2 last = ivec2(MaskSize) - 1;
-    vec2 p = uv * MaskSize - 0.5;
-    ivec2 c = ivec2(floor(p));
-    vec2 f = p - floor(p);
-    float m[16];
-    for (int j = 0; j < 4; j++) {
-        for (int i = 0; i < 4; i++) {
-            m[i + j * 4] = isMarked(texelFetch(Sampler0, clamp(c + ivec2(i - 1, j - 1), ivec2(0), last), 0).r) ? 1.0 : 0.0;
-        }
-    }
-    float e00 = min(min(min(m[0], m[1]), min(m[2], m[4])), min(min(m[5], m[6]), min(min(m[8], m[9]), m[10])));
-    float e10 = min(min(min(m[1], m[2]), min(m[3], m[5])), min(min(m[6], m[7]), min(min(m[9], m[10]), m[11])));
-    float e01 = min(min(min(m[4], m[5]), min(m[6], m[8])), min(min(m[9], m[10]), min(min(m[12], m[13]), m[14])));
-    float e11 = min(min(min(m[5], m[6]), min(m[7], m[9])), min(min(m[10], m[11]), min(min(m[13], m[14]), m[15])));
-    return mix(mix(e00, e10, f.x), mix(e01, e11, f.x), f.y);
-}
+#moj_import <jojo_ripples:cosmos_edge.glsl>
 
 // ===== THE ENVIRONMENT RULES (env_mock.heaven_backdrop) =====
 
@@ -430,8 +413,13 @@ void main() {
         fragColor = vec4(clamp(g.rgb, 0.0, 1.0), g.a);
         return;
     }
-    float coverage = shellCoverage(texCoord);
-    if (coverage <= 0.0) discard;
+    float coverage = voidCoverage(texCoord);
+    vec4 beside = withoutTheWall(texCoord, coverage);
+    if (coverage <= 0.0) {
+        if (beside.a <= 0.0) discard;
+        fragColor = beside;
+        return;
+    }
     vec4 far = InvViewProj * vec4(texCoord * 2.0 - 1.0, 1.0, 1.0);
     vec3 d = normalize(far.xyz / far.w);
     vec3 cam = CameraRel;
@@ -444,5 +432,6 @@ void main() {
     col += arenaCurtain(d, cam, overtime, pulse);
     col = endings(col, d, cam);
     col = envVeil(col, d);
-    fragColor = vec4(clamp(col, 0.0, 1.0), coverage);
+    col = clamp(col, 0.0, 1.0);
+    fragColor = beside.a > 0.0 ? vec4(mix(beside.rgb, col, coverage), 1.0) : vec4(col, coverage);
 }

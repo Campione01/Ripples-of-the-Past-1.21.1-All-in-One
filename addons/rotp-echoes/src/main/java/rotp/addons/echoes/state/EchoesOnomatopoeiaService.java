@@ -15,6 +15,8 @@ import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.echoes.RotpEchoes;
 import rotp.addons.echoes.block.EchoesOnomatopoeiaMarkBlock;
@@ -39,6 +41,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
@@ -94,14 +97,15 @@ public final class EchoesOnomatopoeiaService {
         }
         StandPower power = StandPower.get(player);
         StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
-        Vec3 start = player.getEyePosition();
+        LivingEntity looker = ActionTargetRange.standLooker(stand, player);
+        Vec3 start = looker.getEyePosition();
         double reach = ATTACH_RANGE * StandUserSize.stand(player).reachScale();
-        Vec3 end = start.add(player.getLookAngle().scale(reach));
+        Vec3 end = start.add(looker.getLookAngle().scale(reach));
         int variant = player.getRandom().nextInt(EchoesOnomatopoeia.VARIANTS);
         BiPredicate<Entity, Entity> eligible = (contact, body) ->
                 body != player && body != stand && body.isAlive() && body instanceof LivingEntity;
         var hit = TargetContacts.projectileRay(player.level(), player, start, end,
-                player.getBoundingBox().inflate(reach), 0.0F, eligible)
+                looker.getBoundingBox().inflate(reach), 0.0F, eligible)
                 .orElse(null);
         if (hit != null && hit.owner() instanceof LivingEntity target) {
             attach(target, player.getUUID(), word, variant);
@@ -167,9 +171,10 @@ public final class EchoesOnomatopoeiaService {
         needle.setOwner(player);
         needle.setWord(word, player.getRandom().nextInt(EchoesOnomatopoeia.VARIANTS));
         needle.setEntityForm(state.entityForm());
-        Vec3 eyes = player.getEyePosition();
-        needle.moveTo(eyes.x, eyes.y, eyes.z, player.getYRot(), player.getXRot());
-        needle.setDeltaMovement(player.getLookAngle().scale(EchoesTailNeedleEntity.SPEED));
+        LivingEntity looker = ActionTargetRange.standLooker(player);
+        Vec3 eyes = looker.getEyePosition();
+        needle.moveTo(eyes.x, eyes.y, eyes.z, looker.getYRot(), looker.getXRot());
+        needle.setDeltaMovement(looker.getLookAngle().scale(EchoesTailNeedleEntity.SPEED));
         player.level().addFreshEntity(needle);
         setTailOut(player, true);
         return true;
@@ -412,7 +417,9 @@ public final class EchoesOnomatopoeiaService {
                     continue;
                 }
                 dir = dir.normalize();
-                Vec3 input = new Vec3(player.xxa, 0.0D, player.zza);
+                // the server has no steps of a player, only the keys their client tells, seen from where they look
+                PlayerMovementInputData keys = PlayerMovementInputData.get(player);
+                Vec3 input = new Vec3(keys.left, 0.0D, keys.forward).yRot(-player.getYRot() * Mth.DEG_TO_RAD);
                 if (input.lengthSqr() > 0.1D && input.normalize().dot(dir) < -0.5D) {
                     state.setYouhuoImmuneUntil(level.getGameTime() + YOUHUO_IMMUNITY_TICKS);
                     continue;

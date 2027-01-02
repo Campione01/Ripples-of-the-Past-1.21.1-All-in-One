@@ -144,6 +144,11 @@ final class GroundLayers {
     }
 
     static void tick(LivingEntity user) {
+        if (!showsTopWrite(user)) {
+            // the body was put back: its writes are those of then, what they did to it is as of now
+            user.getData(WRITES);
+            refresh(user, now(user));
+        }
         if (!user.hasData(WRITES)) {
             return;
         }
@@ -161,6 +166,17 @@ final class GroundLayers {
         if (stripped(user)) {
             user.invulnerableTime = 0;
         }
+    }
+
+    private static boolean showsTopWrite(LivingEntity user) {
+        DefenseState state = DefenseState.find(user);
+        if (state == null) {
+            return !otherWrite(user);
+        }
+        CompoundTag top = otherWrite(user) ? entries(user.getData(WRITES)).getCompound(
+                entries(user.getData(WRITES)).size() - 1) : new CompoundTag();
+        return state.mode.equals(top.getString("mode")) && state.writeStart == top.getLong("start")
+                && state.writeEnd == top.getLong("end") && state.speed == top.getDouble("speed");
     }
 
     static void refresh(LivingEntity user, long at) {
@@ -257,6 +273,21 @@ final class GroundLayers {
             CompoundTag writes = event.getOriginal().getData(WRITES).copy();
             writes.remove("resume");
             event.getEntity().setData(WRITES, writes);
+        }
+    }
+
+    /**
+     * A player whom the world's history has put back joined with the writes of now; by this event his modifiers are off and he
+     * has the writes of then, which may be none.
+     */
+    @SubscribeEvent
+    public static void restored(PlayerEvent.PlayerRespawnEvent event) {
+        Player user = event.getEntity();
+        DefenseState state = DefenseState.find(user);
+        if (!user.level().isClientSide() && (otherWrite(user) || state != null && !state.mode.isEmpty())) {
+            // no writes of then: an empty list ends what the state still says
+            user.getData(WRITES);
+            refresh(user, now(user));
         }
     }
 

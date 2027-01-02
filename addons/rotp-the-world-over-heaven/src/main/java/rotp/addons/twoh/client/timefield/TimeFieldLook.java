@@ -132,6 +132,9 @@ public final class TimeFieldLook {
             reset();
             levelId = id;
         }
+        if (mc.isPaused()) {
+            return;
+        }
         ticks++;
         List<TimeFields.Visual> now = TimeFields.visuals(level);
         if (now != listed) {

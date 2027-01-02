@@ -3,6 +3,8 @@ package rotp.addons.catchtherainbow.ability;
 import java.util.Optional;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -147,8 +149,7 @@ public final class RainBlinkAbility extends StandEntityAbility {
                                     + BONUS_DISTANCE * ratio;
             Vec3 destination = destination(
                     level(), user, distance * StandUserSize.stand(user).rangeScale());
-            if (destination != null
-                    && isSafe(level(), user, destination)) {
+            if (destination != null) {
                 user.teleportTo(
                         destination.x,
                         destination.y,
@@ -186,24 +187,38 @@ public final class RainBlinkAbility extends StandEntityAbility {
 
             LivingEntity target = firstTarget(
                     level, user, start, end);
+            Vec3 preferred;
+            Vec3 previous;
             if (target != null) {
                 double gap = target.getBbWidth() + user.getBbWidth();
-                if (user.distanceToSqr(target) <= gap * gap) {
-                    return user.position();
-                }
-                return target.position().subtract(
-                        user.getLookAngle().scale(gap));
+                preferred = user.distanceToSqr(target) <= gap * gap
+                        ? user.position()
+                        : target.position().subtract(user.getLookAngle().scale(gap));
+                previous = preferred;
             }
-            if (blockHit.getType() == HitResult.Type.BLOCK) {
+            else if (blockHit.getType() == HitResult.Type.BLOCK) {
                 BlockPos hit = blockHit.getBlockPos();
-                BlockPos destination = level.getBlockState(
-                                hit.above()).canBeReplaced()
-                        ? hit.above()
-                        : hit.relative(blockHit.getDirection());
-                return Vec3.atBottomCenterOf(destination);
+                var above = level.getBlockState(hit.above());
+                Vec3 top = Vec3.atBottomCenterOf(hit.above());
+                Vec3 face = Vec3.atBottomCenterOf(hit.relative(blockHit.getDirection()));
+                preferred = above.isAir() ? top : face;
+                previous = above.canBeReplaced() ? top : face;
             }
-            return fullEnd.subtract(
-                    0.0D, user.getEyeHeight(), 0.0D);
+            else {
+                preferred = fullEnd.subtract(0.0D, user.getEyeHeight(), 0.0D);
+                previous = preferred;
+            }
+
+            // The blink may end in mid-air. Only a detour needs a floor.
+            var size = user.getDimensions(user.getPose());
+            if (StandingPlaces.isClear(level, user, size, preferred, user.getY())) {
+                return preferred;
+            }
+            Vec3 nearby = StandingPlaces.find(level, user, size, preferred, user.getY(), 1, 1, 1);
+            if (nearby != null) {
+                return nearby;
+            }
+            return isSafe(level, user, previous) ? previous : null;
         }
 
         private static LivingEntity firstTarget(
@@ -254,14 +269,12 @@ public final class RainBlinkAbility extends StandEntityAbility {
                 Level level,
                 LivingEntity user,
                 Vec3 destination) {
-            BlockPos position =
-                    BlockPos.containing(destination);
-            if (!level.hasChunkAt(position)) {
-                return false;
-            }
             AABB moved = user.getBoundingBox().move(
                     destination.subtract(user.position()));
-            return level.noCollision(user, moved);
+            return FinishedChunks.areReadyForCollision(level,
+                    BlockPos.containing(moved.minX, moved.minY, moved.minZ),
+                    BlockPos.containing(moved.maxX, moved.maxY, moved.maxZ))
+                    && level.noCollision(user, moved);
         }
     }
 }

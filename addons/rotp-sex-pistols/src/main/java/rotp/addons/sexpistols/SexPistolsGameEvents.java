@@ -75,6 +75,17 @@ public final class SexPistolsGameEvents {
         }
     }
 
+    // whoever owns the body that gave or took a blow: its Pistols do not call for food for 5 s
+    private static void noteFight(LivingEntity body) {
+        LivingEntity owner = body instanceof SexPistolsEntity pistol
+                ? pistol.getSwarmOwner() : body;
+        if (owner != null && owner.hasData(
+                SexPistolsAttachments.SEX_PISTOLS_COORDINATOR)) {
+            SexPistolsAttachments.coordinator(owner)
+                    .noteFight(owner.level().getGameTime());
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDamage(
             LivingDamageEvent.Pre event) {
@@ -83,6 +94,12 @@ public final class SexPistolsGameEvents {
         if (damage <= 0.0F
                 || target.level().isClientSide()) {
             return;
+        }
+
+        if (event.getSource().getEntity() instanceof LivingEntity by
+                && by != target) {
+            noteFight(target);
+            noteFight(by);
         }
 
         if (target.level() instanceof ServerLevel level

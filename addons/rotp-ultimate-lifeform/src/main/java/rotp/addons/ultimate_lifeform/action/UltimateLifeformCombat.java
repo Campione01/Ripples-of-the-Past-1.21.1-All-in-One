@@ -1,11 +1,12 @@
 package rotp.addons.ultimate_lifeform.action;
 
 import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.interplay.Elements;
+import rotp.core.api.power.NativeGifts;
 import net.minecraft.world.damagesource.DamageTypes;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 import javax.annotation.Nullable;
@@ -20,13 +21,10 @@ import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
-import rotp.core.init.ModEntityTypes;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.mechanics.KnockbackCollisionImpact;
-import rotp.core.mechanics.HypnosisEffect;
 import rotp.core.network.s2c.TrHamonParticlesPacket;
 import rotp.core.network.s2c.TrPillarmanParticlesPacket;
-import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -34,34 +32,28 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.functions.MathUtil;
-import rotp.core.impl.powers.hamon.EntityHamonChargeState;
-import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.HamonWallClimbingHelper;
-import rotp.core.impl.powers.hamon.HamonHypnosisState;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
-import rotp.core.impl.powers.hamon.entity.LeavesGliderEntity;
 import rotp.core.impl.powers.pillarman.PillarmanDivineSandstormEntity;
 import rotp.core.impl.powers.pillarman.PillarmanHornEntity;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanAbsorptionAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanErraticBlazeKingAbility;
 import rotp.core.impl.powers.vampirism.abilities.VampirismBloodDrainAbility;
-import rotp.addons.ultimate_lifeform.UltimateHamonCharge;
-import rotp.addons.ultimate_lifeform.UltimateHamonEntityCharge;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
 import rotp.addons.ultimate_lifeform.client.UltimatePillarAuraClient;
 import rotp.addons.ultimate_lifeform.effect.UltimateHamonSpreadEffect;
-import rotp.addons.ultimate_lifeform.entity.UltimateAreaEffectEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimatePhantomEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateScaleProjectileEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateRabbitEntity;
 import rotp.addons.ultimate_lifeform.network.UltimateSparkBurstPayload;
 import rotp.addons.ultimate_lifeform.network.UltimateUserSoundPayload;
+import rotp.addons.ultimate_lifeform.power.UltimateHamonForm;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
 
@@ -85,44 +77,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.ambient.AmbientCreature;
-import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.tags.BlockTags;
-import net.minecraft.world.level.block.BambooSaplingBlock;
-import net.minecraft.world.level.block.BambooStalkBlock;
-import net.minecraft.world.level.block.BigDripleafBlock;
-import net.minecraft.world.level.block.BigDripleafStemBlock;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.BushBlock;
-import net.minecraft.world.level.block.CactusBlock;
-import net.minecraft.world.level.block.ChorusFlowerBlock;
-import net.minecraft.world.level.block.ChorusPlantBlock;
-import net.minecraft.world.level.block.CocoaBlock;
-import net.minecraft.world.level.block.CoralFanBlock;
-import net.minecraft.world.level.block.CoralPlantBlock;
-import net.minecraft.world.level.block.CoralWallFanBlock;
-import net.minecraft.world.level.block.DragonEggBlock;
-import net.minecraft.world.level.block.FlowerPotBlock;
-import net.minecraft.world.level.block.FrogspawnBlock;
-import net.minecraft.world.level.block.GlowLichenBlock;
-import net.minecraft.world.level.block.GrowingPlantBlock;
-import net.minecraft.world.level.block.HangingRootsBlock;
-import net.minecraft.world.level.block.LeavesBlock;
-import net.minecraft.world.level.block.SnifferEggBlock;
-import net.minecraft.world.level.block.SnowyDirtBlock;
-import net.minecraft.world.level.block.SporeBlossomBlock;
-import net.minecraft.world.level.block.SugarCaneBlock;
-import net.minecraft.world.level.block.TurtleEggBlock;
-import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -130,13 +88,16 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class UltimateLifeformCombat {
     // 1.16 PillarmanAbsorption.getMaxRangeSqEntityTarget
     public static final double ABSORPTION_RANGE_SQ = 4.0D;
-    // 1.16 UltimateLifeformSendoOverdrive kept Action.getMaxRangeSqBlockTarget
-    public static final double SENDO_RANGE_SQ = 100.0D;
+    public static final int SPLIT_SHOT_SCALES = 5;
+    // A volley is paid as one shot. Each scale's share of an arrow's charge is
+    // the least that leaves the living the 18 more it dealt in 1.16.
+    public static final float SPLIT_SCALE_HAMON = 0.8F;
+    // the Ultimate Hamon Overdrive on the undead, times what the Hamon bar holds
+    private static final int OVERDRIVE_FULL_BAR_MULTIPLIER = 6;
 
     private UltimateLifeformCombat() {}
 
@@ -157,17 +118,6 @@ public final class UltimateLifeformCombat {
         UltimateLifeformAcceptance.recordExecution(user, spec);
         swingIfSwingHand(user, spec);
         switch (spec) {
-            // 1.16 UltimateLifeformHamonOverdrive.perform: the entity target
-            // its press took, if living
-            case HAMON_OVERDRIVE -> {
-                if (crosshairTarget(user).getMainEntity()
-                                instanceof LivingEntity target
-                        && target != user
-                        && hamon(user, target, 16.0F)) {
-                    UltimateHamonSpreadEffect.stackUltimateHamonBurn(
-                            target, 0);
-                }
-            }
             case STONE_FORM -> data.toggleStoneForm(user);
             case TENTACLES -> spawnTentacles(user);
             case HORN_ATTACK -> spawnHorn(user);
@@ -197,20 +147,10 @@ public final class UltimateLifeformCombat {
                     ATMOSPHERIC_RIFT,
                     ULTIMATE_HAMON_OVERDRIVE,
                     HEAVY_PUNCH,
-                    HAMON_OVERDRIVE_BEAT,
                     BLADE_SLASH,
-                    ERRATIC_BLAZE_KING,
-                    ULTIMATE_HAMON_KICK,
-                    HAMON_SHOCK -> {
+                    ERRATIC_BLAZE_KING -> {
                 // Their timed server actions execute from tickHeld.
             }
-            case ULTIMATE_HAMON_SENDO_OVERDRIVE ->
-                    spawnTargetedSendo(user, 1.125F, 9.0F, 8);
-            case ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE ->
-                    spawnTurquoise(user);
-            case HAMON_PLANT_INFUSION,
-                    HAMON_ORGANISM_INFUSION ->
-                    performInfusion(user, spec);
             /*
              * 1.16 UltimateLifeformFlightDash.perform ran on the user's
              * client: (the client's motion + look) * 0.9 and the wing flap
@@ -236,25 +176,27 @@ public final class UltimateLifeformCombat {
                 }
             }
             case SCALE_SPLIT_SHOT -> {
-                for (int index = 0; index < 5; index++) {
+                for (int index = 0; index < SPLIT_SHOT_SCALES; index++) {
                     spawnScaleProjectile(
                             user,
                             UltimateScaleProjectileEntity.DONOR_DAMAGE,
                             false,
                             (float) (2.0D
                                     + user.getDeltaMovement().length()),
-                            8.0F);
+                            8.0F,
+                            SPLIT_SCALE_HAMON,
+                            1.0F / SPLIT_SHOT_SCALES);
                 }
             }
             case BUNNY_SUMMON -> summonRabbits(user, data);
             case PHANTOM_SUMMON -> summonPhantoms(user, data);
             // 1.16 ProtectionArmor / FireProtectionArmor.perform toggled by
-            // the effect: after milk or fire took it off, a press put it on
+            // whether it is on: after fire took it off, a press put it on
             // again
             case ARMOR_PROTECTION ->
                     data.setArmorType(
                             user,
-                            user.hasEffect(UltimateLifeformAddon.ULTIMATE_ARMOR)
+                            data.isArmorOn(UltimateLifeformData.ArmorType.NORMAL)
                                     ? UltimateLifeformData
                                             .ArmorType.NONE
                                     : UltimateLifeformData
@@ -262,30 +204,16 @@ public final class UltimateLifeformCombat {
             case ARMOR_FIRE_PROTECTION ->
                     data.setArmorType(
                             user,
-                            user.hasEffect(
-                                            UltimateLifeformAddon
-                                                    .ULTIMATE_FIRE_ARMOR)
+                            data.isArmorOn(UltimateLifeformData.ArmorType.FIRE)
                                     ? UltimateLifeformData
                                             .ArmorType.NONE
                                     : UltimateLifeformData
                                             .ArmorType.FIRE);
             case OVERWHELMING_DESPAIR ->
                     applyOverwhelmingDespair(user);
-            case NIGHT_VISION -> data.toggleNightVision(user);
+            case NIGHT_VISION -> NativeGifts.setNightVisionOn(
+                    user, !NativeGifts.isNightVisionOn(user));
             case ENDERMAN_TELEPORT -> teleport(user);
-            case HYPNOTIZE -> {
-                // 1.16 UltimateLifeformTameAnimal.perform: the crosshair
-                // entity its checks passed
-                ActionTarget aim = crosshairTarget(user);
-                if (checkHypnosisTarget(user, aim).isPositive()
-                        && aim.getMainEntity() instanceof LivingEntity target) {
-                    HypnosisEffect.hypnotizeEntity(
-                            target, user, 64000);
-                }
-            }
-            case HAMON_LIFE_MAGNETISM -> {
-                summonLeavesGlider(user, data);
-            }
             case WALL_CLIMBING -> {
                 // 1.16 perform: every press ends a glide; a press while
                 // climbing moves to another wall and does nothing on the
@@ -311,6 +239,28 @@ public final class UltimateLifeformCombat {
         data.syncOnUpdate(user);
     }
 
+    /**
+     * The leap of the Blade Dash, on both sides as 1.16
+     * UltimateLifeformBladeDash.perform: a player's own client leaps, and is
+     * sent no motion, which would come cut by the ground.
+     */
+    public static void leapBladeDash(LivingEntity user) {
+        if (user.level().isClientSide()
+                && !user.isControlledByLocalInstance()) {
+            return;
+        }
+        Vec3 leap = Vec3.directionFromRotation(
+                        Mth.clamp(user.getXRot(), -45.0F, -18.0F),
+                        user.getYRot())
+                .scale((1.0D
+                        + TimeFlowMotion.unscaledAttributeValue(
+                                user, Attributes.MOVEMENT_SPEED)
+                                * 20.0D)
+                        * StandUserSize.power(user).reachScale());
+        TimeFlowMotion.setImpulse(user, leap.multiply(1.0D, 0.05D, 1.0D));
+        SteeredMotion.tellClients(user);
+    }
+
     public static void tickHeld(
             LivingEntity user,
             UltimateLifeformData data,
@@ -325,19 +275,7 @@ public final class UltimateLifeformCombat {
             }
             case BLADE_DASH_ATTACK -> {
                 if (ticksHeld == 1) {
-                    Vec3 leap = Vec3.directionFromRotation(
-                                    Mth.clamp(
-                                            user.getXRot(),
-                                            -45.0F,
-                                            -18.0F),
-                                    user.getYRot())
-                            .scale((1.0D
-                                    + TimeFlowMotion.unscaledAttributeValue(
-                                            user, Attributes.MOVEMENT_SPEED)
-                                            * 20.0D)
-                                    * StandUserSize.power(user).reachScale());
-                    TimeFlowMotion.setImpulse(user, leap.multiply(1.0D, 0.05D, 1.0D));
-                    user.hurtMarked = true;
+                    leapBladeDash(user);
                     // 1.16 UltimateLifeformBladeDash.Instance tick 1
                     user.swing(InteractionHand.MAIN_HAND, true);
                     user.level().playSound(
@@ -414,9 +352,9 @@ public final class UltimateLifeformCombat {
                                         .isUndeadOrVampiric(
                                                 target)
                                 ? Math.round(
-                                        (float) data
-                                                        .getHamonCharge()
-                                                / spec.hamonCost)
+                                        OVERDRIVE_FULL_BAR_MULTIPLIER
+                                                * UltimateHamonForm
+                                                        .energyShare(user))
                                 : 1;
                         if (physical(
                                 user,
@@ -451,57 +389,11 @@ public final class UltimateLifeformCombat {
                                 StandUserSize.power(user).fxScale());
                         // 1.16 emptied the charge only when a living
                         // entity was struck
-                        data.consumeHamonCharge(
-                                data.getHamonCharge());
+                        UltimateHamonForm.spendAll(user);
                     }
                     else if (aim.getType() == TargetType.BLOCK) {
                         ultimateOverdriveBlocks(user, aim.getBlockPos());
                     }
-                }
-            }
-            case HAMON_SHOCK -> {
-                // 1.16 UltimateLifeformHamonShock.Instance: the crosshair
-                // target of tick 9 under its checkTarget, then core sparks at
-                // the shocked target on every tick after tick 10
-                if (ticksHeld == 9) {
-                    ActionTarget aim = crosshairTarget(user);
-                    Entity entity = aim.getMainEntity();
-                    if (entity instanceof LivingEntity target
-                            && (target.getType()
-                                            == ModEntityTypes
-                                                    .HAMON_MASTER.get()
-                                    || ModStatusEffects
-                                            .isStunned(target))) {
-                        entity = null;
-                    }
-                    else if (entity != null
-                            && !(entity instanceof LivingEntity living
-                                    && HamonUtil.isLiving(living))) {
-                        ConditionCheck.sendActionFailedMessage(null,
-                                ConditionCheck.createNegative(
-                                        "living_mob_shock"),
-                                user);
-                        entity = null;
-                    }
-                    if (entity instanceof LivingEntity target) {
-                        data.consumeHamonCharge(
-                                data.getHamonCharge());
-                        data.setShockedTarget(target);
-                        target.addEffect(
-                                new MobEffectInstance(
-                                        ModStatusEffects
-                                                .HAMON_SHOCK,
-                                        28000,
-                                        4,
-                                        false,
-                                        false,
-                                        true));
-                        shockSparks(user, target);
-                    }
-                }
-                LivingEntity shocked = data.getShockedTarget();
-                if (ticksHeld > 10 && shocked != null) {
-                    shockSparks(user, shocked);
                 }
             }
             case HEAVY_PUNCH -> {
@@ -517,48 +409,6 @@ public final class UltimateLifeformCombat {
                 }
                 if (ticksHeld == 5) {
                     heavyPunch(user, data);
-                }
-            }
-            case HAMON_OVERDRIVE_BEAT -> {
-                if (ticksHeld == 2) {
-                    user.swing(InteractionHand.OFF_HAND, true);
-                    user.level().playSound(
-                            null,
-                            user,
-                            ModSoundEvents.HAMON_SYO_SWING.get(),
-                            user.getSoundSource(),
-                            1.0F,
-                            1.5F);
-                }
-                // 1.16 UltimateLifeformHamonBeat.Instance tick 5: the mouse
-                // target of that tick; punch re-checked the hands before the
-                // Hamon hit, the melee attack came anyway
-                if (ticksHeld == 5
-                        && crosshairTarget(user).getMainEntity()
-                                instanceof LivingEntity target
-                        && target != user) {
-                    if (UltimateLifeformAbility.checkHeldItems(user, spec)
-                                    .isPositive()
-                            && hamon(user, target, 3.0F)) {
-                        user.level().playSound(
-                                null,
-                                target,
-                                ModSoundEvents
-                                        .HAMON_SYO_PUNCH.get(),
-                                target.getSoundSource(),
-                                1.0F,
-                                1.5F);
-                        target.knockback(
-                                1.25D * strength(user),
-                                user.getX() - target.getX(),
-                                user.getZ() - target.getZ());
-                        UltimateHamonSpreadEffect.stackUltimateHamonBurn(
-                                target, 0);
-                    }
-                    // core pin 10: a conductor carries the Hamon to a farther target, not the fist
-                    if (HamonAbilityHelpers.reachesWithOwnBlow(user, target)) {
-                        HamonAbilityHelpers.doMeleeAttack(user, target);
-                    }
                 }
             }
             // 1.16 UltimateLifeformBladeSlash.Instance ticks 6 and 8
@@ -581,35 +431,6 @@ public final class UltimateLifeformCombat {
                 if (ticksHeld == 10) {
                     spawnErraticBlazeKing(user);
                 }
-            }
-            case ULTIMATE_HAMON_KICK -> {
-                if (ticksHeld == 1) {
-                    user.setOnGround(false);
-                    Vec3 leap = Vec3.directionFromRotation(
-                                    Mth.clamp(
-                                            user.getXRot(),
-                                            -45.0F,
-                                            -18.0F),
-                                    user.getYRot())
-                            .scale(1.0D
-                                    + TimeFlowMotion.unscaledAttributeValue(
-                                            user, Attributes.MOVEMENT_SPEED)
-                                            * 10.0D);
-                    TimeFlowMotion.setImpulse(user, leap.multiply(1.0D, 0.75D, 1.0D));
-                    user.hurtMarked = true;
-                }
-                // 1.16 UltimateLifeformHamonKick.Instance: on the ground or in
-                // a fluid the kick ends and its wave goes off
-                if (ticksHeld > 1
-                        && (user.onGround()
-                                || !user.level()
-                                        .getFluidState(user.blockPosition())
-                                        .isEmpty())) {
-                    data.releaseHeld(user);
-                    return;
-                }
-                sweepHamonKick(user, data);
-                user.fallDistance = 0.0F;
             }
             // 1.16 UltimateLifeformBladeBarrage.holdTick: the crosshair target
             // of the tick, a block by the dig rule or a living entity, 12
@@ -672,17 +493,6 @@ public final class UltimateLifeformCombat {
                     }
                 }
             }
-            case ULTIMATE_HAMON_BARRAGE -> {
-                // 1.16 holdTick took 20 Hamon a tick without a check, also
-                // from a creative user, so the barrage and its Hamon hits
-                // went on at 0 Hamon (1.16 reset a charge below 0 to 0 on
-                // the same tick)
-                data.consumeHamonCharge(
-                        Math.min(20, data.getHamonCharge()));
-                hamonBarrageTick(user, data);
-                // 1.16 sent the charge to the clients on every change
-                data.syncOnUpdate(user);
-            }
             // 1.16 UltimateLifeformScaleShot.holdTick: every fifth tick a
             // main hand swing, the shot sound for the user and a scale
             case SCALE_SHOT -> {
@@ -696,7 +506,9 @@ public final class UltimateLifeformCombat {
                             false,
                             (float) (2.0D
                                     + user.getDeltaMovement().length()),
-                            4.0F);
+                            4.0F,
+                            1.0F,
+                            1.0F);
                 }
             }
             case ABSORPTION -> {
@@ -732,13 +544,6 @@ public final class UltimateLifeformCombat {
                                 .bloodDrainMultiplier(user.level()) * 70.0F);
                     }
                 }
-            }
-            // 1.16 UltimateLifeformHamonBreath.onHoldTick: +100 on both sides,
-            // the change sent at once; the breath cloud on the user's client
-            // (tickClient)
-            case HAMON_BREATH -> {
-                data.addHamonCharge(100);
-                data.syncOnUpdate(user);
             }
             case GUARDIAN_LASER -> {
                 if (user.level() instanceof ServerLevel level) {
@@ -791,17 +596,6 @@ public final class UltimateLifeformCombat {
             int ticksHeld) {
         UltimateLifeformAcceptance.recordRelease(
                 user, spec, ticksHeld);
-        if (spec == UltimateLifeformSpec.ULTIMATE_HAMON_KICK) {
-            // 1.16 onStop put this wave a block lower than an aimed one: it
-            // goes into the floor, and its ring runs along the ground
-            spawnSendo(
-                    user,
-                    user.blockPosition().below(),
-                    Direction.UP,
-                    1.0F,
-                    4.0F,
-                    4);
-        }
         // Timed actions apply their effects while held, as in the legacy mod.
     }
 
@@ -814,18 +608,6 @@ public final class UltimateLifeformCombat {
         if (spec == UltimateLifeformSpec.GUARDIAN_LASER) {
             spawnGuardianEndpoint(user, data);
         }
-        // 1.16 UltimateLifeformHamonKick.perform on the kicker's client:
-        // ULTIMATE_LIFEFORM_KICK, the ultimate_hamon_barrage sound event
-        if (spec == UltimateLifeformSpec.ULTIMATE_HAMON_KICK
-                && user instanceof Player player) {
-            playOwnSound(
-                    player,
-                    UltimateLifeformAddon.SOUNDS
-                            .get("ultimate_hamon_barrage").get(),
-                    player.getSoundSource(),
-                    1.0F,
-                    1.25F);
-        }
         playAbilitySound(user, spec);
         playOverdriveStrikeSound(user, spec);
         data.syncOnUpdate(user);
@@ -837,14 +619,8 @@ public final class UltimateLifeformCombat {
             LivingEntity user, UltimateLifeformSpec spec) {
         switch (spec) {
             case HEAVY_PUNCH,
-                    HAMON_OVERDRIVE,
                     SMALL_SANDSTORM,
-                    ULTIMATE_HAMON_OVERDRIVE,
-                    ULTIMATE_HAMON_SENDO_OVERDRIVE,
-                    ULTIMATE_HAMON_KICK,
-                    ULTIMATE_HAMON_TURQUOISE_BLUE_OVERDRIVE,
-                    HAMON_PLANT_INFUSION,
-                    HAMON_ORGANISM_INFUSION ->
+                    ULTIMATE_HAMON_OVERDRIVE ->
                     user.swing(InteractionHand.MAIN_HAND, true);
             default -> {
             }
@@ -916,26 +692,6 @@ public final class UltimateLifeformCombat {
                     () -> absorptionSoundFactor(user));
             return;
         }
-        // 1.16 UltimateLifeformHamonBreath.startedHolding: on the user's own
-        // client a stoppable (not looping) breath sound that ends with the hold
-        if (spec == UltimateLifeformSpec.HAMON_BREATH
-                && user instanceof Player player
-                && player.isLocalPlayer()
-                && phase == ActionPhase.PERFORM) {
-            ClientsideSoundsHelper.playNonVanillaClassSound(
-                    new EntityStoppableSoundInstance(
-                            UltimateLifeformAddon.SOUNDS
-                                    .get("ultimate_hamon_breath").get(),
-                            user.getSoundSource(),
-                            1.0F,
-                            1.0F,
-                            user,
-                            user.getRandom().nextLong(),
-                            () -> action.isOver()
-                                    || action.getPhase()
-                                            != ActionPhase.PERFORM));
-            return;
-        }
         // 1.16 UltimateLifeformGuardianLaser.startedHolding: on the user's own
         // client the vanilla SoundEvents.field_204323_b (the underwater
         // loop), 4.0 / 1.0, looping while held
@@ -989,11 +745,11 @@ public final class UltimateLifeformCombat {
         };
     }
 
-    // 1.16 overdrive Instance tick 1 (:151-153): every client that ran the
-    // strike instance, the user's and those tracking the user
-    // (TrPlayerContinuousActionPacket), played the strike sound on its own
-    // player (ClientTickingSoundsHelper.playEntitySound(getClientPlayer())),
-    // so each of them heard it at full volume wherever they stood
+    // 1.16 overdrive Instance tick 1 (:151-153): the strike sound went to the
+    // user's client and those tracking the user
+    // (TrPlayerContinuousActionPacket). 1.16 played it on each client's own
+    // player, at full volume wherever that stood; here the shout comes from the
+    // user and fades with distance, the user hearing it as before
     private static void playOverdriveStrikeSound(
             LivingEntity user,
             UltimateLifeformSpec spec) {
@@ -1015,7 +771,7 @@ public final class UltimateLifeformCombat {
             listener.connection.send(new ClientboundSoundEntityPacket(
                     UltimateLifeformAddon.SOUNDS.get("kars_hamon_overdrive"),
                     SoundSource.VOICE,
-                    listener,
+                    user,
                     1.0F,
                     1.0F,
                     listener.getRandom().nextLong()));
@@ -1259,7 +1015,9 @@ public final class UltimateLifeformCombat {
             float damage,
             boolean hamon,
             float speed,
-            float inaccuracy) {
+            float inaccuracy,
+            float hamonOfArrow,
+            float hamonPriceOfArrow) {
         if (!(user.level() instanceof ServerLevel level)) {
             return;
         }
@@ -1274,6 +1032,7 @@ public final class UltimateLifeformCombat {
                 hamon,
                 speed,
                 inaccuracy);
+        projectile.setHamonCharge(hamonOfArrow, hamonPriceOfArrow);
         level.addFreshEntity(projectile);
     }
 
@@ -1295,365 +1054,6 @@ public final class UltimateLifeformCombat {
         }
         data.setGuardianEndpoint(endpoint);
         return endpoint;
-    }
-
-    /*
-     * 1.16 UltimateLifeformSendoOverdrive took the vanilla crosshair target
-     * (InputHandler.pickMouseTarget); overrideVanillaMouseTarget (:75-82)
-     * traced a block under it again along the look for
-     * sqrt(getMaxRangeSqBlockTarget()) = 10 blocks with the COLLIDER shape, so
-     * through grass and flowers to the block behind; other targets stayed, and
-     * nothing under the crosshair stayed no target.
-     */
-    public static ActionTarget sendoTarget(LivingEntity user) {
-        double range = Math.sqrt(
-                ActionTargetRange.scaledRangeSq(user, SENDO_RANGE_SQ));
-        ActionTarget aimed = crosshairTarget(user);
-        if (aimed.getType() != TargetType.BLOCK) {
-            return aimed;
-        }
-        Vec3 start = user.getEyePosition(1.0F);
-        Vec3 end = start.add(user.getViewVector(1.0F).scale(range));
-        return ActionTarget.fromVanilla(user.level().clip(new ClipContext(
-                start,
-                end,
-                ClipContext.Block.COLLIDER,
-                ClipContext.Fluid.NONE,
-                user)));
-    }
-
-    // 1.16 PowerBaseImpl.checkTarget: TargetRequirement BLOCK refused other
-    // targets silently, then Action.checkRangeAndTarget said
-    // "target_too_far" beyond 10 blocks
-    public static ConditionCheck checkSendoTarget(
-            LivingEntity user, ActionTarget target) {
-        // 1.16 refused any other target without a message; the port's
-        // "block_target" is kept (owner 2026-10-19)
-        if (target.getType() != TargetType.BLOCK
-                || target.getFace() == null) {
-            return ConditionCheck.createNegative("block_target");
-        }
-        return ActionTargetRange.isBlockWithinRange(
-                        user, user.level(), target.getBlockPos(),
-                        ActionTargetRange.scaledRangeSq(user, SENDO_RANGE_SQ))
-                ? ConditionCheck.POSITIVE
-                : ConditionCheck.createNegative("target_too_far");
-    }
-
-    private static void spawnTargetedSendo(
-            LivingEntity user,
-            float damage,
-            float radius,
-            int waves) {
-        ActionTarget target = sendoTarget(user);
-        if (checkSendoTarget(user, target).isPositive()) {
-            spawnSendo(
-                    user,
-                    target.getBlockPos(),
-                    target.getFace(),
-                    damage,
-                    radius,
-                    waves);
-        }
-    }
-
-    private static void spawnSendo(
-            LivingEntity user,
-            BlockPos blockPos,
-            Direction face,
-            float damage,
-            float radius,
-            int waves) {
-        if (!(user.level() instanceof ServerLevel level)) {
-            return;
-        }
-        UltimateAreaEffectEntity area =
-                UltimateLifeformAddon
-                        .ULTIMATE_SENDO_HAMON_OVERDRIVE.get()
-                        .create(level);
-        if (area != null) {
-            area.initializeSendo(
-                    user,
-                    blockPos,
-                    face,
-                    damage,
-                    radius,
-                    waves);
-            level.addFreshEntity(area);
-        }
-    }
-
-    /*
-     * 1.16 UltimateLifeformSendoOverdrive.checkSpecificConditions looked for
-     * the core's SENDO_HAMON_OVERDRIVE entities in the block's box; the
-     * add-on's own waves never blocked a press.
-     */
-    public static boolean isHamonSendoOverdriveOn(
-            Level level, @Nullable BlockPos blockPos,
-            @Nullable Direction face) {
-        if (blockPos == null) {
-            return false;
-        }
-        return !level.getEntities(
-                        ModEntityTypes.SENDO_HAMON_OVERDRIVE.get(),
-                        new AABB(blockPos),
-                        sendo -> blockPos.equals(sendo.getTargetedBlockPos())
-                                && face == sendo.getTargetedFace())
-                .isEmpty();
-    }
-
-    private static void spawnTurquoise(LivingEntity user) {
-        if (!(user.level() instanceof ServerLevel level)) {
-            return;
-        }
-        UltimateAreaEffectEntity area =
-                UltimateLifeformAddon
-                        .ULTIMATE_TURQUOISE_BLUE_OVERDRIVE.get()
-                        .create(level);
-        if (area != null) {
-            area.initializeTurquoise(
-                    user, 10.0F, 6.0F, 190, 1.5D);
-            level.addFreshEntity(area);
-        }
-    }
-
-    private static void performInfusion(
-            LivingEntity user, UltimateLifeformSpec spec) {
-        ActionTarget target = infusionTarget(user, spec);
-        if (target.getType() == TargetType.ENTITY
-                && spec == UltimateLifeformSpec.HAMON_ORGANISM_INFUSION
-                && target.getMainEntity() instanceof LivingEntity living
-                && HamonUtil.isLiving(living)) {
-            // 1.16 EntityUltimateHamonChargeCap, apart from the core's charge
-            UltimateHamonEntityCharge state =
-                    UltimateHamonEntityCharge.get(living);
-            if (!state.hasHamonCharge()) {
-                state.setHamonCharge(
-                        50.0F * strength(user),
-                        802_183,
-                        user,
-                        spec.hamonCost);
-            }
-            return;
-        }
-        if (target.getType() != TargetType.BLOCK) {
-            return;
-        }
-        // 1.16 Plant Infusion ran the Organism Infusion perform: every living
-        // neighbour was charged, eggs too
-        BlockPos center = target.getBlockPos();
-        chargeBlock(user, center, spec.hamonCost);
-        for (Direction direction : Direction.values()) {
-            chargeBlock(
-                    user,
-                    center.relative(direction),
-                    spec.hamonCost);
-        }
-    }
-
-    private static void chargeBlock(
-            LivingEntity user,
-            BlockPos blockPos,
-            float energySpent) {
-        if (!(user.level() instanceof ServerLevel level)
-                || !canChargeBlock(level, blockPos)) {
-            return;
-        }
-        level.getEntitiesOfClass(
-                        UltimateAreaEffectEntity.class,
-                        new AABB(blockPos),
-                        area -> area.isBlockCharge()
-                                && blockPos.equals(
-                                        area.getChargedBlockPos()))
-                .forEach(Entity::discard);
-        UltimateAreaEffectEntity charge =
-                UltimateLifeformAddon.HAMON_BLOCK_CHARGE.get()
-                        .create(level);
-        if (charge != null) {
-            charge.initializeBlockCharge(
-                    user,
-                    blockPos,
-                    50.0F,
-                    802_183,
-                    energySpent);
-            level.addFreshEntity(charge);
-        }
-    }
-
-    // 1.16 UltimateLifeformOrganismInfusion.canChargeBlock (:130-146): a living
-    // block, or a flower pot whose contents the core's isItemLivingMatter
-    // counts as living (not a dead bush)
-    public static boolean canChargeBlock(Level level, BlockPos blockPos) {
-        BlockState state = level.getBlockState(blockPos);
-        if (isBlockLiving(state)) {
-            return true;
-        }
-        return state.getBlock() instanceof FlowerPotBlock pot
-                && !state.is(Blocks.FLOWER_POT)
-                && HamonUtil.isItemLivingMatter(new ItemStack(pot.getPotted()));
-    }
-
-    /*
-     * 1.16 UltimateLifeformOrganismInfusion.isBlockLiving (:215-226), the
-     * add-on's own rule (no logs, no coral blocks): Material REPLACEABLE_PLANT
-     * unless "dead" is in the name; PLANT, WATER_PLANT, REPLACEABLE_FIREPROOF_
-     * PLANT, REPLACEABLE_WATER_PLANT, GRASS, BAMBOO_SAPLING, BAMBOO, LEAVES,
-     * CACTUS, CORAL, VEGETABLE and EGG; a SnowyDirtBlock; "mossy" in the name.
-     * GRASS was the grass block, mycelium, hay, dried kelp, the two wart
-     * blocks, shroomlight and the target block; VEGETABLE the pumpkins and the
-     * melon; EGG the turtle and dragon eggs.
-     * Blocks added after 1.16 count by their kind, as the sniffer egg: the
-     * plants (big dripleaf and its stem, spore blossom, hanging roots, moss
-     * carpet: PLANT / REPLACEABLE_PLANT in 1.17-1.19; glow lichen and the moss
-     * block: plants on their own 1.17 materials); the newer bushes, saplings,
-     * crops, vines and leaves already fall under the plant classes and the
-     * leaves tag. Roots of wood, mud, rooted dirt, sculk, froglights,
-     * amethyst and the bamboo block are not living.
-     */
-    public static boolean isBlockLiving(BlockState state) {
-        Block block = state.getBlock();
-        String name = BuiltInRegistries.BLOCK.getKey(block).getPath();
-        if (block instanceof BushBlock
-                || block instanceof VineBlock
-                || block instanceof GrowingPlantBlock
-                || block instanceof SugarCaneBlock
-                || block instanceof CocoaBlock
-                || block instanceof ChorusPlantBlock
-                || block instanceof ChorusFlowerBlock
-                || block instanceof CoralPlantBlock
-                || block instanceof CoralFanBlock
-                || block instanceof CoralWallFanBlock) {
-            return !name.contains("dead");
-        }
-        return state.is(BlockTags.LEAVES)
-                || block instanceof CactusBlock
-                || block instanceof BambooStalkBlock
-                || block instanceof BambooSaplingBlock
-                || state.is(Blocks.PUMPKIN)
-                || state.is(Blocks.CARVED_PUMPKIN)
-                || state.is(Blocks.JACK_O_LANTERN)
-                || state.is(Blocks.MELON)
-                || isEggBlock(state)
-                || state.is(Blocks.HAY_BLOCK)
-                || state.is(Blocks.DRIED_KELP_BLOCK)
-                || state.is(Blocks.NETHER_WART_BLOCK)
-                || state.is(Blocks.WARPED_WART_BLOCK)
-                || state.is(Blocks.SHROOMLIGHT)
-                || state.is(Blocks.TARGET)
-                || block instanceof SnowyDirtBlock
-                || name.contains("mossy")
-                || block instanceof BigDripleafBlock
-                || block instanceof BigDripleafStemBlock
-                || block instanceof SporeBlossomBlock
-                || block instanceof HangingRootsBlock
-                || block instanceof GlowLichenBlock
-                || state.is(Blocks.MOSS_CARPET)
-                || state.is(Blocks.MOSS_BLOCK);
-    }
-
-    // 1.16 Material.EGG: the turtle egg and the dragon egg; the sniffer egg
-    // (1.20, after materials were gone) and frogspawn (1.19, its own
-    // material) are egg blocks of the same kind
-    public static boolean isEggBlock(BlockState state) {
-        return state.getBlock() instanceof TurtleEggBlock
-                || state.getBlock() instanceof DragonEggBlock
-                || state.getBlock() instanceof SnifferEggBlock
-                || state.getBlock() instanceof FrogspawnBlock;
-    }
-
-    public static boolean isLeavesItem(ItemStack stack) {
-        return !stack.isEmpty()
-                && stack.getItem() instanceof BlockItem blockItem
-                && blockItem.getBlock() instanceof LeavesBlock;
-    }
-
-    private static ItemStack findLeavesItem(LivingEntity user) {
-        if (isLeavesItem(user.getMainHandItem())) {
-            return user.getMainHandItem();
-        }
-        if (isLeavesItem(user.getOffhandItem())) {
-            return user.getOffhandItem();
-        }
-        if (user instanceof Player player) {
-            for (ItemStack stack : player.getInventory().items) {
-                if (isLeavesItem(stack)) {
-                    return stack;
-                }
-            }
-        }
-        return ItemStack.EMPTY;
-    }
-
-    // 1.16 UltimateLifeformLifeMagnetism.checkSpecificConditions: aimed
-    // leaves, leaves in a hand or leaves in the inventory
-    public static boolean hasLeavesTargetOrItem(
-            LivingEntity user, ActionTarget target) {
-        return target.getType() == TargetType.BLOCK
-                        && user.level().getBlockState(target.getBlockPos())
-                                .getBlock() instanceof LeavesBlock
-                || !findLeavesItem(user).isEmpty();
-    }
-
-    // 1.16 UltimateLifeformLifeMagnetism.perform: aimed leaves become a
-    // glider where they were; otherwise leaves from the hands or the
-    // inventory become one the user rides
-    private static void summonLeavesGlider(
-            LivingEntity user, UltimateLifeformData data) {
-        Level level = user.level();
-        ActionTarget target = crosshairTarget(user);
-        if (target.getType() == TargetType.BLOCK) {
-            BlockPos blockPos = target.getBlockPos();
-            BlockState state = level.getBlockState(blockPos);
-            if (state.getBlock() instanceof LeavesBlock) {
-                level.destroyBlock(blockPos, false, user);
-                spawnLeavesGlider(user, data,
-                        Vec3.atBottomCenterOf(blockPos), state);
-                return;
-            }
-        }
-        ItemStack leaves = findLeavesItem(user);
-        if (leaves.isEmpty()
-                || !(leaves.getItem()
-                        instanceof BlockItem blockItem)) {
-            return;
-        }
-        LeavesGliderEntity glider = spawnLeavesGlider(user, data,
-                user.position(), blockItem.getBlock().defaultBlockState());
-        if (glider != null) {
-            user.startRiding(glider);
-            if (!(user instanceof Player player)
-                    || !player.getAbilities().instabuild) {
-                leaves.shrink(1);
-            }
-        }
-    }
-
-    @Nullable
-    private static LeavesGliderEntity spawnLeavesGlider(
-            LivingEntity user,
-            UltimateLifeformData data,
-            Vec3 pos,
-            BlockState leavesBlock) {
-        LeavesGliderEntity glider =
-                new LeavesGliderEntity(user.level());
-        glider.moveTo(
-                pos.x,
-                pos.y,
-                pos.z,
-                user.getYRot(),
-                user.getXRot());
-        glider.setLeavesBlock(leavesBlock);
-        glider.setEnergy(Math.min(
-                (float) data.getHamonCharge(),
-                LeavesGliderEntity.MAX_ENERGY));
-        if (!user.level().addFreshEntity(glider)) {
-            return null;
-        }
-        // 1.16 UltimateLifeformLifeMagnetism.summonGlider: core Hamon sparks
-        // with their sound at the top of the glider
-        HamonUtil.emitHamonSparkParticles(user.level(), null,
-                new Vec3(pos.x, glider.getY(1.0D), pos.z), 0.1F);
-        return glider;
     }
 
     private static void applyFlash(LivingEntity user) {
@@ -2038,23 +1438,6 @@ public final class UltimateLifeformCombat {
         }
     }
 
-    private static void sweepHamonKick(
-            LivingEntity user, UltimateLifeformData data) {
-        AABB hitBox = sweptHitBox(user, 1.25F);
-        for (var hit : TargetContacts.partContacts(user.level(), hitBox, user.position(),
-                (contact, body) -> body instanceof LivingEntity living && living != user
-                        && living.isAlive() && JojoModUtil.canHarm(user, living))) {
-            LivingEntity target = (LivingEntity) hit.owner();
-            if (!data.markActionHit(target)) {
-                continue;
-            }
-            if (physical(user, hit.contact(), 1.0F)) {
-                knockbackSideways(user, target, 0.75F * strength(user));
-                UltimateHamonSpreadEffect.stackUltimateHamonBurn(target, 1);
-            }
-        }
-    }
-
     private static AABB sweptHitBox(
             LivingEntity user, float widthMultiplier) {
         float angle = -user.getYRot() * Mth.DEG_TO_RAD;
@@ -2086,29 +1469,6 @@ public final class UltimateLifeformCombat {
                 knockback,
                 Mth.sin(angle * Mth.DEG_TO_RAD),
                 -Mth.cos(angle * Mth.DEG_TO_RAD));
-    }
-
-    private static boolean hitAimed(
-            LivingEntity user,
-            double range,
-            float damage,
-            boolean hamon,
-            double knockback) {
-        LivingEntity target = aimed(user, range);
-        if (target == null) {
-            return false;
-        }
-        boolean hurt = hamon
-                ? hamon(user, target, damage)
-                : physical(user, target, damage);
-        if (hurt && knockback > 0.0D) {
-            Vec3 look = user.getLookAngle();
-            target.knockback(
-                    knockback,
-                    -look.x,
-                    -look.z);
-        }
-        return hurt;
     }
 
     // 1.16 UltimateLifeformBladeSlash.Instance.punchPerform: the living entity
@@ -2147,26 +1507,6 @@ public final class UltimateLifeformCombat {
         return hurt;
     }
 
-    private static void sweep(
-            LivingEntity user,
-            double radius,
-            float damage,
-            boolean hamon,
-            double knockback) {
-        Vec3 look = user.getLookAngle();
-        for (LivingEntity target : enemies(user, radius)) {
-            boolean hurt = hamon
-                    ? hamon(user, target, damage)
-                    : physical(user, target, damage);
-            if (hurt && knockback > 0.0D) {
-                target.knockback(
-                        knockback,
-                        -look.x,
-                        -look.z);
-            }
-        }
-    }
-
     private static boolean physical(
             LivingEntity user,
             Entity target,
@@ -2197,84 +1537,6 @@ public final class UltimateLifeformCombat {
         return user instanceof Player player
                 ? user.damageSources().playerAttack(player)
                 : user.damageSources().mobAttack(user);
-    }
-
-    // 1.16 KarsUtil.dealUltimateHamonDamage(target, damage, user, null): the
-    // rainbow spark emitter, and Hamon spread on undead without any skill
-    private static boolean hamon(
-            LivingEntity user,
-            LivingEntity target,
-            float damage) {
-        return UltimateHamonCharge.dealUltimateHamonDamage(
-                target, damage * strength(user), user, null);
-    }
-
-    private static void shockSparks(LivingEntity user, LivingEntity target) {
-        HamonUtil.emitHamonSparkParticles(user.level(), null,
-                target.getBoundingBox().getCenter(), 1.0F,
-                ModSoundEvents.HAMON_SPARK.get(),
-                StandUserSize.power(user).fxScale());
-    }
-
-    /*
-     * 1.16 UltimateLifeformHamonBarrage.holdTick on the server: at the
-     * crosshair block the dig rule (its hit sound after a break); at an
-     * entity the player's own attack with the target's hurt cooldown put
-     * back and, for a living one, a plain 3 Hamon hit under the cooldown;
-     * every fifth entity hit (hurtCount, one field of the action in 1.16,
-     * one per user here) stacked the burn. On the user's client the swing
-     * sound every 2nd tick, the spark sound every tick and 8 rainbow sparks
-     * at a hit entity.
-     */
-    private static void hamonBarrageTick(
-            LivingEntity user, UltimateLifeformData data) {
-        if (user instanceof ServerPlayer player) {
-            if (user.tickCount % 2 == 0) {
-                playOwnSound(
-                        player,
-                        ModSoundEvents.STAND_PUNCH_BARRAGE_SWING.get(),
-                        player.getSoundSource(),
-                        1.0F,
-                        1.0F);
-            }
-            playOwnSound(
-                    player,
-                    ModSoundEvents.HAMON_SPARK.get(),
-                    SoundSource.AMBIENT,
-                    1.0F,
-                    1.0F);
-        }
-        ActionTarget target = barrageTarget(user);
-        if (target.getType() == TargetType.BLOCK) {
-            barrageBlock(user, target.getBlockPos(), false);
-            return;
-        }
-        Entity entity = target.getType() == TargetType.ENTITY
-                ? target.getEntity()
-                : null;
-        if (entity == null) {
-            return;
-        }
-        int hits = data.countHamonBarrageHit();
-        // core pin 10: a conductor carries the Hamon to a farther target, not the fist
-        if (user instanceof Player player && HamonAbilityHelpers.reachesWithOwnBlow(user, entity)) {
-            int invulnerableTime = entity.invulnerableTime;
-            player.attack(entity);
-            entity.invulnerableTime = invulnerableTime;
-        }
-        if (user instanceof ServerPlayer player) {
-            // 1.16: 8 sparks on the user's client following the hit entity
-            UltimateSparkBurstPayload.sendToUser(player, entity, 8);
-        }
-        if (entity instanceof LivingEntity living) {
-            DamageUtil.hurtRespectingCooldown(living,
-                    UltimateHamonCharge.plainHamonSource(user.level()),
-                    3.0F * strength(user));
-            if (hits >= 5) {
-                data.resetHamonBarrageHits();
-                UltimateHamonSpreadEffect.stackUltimateHamonBurn(living, 0);
-            }
-        }
     }
 
     /*
@@ -2318,28 +1580,10 @@ public final class UltimateLifeformCombat {
         heavyPunchBlock(user, pos);
     }
 
-    // 1.16 Hamon Overdrive's ENTITY target requirement (PowerBaseImpl
-    // .checkTarget, silent) and Action.checkRangeAndTarget (target_too_far)
-    public static ConditionCheck checkOverdriveTarget(
-            LivingEntity user, ActionTarget target) {
-        if (target.getType() != TargetType.ENTITY
-                || target.getMainEntity() == null
-                || target.getMainEntity() == user) {
-            return ConditionCheck.NEGATIVE;
-        }
-        return ActionTargetRange.isEntityWithinRange(user,
-                        target.getMainEntity(),
-                        ActionTargetRange.scaledRangeSq(user,
-                                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ))
-                ? ConditionCheck.POSITIVE
-                : ConditionCheck.createNegative("target_too_far");
-    }
-
     /*
-     * The 1.16 client side of the Hamon moves, run on the client copy of the
-     * action: the Hamon spark loop at the kicker and at the Hamon Shock user,
-     * at the entity the Ultimate Hamon Overdrive's tick-5 ray meets, and the
-     * Hamon Breath cloud on the breathing player's own client.
+     * The 1.16 client side of the moves, run on the client copy of the
+     * action: the barrage's hands, and the Hamon spark loop at the entity the
+     * Ultimate Hamon Overdrive's tick-5 ray meets.
      */
     public static void tickClient(
             EntityActionInstance action,
@@ -2353,14 +1597,8 @@ public final class UltimateLifeformCombat {
             return;
         }
         switch (spec) {
-            case ULTIMATE_BARRAGE, ULTIMATE_HAMON_BARRAGE ->
+            case ULTIMATE_BARRAGE ->
                     swingBarrageHands(user, (int) action.getPhaseTick() + 1);
-            case ULTIMATE_HAMON_KICK -> HamonSparksLoopSound.playSparkSound(
-                    user, user.position().add(0.0D,
-                            user.getBbHeight() * 0.25D, 0.0D),
-                    1.0F, true);
-            case HAMON_SHOCK -> HamonSparksLoopSound.playSparkSound(
-                    user, user.position(), 1.0F, true);
             case ULTIMATE_HAMON_OVERDRIVE -> {
                 if ((int) action.getPhaseTick() == 5
                         && ultimateOverdriveTarget(user).getMainEntity()
@@ -2369,32 +1607,14 @@ public final class UltimateLifeformCombat {
                             target.getBoundingBox().getCenter(), 1.0F, true);
                 }
             }
-            case HAMON_BREATH -> {
-                if (user instanceof Player player && player.isLocalPlayer()) {
-                    StandUserSize.Snapshot size = StandUserSize.power(user);
-                    double spread = 0.675D * size.fxScale();
-                    for (int index = 0; index < 24; index++) {
-                        user.level().addParticle(
-                                UltimateLifeformAddon
-                                        .HAMON_BREATH_AURA_RAINBOW.get(),
-                                true,
-                                user.getX(),
-                                user.getY() + 0.8D * size.visualScale(),
-                                user.getZ(),
-                                (Math.random() - 0.5D) * spread,
-                                (Math.random() - 0.5D) * spread,
-                                (Math.random() - 0.5D) * spread);
-                    }
-                }
-            }
             default -> {
             }
         }
     }
 
     /*
-     * 1.16 UltimateLifeformBarrage.onHoldTickClientEffect (the Hamon Barrage
-     * inherits it), on every client holding the barrage: every 2nd held tick
+     * 1.16 UltimateLifeformBarrage.onHoldTickClientEffect, on every client
+     * holding the barrage: every 2nd held tick
      * a fresh swing, the off hand at 2, the main hand at 4 and so on.
      */
     public static void swingBarrageHands(LivingEntity user, int ticksHeld) {
@@ -2431,44 +1651,13 @@ public final class UltimateLifeformCombat {
         return collided.subtract(grip).lengthSqr() >= 1.0E-7D;
     }
 
-    // 1.16 Plant and Organism Infusion took the vanilla crosshair target
-    // (InputHandler.pickMouseTarget): nothing under it was no target, with no
-    // longer ray behind it. UltimateLifeformOrganismInfusion
-    // .overrideVanillaMouseTarget (:159-172) then turned an aimed block into
-    // an animal or ambient mob without a Hamon charge inside the block's
-    // outline, and a block without an outline into no target.
-    public static ActionTarget infusionTarget(
-            LivingEntity user, UltimateLifeformSpec spec) {
-        ActionTarget target = aimTarget(user);
-        if (spec != UltimateLifeformSpec.HAMON_ORGANISM_INFUSION
-                || target.getType() != TargetType.BLOCK) {
-            return target;
-        }
-        BlockPos blockPos = target.getBlockPos();
-        VoxelShape shape = user.level().getBlockState(blockPos)
-                .getShape(user.level(), blockPos);
-        if (shape.isEmpty()) {
-            return ActionTarget.EMPTY;
-        }
-        return user.level().getEntities(user,
-                        shape.bounds().move(blockPos),
-                        entity -> (entity instanceof Animal
-                                        || entity instanceof AmbientCreature)
-                                && !EntityHamonChargeState.get(entity)
-                                        .hasHamonCharge())
-                .stream()
-                .findFirst()
-                .map(ActionTarget::new)
-                .orElse(target);
-    }
-
-    // 1.16 Life Magnetism and Hypnotize took the vanilla crosshair target
-    // (InputHandler.pickMouseTarget) with no longer ray behind it
+    // the vanilla crosshair target (1.16 InputHandler.pickMouseTarget) with no
+    // longer ray behind it
     public static ActionTarget crosshairTarget(LivingEntity user) {
         return aimTarget(user);
     }
 
-    // Only the two 1.16 barrages that called Player.attack on the raw entity can recover a part from a
+    // Only the 1.16 barrage that called Player.attack on the raw entity can recover a part from a
     // missing client ID. The ordinary aim stays empty for every other move, including Blade Barrage.
     private static ActionTarget barrageTarget(LivingEntity user) {
         var aim = user instanceof Player ? LivingComponentAction.getAim(user) : null;
@@ -2484,35 +1673,6 @@ public final class UltimateLifeformCombat {
     // aim that client sent
     private static ActionTarget aimTarget(LivingEntity user) {
         return LivingComponentAction.getAimTarget(user);
-    }
-
-    /*
-     * 1.16 UltimateLifeformTameAnimal: TargetRequirement ENTITY (no entity
-     * under the crosshair refused without a message), Action
-     * .checkRangeAndTarget (8 blocks, a quarter of the reach without a line
-     * of sight), then checkTarget (:69-84).
-     */
-    public static ConditionCheck checkHypnosisTarget(
-            LivingEntity user, ActionTarget target) {
-        if (target.getType() != TargetType.ENTITY
-                || target.getMainEntity() == null) {
-            return ConditionCheck.NEGATIVE;
-        }
-        if (!ActionTargetRange.isEntityWithinRange(user,
-                target.getMainEntity(),
-                ActionTargetRange.scaledRangeSq(user,
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ))) {
-            return ConditionCheck.createNegative("target_too_far");
-        }
-        if (!(target.getMainEntity() instanceof LivingEntity living)) {
-            return ConditionCheck.createNegative("hypnosis");
-        }
-        return switch (HamonHypnosisState.canBeHypnotized(living, user)) {
-            case CORRECT -> ConditionCheck.POSITIVE;
-            case ALREADY_TAMED_BY_USER ->
-                    ConditionCheck.createNegative("already_tamed");
-            case INVALID -> ConditionCheck.createNegative("hypnosis");
-        };
     }
 
     public static ActionTarget currentTarget(
@@ -2598,87 +1758,10 @@ public final class UltimateLifeformCombat {
         return entityHit != null ? entityHit : blockHit;
     }
 
-    @Nullable
-    public static LivingEntity refreshedCrosshairLivingTarget(
-            LivingEntity user, double range) {
-        HitResult target = rayTraceTarget(user, range);
-        return target instanceof EntityHitResult entityHit
-                        && entityHit.getEntity()
-                                instanceof LivingEntity living
-                ? living
-                : null;
-    }
-
-    @Nullable
-    private static LivingEntity aimed(
-            LivingEntity user, double range) {
-        return aimed(user, null, range);
-    }
-
-    @Nullable
-    private static LivingEntity aimed(
-            LivingEntity user,
-            @Nullable UltimateLifeformData data,
-            double range) {
-        ActionTarget inputTarget = aimTarget(user);
-        if (inputTarget.getType() == TargetType.ENTITY
-                && inputTarget.getMainEntity()
-                        instanceof LivingEntity living
-                && living != user
-                && living.isAlive()
-                && !user.isAlliedTo(living)
-                && living.distanceToSqr(user)
-                        <= range * range) {
-            return living;
-        }
-        if (data != null) {
-            LivingEntity heldTarget = data.getHeldTarget(user, range);
-            if (heldTarget != null) {
-                return heldTarget;
-            }
-        }
-        Vec3 eye = user.getEyePosition();
-        Vec3 look = user.getLookAngle().normalize();
-        AABB search = user.getBoundingBox()
-                .expandTowards(look.scale(range))
-                .inflate(2.0D);
-        return user.level()
-                .getEntitiesOfClass(
-                        LivingEntity.class,
-                        search,
-                        target -> target != user
-                                && target.isAlive()
-                                && !user.isAlliedTo(target))
-                .stream()
-                .filter(target -> {
-                    Vec3 relative = target.getBoundingBox()
-                            .getCenter()
-                            .subtract(eye);
-                    double forward = relative.dot(look);
-                    if (forward < 0.0D || forward > range) {
-                        return false;
-                    }
-                    double perpendicular =
-                            relative.subtract(
-                                            look.scale(forward))
-                                    .length();
-                    return perpendicular
-                            <= Math.max(
-                                    target.getBbWidth(),
-                                    target.getBbHeight())
-                                    * 0.75D
-                                    + 0.8D;
-                })
-                .min(Comparator.comparingDouble(
-                        target -> target.distanceToSqr(user)))
-                .orElse(null);
-    }
-
     private static void playAbilitySound(
             LivingEntity user,
             UltimateLifeformSpec spec) {
-        if (spec == UltimateLifeformSpec.HEAVY_PUNCH
-                || spec == UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT) {
+        if (spec == UltimateLifeformSpec.HEAVY_PUNCH) {
             return;
         }
         // 1.16 UltimateLifeformEnderTeleport.perform: Player.playSound on the
@@ -2699,9 +1782,8 @@ public final class UltimateLifeformCombat {
                     UltimateLifeformAddon.SOUNDS.get(userSound).get());
             return;
         }
-        // 1.16 had no start sound for the barrages (ultimate_hamon_barrage was
-        // the kick's ULTIMATE_LIFEFORM_KICK), the Hamon Breath played its own
-        // on the user's client and the Scale Shot one with each scale
+        // 1.16 had no start sound for the barrages, and the Scale Shot played
+        // one with each scale
         String sound = switch (spec) {
             case BUNNY_SUMMON,
                     PHANTOM_SUMMON ->

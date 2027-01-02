@@ -91,31 +91,31 @@ public final class TwohTimeFlowGameTests {
                             && quote(caster, universe).code() == Code.CORPSE_ALL_NINE_REQUIRED,
                     "A62_SCOPE_HELD_NOT_ABSORBED");
             var absorbed = corpseAttachment("absorbed_saint_corpse");
-            for (var missingEye : List.of(CorpsePower.LEFT_EYE, CorpsePower.RIGHT_EYE)) {
-                var nine = new HashSet<>(all);
-                nine.remove(missingEye);
-                caster.setData(absorbed, Set.copyOf(nine));
+            for (var missing : List.of(CorpsePower.LEFT_EYE, CorpsePower.RIGHT_LEG)) {
+                var ten = new HashSet<>(all);
+                ten.remove(missing);
+                caster.setData(absorbed, Set.copyOf(ten));
                 var limits = TwohTimeFlow.limits(caster);
-                helper.assertTrue(limits.absorbedParts() == 9 && limits.areaRadiusChunks() == 24
+                helper.assertTrue(limits.absorbedParts() == 10 && limits.areaRadiusChunks() == 24
                                 && !limits.dimension() && !limits.universe()
                                 && quote(caster, dimension).code() == Code.CORPSE_ALL_NINE_REQUIRED
                                 && quote(caster, universe).code() == Code.CORPSE_ALL_NINE_REQUIRED,
-                        "EYES_TIME_FLOW_NINE_ABSORBED_STAYS_AREA_ONLY_WITHOUT " + missingEye);
+                        "Ten absorbed parts opened more than an area, without " + missing);
                 helper.assertTrue(quote(caster, area).code() == Code.OK
                                 && quote(caster, outsideRadius).code() == Code.LIMIT_REACHED,
-                        "EYES_TIME_FLOW_NINE_ABSORBED_RADIUS_CAP_WITHOUT " + missingEye);
+                        "Ten absorbed parts do not have the widest area, without " + missing);
             }
 
             caster.setData(absorbed, all);
             var selected = TwohTimeFlow.select(caster, universe);
             var full = TwohTimeFlow.quote(caster, selected);
             var limits = TwohTimeFlow.limits(caster);
-            helper.assertTrue(limits.absorbedParts() == 10 && limits.areaRadiusChunks() == 24
+            helper.assertTrue(limits.absorbedParts() == 11 && limits.areaRadiusChunks() == 24
                             && limits.dimension() && limits.universe()
                             && full.code() == Code.OK && quote(caster, dimension).code() == Code.OK
                             && quote(caster, area).code() == Code.OK
                             && quote(caster, outsideRadius).code() == Code.LIMIT_REACHED,
-                    "EYES_TIME_FLOW_TEN_ABSORBED_UNLOCKS_ALL_SCOPES_WITH_RADIUS_CAP");
+                    "The whole absorbed corpse does not open every scope with the widest area");
             var extracted = new HashSet<>(all);
             extracted.remove(CorpsePower.RIGHT_EYE);
             caster.setData(absorbed, Set.copyOf(extracted));
@@ -127,7 +127,7 @@ public final class TwohTimeFlowGameTests {
             }
         } else {
             var limits = TwohTimeFlow.limits(caster);
-            helper.assertTrue(limits.absorbedParts() == 10 && limits.areaRadiusChunks() == 24
+            helper.assertTrue(limits.absorbedParts() == 11 && limits.areaRadiusChunks() == 24
                             && limits.dimension() && limits.universe()
                             && quote(caster, universe).code() == Code.OK && quote(caster, dimension).code() == Code.OK
                             && quote(caster, area).code() == Code.OK
@@ -368,7 +368,7 @@ public final class TwohTimeFlowGameTests {
             var decodedState = receiver.accept(wireRoundTrip(
                     helper, packet, TimeFlowPayloads.StatePart.STREAM_CODEC, 1_048_576));
             helper.assertTrue(state.equals(decodedState), "A62_STATE_WIRE_ROUNDTRIP");
-            helper.assertTrue(decodedState.limits().absorbedParts() == (restricted ? 2 : 10),
+            helper.assertTrue(decodedState.limits().absorbedParts() == (restricted ? 2 : 11),
                     "EYES_TIME_FLOW_STATE_WIRE_CARRIES_ABSORBED_OR_EFFECTIVE_COUNT");
         });
 

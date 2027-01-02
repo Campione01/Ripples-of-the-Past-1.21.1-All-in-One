@@ -28,10 +28,12 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import rotp.core.api.history.BodyTraces;
+import rotp.core.subsystems.history.items.ItemWatcher;
 
 
 @EventBusSubscriber(modid = TubularBellsAddon.MOD_ID)
-public final class BellState implements INBTSerializable<CompoundTag> {
+public final class BellState implements INBTSerializable<CompoundTag>, BodyTraces {
     private static final DeferredRegister<AttachmentType<?>> TYPES =
             DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, TubularBellsAddon.MOD_ID);
     private static final Supplier<AttachmentType<BellState>> STATE =
@@ -127,10 +129,20 @@ public final class BellState implements INBTSerializable<CompoundTag> {
         }
     }
 
+    static boolean holdsStock(BalloonEntity balloon) {
+        var flock = flocks((ServerLevel) balloon.level()).byOwner.getOrDefault(balloon.ownerId(), Map.of());
+        Reservation slot = flock.get(balloon.getUUID());
+        return slot != null && balloon.getUUID().equals(slot.batch);
+    }
+
     static boolean claimStock(LivingEntity user, BalloonEntity balloon) {
-        var flock = flocks((ServerLevel) balloon.level()).byOwner.get(balloon.ownerId());
+        ServerLevel level = (ServerLevel) balloon.level();
+        var flock = flocks(level).byOwner.get(balloon.ownerId());
         Reservation slot = flock == null ? null : flock.get(balloon.getUUID());
         if (slot == null || slot.batch == null) return false;
+        if (level.getEntity(slot.batch) instanceof BalloonEntity first && first != balloon) {
+            ItemWatcher.awaitingReturn(first, balloon.getUUID(), balloon.material());
+        }
         flock.replaceAll((id, other) -> slot.batch.equals(other.batch) ? new Reservation(other.form, null) : other);
         if (user != null) get(user).legacyBatches.values().removeIf(slot.batch::equals);
         return true;
@@ -140,7 +152,21 @@ public final class BellState implements INBTSerializable<CompoundTag> {
         var owners = flocks((ServerLevel) balloon.level()).byOwner;
         UUID owner = balloon.ownerId();
         var flock = owners.get(owner);
-        if (flock != null && flock.remove(balloon.getUUID()) != null && flock.isEmpty()) owners.remove(owner);
+        if (flock == null) return;
+        UUID id = balloon.getUUID();
+        Reservation removed = flock.remove(id);
+        if (removed == null) return;
+        if (flock.isEmpty()) owners.remove(owner);
+        else if (id.equals(removed.batch)) {
+            // A snap spends no stock. Keep the payment on one surviving sibling.
+            for (var entry : flock.entrySet()) {
+                if (!id.equals(entry.getValue().batch)) continue;
+                UUID sibling = entry.getKey();
+                ItemWatcher.awaitingReturn(balloon, sibling, balloon.material());
+                flock.replaceAll((key, slot) -> id.equals(slot.batch) ? new Reservation(slot.form, sibling) : slot);
+                break;
+            }
+        }
     }
 
     @Override
@@ -159,6 +185,11 @@ public final class BellState implements INBTSerializable<CompoundTag> {
             if (tag.hasUUID("Batch" + i)) legacyBatches.put(id, tag.getUUID("Batch" + i));
         }
         sealedUntil = tag.getLong("Seal");
+    }
+
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        BellActions.stopGuard(body);
     }
 
     public static int remainingBreath(LivingEntity user) {

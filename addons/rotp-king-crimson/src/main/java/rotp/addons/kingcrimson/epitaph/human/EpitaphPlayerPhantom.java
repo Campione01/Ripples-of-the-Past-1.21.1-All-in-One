@@ -13,6 +13,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
 import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -29,6 +30,10 @@ public final class EpitaphPlayerPhantom extends FakePlayer {
     @Nullable
     private Entity mount;
     private boolean steers;
+    @Nullable
+    private SaddleCourse course;
+    @Nullable
+    private Vec3 pinnedAt;
     /** How fast what he rides is falling: its rider moves it, and keeps this for it. */
     double mountFall;
 
@@ -66,6 +71,35 @@ public final class EpitaphPlayerPhantom extends FakePlayer {
     void unseat() {
         mount = null;
         steers = false;
+        course = null;
+    }
+
+    /** The way he and his mount go on as at the press; null for one who stood, who steers nothing, or whose ride is over. */
+    @Nullable
+    SaddleCourse course() {
+        return course;
+    }
+
+    void course(SaddleCourse way) {
+        course = way;
+    }
+
+    /** He sits on something that has no copy in the room: he stays where he is, whatever he wants and whatever pushes him. */
+    public void pin() {
+        pinnedAt = position();
+    }
+
+    public boolean pinned() {
+        return pinnedAt != null;
+    }
+
+    /** After a tick of his: the seat has not moved, and he is still in it. */
+    public void keepSeat() {
+        if (pinnedAt != null) {
+            setDeltaMovement(Vec3.ZERO);
+            setPos(pinnedAt);
+            resetFallDistance();
+        }
     }
 
     // The constructor of a player searches the spawn area for a place to stand; a phantom is put where its player is.

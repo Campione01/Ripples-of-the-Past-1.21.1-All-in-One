@@ -70,7 +70,6 @@
   "item.rotp_spin.spin_master_egg": "迴旋大師生怪蛋",
   "entity.rotp_spin.spin_master.horse": "迴旋大師的馬",
   "rotp_spin.message.master_spin_given": "「第一課，想做就去做。」你學會了迴旋。",
-  "rotp_spin.message.master_has_other": "「你已經走上了另一條路，我沒辦法教你迴旋。」",
   "rotp_spin.message.master_status": "第 %1$s 課「%2$s」，鐵球命中 %3$s，肌肉操控 %4$s，黃金迴旋命中 %5$s",
   "rotp_spin.message.master_learn_all": "習得所有可學招式",
   "action.rotp_spin.spin_golden_frame": "黃金矩形",

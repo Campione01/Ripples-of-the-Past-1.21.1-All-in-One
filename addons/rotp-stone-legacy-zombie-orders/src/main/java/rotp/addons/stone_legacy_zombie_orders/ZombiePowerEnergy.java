@@ -1,5 +1,6 @@
 package rotp.addons.stone_legacy_zombie_orders;
 
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerData;
@@ -47,37 +48,9 @@ public final class ZombiePowerEnergy {
 
     public static boolean blocksZombieConversion(
             PlayerPower power) {
-        return power.getCurTypeData()
-                        instanceof HamonData hamon
-                && hamon.getEnergy() >= 5.0F;
-    }
-
-    public static void setCurrent(
-            PlayerPower power,
-            LivingEntity user,
-            float energy) {
-        PowerData data = power.getCurTypeData();
-        if (data instanceof HamonData hamon) {
-            hamon.setEnergy(energy);
-            hamon.syncOnUpdate(user);
-        }
-        else if (data instanceof PillarmanData pillarman) {
-            pillarman.setEnergy(user, energy);
-            pillarman.syncOnUpdate(user);
-        }
-        else if (data instanceof VampirismData vampirism) {
-            var blood = VampirismState.get(user).blood();
-            blood.setCurrent(energy);
-            vampirism.setBloodLevel(blood.current());
-            vampirism.syncOnUpdate(user);
-        }
-        else if (data instanceof ZombieData zombie) {
-            zombie.setEnergy(user, energy);
-            zombie.syncOnUpdate(user);
-        }
-        else if (data instanceof PlayerPowerData typed) {
-            typed.setCommandEnergy(user, energy);
-        }
+        return power.getCurTypeData(ModPlayerPowers.HAMON)
+                .filter(hamon -> hamon.getEnergy() >= 5.0F)
+                .isPresent();
     }
 
     public record Energy(float current, float max) {

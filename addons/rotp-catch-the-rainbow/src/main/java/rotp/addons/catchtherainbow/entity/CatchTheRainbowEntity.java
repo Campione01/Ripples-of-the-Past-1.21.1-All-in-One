@@ -372,7 +372,7 @@ public final class CatchTheRainbowEntity extends StandEntity {
         if (!creative
                 && (power == null
                         || !power.consumeStamina(
-                                RAIN_WALK_STAMINA_PER_TICK))) {
+                                RAIN_WALK_STAMINA_PER_TICK, true))) {
             clearRainWalkingSupport(user);
             return;
         }
@@ -564,7 +564,7 @@ public final class CatchTheRainbowEntity extends StandEntity {
         // 1.16 drained 4 stamina a tick but never ended Merge for the
         // lack of it, and kept the effect's icon hidden.
         if (!creative && power != null) {
-            power.consumeStamina(MERGE_STAMINA_PER_TICK);
+            power.consumeStamina(MERGE_STAMINA_PER_TICK, true);
         }
 
         user.addEffect(new MobEffectInstance(

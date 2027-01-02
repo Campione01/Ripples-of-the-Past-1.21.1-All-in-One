@@ -71,7 +71,6 @@
   "item.rotp_spin.spin_master_egg": "회전 달인 생성 알",
   "entity.rotp_spin.spin_master.horse": "회전 달인의 말",
   "rotp_spin.message.master_spin_given": "\"레슨 1. 할 마음이 있다면 하라.\" 회전을 배웠습니다.",
-  "rotp_spin.message.master_has_other": "\"당신은 이미 다른 길을 따르고 있군. 회전을 가르쳐 줄 수 없다.\"",
   "rotp_spin.message.master_status": "레슨 %1$s \"%2$s\", 철구 명중 %3$s, 근육 장악 %4$s, 황금 명중 %5$s",
   "rotp_spin.message.master_learn_all": "배울 수 있는 모든 기술 익히기",
   "action.rotp_spin.spin_golden_frame": "황금 장방형",

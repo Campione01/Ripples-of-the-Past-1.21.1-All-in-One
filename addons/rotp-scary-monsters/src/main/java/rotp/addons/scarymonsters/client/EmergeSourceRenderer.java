@@ -30,6 +30,11 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import rotp.addons.scarymonsters.ScaryMonstersAddon;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.core.core.JojoMod;
 import rotp.core.util.mod.LogOnce;
@@ -39,6 +44,7 @@ import rotp.core.util.mod.LogOnce;
  * so this draws a copy from the synced look and shrinks it to nothing over 0.3 s, with its break particles, while the
  * dinosaur plays its emerge clip.
  */
+@EventBusSubscriber(modid = ScaryMonstersAddon.MOD_ID, value = Dist.CLIENT)
 final class EmergeSourceRenderer {
     private static final int ENTITY_PARTICLES = 12;
     private static final Map<ScaryDinosaurEntity, Copy> COPIES = new WeakHashMap<>();
@@ -48,6 +54,11 @@ final class EmergeSourceRenderer {
     private record Copy(long tick, List<Piece> blocks, @Nullable Entity entity) {}
 
     private EmergeSourceRenderer() {}
+
+    @SubscribeEvent
+    static void unload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) COPIES.keySet().removeIf(dinosaur -> dinosaur.level() == event.getLevel());
+    }
 
     static void render(ScaryDinosaurEntity dinosaur, float partialTick, PoseStack poseStack, MultiBufferSource buffer) {
         long tick = dinosaur.getEmergeTick();

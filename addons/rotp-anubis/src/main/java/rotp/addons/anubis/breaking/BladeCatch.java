@@ -26,6 +26,7 @@ import rotp.addons.anubis.grip.HeldFast;
 import rotp.addons.anubis.grip.Wielders;
 import rotp.addons.anubis.stand.StandHands;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -113,6 +114,9 @@ final class BladeCatch {
             return;
         }
         LivingEntity rival = StandUtil.getStandUser(stand);
+        if (StoppedTime.holds(rival)) {
+            return;
+        }
         if (wielder.record().wasCaughtBy(rival.getUUID())) {
             mock(wielder);
             return;
@@ -172,6 +176,10 @@ final class BladeCatch {
     @SubscribeEvent
     static void onServerTick(ServerTickEvent.Post event) {
         for (Caught caught : List.copyOf(CAUGHT)) {
+            // Were one of them moving, they would be held fast for as long as the stop lasts.
+            if (StoppedTime.holds(caught.holder) && StoppedTime.holds(caught.rival)) {
+                continue;
+            }
             if (!caught.isOver()) {
                 caught.ticksLeft--;
                 continue;

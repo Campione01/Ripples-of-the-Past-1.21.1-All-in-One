@@ -4,6 +4,7 @@
   "action.bastet.bastet_place_outlet": "Установить розетку",
   "action.bastet.bastet_remove_outlet": "Убрать розетку",
   "block.bastet.bastet_outlet": "Розетка Бастет",
+  "bastet.message.no_room": "Здесь нельзя разместить",
   "bastet.ability.bastet_place_outlet": "Установить розетку",
   "bastet.ability.bastet_remove_outlet": "Убрать розетку"
 }

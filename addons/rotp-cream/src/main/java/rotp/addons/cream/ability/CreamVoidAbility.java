@@ -1,5 +1,6 @@
 package rotp.addons.cream.ability;
 
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -15,7 +16,6 @@ import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
@@ -269,12 +269,13 @@ public final class CreamVoidAbility extends StandEntityAbility {
                     || voidAbility.kind != Kind.BALL
                             && voidAbility.kind != Kind.SEMI
                     || !(getPerformer() instanceof CreamEntity stand)
-                    || stand.level().isClientSide()) {
+                    || !stand.level().isClientSide()) {
                 return;
             }
             roared = true;
-            StandUtil.playStandEntitySound(
-                    stand, CreamAddon.CREAM_ROAR, 1.0F, 1.0F);
+            // the roar is the held charge's and ends with it
+            ClientsideSoundsHelper.playStandActionClip(CreamAddon.CREAM_ROAR.get(),
+                    stand, this, ActionPhase.BUTTON_CHARGE, 1.0F, 1.0F);
         }
 
         @Override

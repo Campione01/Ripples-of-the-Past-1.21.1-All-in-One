@@ -85,9 +85,13 @@ public final class TeethOverlays {
         return withTeeth;
     }
 
-    /** The render type of the teeth pass: vanilla's own for items, on the overlay texture. */
-    public static RenderType itemType(ResourceLocation texture) {
-        return RenderType.itemEntityTranslucentCull(texture);
+    /**
+     * The render type of the teeth pass: vanilla's own for items, on the overlay texture. {@code direct} is the flag of
+     * vanilla's item renderer for what goes straight to the screen (the GUI, the hand, every flat item): under Fabulous
+     * graphics the other type draws into the item entity target, which is never shown there.
+     */
+    public static RenderType itemType(ResourceLocation texture, boolean direct) {
+        return direct ? RenderType.entityTranslucentCull(texture) : RenderType.itemEntityTranslucentCull(texture);
     }
 
     /**
@@ -274,10 +278,12 @@ public final class TeethOverlays {
             element.faces.forEach((face, data) -> quads.add(bakery.bakeQuad(element.from, element.to, data, sprite, face,
                     BlockModelRotation.X0_Y0, element.rotation, element.shade)));
         }
-        RenderType type = itemType(texture);
+        RenderType direct = itemType(texture, true), layered = itemType(texture, false);
         TextureAtlasSprite firstLayer = layers.getFirst();
-        GLINT_RECTS.put(type, new float[] {firstLayer.getU0(), firstLayer.getU1(), firstLayer.getV0(), firstLayer.getV1()});
-        return new OverlayModel(List.copyOf(quads), sprite, type);
+        float[] rect = {firstLayer.getU0(), firstLayer.getU1(), firstLayer.getV0(), firstLayer.getV1()};
+        GLINT_RECTS.put(direct, rect);
+        GLINT_RECTS.put(layered, rect);
+        return new OverlayModel(List.copyOf(quads), sprite, direct, layered);
     }
 
     @Nullable
@@ -383,7 +389,8 @@ public final class TeethOverlays {
         }
     }
 
-    private record OverlayModel(List<BakedQuad> quads, TextureAtlasSprite sprite, RenderType type) implements BakedModel {
+    private record OverlayModel(List<BakedQuad> quads, TextureAtlasSprite sprite, RenderType direct, RenderType layered)
+            implements BakedModel {
         @Override
         public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource random) {
             return side == null ? quads : List.of();
@@ -424,9 +431,10 @@ public final class TeethOverlays {
             return ItemOverrides.EMPTY;
         }
 
+        // NeoForge calls the flag "fabulous"; ItemRenderer.render gives it the one it calls getFoilBufferDirect by
         @Override
         public List<RenderType> getRenderTypes(ItemStack stack, boolean fabulous) {
-            return List.of(type);
+            return List.of(fabulous ? direct : layered);
         }
     }
 }

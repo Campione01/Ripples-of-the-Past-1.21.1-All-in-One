@@ -109,7 +109,7 @@ final class Weighing {
     /** The Pillar Men, the ultimate being, and a vampire at full power: these it obeys even when they have its rival. */
     static boolean isObeyedByBlood(LivingEntity being) {
         PlayerPower power = PlayerPower.get(being);
-        return power != null && power.hasPower() && (ULTIMATE_BEING.equals(power.getPowerType().getId())
+        return power != null && (power.getDataForPowerType(ULTIMATE_BEING) != null
                 || power.getCurTypeData(ModPlayerPowers.PILLAR_MAN).isPresent()
                 || power.getCurTypeData(ModPlayerPowers.VAMPIRISM).filter(VampirismData::isVampireAtFullPower).isPresent());
     }

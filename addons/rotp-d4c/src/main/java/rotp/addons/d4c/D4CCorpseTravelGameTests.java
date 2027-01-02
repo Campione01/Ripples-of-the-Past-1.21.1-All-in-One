@@ -28,12 +28,12 @@ public final class D4CCorpseTravelGameTests {
     private D4CCorpseTravelGameTests() {}
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void legsKeepWalkingSpeedOnSoulSandHoneyAndSlime(GameTestHelper helper) {
-        withLegs(helper, (player, legs) -> {
+    public static void leftLegKeepsWalkingSpeedOnSoulSandHoneyAndSlime(GameTestHelper helper) {
+        withLeftLeg(helper, (player, leg) -> {
             for (var block : List.of(Blocks.SOUL_SAND, Blocks.HONEY_BLOCK, Blocks.SLIME_BLOCK)) {
                 helper.setBlock(FEET.below(), block);
                 double before = stepOn(helper, player);
-                carry(player, legs);
+                carry(player, leg);
                 double held = stepOn(helper, player);
                 carry(player, ItemStack.EMPTY);
                 double after = stepOn(helper, player);
@@ -51,13 +51,13 @@ public final class D4CCorpseTravelGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void legsKeepMovingThroughPowderSnowCobwebsAndBerryBushes(GameTestHelper helper) {
-        withLegs(helper, (player, legs) -> {
+    public static void leftLegKeepsMovingThroughPowderSnowCobwebsAndBerryBushes(GameTestHelper helper) {
+        withLeftLeg(helper, (player, leg) -> {
             helper.setBlock(FEET.below(), Blocks.DIRT);
             for (var block : List.of(Blocks.POWDER_SNOW, Blocks.COBWEB, Blocks.SWEET_BERRY_BUSH)) {
                 helper.setBlock(FEET, block);
                 double before = moveInside(helper, player);
-                carry(player, legs);
+                carry(player, leg);
                 if (block == Blocks.SWEET_BERRY_BUSH) {
                     helper.setBlock(FEET, block.defaultBlockState().setValue(SweetBerryBushBlock.AGE, 2));
                 }
@@ -83,8 +83,8 @@ public final class D4CCorpseTravelGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void legsRemoveFrostDragButPowderSnowStillFreezesAndHurts(GameTestHelper helper) {
-        withLegs(helper, (player, legs) -> {
+    public static void leftLegRemovesFrostDragButPowderSnowStillFreezesAndHurts(GameTestHelper helper) {
+        withLeftLeg(helper, (player, leg) -> {
             helper.setBlock(FEET.below(), Blocks.DIRT);
             helper.setBlock(FEET, Blocks.POWDER_SNOW);
             player.moveTo(Vec3.atBottomCenterOf(helper.absolutePos(FEET)));
@@ -96,9 +96,9 @@ public final class D4CCorpseTravelGameTests {
             helper.assertTrue(player.getTicksFrozen() == player.getTicksRequiredToFreeze() - 1
                             && player.getAttributeValue(Attributes.MOVEMENT_SPEED) < normal,
                     "Setup requires powder snow to freeze and slow the player");
-            carry(player, legs);
+            carry(player, leg);
             helper.assertTrue(close(player.getAttributeValue(Attributes.MOVEMENT_SPEED), normal),
-                    "Picking up the legs left an existing frost penalty");
+                    "Picking up the leg left an existing frost penalty");
             float health = player.getHealth();
             player.tickCount = 40;
             player.move(MoverType.SELF, Vec3.ZERO);
@@ -109,13 +109,13 @@ public final class D4CCorpseTravelGameTests {
             carry(player, ItemStack.EMPTY);
             player.aiStep();
             helper.assertTrue(player.getAttributeValue(Attributes.MOVEMENT_SPEED) < normal,
-                    "Frost drag did not return after losing the legs");
+                    "Frost drag did not return after losing the leg");
         });
     }
 
     @GameTest(template = "empty", batch = BATCH)
     public static void onlyTheFourRiddenMountsGainOneTransientSpeedBonus(GameTestHelper helper) {
-        withLegs(helper, (player, legs) -> {
+        withLeftLeg(helper, (player, leg) -> {
             for (var type : List.<EntityType<? extends AbstractHorse>>of(
                     EntityType.HORSE, EntityType.DONKEY, EntityType.MULE, EntityType.LLAMA, EntityType.CAMEL)) {
                 AbstractHorse mount = helper.spawnWithNoFreeWill(type, FEET);
@@ -128,23 +128,23 @@ public final class D4CCorpseTravelGameTests {
                     double expected = type == EntityType.LLAMA ? normal : normal * 1.15D;
                     helper.assertTrue(player.startRiding(mount, true) && close(speed.getValue(), normal),
                             "Riding control failed for " + type);
-                    carry(player, legs);
+                    carry(player, leg);
                     D4CCorpseService.tickPlayer(player);
                     helper.assertTrue(close(speed.getValue(), expected) && saved.equals(speed.save()),
                             "Wrong or persistent riding bonus for " + type);
                     carry(player, ItemStack.EMPTY);
-                    helper.assertTrue(close(speed.getValue(), normal), "Losing the legs left a bonus on " + type);
+                    helper.assertTrue(close(speed.getValue(), normal), "Losing the leg left a bonus on " + type);
                     player.stopRiding();
-                    carry(player, legs);
+                    carry(player, leg);
                     if (type == EntityType.CAMEL) {
                         var driver = D4CCorpseTestPlayers.silent(helper, "CorpseDriver", new Vec3(3.5D, 2, 1.5D));
                         helper.assertTrue(driver.startRiding(mount, true), "Could not seat the camel driver");
-                        helper.assertTrue(D4CCorpseEvents.absorb(player, legs).isEmpty()
-                                        && D4CSaintCorpse.hasAbsorbed(player, D4CAddon.SAINT_CORPSE_LEGS.get()),
-                                "Could not absorb the legs for the rear seat");
+                        helper.assertTrue(D4CCorpseEvents.absorb(player, leg).isEmpty()
+                                        && D4CSaintCorpse.hasAbsorbed(player, D4CAddon.SAINT_CORPSE_LEFT_LEG.get()),
+                                "Could not absorb the leg for the rear seat");
                     }
                     helper.assertTrue(player.startRiding(mount, true) && close(speed.getValue(), expected),
-                            "Mounting with the legs gave the wrong speed on " + type);
+                            "Mounting with the leg gave the wrong speed on " + type);
                     player.stopRiding();
                     helper.assertTrue(close(speed.getValue(), normal), "Dismounting left a bonus on " + type);
                     carry(player, ItemStack.EMPTY);
@@ -156,12 +156,12 @@ public final class D4CCorpseTravelGameTests {
         });
     }
 
-    private static void withLegs(GameTestHelper helper, BiConsumer<ServerPlayer, ItemStack> test) {
+    private static void withLeftLeg(GameTestHelper helper, BiConsumer<ServerPlayer, ItemStack> test) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             var player = D4CCorpseTestPlayers.silent(helper, "CorpseTravel", new Vec3(1.5D, 2, 1.5D));
-            var legs = new ItemStack(D4CAddon.SAINT_CORPSE_LEGS.get());
-            helper.assertTrue(registry.allocateForIssue(legs, false, player), "Could not issue the legs");
-            test.accept(player, legs);
+            var leg = new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_LEG.get());
+            helper.assertTrue(registry.allocateForIssue(leg, false, player), "Could not issue the leg");
+            test.accept(player, leg);
         });
         helper.succeed();
     }

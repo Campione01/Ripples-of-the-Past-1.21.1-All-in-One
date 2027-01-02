@@ -4,7 +4,6 @@ import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
@@ -72,8 +71,8 @@ public final class RaceRewindSlots implements HistoryParticipant {
                 var target = live(server, id);
                 if (target != null) pending.before.put(id, target);
                 if (target != null && !withinRewind(event, target)) continue;
-                archives.view(id).rewrite().filter(row -> row.installed().isPresent()
-                        && (target == null || Objects.equals(row.current(), RaceChange.current(target))))
+                archives.view(id).rewrite().filter(row -> row.resumable()
+                        && (target == null || row.standsWhole(RaceHeld.of(target))))
                         .ifPresent(row -> pending.rewriteByHolder.put(id, row.id()));
             }
         }

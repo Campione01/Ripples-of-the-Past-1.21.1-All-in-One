@@ -26,7 +26,6 @@ import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Status;
 import rotp.addons.twoh.overwrite.race.RaceOverwrites.Code;
 import rotp.addons.twoh.realm.RealmPricing;
 import rotp.core.api.playerpower.PlayerPowerTransitions;
-import rotp.core.api.playerpower.PlayerPowerTransitions.SlotSnapshot;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Intent;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -35,7 +34,9 @@ import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.impl.powers.vampirism.VampirismData;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 
@@ -44,18 +45,25 @@ public final class RaceChange {
     public static final ResourceLocation ID = TheWorldOverHeavenAddon.id("race_change");
     public static final ResourceLocation HUMAN = TheWorldOverHeavenAddon.id("human");
     private static final ResourceLocation RESTORE = TheWorldOverHeavenAddon.id("restore_truth");
-    private static final ResourceLocation VAMPIRE = ResourceLocation.parse("jojo_ripples:vampirism");
-    private static final ResourceLocation PILLAR = ResourceLocation.parse("jojo_ripples:pillarman");
-    private static final ResourceLocation ULTIMATE = ResourceLocation.parse("rotp_ul:ultimate_lifeform");
-    private static final Set<ResourceLocation> MOB_RACES = Set.of(VAMPIRE, PILLAR,
-            ResourceLocation.parse("jojo_ripples:hamon"), ResourceLocation.parse("jojo_ripples:zombie"));
+    static final ResourceLocation VAMPIRE = ResourceLocation.parse("jojo_ripples:vampirism");
+    static final ResourceLocation ZOMBIE = ResourceLocation.parse("jojo_ripples:zombie");
+    static final ResourceLocation PILLAR = ResourceLocation.parse("jojo_ripples:pillarman");
+    static final ResourceLocation ULTIMATE = ResourceLocation.parse("rotp_ul:ultimate_lifeform");
+    static final ResourceLocation HAMON = ResourceLocation.parse("jojo_ripples:hamon");
+    private static final Set<ResourceLocation> MOB_RACES = Set.of(VAMPIRE, PILLAR, ZOMBIE, HAMON);
     private static final Set<ResourceLocation> PLAYER_ONLY = Set.of(ULTIMATE, ResourceLocation.parse("rotp_spin:spin"),
             ResourceLocation.parse("rotp_sp:speedwagon"));
     private static final Set<UUID> EXCHANGING = new HashSet<>();
 
-    /** @param permanent written in his own Dark Dimension it lasts, for the full price */
+    /**
+     * What goes for the destination is {@link RaceRule}'s to say.
+     *
+     * @param expected  the power the page showed as his, null for a human; he has to hold it still
+     * @param permanent written in his own Dark Dimension it lasts, for the full price
+     * @param alone     only the expected one goes and nothing comes, whatever it is
+     */
     public record Order(@Nullable ResourceLocation expected, @Nullable ResourceLocation destination,
-            boolean fullVampire, int pillarStage, PillarmanMode mode, boolean permanent) {
+            boolean fullVampire, int pillarStage, PillarmanMode mode, boolean permanent, boolean alone) {
         public Order {
             if (HUMAN.equals(expected)) expected = null;
             if (HUMAN.equals(destination)) destination = null;
@@ -66,6 +74,19 @@ public final class RaceChange {
                     && (!PILLAR.equals(destination) || pillarStage < 3)) {
                 throw new IllegalArgumentException("Invalid race entry training");
             }
+            if (alone && (expected == null || destination != null)) {
+                throw new IllegalArgumentException("Only a power that is held can be taken by itself");
+            }
+        }
+
+        /** To take this one power away and leave all the others. */
+        public static Order taking(ResourceLocation power, boolean permanent) {
+            return new Order(power, null, false, 1, PillarmanMode.NONE, permanent, true);
+        }
+
+        public Order(@Nullable ResourceLocation expected, @Nullable ResourceLocation destination,
+                boolean fullVampire, int pillarStage, PillarmanMode mode, boolean permanent) {
+            this(expected, destination, fullVampire, pillarStage, mode, permanent, false);
         }
 
         public Order(@Nullable ResourceLocation expected, @Nullable ResourceLocation destination,
@@ -93,6 +114,13 @@ public final class RaceChange {
                 .filter(type -> PlayerPowerType.fromId(type) != null)).toList();
     }
 
+    /** The races that would change something for the target, {@link #HUMAN} for one without a body of another. */
+    static List<ResourceLocation> destinations(LivingEntity target) {
+        var held = RaceHeld.of(target);
+        return installedRaces(target instanceof ServerPlayer).stream()
+                .filter(race -> RaceRule.changes(held, HUMAN.equals(race) ? null : race)).toList();
+    }
+
     public static Quote preview(ServerPlayer author, LivingEntity target, Order order) {
         return prepare(author, target, order).quote();
     }
@@ -111,37 +139,32 @@ public final class RaceChange {
         if (!archives.isCurrent(plan.change()) || !EXCHANGING.add(target.getUUID())) return Code.TARGET_LOST;
         try {
             boolean freshUltimate = !plan.quote().archived() && ULTIMATE.equals(order.destination());
-            var mode = freshUltimate
-                    ? ultimateMode(PlayerPower.get(target), order) : PillarmanMode.NONE;
+            var mode = freshUltimate ? ultimateMode(target, order) : PillarmanMode.NONE;
             if (freshUltimate && !UltimateModeHook.available(mode)) return Code.UNAVAILABLE;
             if (!TwohSoulEnergy.trySpend(author, price)) return Code.NOT_ENOUGH_SOULS;
-            var power = PowerClass.PLAYER_POWER.attachGet(target);
-            Optional<SlotSnapshot> outgoing;
+            var exchange = new RaceExchange(target, plan.change().outgoing());
             try {
                 var archive = plan.change().archiveToInstall();
-                outgoing = archive.isPresent() ? PlayerPowerTransitions.exchangeArchived(power, order.expected(), toNative(archive.get()))
-                        : PlayerPowerTransitions.exchangeFresh(power, order.expected(), plan.replacement());
-            } catch (RuntimeException failure) {
-                TwohSoulEnergy.add(author, price);
-                throw failure;
-            }
-            if (outgoing.isEmpty()) {
-                TwohSoulEnergy.add(author, price);
-                return Code.WRONG_POWER;
-            }
-            try {
-                if (order.startsTrained()) applyEntryTraining(target, power, order);
-                if (mode != PillarmanMode.NONE) UltimateModeHook.apply(power.getCurTypeData(), target, mode);
-                var installed = PlayerPowerTransitions.snapshotCurrent(power).orElseThrow();
-                if (!archives.commitChange(plan.change(), fromNative(outgoing.get()), price, Optional.of(fromNative(installed)),
+                if (!(archive.isPresent() ? exchange.run(List.of(archive.get()), Set.of()) : exchange.run(plan.replacement()))) {
+                    TwohSoulEnergy.add(author, price);
+                    return Code.WRONG_POWER;
+                }
+                exchange.choose(order.destination());
+                if (order.startsTrained()) applyEntryTraining(target, order);
+                if (mode != PillarmanMode.NONE) UltimateModeHook.apply(data(target, order.destination()), target, mode);
+                if (!archives.commitChange(plan.change(), exchange.taken(), price, installed(target, order.destination()),
                         author.server.overworld().getGameTime(), plan.quote().arena())) {
                     throw new IllegalStateException("Race archive changed during its native exchange");
                 }
             } catch (RuntimeException failure) {
                 TwohSoulEnergy.add(author, price);
-                var rollback = PlayerPowerTransitions.exchangeArchived(power, order.destination(), outgoing.get());
-                if (rollback.isEmpty()) failure.addSuppressed(new IllegalStateException("Could not roll back race exchange"));
-                else if (failure instanceof UltimateModeHook.Unavailable) return Code.UNAVAILABLE;
+                try {
+                    exchange.undo();
+                } catch (RuntimeException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                    throw failure;
+                }
+                if (failure instanceof UltimateModeHook.Unavailable) return Code.UNAVAILABLE;
                 throw failure;
             }
         } finally { EXCHANGING.remove(target.getUUID()); }
@@ -149,23 +172,33 @@ public final class RaceChange {
         return Code.OK;
     }
 
-    private static void applyEntryTraining(LivingEntity target, PlayerPower power, Order order) {
+    private static void applyEntryTraining(LivingEntity target, Order order) {
         float health = target.getHealth();
         if (order.fullVampire()) {
-            ((VampirismData) power.getCurTypeData()).setVampireFullPower(true, target);
+            ((VampirismData) data(target, order.destination())).setVampireFullPower(true, target);
         } else {
-            var pillar = (PillarmanData) power.getCurTypeData();
+            var pillar = (PillarmanData) data(target, order.destination());
             pillar.setEvolutionStage(order.pillarStage(), target);
             pillar.setMode(order.mode(), target);
         }
         if (target.getHealth() != health) target.setHealth(Math.min(health, target.getMaxHealth()));
     }
 
-    private static PillarmanMode ultimateMode(@Nullable PlayerPower power, Order order) {
-        if (power != null && power.getCurTypeData() instanceof PillarmanData pillar) {
-            return Objects.requireNonNullElse(pillar.getMode(), PillarmanMode.NONE);
-        }
-        return order.mode();
+    private static @Nullable PowerData data(LivingEntity target, @Nullable ResourceLocation power) {
+        return PlayerPower.get(target).getDataForPowerType(power);
+    }
+
+    /** The power that was written as it is now; empty for a human. */
+    private static Optional<RaceArchives.Slot> installed(LivingEntity target, @Nullable ResourceLocation written) {
+        if (written == null) return Optional.empty();
+        var power = PlayerPower.get(target).heldPower(PlayerPowerType.fromId(written));
+        return PlayerPowerTransitions.snapshotCurrent(power).orElseThrow().power()
+                .map(slot -> new RaceArchives.Slot(slot.powerTypeId(), slot.powerDataNbt()));
+    }
+
+    private static PillarmanMode ultimateMode(LivingEntity target, Order order) {
+        return PlayerPower.getPowerData(target, ModPlayerPowers.PILLAR_MAN)
+                .map(pillar -> Objects.requireNonNullElse(pillar.getMode(), PillarmanMode.NONE)).orElse(order.mode());
     }
 
     private static Plan prepare(ServerPlayer author, LivingEntity target, Order order) {
@@ -174,11 +207,15 @@ public final class RaceChange {
         if (HostileWrites.hasWholeCorpse(author, target)) return rejected(Code.PROTECTED);
         if (!(target instanceof ServerPlayer) && !(target instanceof Mob)) return rejected(Code.TARGET_LOST);
         if (!HostileWrites.allowed(author, target)) return rejected(Code.PVP_OFF);
-        if (EXCHANGING.contains(target.getUUID()) || !Objects.equals(current(target), order.expected())) return rejected(Code.WRONG_POWER);
+        var held = RaceHeld.of(target);
+        // Not compared with his main power: he may choose another one while this is being written.
+        boolean asShown = order.expected() != null ? held.has(order.expected()) : held.types().isEmpty();
+        if (EXCHANGING.contains(target.getUUID()) || !asShown) return rejected(Code.WRONG_POWER);
         var power = PlayerPower.get(target);
         if (power != null && PlayerPowerTransitions.snapshotCurrent(power).isEmpty()) return rejected(Code.WRONG_POWER);
         var archives = RaceArchives.get(author.server);
-        var planned = archives.planChange(target.getUUID(), author.getUUID(), order.expected(), order.destination());
+        var planned = order.alone() ? archives.planTaking(target.getUUID(), author.getUUID(), held, order.expected())
+                : archives.planChange(target.getUUID(), author.getUUID(), held, order.destination());
         if (planned.isEmpty()) return rejected(Code.NO_CHANGE);
         var change = planned.get();
         boolean archived = change.archiveToInstall().isPresent();
@@ -197,7 +234,7 @@ public final class RaceChange {
                 target == author ? Intent.NEUTRAL : Intent.HARMFUL, false, null);
         if (PowerEffectImmunity.test(query) != Verdict.PASS) return rejected(Code.IMMUNE);
         if (!archived && ULTIMATE.equals(destination)
-                && !UltimateModeHook.available(ultimateMode(power, order))) return rejected(Code.UNAVAILABLE);
+                && !UltimateModeHook.available(ultimateMode(target, order))) return rejected(Code.UNAVAILABLE);
         double base = VAMPIRE.equals(destination) ? 200 : PILLAR.equals(destination) ? 300 : ULTIMATE.equals(destination) ? 480 : 120;
         double entry = order.fullVampire() ? 300 : 240D * (order.pillarStage() - 1);
         var realm = RealmPricing.written(author, RealmPrice.BOUND, target, null, order.permanent());
@@ -217,10 +254,10 @@ public final class RaceChange {
         Code access = RaceOverwrites.validateTarget(author, target, RESTORE, false);
         if (access != Code.OK) return access;
         var archives = RaceArchives.get(author.server);
-        var plan = archives.planAuthorRestore(target.getUUID(), author.getUUID(), current(target));
+        var plan = archives.planAuthorRestore(target.getUUID(), author.getUUID(), RaceHeld.of(target));
         if (plan.isEmpty()) return Code.OWNED_RECORD;
         if (NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Pre(author, RESTORE, target, 0)).isCanceled()) return Code.PROTECTED;
-        if (!archives.isCurrent(plan.get()) || !Objects.equals(current(target), plan.get().expectedCurrent())) return Code.QUOTE_CHANGED;
+        if (!archives.isCurrent(plan.get(), RaceHeld.of(target))) return Code.QUOTE_CHANGED;
         var query = new Query(target, author, PowerClass.STAND, RESTORE, Kind.RESTORE, Intent.NEUTRAL, false, null);
         if (PowerEffectImmunity.resolve(query) != Verdict.PASS) return Code.IMMUNE;
         if (!restoreNative(archives, target, plan.get())) return Code.WRONG_POWER;
@@ -231,41 +268,36 @@ public final class RaceChange {
     static boolean restoreSystem(LivingEntity target) {
         if (!(target.level() instanceof net.minecraft.server.level.ServerLevel level)) return false;
         var archives = RaceArchives.get(level.getServer());
-        return archives.planSystemRestore(target.getUUID(), current(target)).filter(plan -> restoreNative(archives, target, plan)).isPresent();
+        return archives.planSystemRestore(target.getUUID(), RaceHeld.of(target))
+                .filter(plan -> restoreNative(archives, target, plan)).isPresent();
     }
 
-    /** Gives back the race from before the change that was to end with this arena, if the slot can be exchanged now. */
+    /** Gives back the race from before the change that was to end with this arena, if his powers can be exchanged now. */
     static void endRealm(LivingEntity target, UUID session) {
         if (!(target.level() instanceof ServerLevel level)) return;
-        var archives = RaceArchives.existing(level.getServer());
-        if (archives == null || !archives.arena(target.getUUID()).equals(Optional.of(session))) return;
         observeNativeRace(target);
-        restoreSystem(target);
+        var archives = RaceArchives.existing(level.getServer());
+        // Asked after that: what lasted under it goes on when it has ended by itself.
+        if (archives != null && archives.arena(target.getUUID()).equals(Optional.of(session))) restoreSystem(target);
     }
 
-    /** An operator's undo. Where the being has come to another race since, only the record is left to end. */
+    /** An operator's undo. Where nothing of it is left on the being, only the record is left to end. */
     static boolean revoke(LivingEntity target, RaceArchives.Rewrite rewrite) {
-        if (Objects.equals(rewrite.current(), current(target))) return restoreSystem(target);
+        if (rewrite.remaining(RaceHeld.of(target)).filter(left -> left.id().equals(rewrite.id())).isPresent()) return restoreSystem(target);
         return !EXCHANGING.contains(target.getUUID())
                 && RaceArchives.get(((ServerLevel) target.level()).getServer()).endNativeChange(target.getUUID(), rewrite.id());
     }
 
     private static boolean restoreNative(RaceArchives archives, LivingEntity target, RaceArchives.Restore plan) {
-        if (!archives.isCurrent(plan) || !EXCHANGING.add(target.getUUID())) return false;
+        var held = RaceHeld.of(target);
+        if (!archives.isCurrent(plan, held) || !EXCHANGING.add(target.getUUID())) return false;
         try {
-            var power = PowerClass.PLAYER_POWER.attachGet(target);
-            if (plan.expectedCurrent() == null && plan.original().power() == null) {
-                return PlayerPowerTransitions.snapshotCurrent(power).filter(slot -> slot.power().isEmpty()).isPresent()
-                        && archives.commitRestore(plan, RaceArchives.Slot.empty());
-            }
-            var outgoing = PlayerPowerTransitions.exchangeArchived(power, plan.expectedCurrent(), toNative(plan.original()));
-            if (outgoing.isEmpty()) return false;
-            if (!archives.commitRestore(plan, fromNative(outgoing.get()))) {
-                var rollback = PlayerPowerTransitions.exchangeArchived(power, plan.original().power(), outgoing.get());
-                if (rollback.isEmpty()) throw new IllegalStateException("Could not roll back race restore");
-                return false;
-            }
-            return true;
+            var exchange = new RaceExchange(target, plan.written());
+            if (!exchange.run(plan.original(), plan.alone())) return false;
+            exchange.choose(plan.main());
+            if (archives.commitRestore(plan, held, exchange.taken(), exchange.given())) return true;
+            exchange.undo();
+            return false;
         } finally { EXCHANGING.remove(target.getUUID()); }
     }
 
@@ -278,13 +310,11 @@ public final class RaceChange {
         if (!(target.level() instanceof net.minecraft.server.level.ServerLevel level) || EXCHANGING.contains(target.getUUID())) return;
         // Read without creating a SavedData file in worlds that never use race overwrites.
         var archives = RaceArchives.existing(level.getServer());
-        if (archives == null) return;
-        archives.view(target.getUUID()).rewrite().filter(row -> !Objects.equals(row.current(), current(target))).ifPresent(row -> {
-            var power = PlayerPower.get(target);
-            if (power != null && PlayerPowerTransitions.snapshotCurrent(power).isPresent()) {
-                archives.endNativeChange(target.getUUID(), row.id());
-            }
-        });
+        if (archives == null || archives.view(target.getUUID()).rewrite().isEmpty()) return;
+        var power = PlayerPower.get(target);
+        if (power != null && PlayerPowerTransitions.snapshotCurrent(power).isPresent()) {
+            archives.observe(target.getUUID(), RaceHeld.of(target));
+        }
     }
 
     /** For a being that was just read from the disk: it and its archive can be from different moments if the server died. */
@@ -295,31 +325,23 @@ public final class RaceChange {
         var power = PlayerPower.get(target);
         // A passing form hides the race he has. He is asked when he is loaded the next time.
         if (power == null || PlayerPowerTransitions.snapshotCurrent(power).isPresent()) {
-            archives.settle(target.getUUID(), current(target));
+            archives.settle(target.getUUID(), RaceHeld.of(target));
         }
     }
 
+    /** The one power the page names as his race: his main one, null without any. */
     static @Nullable ResourceLocation current(LivingEntity target) {
-        var power = PlayerPower.get(target);
-        return power == null || power.getPowerType() == null ? null : power.getPowerType().getId();
+        return RaceHeld.of(target).main();
     }
 
+    /** Writes on somebody whom a rewind has put back to before it what was written on him then. */
     static boolean resumeRewoundSlot(LivingEntity target, RaceArchives.Rewrite rewrite) {
-        var before = current(target);
-        if (Objects.equals(before, rewrite.current())) return true;
-        var installed = rewrite.installed();
-        if (installed.isEmpty() || !EXCHANGING.add(target.getUUID())) return false;
+        var held = RaceHeld.of(target);
+        if (rewrite.standsWhole(held)) return true;
+        if (!rewrite.resumable() || !EXCHANGING.add(target.getUUID())) return false;
         try {
-            return PlayerPowerTransitions.exchangeArchived(PowerClass.PLAYER_POWER.attachGet(target), before,
-                    toNative(installed.get())).isPresent();
+            var missing = rewrite.installed().stream().filter(slot -> !held.has(slot.power())).toList();
+            return new RaceExchange(target, rewrite.displaced(held)).run(missing, Set.of());
         } finally { EXCHANGING.remove(target.getUUID()); }
-    }
-
-    private static SlotSnapshot toNative(RaceArchives.Slot slot) {
-        return slot.power() == null ? SlotSnapshot.empty() : SlotSnapshot.of(slot.power(), slot.data());
-    }
-
-    private static RaceArchives.Slot fromNative(SlotSnapshot slot) {
-        return slot.power().map(power -> new RaceArchives.Slot(power.powerTypeId(), power.powerDataNbt())).orElseGet(RaceArchives.Slot::empty);
     }
 }

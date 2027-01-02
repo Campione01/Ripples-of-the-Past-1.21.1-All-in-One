@@ -22,7 +22,8 @@ import rotp.core.powersystem.standpower.StandInstance;
  * `/damage @s 1 minecraft:generic`, which looked like an immunity left by the realm (the cast realm brings the Stand back
  * summoned; a vanilla dimension change puts it away). Design 9.6: the aura cannot stop the void, commands, or what the
  * core marks as ignoring defence. The command's damage now passes outside the realm, after a return from it, and inside
- * it, where an ordinary hit below 35 is still blocked.
+ * it, where an ordinary hit below 35 is still blocked. Since R778 that is so for his own commands alone: those of others do
+ * not reach him at all (TwohOwnCommandGameTests).
  */
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -72,13 +73,12 @@ public final class TwohCommandDamageGameTests {
         return player;
     }
 
-    /** `/damage <player> <amount> minecraft:generic` as the server runs it; the player loses exactly that much. */
+    /** `/damage @s <amount> minecraft:generic`, sent by the player himself; he loses exactly that much. */
     private static void damageCommand(GameTestHelper helper, ServerPlayer player, int amount, String where) {
         player.invulnerableTime = 0;
         float before = player.getHealth();
-        var server = player.getServer();
-        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
-                "damage " + player.getStringUUID() + " " + amount + " minecraft:generic");
+        player.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack().withPermission(4),
+                "damage @s " + amount + " minecraft:generic");
         helper.assertTrue(Math.abs(before - amount - player.getHealth()) < 1.0E-4,
                 where + "_COMMAND_DAMAGE_BLOCKED " + before + " -> " + player.getHealth());
     }

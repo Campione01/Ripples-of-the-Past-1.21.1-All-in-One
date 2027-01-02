@@ -345,8 +345,10 @@ public final class TwohDarkZeroingGameTests {
                     before.run();
                     pressRequiem(helper, user, true);
                 })
-                .thenWaitUntil(() -> assertRunning(helper, user, false))
+                .thenWaitUntil(() -> helper.assertTrue(events.stream().anyMatch(ZeroingEvent.class::isInstance),
+                        "The second use was not answered"))
                 .thenExecute(() -> {
+                    assertRunning(helper, user, true);
                     helper.assertTrue(events.size() == 2 && events.getFirst() instanceof ZeroingStartEvent asked
                                     && asked.isCanceled() && asked.getUser() == user
                                     && events.getLast() instanceof ZeroingEvent answer && answer.getUser() == user

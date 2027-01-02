@@ -31,6 +31,7 @@ import rotp.addons.tickettoride.item.TearsBladeItem;
 import rotp.addons.tickettoride.network.TearsWoundStateSyncPayload;
 import rotp.addons.tickettoride.stand.TicketToRideStandType;
 import rotp.addons.tickettoride.state.LoveTrainState;
+import rotp.addons.tickettoride.state.PartedSea;
 import rotp.addons.tickettoride.state.TearsWoundState;
 import rotp.addons.tickettoride.state.TraceEnchantService;
 import net.minecraft.core.component.DataComponentType;
@@ -144,6 +145,14 @@ public final class TicketToRideAddon {
                                             instanceof LivingEntity
                                             ? new LoveTrainState()
                                             : null)
+                            .build());
+
+    public static final Supplier<AttachmentType<PartedSea>>
+            PARTED_SEA =
+            ATTACHMENT_TYPES.register(
+                    "parted_sea",
+                    () -> AttachmentType.serializable(
+                                    () -> new PartedSea())
                             .build());
 
     public static final DeferredHolder<
@@ -343,6 +352,7 @@ public final class TicketToRideAddon {
         DATA_COMPONENT_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
         TraceEnchantService.register();
+        LoveTrainWard.register();
         modEventBus.addListener(
                 TicketToRideAddon::registerPayloads);
         modEventBus.addListener(

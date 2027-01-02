@@ -1,6 +1,7 @@
 package rotp.addons.twoh;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import io.netty.buffer.Unpooled;
@@ -34,6 +35,44 @@ import rotp.core.powersystem.standpower.StandInstance;
 @PrefixGameTestTemplate(false)
 public final class TwohRaceRuntimeGameTests {
     private TwohRaceRuntimeGameTests() {}
+
+    @GameTest(template = "empty", batch = "twoh_race_input_alone", timeoutTicks = 100)
+    public static void hisHamonIsTakenByItselfFromThePage(GameTestHelper helper) {
+        var details = new ArrayList<Details>();
+        var player = new TwohMockPlayer(helper, packet -> {
+            if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof Details detail) details.add(detail);
+        });
+        NetworkRegistry.configureMockConnection(player.connection.getConnection());
+        helper.getLevel().addNewPlayer(player);
+        var power = PowerClass.STAND.attachGet(player);
+        var stand = TheWorldOverHeavenAddon.TWOH.get();
+        helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(stand)).applied() && stand.summon(player, power), "TWOH fixture failed");
+        TwohSoulEnergy.set(player, 10_000);
+        var body = PowerClass.PLAYER_POWER.attachGet(player);
+        body.setPowerType(ModPlayerPowers.HAMON.get());
+        body.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+        var state = TwohOverwriteRuntime.state(player);
+        helper.assertTrue(new TwohOverwriteRuntime().openPage(player), "Test could not open overwrite page");
+        var hamon = ModPlayerPowers.HAMON.get().getId();
+        var request = new Request(state.session.open(player, state).nonce(), new TargetRef(TargetKind.SELF, -1), Action.ARM,
+                new RaceJobs.Swap(RaceChange.Order.taking(hamon, true)), null);
+        var bytes = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            Request.STREAM_CODEC.encode(bytes, request);
+            var decoded = Request.STREAM_CODEC.decode(bytes);
+            helper.assertTrue(request.equals(decoded) && !bytes.isReadable(), "The order changed on the wire: " + decoded);
+            NetworkRegistry.handleModdedPayload(player.connection, new ServerboundCustomPayloadPacket(decoded));
+        } finally {
+            bytes.release();
+        }
+        helper.runAfterDelay(SelfOverwriteAct.LONG.chargeTicks() + 1, () -> {
+            var vampire = List.of(ModPlayerPowers.VAMPIRISM.get().getId());
+            helper.assertValueEqual(details.getLast().data().held(), vampire, "What the page shows of him");
+            helper.assertTrue(!body.holds(ModPlayerPowers.HAMON) && body.holds(ModPlayerPowers.VAMPIRISM)
+                    && details.getLast().data().restores().contains(new RaceJobs.RestoreRace()), "He holds " + body.heldTypes());
+            helper.succeed();
+        });
+    }
 
     @GameTest(template = "empty", batch = "twoh_race_input", timeoutTicks = 200)
     public static void a57RacePacketWritesOnceAndRestoresWithNoSouls(GameTestHelper helper) {

@@ -192,21 +192,14 @@ public final class ScaryInfections {
         return true;
     }
 
-    /** D4C's optional item tag for the individual parts, eye bundle and complete corpse. */
+    /** D4C's optional item tag for the parts. */
     public static final TagKey<Item> SAINT_CORPSE_PARTS =
             TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_parts"));
 
-    private static final ResourceLocation LEFT_EYE =
-            ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_left_eye");
-    private static final ResourceLocation RIGHT_EYE =
-            ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_right_eye");
-    private static final ResourceLocation EYE_BUNDLE =
-            ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_eye_bundle");
-    private static final ResourceLocation COMPLETE_CORPSE =
-            ResourceLocation.fromNamespaceAndPath("rotp_d4c", "complete_saint_corpse");
     private static final Set<String> CORPSE_PARTS = Set.of("saint_corpse_heart", "saint_corpse_ears",
-            LEFT_EYE.getPath(), RIGHT_EYE.getPath(), "saint_corpse_head", "saint_corpse_left_arm",
-            "saint_corpse_right_arm", "saint_corpse_legs", "saint_corpse_thorax", "saint_corpse_spine");
+            "saint_corpse_left_eye", "saint_corpse_right_eye", "saint_corpse_head", "saint_corpse_left_arm",
+            "saint_corpse_right_arm", "saint_corpse_left_leg", "saint_corpse_right_leg", "saint_corpse_thorax",
+            "saint_corpse_spine");
 
     private static final ResourceLocation ABSORBED_CORPSE =
             ResourceLocation.fromNamespaceAndPath("rotp_d4c", "absorbed_saint_corpse");
@@ -218,22 +211,14 @@ public final class ScaryInfections {
                 && (stack.is(SAINT_CORPSE_PARTS) || isCorpsePart(BuiltInRegistries.ITEM.getKey(stack.getItem())));
     }
 
-    /**
-     * Counts distinct parts carried or absorbed. A held bundle contributes both eyes, and a held complete corpse
-     * contributes all ten. The absorbed attachment contains individual part IDs.
-     */
+    /** Counts distinct parts carried or absorbed. */
     public static int distinctCorpseParts(Collection<ResourceLocation> held, Collection<?> absorbed) {
         Set<ResourceLocation> parts = new HashSet<>();
         for (ResourceLocation id : held) {
-            if (COMPLETE_CORPSE.equals(id)) return CORPSE_PARTS.size();
-            if (EYE_BUNDLE.equals(id)) {
-                parts.add(LEFT_EYE);
-                parts.add(RIGHT_EYE);
-            }
-            else if (isIndividualCorpsePart(id)) parts.add(id);
+            if (isCorpsePart(id)) parts.add(id);
         }
         for (Object entry : absorbed) {
-            if (entry instanceof ResourceLocation id && isIndividualCorpsePart(id)) parts.add(id);
+            if (entry instanceof ResourceLocation id && isCorpsePart(id)) parts.add(id);
         }
         return parts.size();
     }
@@ -244,10 +229,6 @@ public final class ScaryInfections {
     }
 
     public static boolean isCorpsePart(ResourceLocation id) {
-        return COMPLETE_CORPSE.equals(id) || EYE_BUNDLE.equals(id) || isIndividualCorpsePart(id);
-    }
-
-    private static boolean isIndividualCorpsePart(ResourceLocation id) {
         return "rotp_d4c".equals(id.getNamespace()) && CORPSE_PARTS.contains(id.getPath());
     }
 
@@ -275,7 +256,7 @@ public final class ScaryInfections {
             ItemStack cursor = player.containerMenu.getCarried();
             if (!cursor.isEmpty()) {
                 ResourceLocation id = BuiltInRegistries.ITEM.getKey(cursor.getItem());
-                if (isIndividualCorpsePart(id)) held.add(id);
+                if (isCorpsePart(id)) held.add(id);
             }
             published = stillHeld(published, held, absorbedCorpse(player));
             return playerDuration(distinctCorpseParts(List.of(), published));
@@ -284,13 +265,8 @@ public final class ScaryInfections {
     }
 
     private static Set<?> stillHeld(Set<?> published, List<ResourceLocation> held, Collection<?> absorbed) {
-        if (held.contains(COMPLETE_CORPSE)) return published;
         Set<Object> current = new HashSet<>(absorbed);
         current.addAll(held);
-        if (held.contains(EYE_BUNDLE)) {
-            current.add(LEFT_EYE);
-            current.add(RIGHT_EYE);
-        }
         current.retainAll(published);
         return current;
     }

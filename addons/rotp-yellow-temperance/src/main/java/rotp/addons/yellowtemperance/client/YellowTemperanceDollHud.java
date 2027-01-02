@@ -10,6 +10,7 @@ import net.minecraft.client.gui.LayeredDraw;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
+import rotp.core.client.ui.HudEntityDepth;
 import rotp.core.client.ui.hud_layout.HudBox;
 import rotp.core.client.ui.hud_layout.HudLayout;
 import rotp.core.client.ui.hud_layout.Placement;
@@ -55,7 +56,7 @@ public final class YellowTemperanceDollHud
         HudBox box = box(graphics.guiWidth(), graphics.guiHeight());
         try (Placement p = HudLayout.place(graphics, DOLL, box)) {
             if (p.shown()) {
-                drawDoll(graphics, box, player);
+                HudEntityDepth.draw(graphics, () -> drawDoll(graphics, box, player));
             }
         }
     }

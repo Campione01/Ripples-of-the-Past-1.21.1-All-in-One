@@ -5,6 +5,7 @@ import java.util.List;
 
 import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.PositionChoice.Saved;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
@@ -46,7 +47,7 @@ final class ClientPlaces extends Places {
     @Override
     protected Vec3 look() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.player != null ? mc.player.getLookAngle() : new Vec3(0, 0, 1);
+        return mc.player != null ? ActionTargetRange.standLooker(mc.player).getLookAngle() : new Vec3(0, 0, 1);
     }
 
     @Override

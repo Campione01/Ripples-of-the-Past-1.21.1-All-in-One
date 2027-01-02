@@ -142,7 +142,7 @@
   "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale": "Mehrspieler-Phantomtempo",
   "rotp_kingcrimson.configuration.epitaphMultiplayerPhaseScale.tooltip": "Laufzeit des Phantoms, wenn mehrere Spieler anwesend sind.",
   "rotp_kingcrimson.configuration.epitaphPhantomSounds": "Phantomgeräusche",
-  "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom": "Nutzer folgt eigenem Phantom",
+  "rotp_kingcrimson.configuration.epitaphUserFollowsPhantom": "Eigene Handlungen vorhersehen",
   "rotp_kingcrimson.configuration.epitaphStepFreesUser": "Schritt befreit Nutzer",
   "rotp_kingcrimson.configuration.epitaphStepFreesUser.tooltip": "Ein Zeitlösch-Schritt befreit ihn von der Bahn.",
   "rotp_kingcrimson.configuration.epitaphReleaseOnVoidBlow": "Bei verfehltem Schlag freigeben",

@@ -24,7 +24,21 @@ final class SpringPlayers {
         return create(helper, name, relative, packet -> {});
     }
 
+    /** Somebody who has been in the world long enough to be hurt. */
     static ServerPlayer create(GameTestHelper helper, String name, Vec3 relative, java.util.function.Consumer<Packet<?>> sent) {
+        ServerPlayer player = arriving(helper, name, relative, sent);
+        settle(player);
+        return player;
+    }
+
+    static void settle(ServerPlayer player) {
+        while (Assimilation.mustWait(player)) {
+            player.tickCount++;
+            player.tick();
+        }
+    }
+
+    static ServerPlayer arriving(GameTestHelper helper, String name, Vec3 relative, java.util.function.Consumer<Packet<?>> sent) {
         var level = helper.getLevel();
         var profile = new GameProfile(UUID.randomUUID(), name);
         var player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());

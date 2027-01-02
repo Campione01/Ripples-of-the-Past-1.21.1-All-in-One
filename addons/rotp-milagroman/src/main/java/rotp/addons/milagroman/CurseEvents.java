@@ -27,6 +27,7 @@ import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import rotp.core.api.entity.HostIdChangedEvent;
 import rotp.core.api.stand.ItemReversionEvent;
 import rotp.core.impl.stands.goldexperience.GETransformationEntity;
 
@@ -50,6 +51,8 @@ final class CurseEvents {
         // As the original: what looks at the drops later sees the one piece.
         bus.addListener(EventPriority.HIGH, CurseEvents::drops);
         bus.addListener(CurseEvents::turnedBack);
+        bus.addListener(Curse::nullified);
+        bus.addListener(CurseEvents::hostIdChanged);
         bus.addListener(CurseEvents::login);
         bus.addListener(CurseEvents::logout);
         bus.addListener(CurseEvents::stopped);
@@ -161,6 +164,11 @@ final class CurseEvents {
     /** Crazy Diamond makes nothing clean of the money, nor of goods bought with it. */
     private static void turnedBack(ItemReversionEvent event) {
         if (event.getStack().has(Content.MARK) || event.getStack().has(Content.BOUGHT)) event.setCanceled(true);
+    }
+
+    /** This host is the one of the single player world, not the one of the curse. */
+    private static void hostIdChanged(HostIdChangedEvent event) {
+        Ledger.get(event.getHost().server).addFormerId(event.getFormerId());
     }
 
     private static void login(PlayerEvent.PlayerLoggedInEvent event) {

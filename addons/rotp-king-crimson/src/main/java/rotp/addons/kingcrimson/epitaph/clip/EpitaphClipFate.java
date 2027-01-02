@@ -62,6 +62,9 @@ public final class EpitaphClipFate {
                 case DEATH, AFFLICTION -> {
                     // no effect on reality (the owner, 2026-11-22)
                 }
+                case STRIKE, FALL, DEED, WALK, STIR, QUIET -> {
+                    // what the one under the crosshair does by itself: only shown
+                }
                 case HIT -> {
                     RecordedOp.Damage damage = (RecordedOp.Damage) op;
                     nodes.add(SettledNode.injury(body.getUUID(), Math.max(0, event.hit() - decidedAt - LEAD_TICKS), damage.healthAfter(),

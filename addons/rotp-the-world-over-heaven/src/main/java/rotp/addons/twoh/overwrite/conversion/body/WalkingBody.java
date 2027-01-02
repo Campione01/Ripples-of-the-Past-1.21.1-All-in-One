@@ -42,6 +42,8 @@ public final class WalkingBody {
     final BodyChest chest;
     private WalkingForm form;
     private boolean solid;
+    /** Whether things lie in its block, as {@link BodyChest#holds} says. */
+    private boolean box;
     /** To which side its block stands; null until it has come to stand anyhow. */
     @Nullable private Direction front;
     private List<Part> parts;
@@ -69,6 +71,7 @@ public final class WalkingBody {
     void take(WalkingForm now) {
         form = now;
         solid = BodyShape.isSolid(now.block());
+        box = BodyChest.holds(now.block());
         front = BodyShape.front(now.block());
         parts = WholeBlock.parts(BlockPos.ZERO, now.block());
         cells = now.cells();
@@ -145,6 +148,10 @@ public final class WalkingBody {
     /** All of that block, a door with its upper half, by the cells counted from the one at its feet. */
     public List<Part> parts() {
         return parts;
+    }
+
+    boolean isBox() {
+        return box;
     }
 
     boolean isThere() {

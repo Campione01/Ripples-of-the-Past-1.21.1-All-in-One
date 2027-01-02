@@ -21,10 +21,10 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.addons.yellowtemperance.YellowTemperanceAddon;
 import rotp.addons.yellowtemperance.YellowTemperanceConfig;
 import rotp.addons.yellowtemperance.YellowTemperancePhase1Spec;
+import rotp.addons.yellowtemperance.effect.YellowTemperanceProtection;
 import rotp.addons.yellowtemperance.entity.YellowTemperanceControllerEntity;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -100,19 +100,10 @@ public final class YellowTemperanceBlockAbility
         }
     }
 
-    // 1.16 holdTick :37 used the 5-argument EffectInstance, whose icon
-    // follows visible (false): no HUD icon for the guard
+    // 1.16 holdTick :37
     private static void protect(LivingEntity user) {
-        user.addEffect(
-                new MobEffectInstance(
-                        YellowTemperanceAddon.PROTECTION,
-                        2,
-                        YellowTemperanceConfig
-                                .BLOCK_PROTECTION_LEVEL.get(),
-                        false,
-                        false,
-                        false),
-                user);
+        YellowTemperanceProtection.give(user, YellowTemperanceProtection.GUARD,
+                YellowTemperanceConfig.BLOCK_PROTECTION_LEVEL.get(), 2);
     }
 
     private static final class BlockAction
@@ -149,7 +140,7 @@ public final class YellowTemperanceBlockAbility
                     ability,
                     power,
                     YellowTemperancePhase1Spec.BLOCK_STAMINA_PER_TICK,
-                    false)) {
+                    true)) {
                 setBlocking(false);
                 startRecovery();
             }

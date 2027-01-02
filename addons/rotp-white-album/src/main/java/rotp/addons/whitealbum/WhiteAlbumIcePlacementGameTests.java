@@ -25,6 +25,10 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.event.EventHooks;
+import net.minecraft.world.effect.MobEffectInstance;
+import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.timestop.StoppedTime;
+import rotp.core.gametest.GameTestTimeStops;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
@@ -34,7 +38,7 @@ import rotp.core.powersystem.standpower.StandPower;
 public final class WhiteAlbumIcePlacementGameTests {
     private static final BlockPos FEET = new BlockPos(2, 4, 2);
     private static final BlockPos OCCUPIED = FEET.below().west(2);
-    private static final BlockPos EMPTY = FEET.below().east(2);
+    static final BlockPos EMPTY = FEET.below().east(2);
 
     private WhiteAlbumIcePlacementGameTests() {}
 
@@ -120,6 +124,50 @@ public final class WhiteAlbumIcePlacementGameTests {
         });
     }
 
+    // Owner, 2026-12-31: the cold around the suit rests in stopped time, also of a wearer who moves in it.
+    @GameTest(template = "empty", templateNamespace = WhiteAlbumAddon.MOD_ID, batch = "wa_chill_still")
+    public static void chillRestsInStoppedTime(GameTestHelper helper) {
+        withWearer(helper, (player, level) -> {
+            player.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 200));
+            var stop = GameTestTimeStops.hold(helper, player.chunkPosition(), 3, 200);
+            try {
+                helper.assertTrue(StoppedTime.movesIn(player), "Fixture: the wearer does not move in the stop");
+                helper.assertFalse(chills(helper, player, 0.8D), "The cold went on in stopped time");
+            }
+            finally {
+                stop.release();
+            }
+            helper.assertTrue(chills(helper, player, 0.8D), "The cold did not come back as time resumed");
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = WhiteAlbumAddon.MOD_ID, batch = "wa_chill_own")
+    public static void chillLeavesTheWearersOwnSideWarm(GameTestHelper helper) {
+        withWearer(helper, (player, level) -> {
+            var dog = helper.spawn(EntityType.WOLF, Vec3.atBottomCenterOf(EMPTY.above()));
+            var stray = helper.spawn(EntityType.WOLF, Vec3.atBottomCenterOf(EMPTY.above()));
+            var mate = helper.spawn(EntityType.COW, Vec3.atBottomCenterOf(OCCUPIED.above()));
+            var team = level.getScoreboard().addPlayerTeam("wa_chill_side");
+            try {
+                dog.setTame(true, false);
+                dog.setOwnerUUID(player.getUUID());
+                CreatureBonds.invalidate(dog);
+                level.getScoreboard().addPlayerToTeam(player.getScoreboardName(), team);
+                level.getScoreboard().addPlayerToTeam(mate.getScoreboardName(), team);
+                EventHooks.firePlayerTickPost(player);
+                helper.assertTrue(stray.hasEffect(ModStatusEffects.FREEZE), "The chill missed a wild wolf in reach");
+                helper.assertTrue(!dog.hasEffect(ModStatusEffects.FREEZE) && !mate.hasEffect(ModStatusEffects.FREEZE),
+                        "The chill froze the wearer's own dog or his team mate");
+            }
+            finally {
+                level.getScoreboard().removePlayerTeam(team);
+                dog.discard();
+                stray.discard();
+                mate.discard();
+            }
+        });
+    }
+
     private static boolean chills(GameTestHelper helper, FakePlayer player, double share) {
         var zombie = helper.spawn(EntityType.ZOMBIE, Vec3.atBottomCenterOf(EMPTY.above()));
         zombie.setPos(player.position().add(0, share * WhiteAlbumSpec.AURA_EFFECT_RADIUS, 0));
@@ -174,7 +222,7 @@ public final class WhiteAlbumIcePlacementGameTests {
         });
     }
 
-    private static void withWearer(GameTestHelper helper, BiConsumer<FakePlayer, ServerLevel> test) {
+    static void withWearer(GameTestHelper helper, BiConsumer<FakePlayer, ServerLevel> test) {
         ServerLevel level = helper.getLevel();
         List<BlockPos> cells = List.of(FEET.below(), FEET, OCCUPIED, OCCUPIED.above(), EMPTY, EMPTY.above());
         for (BlockPos cell : cells) {

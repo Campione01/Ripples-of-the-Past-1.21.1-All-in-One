@@ -90,6 +90,7 @@ public final class OverwriteStates {
         gameBus.addListener(OverwriteStates::onLeave);
         gameBus.addListener(EventPriority.LOW, OverwriteStates::onTurned);
         gameBus.addListener(OverwriteStates::onPlayerClone);
+        gameBus.addListener(OverwriteStates::onRespawn);
         gameBus.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> endRealmStates(event.getEntity(), null));
         IndividualTimeOverwrite.register(gameBus);
         ExternalLedger.registerEvents(gameBus);
@@ -324,8 +325,7 @@ public final class OverwriteStates {
         if (limit == TwohConfig.UNLIMITED) {
             return limit;
         }
-        double scaled = TwohCorpsePower.of(author).scaled(limit, 0.5);
-        return (int) Math.min(Integer.MAX_VALUE, Math.floor(scaled));
+        return (int) Math.min(Integer.MAX_VALUE, Math.round(TwohCorpsePower.of(author).scaled(limit, 0.5)));
     }
 
     /** Living, external and Stand writes share one author quota. */
@@ -831,7 +831,31 @@ public final class OverwriteStates {
         for (Entity entity : level.getAllEntities()) {
             if (!records(entity).isEmpty() || ledger.targetSize(entity.getUUID()) > 0) written.add(entity);
         }
-        written.forEach(entity -> settle(ledger, entity));
+        for (Entity entity : written) {
+            if (entity instanceof LivingEntity target && !ledger.matches(target.getUUID(), records(target))) {
+                LivingOverwriteHandlers.letGo(target);
+            }
+            settle(ledger, entity);
+        }
+    }
+
+    /**
+     * King Crimson puts a body back with its records of then and posts no event. Every write and undo keeps the rows the same as
+     * the records, so a difference tells of it.
+     */
+    static void followPutBack(Entity target) {
+        if (!(target.level() instanceof ServerLevel level)) return;
+        Ledger ledger = Ledger.get(level);
+        if (ledger.matches(target.getUUID(), records(target))) return;
+        if (target instanceof LivingEntity living) LivingOverwriteHandlers.letGo(living);
+        settle(ledger, target);
+    }
+
+    /** A rewind takes every modifier off a player's new body once it has joined. */
+    private static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && !records(player).isEmpty()) {
+            attach(Ledger.get(player.serverLevel()), player);
+        }
     }
 
     /** The rows say what is written on this body, and that takes hold of it. */
@@ -840,7 +864,7 @@ public final class OverwriteStates {
         ledger.reconcile(entity.getUUID(), records);
         if (entity instanceof LivingEntity target) {
             attach(ledger, target);
-        } else if (!records.isEmpty()) {
+        } else {
             for (StateRecord record : records) ledger.put(at(record, entity));
             IndividualTimeOverwrite.joined(entity);
         }
@@ -1073,6 +1097,15 @@ public final class OverwriteStates {
             if (rows.isEmpty()) {
                 index.remove(key);
             }
+        }
+
+        /** Whether {@link #settle} would change no row here. A copied body's records may have their rows under the first one. */
+        boolean matches(UUID target, List<StateRecord> present) {
+            var rows = byTarget.get(target);
+            // asked of every living being in every tick, and hardly any was ever written on
+            if (rows == null && present.isEmpty()) return true;
+            return present.stream().allMatch(record -> hasLocal(record.id())) && (rows == null
+                    || rows.keySet().stream().allMatch(id -> present.stream().anyMatch(record -> record.id().equals(id))));
         }
 
         void reconcile(UUID target, List<StateRecord> present) {

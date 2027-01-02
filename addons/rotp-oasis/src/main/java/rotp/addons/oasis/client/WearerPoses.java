@@ -6,10 +6,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import rotp.addons.oasis.OasisAddon;
 import rotp.addons.oasis.OasisSpec;
+import rotp.addons.oasis.ability.DomainAbility;
 import rotp.addons.oasis.ability.DragUnderAbility;
 import rotp.addons.oasis.ability.GrabAbility;
 import rotp.addons.oasis.ability.GroundShockAbility;
 import rotp.addons.oasis.ability.OasisBarrageAbility;
+import rotp.addons.oasis.ability.OasisGuardAbility;
 import rotp.addons.oasis.ability.OasisHeavyPunchAbility;
 import rotp.addons.oasis.ability.OasisPunchAbility;
 import rotp.addons.oasis.ability.SpikeRainAbility;
@@ -37,6 +39,9 @@ final class WearerPoses {
     /** When the fist of this clip lands, and when it is over. */
     private static final float ELBOW_LANDS_TICK = 4;
     private static final float ELBOW_OVER_TICK = 10;
+    /** When the arms are up in this clip, and how long the rest of it is, which closes to a ring. */
+    private static final float GUARD_UP_TICKS = 4;
+    private static final float GUARD_SWAY_TICKS = 64;
 
     private WearerPoses() {}
 
@@ -85,6 +90,15 @@ final class WearerPoses {
         }
         if (action.ability instanceof GroundShockAbility) {
             return own("ground_shock", OasisSpec.CHARGE_TICKS + sinceItWentOff(action, inPhase));
+        }
+        if (action.ability instanceof OasisGuardAbility) {
+            float swaying = inPhase - GUARD_UP_TICKS;
+            return phase == ActionPhase.PERFORM ? own("guard", swaying < 0 ? inPhase : GUARD_UP_TICKS + swaying % GUARD_SWAY_TICKS) : null;
+        }
+        if (action.ability instanceof DomainAbility) {
+            // While one is open the same key ends it, and there is nothing to knead.
+            return phase == ActionPhase.BUTTON_CHARGE && stand.hasDomain() ? null
+                    : own("domain", OasisSpec.DOMAIN_CHARGE_TICKS + sinceItWentOff(action, inPhase));
         }
         if (action.ability instanceof DragUnderAbility) {
             if (phase != ActionPhase.PERFORM) {

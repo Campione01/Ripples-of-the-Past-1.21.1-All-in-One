@@ -36,27 +36,14 @@ public final class D4CCorpseHandGameTests {
     }
 
     @GameTest(template = "empty", batch = "d4c_corpse_hand_complete")
-    public static void completeCorpseTransfersTenPartsOnlyAfterFullHold(GameTestHelper helper) {
+    public static void eachPartGoesInOnlyAfterAFullHoldUntilTheBodyIsWhole(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             ServerPlayer player = holder(helper);
-            ItemStack complete = D4CCorpseUniquenessGameTests.issueComplete(helper, registry, player);
-            hold(helper, registry, player, InteractionHand.MAIN_HAND, complete, D4CSaintCorpse.parts());
-            helper.assertTrue(D4CSaintCorpse.absorbed(player).size() == 10, "Expected all ten parts in the body");
-        });
-        helper.succeed();
-    }
-
-    @GameTest(template = "empty", batch = "d4c_corpse_hand_eyes")
-    public static void releasingTheEyesEarlyKeepsTheBundleIntactForAnotherHold(GameTestHelper helper) {
-        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
-            ServerPlayer player = holder(helper);
-            Item left = D4CAddon.SAINT_CORPSE_LEFT_EYE.get();
-            Item right = D4CAddon.SAINT_CORPSE_RIGHT_EYE.get();
-            var eyes = List.of(issue(helper, registry, player, left), issue(helper, registry, player, right));
-            ItemStack bundle = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
-            helper.assertTrue(registry.assemble(eyes, bundle, player, player.serverLevel(), player.blockPosition()) != null,
-                    "Could not assemble the eyes");
-            hold(helper, registry, player, InteractionHand.OFF_HAND, bundle, List.of(left, right));
+            for (Item part : D4CSaintCorpse.parts()) {
+                hold(helper, registry, player, D4CSaintCorpse.isEye(part) ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND,
+                        issue(helper, registry, player, part), List.of(part));
+            }
+            helper.assertTrue(D4CSaintCorpse.absorbedAll(player), "Expected every part in the body");
         });
         helper.succeed();
     }

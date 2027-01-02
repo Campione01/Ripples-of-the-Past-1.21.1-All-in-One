@@ -49,6 +49,15 @@ final class SpringRelics {
         return loaded() && D4CCorpseRegistry.get(server).returnToSource(server, token, trial);
     }
 
+    /** Whether D4C has the relic with this player, in the inventory or taken into the body. */
+    static boolean heldBy(ServerPlayer player, UUID token) {
+        if (!loaded()) return false;
+        var registry = D4CCorpseRegistry.get(player.server);
+        return parts().stream().flatMap(part -> registry.instances(part).stream())
+                .anyMatch(entry -> token.equals(entry.token()) && player.getUUID().equals(entry.holder())
+                        && entry.holderKind() == D4CCorpseRegistry.HolderKind.PLAYER);
+    }
+
     static void transferred(ServerPlayer seller, ServerPlayer buyer) {
         D4CCorpseEvents.reconcileGivenCorpse(seller);
         D4CCorpseEvents.reconcileGivenCorpse(buyer);

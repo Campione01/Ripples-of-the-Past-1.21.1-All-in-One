@@ -33,6 +33,8 @@ enum LivingOverwrite implements OverwriteProvider {
     MOB("mob_ground_stasis", SubjectRef.Kind.MOB, HOSTILE, "stasis", "strip");
 
     static final ResourceLocation STAMINA = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_stamina");
+    static final List<String> CORPSE_PARTS = List.of("ears", "left_eye", "right_eye", "head", "heart", "left_arm",
+            "right_arm", "left_leg", "right_leg", "thorax", "spine");
     final ResourceLocation handler;
     final OperationSchema operation;
 
@@ -53,13 +55,17 @@ enum LivingOverwrite implements OverwriteProvider {
                 ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_" + name));
     }
 
+    private static boolean legs(TierView tier) {
+        return part(tier, "left_leg") && part(tier, "right_leg");
+    }
+
     private static boolean peak(TierView tier) {
-        return tier.unrestricted() || tier.heldParts().size() == 10;
+        return CORPSE_PARTS.stream().allMatch(name -> part(tier, name));
     }
 
     private long duration(TierView tier, String option, LivingEntity user) {
         return switch (this) {
-            case MOBILE -> (long) tier.number("duration_ticks", peak(tier) ? 600 : part(tier, "legs") ? 400 : 200);
+            case MOBILE -> (long) tier.number("duration_ticks", peak(tier) ? 600 : legs(tier) ? 400 : 200);
             case BREAK -> option.equals("release")
                     ? (long) tier.number("ban_ticks", part(tier, "right_eye") ? 240 : 100)
                     : (long) tier.number("kneel_ticks", part(tier, "left_eye") ? 200 : 100);
@@ -114,7 +120,7 @@ enum LivingOverwrite implements OverwriteProvider {
         targets.add(primary);
         switch (this) {
             case MOBILE -> {
-                double speed = tier.number("speed", peak(tier) ? 1 : part(tier, "legs") ? 0.75 : 0.4);
+                double speed = tier.number("speed", peak(tier) ? 1 : legs(tier) ? 0.75 : 0.4);
                 nativePlan.putDouble("speed", params.option().equals("mobile") ? speed : 0);
             }
             case BREAK -> {

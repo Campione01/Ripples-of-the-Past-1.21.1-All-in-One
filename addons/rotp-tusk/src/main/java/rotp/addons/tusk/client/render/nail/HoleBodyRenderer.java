@@ -33,6 +33,7 @@ import rotp.addons.tusk.state.HoleControl;
 import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.util.HoleSurfaceFrame;
 import rotp.core.api.client.render.BodyPartLayers;
+import rotp.core.client.util.functions.ClientUtil;
 
 /** The user's arm, then torso, coming out of the piloted hole (0.8.0 HoleBodyRenderer). */
 public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
@@ -57,7 +58,7 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
     @Override
     public Vec3 getRenderOffset(HoleBodyEntity body, float partial) {
         NailHoleEntity hole = body.hole();
-        return hole == null ? Vec3.ZERO : hole.getPosition(partial).subtract(body.getPosition(partial));
+        return hole == null ? Vec3.ZERO : hole.getPosition(ClientUtil.partialTick(hole)).subtract(body.getPosition(partial));
     }
 
     @Override
@@ -122,7 +123,7 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
         if (local && !upper) {
             Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
             NailHoleEntity hole = body.hole();
-            Vec3 origin = hole == null ? body.getPosition(partial) : hole.getPosition(partial);
+            Vec3 origin = hole == null ? body.getPosition(partial) : hole.getPosition(ClientUtil.partialTick(hole));
             Vec3 tip = camera.getPosition()
                     .add(new Vec3(camera.getLookVector()).scale(0.3))
                     .add(new Vec3(camera.getLeftVector()).scale(-0.3))

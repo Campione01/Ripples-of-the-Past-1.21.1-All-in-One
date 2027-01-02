@@ -8,6 +8,7 @@ import rotp.addons.ultimate_lifeform.action.UltimateLifeformAcceptance.ClientRec
 import rotp.addons.ultimate_lifeform.client.DownstreamTicketAuthority.GeometryEvidence;
 import rotp.addons.ultimate_lifeform.client.UltimateLifeformDownstreamSubmissions.RegisteredSubmission;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
+import rotp.core.client.util.functions.ClientUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -172,7 +173,7 @@ public final class UltimateProjectileRenderer
             MultiBufferSource buffer,
             int packedLight) {
         Vec3 renderOrigin = entity.getPosition(partialTick);
-        Vec3 ownerOrigin = entity.getTentacleOrigin(partialTick);
+        Vec3 ownerOrigin = entity.getTentacleOrigin(ClientUtil.partialTickOfOther(entity.getOwner(), partialTick));
         Vec3 endpoint = entity.getTentacleEnd(partialTick);
         Vec3 chain = endpoint.subtract(ownerOrigin);
         Vec3 bendAxis = new Vec3(-chain.z, 0.0D, chain.x);

@@ -41,32 +41,39 @@ public final class RaceTrainingDetailsGameTests {
     private RaceTrainingDetailsGameTests() {}
 
     @GameTest(template = "empty")
-    public static void a57DetailsReadsTheCurrentNativeRace(GameTestHelper helper) {
+    public static void a57DetailsReadsTheTrainingOfEveryPowerHeld(GameTestHelper helper) {
         try (var player = new Fixture(helper, "A57CurrentTraining")) {
+            var hamonId = ModPlayerPowers.HAMON.get().getId();
+            var vampireId = ModPlayerPowers.VAMPIRISM.get().getId();
+            var pillarId = ModPlayerPowers.PILLAR_MAN.get().getId();
             player.body().setPowerType(ModPlayerPowers.HAMON.get());
             var hamon = player.body().getCurTypeData(ModPlayerPowers.HAMON).orElseThrow();
             hamon.setBreathingLevel(66.5F);
             hamon.setHamonStatPoints(HamonStat.STRENGTH, HamonData.pointsAtLevel(24), true, true);
             hamon.setHamonStatPoints(HamonStat.CONTROL, HamonData.pointsAtLevel(19), true, true);
             var stats = Map.of(Field.BREATHING, 66.5D, Field.STRENGTH, 24D, Field.CONTROL, 19D);
-            helper.assertTrue(roundTrip(helper, RaceJobs.view(player, player)).currentTraining().equals(stats),
+            helper.assertTrue(roundTrip(helper, RaceJobs.view(player, player)).trainings().equals(Map.of(hamonId, stats)),
                     "A57_DETAILS_HAMON: current strength, control or fractional breathing was missing");
 
             player.body().setPowerType(ModPlayerPowers.VAMPIRISM.get());
             var vampire = player.body().getCurTypeData(ModPlayerPowers.VAMPIRISM).orElseThrow();
-            helper.assertTrue(RaceJobs.view(player, player).currentTraining().equals(Map.of(Field.FULL_POWER, 0D)),
+            helper.assertTrue(RaceJobs.view(player, player).trainings().get(vampireId).equals(Map.of(Field.FULL_POWER, 0D)),
                     "A57_DETAILS_VAMPIRE: the entry vampire tier was missing");
             vampire.setVampireFullPower(true, player);
-            helper.assertTrue(RaceJobs.view(player, player).currentTraining().equals(Map.of(Field.FULL_POWER, 1D)),
+            helper.assertTrue(RaceJobs.view(player, player).trainings().get(vampireId).equals(Map.of(Field.FULL_POWER, 1D)),
                     "A57_DETAILS_VAMPIRE: the new vampire tier was stale");
 
             player.body().setPowerType(ModPlayerPowers.PILLAR_MAN.get());
             var pillar = player.body().getCurTypeData(ModPlayerPowers.PILLAR_MAN).orElseThrow();
             pillar.setEvolutionStage(3, player);
             pillar.setMode(PillarmanMode.WIND, player);
-            helper.assertTrue(RaceJobs.view(player, player).currentTraining()
+            var all = roundTrip(helper, RaceJobs.view(player, player));
+            helper.assertTrue(all.trainings().get(pillarId)
                             .equals(Map.of(Field.STAGE, 3D, Field.MODE, (double) PillarmanMode.WIND.ordinal())),
                     "A57_DETAILS_PILLAR: the current stage or mode was wrong");
+            helper.assertValueEqual(all.held(), List.of(hamonId, vampireId, pillarId), "The powers on the page");
+            helper.assertValueEqual(all.current(), pillarId, "The main one on the page");
+            helper.assertValueEqual(all.trainings().get(hamonId), stats, "Hamon beside the two others");
 
             if (ModList.get().isLoaded("rotp_spin")) {
                 var spin = JojoRegistries.PLAYER_POWER_TYPES_REG.get(ResourceLocation.parse("rotp_spin:spin"));
@@ -75,7 +82,7 @@ public final class RaceTrainingDetailsGameTests {
                 var tag = data.serializeNBT(player.registryAccess());
                 tag.putInt("Lesson", 4);
                 data.deserializeNBT(player.registryAccess(), tag);
-                helper.assertTrue(RaceJobs.view(player, player).currentTraining().equals(Map.of(Field.LESSON, 4D)),
+                helper.assertTrue(RaceJobs.view(player, player).trainings().get(spin.getId()).equals(Map.of(Field.LESSON, 4D)),
                         "A57_DETAILS_SPIN: the current native lesson was missing");
             }
         }
@@ -154,7 +161,7 @@ public final class RaceTrainingDetailsGameTests {
                 "The ticks of the time stop in slot " + slot.slot());
     }
 
-    private static RaceJobs.TargetData roundTrip(GameTestHelper helper, RaceJobs.TargetData data) {
+    static RaceJobs.TargetData roundTrip(GameTestHelper helper, RaceJobs.TargetData data) {
         var expected = new Details(SessionNonce.from(UUID.randomUUID()), new TargetRef(TargetKind.SELF, -1), data);
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
         try {

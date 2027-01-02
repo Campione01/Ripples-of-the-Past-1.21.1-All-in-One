@@ -21,6 +21,7 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.epitaph.window.WindowJournal.Participant;
+import rotp.core.api.creature.CreatureTurnedEvent;
 
 /**
  * What the game tells the journal of a window (EPITAPH-ARCH 3.5): who acts in the tick of an entity, and what a
@@ -181,6 +182,16 @@ public final class WindowEvents {
                 WindowJournal.mark(behind, drop);
             }
         }
+    }
+
+    // Lightning, or a hand from outside, turns him with nobody of the window acting. The event of the core comes for a turn of
+    // another mod too that posts none of the game's.
+    @SubscribeEvent
+    public static void onTurned(CreatureTurnedEvent event) {
+        if (!WindowJournal.active || event.getFrom().level().isClientSide()) {
+            return;
+        }
+        WindowJournal.turned(event.getFrom(), event.getInto());
     }
 
     @SubscribeEvent

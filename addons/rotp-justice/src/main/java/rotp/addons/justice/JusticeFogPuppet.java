@@ -19,6 +19,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 /** Justice fog and puppets, owned by one server and used only on its main thread. */
 public final class JusticeFogPuppet {
@@ -30,6 +31,8 @@ public final class JusticeFogPuppet {
 	private static final int RETALIATION_TICKS = 100;
 
 	private final Set<UUID> enabled = new HashSet<>();
+	// The reach the clients know of each fog, whose user can grow or shrink under it.
+	private final Map<UUID, Float> sentReach = new HashMap<>();
 	private final Map<UUID, Set<Mob>> allies = new HashMap<>();
 	private final Map<UUID, Set<UUID>> releasedPuppets = new HashMap<>();
 	private final Map<LivingEntity, Set<UUID>> injured = new IdentityHashMap<>();
@@ -54,6 +57,21 @@ public final class JusticeFogPuppet {
 
 	public boolean isEnabled(UUID casterId) {
 		return enabled.contains(casterId);
+	}
+
+	/** How many blocks this caster's fog reaches now, 0 without one. */
+	float reach(ServerPlayer caster) {
+		return isEnabled(caster.getUUID()) ? (float) radius(caster) : 0.0F;
+	}
+
+	/** Everybody who sees the caster was told the reach. */
+	void reachSent(ServerPlayer caster) {
+		sentReach.put(caster.getUUID(), reach(caster));
+	}
+
+	boolean hasUnsentReach(ServerPlayer caster) {
+		return isEnabled(caster.getUUID()) && caster.serverLevel().getGameTime() % TICK_INTERVAL == 0
+				&& !Float.valueOf(reach(caster)).equals(sentReach.get(caster.getUUID()));
 	}
 
 	/** Dismisses this caster's exact retained puppets on Fog off, death or logout. Not on recall. */
@@ -135,6 +153,7 @@ public final class JusticeFogPuppet {
 	/** Drops server-local references after lifecycle stop callbacks have been handled. */
 	public void clear() {
 		enabled.clear();
+		sentReach.clear();
 		allies.clear();
 		releasedPuppets.clear();
 		injured.clear();
@@ -146,7 +165,7 @@ public final class JusticeFogPuppet {
 		UUID owner = caster.getUUID();
 		if (!isEnabled(owner)) return 0;
 		ServerLevel level = caster.serverLevel();
-		Vec3 launch = caster.getLookAngle().scale(LAUNCH_SPEED);
+		Vec3 launch = ActionTargetRange.standLooker(caster).getLookAngle().scale(LAUNCH_SPEED);
 		int launched = 0;
 		for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class,
 				caster.getBoundingBox().inflate(radius(caster)), candidate -> candidate != caster && candidate.isAlive()

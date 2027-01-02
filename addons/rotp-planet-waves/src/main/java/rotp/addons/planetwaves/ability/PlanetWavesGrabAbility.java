@@ -211,7 +211,8 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
         }
     }
 
-    // 1.16 checkTarget: a living, alive entity within 7 blocks.
+    // 1.16 checkTarget: a living, alive entity within 7 blocks of the user;
+    // of the Stand while it is steered from afar, at the press as in the hold.
     public static boolean canGrab(
             LivingEntity user, @Nullable Entity entity) {
         return entity != null && entity.isAlive() && entity.level() == user.level()
@@ -222,7 +223,7 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
                 && (entity == living || entity.isPickable() && TargetContacts.byId(user.level(), entity.getId()) == entity)
                 && !(living instanceof StandEntity stand
                         && stand.getUser() == user)
-                && entity.distanceTo(user) <= grabRange(user);
+                && entity.distanceTo(ActionTargetRange.standLooker(user)) <= grabRange(user);
     }
 
     private static double grabRange(LivingEntity user) {
@@ -299,9 +300,10 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
         // Pressed at nothing: the port's 7-block look line, which the owner
         // kept (2026-10-16), for an entity the grab may take
         double range = grabRange(user);
+        LivingEntity looker = ActionTargetRange.standLooker(user);
         target = HitResultUtil.clip(
-                user.getEyePosition(),
-                user.getLookAngle(),
+                looker.getEyePosition(),
+                looker.getLookAngle(),
                 range,
                 range,
                 level,

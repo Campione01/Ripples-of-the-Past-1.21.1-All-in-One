@@ -28,7 +28,7 @@ import rotp.core.powersystem.standpower.StandPower;
 
 @EventBusSubscriber(modid = TwentiethCenturyBoyAddon.MOD_ID)
 final class Stasis {
-    private static final ResourceKey<MobEffect> ROTATION = ResourceKey.create(Registries.MOB_EFFECT,
+    static final ResourceKey<MobEffect> ROTATION = ResourceKey.create(Registries.MOB_EFFECT,
             ResourceLocation.fromNamespaceAndPath("rotp_t", "infinite_spin"));
 
     @SubscribeEvent

@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-nut-king-call`, mod id `nutkingcall`, version `1.0.0-port.4`.
+- Module: `rotp-nut-king-call`, mod id `nutkingcall`, version `1.0.0-port.5`.
 - Original 1.16.5 add-on: see the record below (original authors: 蚂蚱 (HC_Maza), Day_GeE).
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-10-29 to 2026-12-27); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-10-29 to 2027-01-01); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

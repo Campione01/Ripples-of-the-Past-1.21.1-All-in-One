@@ -92,13 +92,15 @@ public record CorpseLimitsPayload(Map<ResourceLocation, Limits> operations,
         var values = readValues(buffer);
         var parts = readMap(buffer, CorpsePower.PART_COUNT, FriendlyByteBuf::readResourceLocation,
                 CorpseLimitsPayload::readValues);
-        int tierCount = readCount(buffer, MAX_TIERS + 1);
+        int tierCount = readCount(buffer, MAX_TIERS + TwohCorpseLimits.PAIRS.size());
         var tiers = new ArrayList<Tier>(tierCount);
         for (int index = 0; index < tierCount; index++) {
             tiers.add(new Tier(readRequirement(buffer), readValues(buffer)));
         }
-        // A legacy parts.eyes overlay precedes the explicit tiers and occupies its own compatibility slot.
-        if (tierCount > MAX_TIERS && !TwohCorpseLimits.LEGACY_EYES.equals(tiers.getFirst().requirement().part())) {
+        // What a pair under "parts" changes precedes the explicit tiers and does not count as one of them.
+        long pairs = tiers.stream().takeWhile(tier -> tier.requirement().part() != null
+                && TwohCorpseLimits.PAIRS.containsKey(tier.requirement().part())).count();
+        if (tierCount - pairs > MAX_TIERS) {
             throw new DecoderException("Invalid corpse limit tier count " + tierCount);
         }
         var peak = readValues(buffer);

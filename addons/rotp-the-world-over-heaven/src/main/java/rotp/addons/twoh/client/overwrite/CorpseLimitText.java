@@ -99,7 +99,7 @@ public final class CorpseLimitText {
         limits("seal_ability", "max_abilities", "duration_seconds");
         limits("world_effect_cancel", "max_radius", "whole_dimension");
         limits("seal_all", "max_ticks", "permanent");
-        // the world rules (ears, all ten)
+        // the world rules (ears, every part)
         switches("world_rule", "written");
         limits("world_rule", "max_radius", "max_active", "sanctuary", "keep_inventory", "dimension", "lock_weather",
                 "lock_time", "lock_gravity");
@@ -120,7 +120,7 @@ public final class CorpseLimitText {
     }
 
     /**
-     * Whether a value the page needs is allowed: now, or with the first part, tier or all ten that allows it ({@code
+     * Whether a value the page needs is allowed: now, or with the first part, tier or whole set that allows it ({@code
      * need}); neither is {@link #NEVER}.
      */
     public record Unlock(boolean allowed, @Nullable Need need) {
@@ -169,7 +169,7 @@ public final class CorpseLimitText {
 
     /**
      * Whether the values allow something now, or else the first step that would: each part in rotp-d4c's order, each
-     * tier, all ten, each laid over the values now.
+     * tier, every part, each laid over the values now.
      */
     public static Unlock unlock(@Nullable Limits limits, Predicate<Map<String, Double>> ok) {
         if (limits == null || ok.test(limits.values())) {
@@ -200,8 +200,8 @@ public final class CorpseLimitText {
     }
 
     /**
-     * The single-part upgrades in the row's order (ears, left eye, right eye, head...), an old data pack's both-eyes
-     * step right after the eyes; ids that are no part are left out.
+     * The single-part upgrades in the row's order (ears, left eye, right eye, head...), a pair's step right after its
+     * parts; ids that are no part are left out.
      */
     static List<Map.Entry<ResourceLocation, Map<String, Double>>> partSteps(Limits limits) {
         List<Map.Entry<ResourceLocation, Map<String, Double>>> out = new ArrayList<>();
@@ -242,7 +242,7 @@ public final class CorpseLimitText {
         return LIMITS.containsKey(path) || TheWorldOverHeavenAddon.MOD_ID.equals(id.getNamespace()) ? path : EXTERNAL;
     }
 
-    /** What of the corpse changes a limit of the operation as it is now, in the row's order: parts, tiers, all ten. */
+    /** What of the corpse changes a limit of the operation as it is now, in the row's order: parts, tiers, every part. */
     private static List<Need> raises(String path, Limits limits) {
         Set<String> own = LIMITS.getOrDefault(path, Set.of());
         Predicate<Map<String, Double>> raising = step -> step.entrySet().stream().anyMatch(e ->

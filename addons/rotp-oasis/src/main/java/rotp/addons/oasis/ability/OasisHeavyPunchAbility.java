@@ -24,6 +24,8 @@ public final class OasisHeavyPunchAbility extends StandEntityHeavyPunchAbility {
         createActionObj = HeavyPunch::new;
         heavyPunchImpactSound(OasisAddon.HEAVY);
         heavyPunchCrySound(OasisAddon.NO_CRY);
+        // as OasisPunchAbility
+        standArmsForm(AutoSummonMode.DISABLED);
     }
 
     private static final class HeavyPunch extends StandEntityHeavyPunch {

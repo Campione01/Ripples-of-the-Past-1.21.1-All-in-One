@@ -9,6 +9,7 @@ import org.joml.Vector3f;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.util.ExecutionShot;
 import rotp.addons.tusk.util.MountedExecutionAnimation;
+import rotp.core.client.util.functions.ClientUtil;
 
 /**
  * 0.8.0 ExecutionStandPose, the placement half: while the mounted execution charges, ACT4 unfolds from beside its
@@ -42,12 +43,14 @@ public final class ExecutionStandPose {
     public static Matrix4f root(TuskEntity stand, float partial, float sx, float sy) {
         LivingEntity user = stand.getUser();
         float age = stand.getExecutionTicks(partial);
-        float facing = stand.getExecutionFacing(partial);
+        // the Stand may go on in stopped time that holds its user
+        float usersPartial = ClientUtil.partialTick(user);
+        float facing = stand.getExecutionFacing(usersPartial);
         float w = MountedExecutionAnimation.unfold(age);
         Matrix4f nativeRoot = nativeRoot(stand, partial, sx, sy);
         MountedExecutionAnimation.Pose motion = MountedExecutionAnimation.at(age);
         Vec3 forward = Vec3.directionFromRotation(0.0F, facing);
-        Vec3 offset = user.getPosition(partial).subtract(stand.getPosition(partial))
+        Vec3 offset = user.getPosition(usersPartial).subtract(stand.getPosition(partial))
                 .add(forward.scale(motion.back())).add(0.0, motion.lift(), 0.0);
         float ready = MountedExecutionAnimation.ready(age);
         Vector3f p = new Vector3f(ROOT2_P).lerp(ROOT3_P, ready);

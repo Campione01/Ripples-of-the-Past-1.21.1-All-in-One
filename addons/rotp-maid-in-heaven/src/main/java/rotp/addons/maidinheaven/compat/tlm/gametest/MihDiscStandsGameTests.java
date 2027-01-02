@@ -75,6 +75,11 @@ public final class MihDiscStandsGameTests {
             ResourceLocation.fromNamespaceAndPath("jojo_ripples", "hierophant_green");
     private static final ResourceLocation CRAZY_DIAMOND =
             ResourceLocation.fromNamespaceAndPath("jojo_ripples", "crazy_diamond");
+    private static final ResourceLocation CHEAP_TRICK =
+            ResourceLocation.fromNamespaceAndPath("cheaptrickaddon", "cheap_trick");
+    private static final ResourceLocation SURVIVOR = ResourceLocation.fromNamespaceAndPath("survivor", "survivor");
+    private static final ResourceLocation SUGAR_MOUNTAIN =
+            ResourceLocation.fromNamespaceAndPath("rotp_sugarmountain", "sugar_mountain");
     private static final TransitionContext SETUP = new TransitionContext(MaidInHeavenAddon.id("test_setup"), null);
     private static final float GAP = 1.5F;
     private static final double EPSILON = 1.0E-3D;
@@ -247,6 +252,25 @@ public final class MihDiscStandsGameTests {
                 describe(maid).equals(held(2, STAR_PLATINUM, MAGICIANS_RED)),
                 "Skipping her own Stand, a second Star Platinum and a banned disc, she holds "
                         + describe(maid)), () -> disconnect(owner));
+    }
+
+    /** The owner, #871: she keeps the disc of a Stand that is a burden to whoever has it and never takes it up by herself. */
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 200)
+    public static void sheNeverTakesUpAStandThatIsABurden(GameTestHelper helper) {
+        Recorder owner = recorder(helper, "mih-burden-owner", OWNER_AT);
+        EntityMaid maid = maid(helper, owner, MAID_AT, true);
+        give(maid, WHITESNAKE);
+        discs(maid, CHEAP_TRICK, SURVIVOR, SUGAR_MOUNTAIN, STAR_PLATINUM, SURVIVOR, MAGICIANS_RED);
+        // as an earlier version left her
+        holdInSlots(helper, maid, SURVIVOR);
+        MihBackpackMenu page = new MihBackpackMenu(43, owner.getInventory(), maid.getId());
+        List<Integer> marked = java.util.stream.IntStream.range(0, 6).filter(page::rowWillEquip).boxed().toList();
+        helper.assertTrue(marked.equals(List.of(3, 5)), "Her page says she will take up the rows " + marked);
+        page.removed(owner);
+        checkFrom(helper, AFTER_SHOW, () -> helper.assertTrue(
+                describe(maid).equals(held(2, STAR_PLATINUM, MAGICIANS_RED)) && DiscBackpack.size(maid) == 6,
+                "She holds " + describe(maid) + " and keeps " + DiscBackpack.size(maid) + " discs"),
+                () -> disconnect(owner));
     }
 
     @GameTest(template = "empty", templateNamespace = TEMPLATES, batch = "mih_disc_cap", timeoutTicks = 260)

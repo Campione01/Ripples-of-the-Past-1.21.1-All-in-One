@@ -69,8 +69,18 @@ public final class RealFxRenderer {
         return clip(box, margin, v.width(), v.height());
     }
 
-    /** Draws the batch into the frame; false when there was nothing in view. */
+    /** Draws the batch into the frame, the GL state saved before and put back after; false when there was nothing in view. */
     public static boolean render(RealFxView v, RealFxBatch batch, RealFxTargets t, Inputs in, long nowNanos) {
+        RealFxGl.Saved saved = new RealFxGl.Saved();
+        try {
+            return renderUnsaved(v, batch, t, in, nowNanos);
+        } finally {
+            saved.close();
+        }
+    }
+
+    /** {@link #render} for a step that has saved the GL state itself and puts it back afterwards. */
+    static boolean renderUnsaved(RealFxView v, RealFxBatch batch, RealFxTargets t, Inputs in, long nowNanos) {
         int[] rect = rect(v, batch);
         if (rect == null) {
             return false;
@@ -82,57 +92,52 @@ public final class RealFxRenderer {
         boolean surface = !batch.surfaceDecals.isEmpty() || has(batch, RealFxBatch.Layer.SURFACE);
         boolean bloom = light || lineLayer || surface;
         boolean dof = in.dof().kind() != 0;
-        RealFxGl.Saved saved = new RealFxGl.Saved();
-        try {
-            RealFxGl.plain();
-            RealFxTables.upload();
-            if (emptyVao == 0) {
-                emptyVao = glGenVertexArrays();
-            }
-            t.need(RealFxTargets.Group.COPY, nowNanos);
-            if (light) t.need(RealFxTargets.Group.EMIT, nowNanos);
-            if (lineLayer) t.need(RealFxTargets.Group.LINES, nowNanos);
-            if (surface) t.need(RealFxTargets.Group.SURFACE, nowNanos);
-            if (volumes) t.need(RealFxTargets.Group.VOLUME, nowNanos);
-            if (bloom) t.need(RealFxTargets.Group.BLOOM, nowNanos);
-            if (dof) t.need(RealFxTargets.Group.DOF, nowNanos);
-            t.need(RealFxTargets.Group.DEPTH, nowNanos);
-
-            mark("start");
-            frameLayer(v, batch, in);
-            copyFrame(v, t, in, rect);
-            clear(t, light, lineLayer, surface, volumes, dof);
-            mark("copy");
-            if (lineLayer) lines(v, t, batch);
-            mark("lines");
-            if (light) glows(v, t, batch);
-            mark("glows");
-            if (surface) surfaceLight(v, t, batch);
-            mark("surface");
-            if (volumes) {
-                if (timing != null) timing.stepBegin();
-                volumeLayer(v, t, batch);
-                if (timing != null) timing.stepEnd();
-            }
-            mark("volume");
-            if (bloom) {
-                RealFxBloom.draw(v, t, light ? t.emit : t.black(), lineLayer ? t.lines : t.black(),
-                        surface ? t.surface : t.black());
-            }
-            mark("bloom");
-            if (dof) depthOfField(v, t, batch, in);
-            mark("dof");
-            int[] order = batch.lightOrder(Math.min(in.lightCap(), RealFxComposite.MAX_LIGHTS));
-            int flags = (volumes ? RealFxComposite.HAS_DISTORT | RealFxComposite.HAS_VOLUME : 0)
-                    | (surface ? RealFxComposite.HAS_SURFACE : 0) | (lineLayer ? RealFxComposite.HAS_LINES : 0)
-                    | (light ? RealFxComposite.HAS_EMIT : 0) | (bloom ? RealFxComposite.HAS_BLOOM : 0)
-                    | (order.length > 0 ? RealFxComposite.HAS_LIGHTS : 0);
-            glBindVertexArray(emptyVao);
-            RealFxComposite.draw(v, t, batch, in, flags, rect, order);
-            mark("composite");
-        } finally {
-            saved.close();
+        RealFxGl.plain();
+        RealFxTables.upload();
+        if (emptyVao == 0) {
+            emptyVao = glGenVertexArrays();
         }
+        t.need(RealFxTargets.Group.COPY, nowNanos);
+        if (light) t.need(RealFxTargets.Group.EMIT, nowNanos);
+        if (lineLayer) t.need(RealFxTargets.Group.LINES, nowNanos);
+        if (surface) t.need(RealFxTargets.Group.SURFACE, nowNanos);
+        if (volumes) t.need(RealFxTargets.Group.VOLUME, nowNanos);
+        if (bloom) t.need(RealFxTargets.Group.BLOOM, nowNanos);
+        if (dof) t.need(RealFxTargets.Group.DOF, nowNanos);
+        t.need(RealFxTargets.Group.DEPTH, nowNanos);
+
+        mark("start");
+        frameLayer(v, batch, in);
+        copyFrame(v, t, in, rect);
+        clear(t, light, lineLayer, surface, volumes, dof);
+        mark("copy");
+        if (lineLayer) lines(v, t, batch);
+        mark("lines");
+        if (light) glows(v, t, batch);
+        mark("glows");
+        if (surface) surfaceLight(v, t, batch);
+        mark("surface");
+        if (volumes) {
+            if (timing != null) timing.stepBegin();
+            volumeLayer(v, t, batch);
+            if (timing != null) timing.stepEnd();
+        }
+        mark("volume");
+        if (bloom) {
+            RealFxBloom.draw(v, t, light ? t.emit : t.black(), lineLayer ? t.lines : t.black(),
+                    surface ? t.surface : t.black(), rect);
+        }
+        mark("bloom");
+        if (dof) depthOfField(v, t, batch, in);
+        mark("dof");
+        int[] order = batch.lightOrder(Math.min(in.lightCap(), RealFxComposite.MAX_LIGHTS));
+        int flags = (volumes ? RealFxComposite.HAS_DISTORT | RealFxComposite.HAS_VOLUME : 0)
+                | (surface ? RealFxComposite.HAS_SURFACE : 0) | (lineLayer ? RealFxComposite.HAS_LINES : 0)
+                | (light ? RealFxComposite.HAS_EMIT : 0) | (bloom ? RealFxComposite.HAS_BLOOM : 0)
+                | (order.length > 0 ? RealFxComposite.HAS_LIGHTS : 0);
+        glBindVertexArray(emptyVao);
+        RealFxComposite.draw(v, t, batch, in, flags, rect, order);
+        mark("composite");
         return true;
     }
 
@@ -405,27 +410,25 @@ public final class RealFxRenderer {
         RealFxGl.scissor(null);
     }
 
-    /** One pass straight over a finished frame, outside {@link #render}; the GL state is saved before and put back after. */
-    public static void over(RealFxView v, String program, Consumer<RealFxProgram> uniforms, int frameFbo, RealFxGl.Blend blend) {
-        RealFxGl.Saved saved = new RealFxGl.Saved();
-        try {
-            RealFxGl.plain();
-            RealFxTables.upload();
-            if (emptyVao == 0) {
-                emptyVao = glGenVertexArrays();
-            }
-            RealFxProgram p = RealFxShaders.require(program);
-            p.use();
-            common(p, v, v.width(), v.height());
-            uniforms.accept(p);
-            glBindFramebuffer(GL_FRAMEBUFFER, frameFbo);
-            glViewport(0, 0, v.width(), v.height());
-            RealFxGl.blend(blend);
-            glBindVertexArray(emptyVao);
-            fullscreen();
-        } finally {
-            saved.close();
+    /**
+     * One pass straight over a finished frame, outside {@link #render}, for a step that has saved the GL state itself and puts
+     * it back afterwards.
+     */
+    static void overUnsaved(RealFxView v, String program, Consumer<RealFxProgram> uniforms, int frameFbo, RealFxGl.Blend blend) {
+        RealFxGl.plain();
+        RealFxTables.upload();
+        if (emptyVao == 0) {
+            emptyVao = glGenVertexArrays();
         }
+        RealFxProgram p = RealFxShaders.require(program);
+        p.use();
+        common(p, v, v.width(), v.height());
+        uniforms.accept(p);
+        glBindFramebuffer(GL_FRAMEBUFFER, frameFbo);
+        glViewport(0, 0, v.width(), v.height());
+        RealFxGl.blend(blend);
+        glBindVertexArray(emptyVao);
+        fullscreen();
     }
 
     /** The whole finished frame drawn anew by a program that reads its copy (FrameCopy), outside {@link #render}. */
@@ -439,10 +442,10 @@ public final class RealFxRenderer {
             }
             t.need(RealFxTargets.Group.COPY, nowNanos);
             copyFrame(v, t, new Inputs(frameTexture, frameFbo, Dof.OFF, 0), new int[] {0, 0, v.width(), v.height()});
+            overUnsaved(v, program, uniforms, frameFbo, RealFxGl.Blend.NONE);
         } finally {
             saved.close();
         }
-        over(v, program, uniforms, frameFbo, RealFxGl.Blend.NONE);
     }
 
     /** The pack's focus (eased toward the centre's distance in depth copy B) and the effects' distances. */

@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import rotp.addons.killerqueen.KillerQueenAddon;
+import rotp.core.client.util.functions.ClientUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -248,7 +249,7 @@ public final class BtdLook {
         float t = Mth.clamp((now(partialTick) - flight.start()) / flight.ticks() * 1.5F, 0.0F, 1.0F);
         float eased = t * t * (3.0F - 2.0F * t);
         Vec3 middle = stand.getPosition(partialTick).add(0.0D, stand.getBbHeight() * 0.5D, 0.0D);
-        Vec3 chest = host.getPosition(partialTick).add(0.0D, host.getBbHeight() * 0.6D, 0.0D);
+        Vec3 chest = host.getPosition(ClientUtil.partialTick(host)).add(0.0D, host.getBbHeight() * 0.6D, 0.0D);
         return chest.subtract(middle).scale(eased);
     }
 

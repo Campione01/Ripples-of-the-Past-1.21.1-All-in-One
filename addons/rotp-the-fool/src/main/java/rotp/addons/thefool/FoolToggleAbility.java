@@ -86,9 +86,9 @@ public final class FoolToggleAbility extends Ability {
             if (!canGlide(user)) {
                 return ConditionCheck.createNegative(Component.translatable("rotp_the_fool.message.glide_needs_air"));
             }
-            return SandUtil.requireBoth(user, power, cfg.costGlideTick.get() * 10, kind.stamina);
+            return SandUtil.requireBoth(this, power, cfg.costGlideTick.get() * 10, kind.stamina);
         }
-        return SandUtil.requireBoth(user, power, cfg.costArmorTick.get() * 10, kind.stamina);
+        return SandUtil.requireBoth(this, power, cfg.costArmorTick.get() * 10, kind.stamina);
     }
 
     @Override

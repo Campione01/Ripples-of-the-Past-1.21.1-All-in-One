@@ -15,9 +15,9 @@ import net.neoforged.fml.common.EventBusSubscriber;
  * <ul>
  * <li>SC1: the soul state of a creature in range that another user's Stand put it in (the slumber, or the exchange with
  * its soul link) ends by the soul link's own clear, and an exchanged pair swaps its bodies back first: its places and
- * its health, as the exchange swapped them. A state that keeps the caster as its source stays, and so does the caster
- * himself.</li>
- * <li>SC2: the Chariot Virus goes from the creatures in range but the caster. The Stand the virus gives a player once
+ * its health, as the exchange swapped them. The caster's own state ends too, but the caster is not moved. A state that
+ * keeps the caster as its source stays.</li>
+ * <li>SC2: the Chariot Virus goes from the creatures in range, the caster too. The Stand the virus gives a player once
  * it is over is not given: it is the ending of the virus, not the survival of it.</li>
  * </ul>
  * Dark Aura is a held action, which the nine-second block refuses.
@@ -38,8 +38,7 @@ public final class RequiemNullification {
         ServerLevel level = event.getLevel();
         LivingEntity caster = event.getCaster();
         for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                target -> (target == event.getTarget() || target != caster)
-                        && !(target instanceof StandEntity) && target.isAlive())) {
+                target -> event.isInRange(target) && !(target instanceof StandEntity) && target.isAlive())) {
             if (target.hasData(SilverChariotRequiemAddon.SOUL_STATE)) {
                 RequiemSoulState state = SilverChariotRequiemAddon.soulState(target);
                 if (state.isActive() && !event.isCaster(state.sourceOwnerId())) {

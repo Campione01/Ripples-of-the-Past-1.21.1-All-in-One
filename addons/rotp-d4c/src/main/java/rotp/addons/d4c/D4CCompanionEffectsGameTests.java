@@ -43,7 +43,7 @@ public final class D4CCompanionEffectsGameTests {
             double multiplier = wolf.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER);
             wolf.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 2_000, 0));
             scene.absorb(D4CAddon.SAINT_CORPSE_HEART.get());
-            scene.absorb(D4CAddon.SAINT_CORPSE_LEGS.get());
+            scene.absorb(D4CAddon.SAINT_CORPSE_RIGHT_LEG.get());
             wolf.addEffect(new MobEffectInstance(MobEffects.POISON, 100));
             wolf.addEffect(new MobEffectInstance(MobEffects.WITHER, 100));
             scene.tick();
@@ -54,7 +54,7 @@ public final class D4CCompanionEffectsGameTests {
             helper.assertTrue(D4CNpcCustody.restore(scene.owner(), wolf, suppression), "Suppression did not revert");
             scene.tick();
             assertHeartAndLegs(scene, safe, multiplier, true, "D4C_COMPANION_PASSIVES_RESUME");
-            helper.assertTrue(D4CCompanions.extract(scene.owner(), wolf, D4CAddon.SAINT_CORPSE_LEGS.get())
+            helper.assertTrue(D4CCompanions.extract(scene.owner(), wolf, D4CAddon.SAINT_CORPSE_RIGHT_LEG.get())
                             && D4CCompanions.extract(scene.owner(), wolf, D4CAddon.SAINT_CORPSE_HEART.get()),
                     "Could not take back both parts");
             scene.tick();

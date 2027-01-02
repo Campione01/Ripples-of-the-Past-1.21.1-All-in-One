@@ -500,16 +500,15 @@ public final class UltimateWallClimbTravelGameTests {
                 "3bf59a14-ae5c-4283-b6f5-d2a5fbb9c4ac");
         try {
             climber.data.stopWallClimbing(climber.player);
-            // 1.16 asked for the Hamon charge before the hands
-            climber.data.addHamonCharge(UltimateLifeformData.MAX_HAMON_CHARGE);
+            // 1.16 asked for the energy before the hands
+            climber.data.setCommandEnergy(
+                    climber.player, UltimateLifeformData.MAX_ENERGY);
             // the glide check of the two-handed abilities passes with an elytra
             climber.player.setItemSlot(EquipmentSlot.CHEST,
                     new ItemStack(Items.ELYTRA));
-            // 1.16 Hamon Overdrive took an entity under the crosshair first
-            aimAtACow(helper, climber);
             for (UltimateLifeformSpec spec : new UltimateLifeformSpec[] {
-                    UltimateLifeformSpec.HAMON_OVERDRIVE,
-                    UltimateLifeformSpec.HAMON_SHOCK}) {
+                    UltimateLifeformSpec.OVERWHELMING_DESPAIR,
+                    UltimateLifeformSpec.HEAVY_PUNCH}) {
                 Ability ability = climber.power.getAbility(spec.id);
                 helper.assertTrue(ability != null,
                         "The Ultimate Lifeform moveset has no " + spec);
@@ -582,24 +581,24 @@ public final class UltimateWallClimbTravelGameTests {
                 "4c06ab25-bf6d-4394-87a6-e3b6acc0d5bd");
         try {
             climber.data.stopWallClimbing(climber.player);
-            // 1.16 asked for the Hamon charge before the hands
-            climber.data.addHamonCharge(UltimateLifeformData.MAX_HAMON_CHARGE);
+            // 1.16 asked for the energy before the hands
+            climber.data.setCommandEnergy(
+                    climber.player, UltimateLifeformData.MAX_ENERGY);
             climber.player.setItemSlot(EquipmentSlot.CHEST,
                     new ItemStack(Items.ELYTRA));
             climber.player.setItemInHand(InteractionHand.MAIN_HAND,
                     new ItemStack(ModItems.GLOVES.get()));
             climber.player.setItemInHand(InteractionHand.OFF_HAND,
                     new ItemStack(ModItems.GLOVES.get()));
-            aimAtACow(helper, climber);
             registerTestHandBlocker();
             for (UltimateLifeformSpec spec : new UltimateLifeformSpec[] {
-                    UltimateLifeformSpec.HAMON_OVERDRIVE,
-                    UltimateLifeformSpec.HAMON_SHOCK}) {
+                    UltimateLifeformSpec.OVERWHELMING_DESPAIR,
+                    UltimateLifeformSpec.HEAVY_PUNCH}) {
                 Ability ability = climber.power.getAbility(spec.id);
                 helper.assertTrue(ability != null,
                         "The Ultimate Lifeform moveset has no " + spec);
                 InteractionHand blocked =
-                        spec == UltimateLifeformSpec.HAMON_SHOCK
+                        spec == UltimateLifeformSpec.HEAVY_PUNCH
                                 ? InteractionHand.OFF_HAND
                                 : InteractionHand.MAIN_HAND;
                 BLOCKED_HANDS.put(climber.player.getUUID(), blocked);

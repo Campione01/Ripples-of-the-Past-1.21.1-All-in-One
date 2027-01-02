@@ -39,6 +39,7 @@
   "jojo_ripples.skill.in_a_silent_way.detonate.desc": "Активує звукові відбитки, залишені поблизу.",
   "jojo_ripples.skill.in_a_silent_way.detonate.controls": "Особлива здібність",
   "rotp_inasilentway.message.capture_first": "Спочатку вивчіть потрібний звук",
+  "rotp_inasilentway.message.no_target": "Немає цілі",
   "rotp_inasilentway.message.no_sound_left": "Спочатку вивчіть або оберіть звук",
   "rotp_inasilentway.message.construct_limit": "Занадто багато активних конструктів",
   "rotp_inasilentway.message.aim_at_surface": "Націльтеся на блок або поверхню води поблизу",

@@ -4,16 +4,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import javax.annotation.Nullable;
+
 import rotp.addons.twoh.client.overwrite.race.RaceModel.Details;
 import rotp.addons.twoh.client.overwrite.race.RaceModel.Field;
+import rotp.addons.twoh.overwrite.race.RaceHeld;
+import rotp.addons.twoh.overwrite.race.RaceRule;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * What the race group offers a target and the steps of its sliders; pure, so the page's rules can be checked off the
- * game. A section is shown only when it has something to show: training when the race now reports a value, a change of
- * race when the server lists another race, weaknesses, Stands, restores of the reader's own writes; the trainings kept
- * aside only on the reader himself (the server lists them for no one else).
+ * game. A section is shown only when it has something to show: training when a power it holds reports a value, a change of
+ * race when it holds a power or the server lists another race, weaknesses, Stands, restores of the reader's own writes;
+ * the trainings kept aside only on the reader himself (the server lists them for no one else).
  */
 public final class RaceChoices {
     /** The group's sections, in the page's order. */
@@ -47,12 +52,38 @@ public final class RaceChoices {
 
     private RaceChoices() {}
 
+    /** A row of the race section: a power it holds, to be taken by itself, or a race it could become. */
+    public record Choice(ResourceLocation power, boolean taken) {}
+
+    /** The race section's rows: every power it holds, then what it could become. */
+    public static List<Choice> races(Details d) {
+        List<Choice> out = new ArrayList<>();
+        d.held().forEach(power -> out.add(new Choice(power, true)));
+        d.destinations().stream().filter(r -> !r.equals(d.current())).forEach(r -> out.add(new Choice(r, false)));
+        return out;
+    }
+
+    /** Which of the powers it holds go for a choice. */
+    public static List<ResourceLocation> going(Details d, Choice c) {
+        return c.taken() ? List.of(c.power()) : RaceRule.outgoing(new RaceHeld(d.held(), null), coming(c));
+    }
+
+    /** All it holds once a choice is written, empty for a human who has learned nothing. */
+    public static List<ResourceLocation> after(Details d, Choice c) {
+        return RaceRule.after(d.held(), going(d, c), coming(c), d.along());
+    }
+
+    @Nullable
+    private static ResourceLocation coming(Choice c) {
+        return c.taken() || RaceModel.HUMAN.equals(c.power()) ? null : c.power();
+    }
+
     public static List<Section> sections(Details d, boolean self) {
         List<Section> out = new ArrayList<>();
-        if (d.trainingOperation() != null) {
+        if (!d.trained().isEmpty()) {
             out.add(Section.TRAINING);
         }
-        if (d.destinations().stream().anyMatch(r -> !r.equals(d.current()))) {
+        if (!races(d).isEmpty()) {
             out.add(Section.RACE);
         }
         if (!d.weaknesses().isEmpty()) {

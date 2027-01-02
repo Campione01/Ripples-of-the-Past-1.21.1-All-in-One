@@ -4,15 +4,19 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -21,6 +25,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -37,8 +42,8 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.oasis.OasisAddon;
 import rotp.addons.oasis.OasisSpec;
+import rotp.addons.oasis.building.SunkenBuildings;
 import rotp.addons.oasis.entity.OasisControllerEntity;
-import rotp.addons.oasis.network.HardLandPayload;
 import rotp.addons.oasis.network.HeldToPayload;
 import rotp.addons.oasis.network.SunkenPayload;
 import rotp.core.api.history.event.WorldRewindEvent;
@@ -87,9 +92,40 @@ public final class SunkenBodies {
         Sunken own = new Sunken(wearer);
         own.way = Sunken.Way.DIVER;
         own.land = land;
-        own.lastFree = wearer.position();
+        // He may be deep in his domain.
+        Sunken before = Sunken.find(wearer);
+        own.lastFree = before != null && before.isInside() && before.lastFree != null ? before.lastFree : wearer.position();
         enter(own);
-        place(level).fields.add(new SoftField(stand, wearer, land, wearer::position, OasisSpec.SOFT_RADIUS_BLOCKS, lasts));
+        place(level).fields.add(SoftField.ball(stand, wearer, land, wearer::position, OasisSpec.SOFT_RADIUS_BLOCKS, lasts));
+    }
+
+    /**
+     * Makes the ground of a domain soft for as long as the supplier says so.
+     *
+     * @param middle as {@link Domain#middleUnder} gives it
+     */
+    public static Domain softenSquare(OasisControllerEntity stand, LivingEntity wearer, BlockPos middle, Predicate<Domain> lasts) {
+        Domain domain = new Domain(stand, wearer, middle);
+        place(domain.level()).fields.add(SoftField.square(domain, () -> lasts.test(domain)));
+        return domain;
+    }
+
+    /** Makes the liquefied blocks this wearer has laid in his world soft while he wears the suit. Does nothing if they are. */
+    public static void softenLaid(OasisControllerEntity stand, LivingEntity wearer) {
+        ServerLevel level = (ServerLevel) wearer.level();
+        UUID maker = wearer.getUUID();
+        if (!SoftBlocks.hasAny(level, maker) || PLACES.get(level) instanceof Place place
+                && place.fields.stream().anyMatch(field -> field.stand == stand && field.isLaidBlocks() && field.lasts(level))) {
+            return;
+        }
+        place(level).fields.add(SoftField.laidBlocks(stand, wearer, () -> stand.isWorn() && SoftBlocks.hasAny(level, maker)));
+    }
+
+    /** Whether some ground is soft where a thing lies, or lay before it went down. */
+    static boolean isSoftAt(ServerLevel level, AABB thing, double touchBlocks) {
+        return PLACES.get(level) instanceof Place place && place.fields.stream().anyMatch(field -> field.lasts(level)
+                && field.holds(thing, SoftField.RIM_BLOCKS)
+                && SoftGround.touches(level, thing.expandTowards(0, -touchBlocks, 0), field.land));
     }
 
     /**
@@ -103,16 +139,20 @@ public final class SunkenBodies {
             land.ask(player);
         }
         Supplier<Vec3> center = () -> middle;
-        place((ServerLevel) wearer.level()).fields.add(new SoftField(stand, wearer, land, center, radius, lasts));
+        place((ServerLevel) wearer.level()).fields.add(SoftField.ball(stand, wearer, land, center, radius, lasts));
         return land;
     }
 
-    static void sink(LivingEntity body, HardLand land) {
+    static void sink(LivingEntity body, SoftField field) {
         Sunken sunken = new Sunken(body);
-        sunken.land = land;
+        sunken.land = field.land;
+        sunken.limit = field.depthFor(body);
+        sunken.by = field.wearer;
         sunken.lastFree = body.position();
         enter(sunken);
-        body.level().playSound(null, body.getX(), body.getY(), body.getZ(), OasisAddon.SINK.get(), body.getSoundSource(), 0.6F, 1);
+        if (sunken.limit != Sunken.Depth.OWN_SIDE) {
+            body.level().playSound(null, body.getX(), body.getY(), body.getZ(), OasisAddon.SINK.get(), body.getSoundSource(), 0.6F, 1);
+        }
     }
 
     private static void enter(Sunken sunken) {
@@ -123,17 +163,22 @@ public final class SunkenBodies {
         if (sunken.way != Sunken.Way.WAIST) {
             slow(body, false);
         }
-        // A creature that goes anywhere jumps as soon as its feet are lower than their block, and would never sink. A player
-        // climbs out by holding the key.
-        modify(body, Attributes.JUMP_STRENGTH, SUNK_JUMP_MODIFIER, sunken.way != Sunken.Way.DIVER && !(body instanceof Player));
+        holdJump(sunken);
         body.setData(OasisAddon.SUNKEN, sunken);
         place.bodies.add(sunken);
         tellOwnClient(sunken);
     }
 
+    // A creature that goes anywhere jumps as soon as its feet are lower than their block, and would never sink. A player
+    // climbs out by holding the key.
+    private static void holdJump(Sunken sunken) {
+        modify(sunken.body, Attributes.JUMP_STRENGTH, SUNK_JUMP_MODIFIER, sunken.way != Sunken.Way.DIVER
+                && !(sunken.body instanceof Player) && (sunken.way == Sunken.Way.HELD || sunken.limit != Sunken.Depth.OWN_SIDE));
+    }
+
     private static void tellOwnClient(Sunken sunken) {
         if (sunken.body instanceof ServerPlayer player && player.connection != null && !player.hasDisconnected()) {
-            PacketDistributor.sendToPlayer(player, new SunkenPayload(sunken.way, sunken.down));
+            PacketDistributor.sendToPlayer(player, new SunkenPayload(sunken.way, sunken.down, sunken.limit));
             tellLand(sunken);
         }
     }
@@ -144,14 +189,30 @@ public final class SunkenBodies {
                 && (sunken.toldLand != sunken.land || sunken.toldChanges != sunken.land.changes())) {
             sunken.toldLand = sunken.land;
             sunken.toldChanges = sunken.land.changes();
-            PacketDistributor.sendToPlayer(player, new HardLandPayload(sunken.land.cells().toLongArray()));
+            PacketDistributor.sendToPlayer(player, sunken.land.payload());
         }
     }
 
     /** Whether some ground is soft under a wearer who carries it with him. */
     public static boolean carriesSoftGround(LivingEntity wearer) {
         Sunken sunken = Sunken.find(wearer);
-        return sunken != null && sunken.way == Sunken.Way.DIVER;
+        return sunken != null && sunken.way == Sunken.Way.DIVER && !sunken.inDomain;
+    }
+
+    // Over his own domain a wearer dives by sneaking, as in the round he carries, unless somebody's hand has him.
+    private static void letDive(SoftField field) {
+        LivingEntity wearer = field.wearer;
+        Sunken before = Sunken.find(wearer);
+        if (field.domain == null || before != null && before.way != Sunken.Way.WAIST || !wearer.isAlive() || wearer.isSpectator()
+                || !field.carriesWearer()) {
+            return;
+        }
+        Sunken own = new Sunken(wearer);
+        own.way = Sunken.Way.DIVER;
+        own.inDomain = true;
+        own.land = field.land;
+        own.lastFree = before != null && before.lastFree != null ? before.lastFree : wearer.position();
+        enter(own);
     }
 
     @SubscribeEvent
@@ -163,6 +224,7 @@ public final class SunkenBodies {
         ServerLevel level = (ServerLevel) event.getLevel();
         place.fields.removeIf(field -> !field.lasts(level));
         for (SoftField field : List.copyOf(place.fields)) {
+            letDive(field);
             field.look(level);
         }
         for (Sunken sunken : List.copyOf(place.bodies)) {
@@ -221,9 +283,16 @@ public final class SunkenBodies {
 
     private static void tickDiver(Place place, Sunken sunken) {
         LivingEntity wearer = sunken.body;
-        if (place.fields.stream().noneMatch(field -> field.land == sunken.land && field.wearer == wearer)) {
-            release(wearer);
-            return;
+        List<SoftField> own = place.fields.stream().filter(field -> field.wearer == wearer && field.carriesWearer()).toList();
+        if (own.stream().noneMatch(field -> field.land == sunken.land)) {
+            // His round is hard again, and he is in his domain still.
+            SoftField square = own.stream().filter(field -> field.domain != null).findFirst().orElse(null);
+            if (square == null) {
+                release(wearer);
+                return;
+            }
+            sunken.land = square.land;
+            sunken.inDomain = true;
         }
         if (sunken.isInside()) {
             wearer.resetFallDistance();
@@ -232,20 +301,37 @@ public final class SunkenBodies {
             sunken.lastFree = wearer.position();
         }
         if (wearer instanceof ServerPlayer player) {
-            sunken.land.ask(player);
+            if (!sunken.inDomain) {
+                sunken.land.ask(player);
+            }
             tellLand(sunken);
         }
     }
 
     private static void tickWaist(Place place, Sunken sunken) {
         LivingEntity body = sunken.body;
-        SoftField field = place.fields.stream().filter(soft -> soft.covers(body)).findFirst().orElse(null);
+        SoftField field = null;
+        Sunken.Depth depth = null;
+        for (SoftField soft : place.fields) {
+            Sunken.Depth there = soft.depthFor(body);
+            if (there != null && (depth == null || there.compareTo(depth) > 0)) {
+                field = soft;
+                depth = there;
+            }
+        }
         if (field != null) {
             sunken.land = field.land;
+            sunken.by = field.wearer;
         }
-        if (sunken.down != (field != null)) {
-            sunken.down = field != null;
-            sunken.risingTicks = 0;
+        if (sunken.down != (field != null) || depth != null && depth != sunken.limit) {
+            if (sunken.down != (field != null)) {
+                sunken.down = field != null;
+                sunken.risingTicks = 0;
+            }
+            if (depth != null) {
+                sunken.limit = depth;
+            }
+            holdJump(sunken);
             tellOwnClient(sunken);
         }
         tellLand(sunken);
@@ -253,10 +339,10 @@ public final class SunkenBodies {
             sunken.followClient();
         }
         else {
-            sunken.settle(sunken.down ? Sunken.fullDepth(body) : 0);
+            sunken.settle(sunken.down ? sunken.limit.blocks(body) : 0);
         }
         boolean out = sunken.depth() <= OUT_BLOCKS;
-        slow(body, sunken.depth() > Sunken.fullDepth(body) / 4);
+        slow(body, sunken.sticks() && sunken.depth() > Sunken.Depth.WAIST.blocks(body) / 4);
         if (!sunken.down && (out || ++sunken.risingTicks > RISING_LIMIT_TICKS)) {
             release(body);
         }
@@ -371,6 +457,22 @@ public final class SunkenBodies {
         return own;
     }
 
+    /**
+     * Throws a wearer up out of his own ground, which hardens. A finisher or a hand that has him keeps him.
+     *
+     * @return false if he is not in it; then nothing happens
+     */
+    public static boolean throwOut(OasisControllerEntity stand, LivingEntity wearer) {
+        if (!(Sunken.find(wearer) instanceof Sunken sunken) || sunken.way != Sunken.Way.DIVER || !sunken.isInside()) {
+            return false;
+        }
+        release(wearer);
+        stand.harden();
+        wearer.setDeltaMovement(0, OasisSpec.EARS_THROWN_BLOCKS_PER_TICK, 0);
+        wearer.hurtMarked = true;
+        return true;
+    }
+
     static void release(LivingEntity body) {
         Sunken sunken = Sunken.find(body);
         if (sunken == null) {
@@ -403,14 +505,35 @@ public final class SunkenBodies {
     // A rewind gives a body its saved state of then, the mark with it.
     @SubscribeEvent
     public static void onRewind(RewindAppliedEvent event) {
-        for (LivingEntity body : event.getLevel().getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                body -> body.hasData(OasisAddon.SUNKEN))) {
-            adopt(event.getLevel(), body);
+        if (PLACES.get(event.getLevel()) instanceof Place place) {
+            for (SoftField field : List.copyOf(place.fields)) {
+                if (field.domain != null && field.boxes().stream().anyMatch(event.getRegion()::intersects)) {
+                    field.end();
+                }
+            }
         }
+        for (LivingEntity body : rewound(event, LivingEntity.class)) {
+            if (body.hasData(OasisAddon.SUNKEN)) {
+                adopt(event.getLevel(), body);
+            }
+        }
+    }
+
+    // Not by the region: that of a whole world is as wide as the world, and the game would look into each of its sections.
+    static <E extends Entity> List<E> rewound(RewindAppliedEvent event, Class<E> kind) {
+        List<E> found = new ArrayList<>();
+        for (Entity entity : event.getLevel().getAllEntities()) {
+            if (kind.isInstance(entity) && event.getRegion().intersects(entity.getBoundingBox())) {
+                found.add(kind.cast(entity));
+            }
+        }
+        return found;
     }
 
     @SubscribeEvent
     public static void onWorldRewind(WorldRewindEvent.Post event) {
+        PLACES.values().stream().flatMap(place -> List.copyOf(place.fields).stream()).filter(field -> field.domain != null).toList()
+                .forEach(SoftField::end);
         // Everybody has joined anew by now, and what is out of the ground's hold is settled in the next tick.
         event.getServer().getPlayerList().getPlayers().forEach(SunkenBodies::softenAgain);
     }
@@ -443,10 +566,29 @@ public final class SunkenBodies {
         }
     }
 
-    // Posted before the player is saved.
+    // Posted before the player is saved, and the suit goes after it: the cooldown of a domain has to begin here.
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        releaseOnServer(event.getEntity());
+        OasisControllerEntity stand = OasisAddon.controller(event.getEntity());
+        if (stand != null) {
+            stand.closeDomain();
+        }
+        Player player = event.getEntity();
+        releaseOnServer(player);
+        markForReturn(player);
+        // The game saves it with him and takes it out of the world.
+        Entity ridden = player.getRootVehicle();
+        if (ridden != player && ridden.hasExactlyOnePlayerPassenger()) {
+            ridden.getSelfAndPassengers().forEach(SunkenBodies::markForReturn);
+        }
+    }
+
+    // A building that is down rises without whoever is not in the world, and may stand where they were.
+    private static void markForReturn(Entity leaving) {
+        if (leaving instanceof LivingEntity body && !body.isSpectator() && !body.hasData(OasisAddon.SUNKEN)
+                && body.level() instanceof ServerLevel level && SunkenBuildings.isSunkAt(level, body.getBoundingBox())) {
+            body.setData(OasisAddon.SUNKEN, new Sunken(body));
+        }
     }
 
     // Soft ground acts on whoever is in it, so it also ends when its wearer is out of the range and they are not.
@@ -462,7 +604,7 @@ public final class SunkenBodies {
             }
             return;
         }
-        for (SoftField field : place.fields) {
+        for (SoftField field : List.copyOf(place.fields)) {
             if (!event.isCastersOwn(field.wearer) && place.bodies.stream()
                     .anyMatch(sunken -> sunken.land == field.land && event.isInRange(sunken.body))) {
                 field.end();

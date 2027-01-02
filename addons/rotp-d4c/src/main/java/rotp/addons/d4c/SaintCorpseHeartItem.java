@@ -15,11 +15,6 @@ public final class SaintCorpseHeartItem extends SaintCorpseItem {
     }
 
     @Override
-    public boolean isFoil(ItemStack stack) {
-        return true;
-    }
-
-    @Override
     public net.minecraft.world.InteractionResultHolder<ItemStack> use(
             net.minecraft.world.level.Level level,
             net.minecraft.world.entity.player.Player player,

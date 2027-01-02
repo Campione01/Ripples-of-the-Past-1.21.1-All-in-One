@@ -1,17 +1,18 @@
 {
-    "targets":  [
-                    "swap"
-                ],
-    "passes":  [
-                   {
-                       "name":  "geraddon:disabler_collapse",
-                       "intarget":  "minecraft:main",
-                       "outtarget":  "swap"
-                   },
-                   {
-                       "name":  "blit",
-                       "intarget":  "swap",
-                       "outtarget":  "minecraft:main"
-                   }
-               ]
+  "targets": ["swap"],
+  "passes": [
+    {
+      "name": "geraddon:disabler_collapse",
+      "intarget": "minecraft:main",
+      "outtarget": "swap",
+      "auxtargets": [
+        {"name": "WorldDepth", "id": "minecraft:main:depth"}
+      ]
+    },
+    {
+      "name": "blit",
+      "intarget": "swap",
+      "outtarget": "minecraft:main"
+    }
+  ]
 }

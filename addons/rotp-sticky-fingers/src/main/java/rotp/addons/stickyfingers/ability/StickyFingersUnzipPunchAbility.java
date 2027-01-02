@@ -10,6 +10,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.impl.stands._entitybase.StandMeleeReach;
 
@@ -86,7 +87,7 @@ public final class StickyFingersUnzipPunchAbility
                             TARGET_HIT_PART,
                             DetachedPartTargeting.aimedRegion(
                                             target,
-                                            user != null ? user : stand)
+                                            user != null ? ActionTargetRange.standLooker(stand, user) : stand)
                                     .ordinal());
                 }
             }

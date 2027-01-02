@@ -27,6 +27,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DirectionalBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -38,6 +39,7 @@ import rotp.addons.twoh.overwrite.conversion.ConversionService;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.network.s2c.TrAfkMenacingParticlePacket;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.type.UsableInHand;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
 import rotp.core.util.functions.DamageUtil;
 
@@ -266,6 +268,10 @@ public final class WalkingBodyGameTests {
         LivingEntity chest = scene.being(EntityType.COW, MIDDLE);
         UUID record = scene.change(chest, Blocks.CHEST, 0);
         ServerPlayer opener = new TwohOnlinePlayer(helper, new BlockPos(2, 2, 0)).player();
+        LivingEntity dirt = scene.walking(scene.being(EntityType.COW, new Vec3(0.5, 2, 4)), Blocks.DIRT);
+        helper.assertTrue(UsableInHand.takesRightClick(opener, new EntityHitResult(chest))
+                && !UsableInHand.takesRightClick(opener, new EntityHitResult(dirt)),
+                "In the arms' mode the arms strike the walking chest, or the click at walking dirt is kept from them");
         helper.assertTrue(opener.interactOn(chest, InteractionHand.MAIN_HAND).consumesAction()
                 && opener.containerMenu instanceof ChestMenu menu && menu.getRowCount() == 3 && BodyChest.isOpen(chest), "The chest did not open");
         ((ChestMenu) opener.containerMenu).getContainer().setItem(5, new ItemStack(Items.DIAMOND, 3));

@@ -119,10 +119,36 @@ public final class PhantomBrain extends PathfinderMob {
         return mind;
     }
 
+    /**
+     * A clip that may be about this player shows nothing of him that nobody could see on him at the press: struck in the
+     * room, he fights with what is in his hands and a Stand that is out, and neither takes a weapon out of his hotbar nor
+     * calls his Stand.
+     */
+    public void showsNoMoreThanIsSeen() {
+        PhantomRangedGoal ranged = goal(PhantomRangedGoal.class);
+        if (ranged != null) {
+            ranged.onlyWithWhatIsHeld();
+        }
+        PhantomStandPowerGoal stand = goal(PhantomStandPowerGoal.class);
+        if (stand != null) {
+            stand.onlyWithAStandThatIsOut();
+        }
+    }
+
     /** What this mind has seen; null for a mind of the full form. */
     @Nullable
     public HumanAwareness awareness() {
         return awareness;
+    }
+
+    /** Whether it is getting out of the way of a blast or a shot: then it goes where that says, and a rider rides there. */
+    boolean runsFromHarm() {
+        for (var wrapped : goalSelector.getAvailableGoals()) {
+            if (wrapped.isRunning() && wrapped.getGoal() instanceof PhantomAvoidHarmGoal) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Its goal of that kind; null for none. */

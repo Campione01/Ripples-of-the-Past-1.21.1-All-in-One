@@ -76,7 +76,7 @@ final class TouchAbilities {
 
     private static boolean owns(ServerPlayer player, ResourceLocation powerId, String ability) {
         PlayerPower power = PlayerPower.get(player);
-        return powerId != null && power != null && power.hasPower() && powerId.equals(power.getPowerType().getId())
+        return powerId != null && power != null && power.getDataForPowerType(powerId) != null
                 && abilities.getOrDefault(powerId, Set.of()).contains(ability);
     }
 

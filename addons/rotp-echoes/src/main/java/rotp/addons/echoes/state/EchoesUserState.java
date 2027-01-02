@@ -14,10 +14,12 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.common.util.INBTSerializable;
+import rotp.core.api.history.BodyTraces;
 
 public final class EchoesUserState
-        implements INBTSerializable<CompoundTag> {
+        implements INBTSerializable<CompoundTag>, BodyTraces {
     public enum ActiveSkill {
         NONE,
         FREEZE_TARGET,
@@ -59,6 +61,11 @@ public final class EchoesUserState
 
     public ActiveSkill activeSkill() {
         return activeSkill;
+    }
+
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        EchoesGravityService.releaseSelfHolds(body);
     }
 
     @Nullable

@@ -2,18 +2,22 @@ package rotp.addons.scr.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -119,21 +123,6 @@ public final class ChariotDarkAuraAbility
         }
 
         @Override
-        public void onActionSet(
-                @Nullable EntityActionInstance previousAction) {
-            super.onActionSet(previousAction);
-            if (!level().isClientSide()
-                    && performer instanceof StandEntity stand) {
-                // 1.16 CHARIOT_REQUIEM_AURA is the scr_ability_1 event.
-                StandUtil.playStandEntitySound(
-                        stand,
-                        SilverChariotRequiemAddon.SCR_ABILITY_1,
-                        1.0F,
-                        1.0F);
-            }
-        }
-
-        @Override
         public void actionTick() {
             if (getPhase() != ActionPhase.PERFORM
                     || !(level()
@@ -163,7 +152,7 @@ public final class ChariotDarkAuraAbility
 
             int amplifier =
                     (serverLevel.getDifficulty().getId() - 1) * 3;
-            double range = RANGE * StandUserSize.stand(user).rangeScale();
+            double range = range(user);
             double rangeSqr = range * range;
             for (LivingEntity target :
                     serverLevel.getEntitiesOfClass(
@@ -176,8 +165,12 @@ public final class ChariotDarkAuraAbility
                                     && !target.getType().is(
                                             EntityTypeTags.UNDEAD)
                                     && !isUsersStand(
-                                            target, user))) {
-                applyAura(target, amplifier);
+                                            target, user)
+                                    && !isOwnSide(user, target))) {
+                if (!PowerEffectImmunity.isProof(target, user, PowerClass.STAND,
+                        SilverChariotRequiemAddon.SILVER_CHARIOT_REQUIEM.getId(), PowerEffectImmunity.Kind.STATE)) {
+                    applyAura(target, amplifier);
+                }
             }
         }
 
@@ -191,6 +184,13 @@ public final class ChariotDarkAuraAbility
             super.onSetPhase(newPhase);
             if (newPhase == ActionPhase.RECOVERY) {
                 setCooldown();
+            }
+            else if (newPhase == ActionPhase.PERFORM && level().isClientSide()
+                    && performer instanceof StandEntity stand) {
+                // 1.16 CHARIOT_REQUIEM_AURA is the scr_ability_1 event; it ends with the held aura.
+                ClientsideSoundsHelper.playStandActionClip(
+                        SilverChariotRequiemAddon.SCR_ABILITY_1.get(),
+                        stand, this, ActionPhase.PERFORM, 1.0F, 1.0F);
             }
         }
 
@@ -208,6 +208,26 @@ public final class ChariotDarkAuraAbility
                 cooldownSet = true;
             }
         }
+    }
+
+    /** Blocks around the user the aura reaches, at the user's present size. */
+    public static double range(LivingEntity user) {
+        return RANGE * StandUserSize.stand(user).rangeScale();
+    }
+
+    /** Whether this Stand is holding the aura just now. Server side. */
+    public static boolean isHeldBy(StandEntity stand) {
+        return LivingComponentAction.getCurEntityAction(stand)
+                        instanceof AuraAction aura
+                && aura.getPhase() == ActionPhase.PERFORM;
+    }
+
+    /** Team mates and the creatures bonded to the user or to a team mate, as the core counts them. Server side. */
+    public static boolean isOwnSide(
+            LivingEntity user, LivingEntity target) {
+        return user.isAlliedTo(target)
+                || target.isAlliedTo(user)
+                || CreatureBonds.isFriendlyFire(user, target);
     }
 
     private static boolean isUsersStand(

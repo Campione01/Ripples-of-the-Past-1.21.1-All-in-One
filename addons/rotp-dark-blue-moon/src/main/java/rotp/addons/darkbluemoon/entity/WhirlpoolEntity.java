@@ -33,6 +33,8 @@ public class WhirlpoolEntity extends Entity {
             SynchedEntityData.defineId(WhirlpoolEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> SIZE =
             SynchedEntityData.defineId(WhirlpoolEntity.class, EntityDataSerializers.FLOAT);
+    // The water recordings last 3.1 to 6.6 seconds; 1.16 sent one every second and they piled up.
+    private static final int SOUND_INTERVAL_TICKS = 100;
     @Nullable
     private UUID ownerUUID;
     private int ticks;
@@ -111,7 +113,7 @@ public class WhirlpoolEntity extends Entity {
         if (ticks % 20 == 0) {
             setWaterCount(countWater(level(), blockPosition()));
         }
-        if (ticks >= chargeTime && ticks % 20 == 0) {
+        if (ticks >= chargeTime && (ticks - chargeTime) % SOUND_INTERVAL_TICKS == 0) {
             playSound(DbmWater.randomWaterUseSound(random), 1.0F, 1.0F);
         }
         if (ticks < chargeTime) {

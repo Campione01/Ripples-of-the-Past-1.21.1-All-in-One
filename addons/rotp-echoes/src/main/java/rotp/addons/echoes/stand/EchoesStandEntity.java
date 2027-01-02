@@ -82,7 +82,7 @@ public final class EchoesStandEntity extends StandEntity {
     public void onAddedToLevel() {
         super.onAddedToLevel();
         LivingEntity user = getUser();
-        if (!level().isClientSide() && user != null && !EntitySimulations.isSimulated(this)
+        if (!level().isClientSide() && user != null && !EntitySimulations.isSimulated(this) && !comesUnheard()
                 && user.position().length() <= EASTER_EGG_ORIGIN_RADIUS) {
             String name = user.getName().getString();
             if (name.contains("康神") || name.toLowerCase(Locale.ROOT).contains("kangshen")) {

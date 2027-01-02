@@ -30,13 +30,13 @@ public final class SelfOverwriteClassicLight {
     }
 
     /** The stars of the writes that are to be seen in this frame; at any stage of it. */
-    public static void stars(ClientLevel level, Camera camera, Matrix4f projection, float partialTick, Stars stars) {
+    public static void stars(ClientLevel level, Camera camera, Matrix4f projection, Stars stars) {
         if (!SelfOverwriteShows.any()) {
             return;
         }
         Eyes eyes = eyes(camera, projection);
         for (Show show : SelfOverwriteShows.all()) {
-            SelfOverwriteScene scene = SelfOverwriteScene.of(show, level, eyes, partialTick);
+            SelfOverwriteScene scene = SelfOverwriteScene.of(show, level, eyes);
             if (scene != null && scene.starSize() > 0.0 && show.moment().sinceWrite() >= 0.0F) {
                 stars.star(show.seed(), eyes.at().lerp(scene.starAt(eyes.at()), scene.nearness()), show.moment().sinceWrite(),
                         (float) (SelfOverwriteLight.STAR_SCALE * scene.starSize() * scene.nearness()));
@@ -45,7 +45,7 @@ public final class SelfOverwriteClassicLight {
     }
 
     /** AFTER_PARTICLES, into the frame's translucent type, which stays open. */
-    public static void draw(FxDraw.Ctx ctx, ClientLevel level, Camera camera, Matrix4f projection, float partialTick) {
+    public static void draw(FxDraw.Ctx ctx, ClientLevel level, Camera camera, Matrix4f projection) {
         if (!SelfOverwriteShows.any()) {
             return;
         }
@@ -56,7 +56,7 @@ public final class SelfOverwriteClassicLight {
         SquareSink world = new SquareSink(square, SquareSink.LINE_TEXEL_BLOCKS);
         SquareSink own = new SquareSink(square, SquareSink.OWN_EYES_TEXEL_BLOCKS);
         for (Show show : SelfOverwriteShows.all()) {
-            SelfOverwriteScene scene = SelfOverwriteScene.of(show, level, eyes, partialTick);
+            SelfOverwriteScene scene = SelfOverwriteScene.of(show, level, eyes);
             if (scene != null) {
                 scene.draw(scene.ownEyes() ? NearSink.before(own, eyes.at()) : world);
             }

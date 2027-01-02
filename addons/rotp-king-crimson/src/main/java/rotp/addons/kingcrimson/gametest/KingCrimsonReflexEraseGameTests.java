@@ -24,8 +24,12 @@ import rotp.addons.kingcrimson.state.KingCrimsonReflexErase;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState.EraseKind;
 import rotp.core.api.time.event.TimeEraseStartEvent;
+import rotp.core.gametest.GameTestTimeStops;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 /**
  * Owner 2026-11-07, the passive that took the place of Epitaph's dodge: "玩家受傷大於最大生命值10%時刪除一次時間進行規避...同時致死傷害
@@ -232,6 +236,72 @@ public final class KingCrimsonReflexEraseGameTests {
                     "with the last chance on its cooldown a killing hit was not escaped by the reflex: landed " + landed
                             + ", " + scene.erase());
             scene.finish("The last-chance erase");
+        }));
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 160, batch = "kc_reflex_resolve")
+    public static void aHitHisResolveLetsHimSurviveSpendsNoLastChance(GameTestHelper helper) {
+        Scene scene = new Scene(helper, "kc-reflex-resolve");
+        ServerPlayer player = scene.player;
+        StandPower power = scene.power;
+        float deadly = 1.2F * player.getMaxHealth();
+        float left = 1.0F - ResolveCounter.RESOLVE_DMG_REDUCTION;
+        helper.runAfterDelay(2, () -> scene.fixture.guarded(() -> {
+            power.setAbilityCooldown(KingCrimsonReflexErase.REFLEX, 600);
+            player.addEffect(new MobEffectInstance(ModStatusEffects.RESOLVE, 200, 0));
+            scene.rule(scene.hit(deadly) && Math.abs(player.getHealth() - (player.getMaxHealth() - deadly * left)) < 0.01F
+                            && scene.idle() && power.getAbilityCooldown(KingCrimsonReflexErase.LAST_CHANCE) == 0,
+                    "a hit his Resolve mode leaves a third of did not simply land: health " + player.getHealth() + ", "
+                            + scene.erase());
+            scene.restore();
+            scene.rule(!scene.hit(deadly / left) && KingCrimsonEraseFixture.state(player).eraseKind() == EraseKind.LAST_CHANCE,
+                    "a hit that kills in Resolve mode was not escaped: health " + player.getHealth() + ", " + scene.erase());
+        }));
+        helper.runAfterDelay(100, () -> scene.fixture.guarded(() -> {
+            scene.rule(scene.idle(), "the last chance still runs: " + scene.erase());
+            player.removeEffect(ModStatusEffects.RESOLVE);
+            power.resolveCounter.setResolveValue(power, 0.0F);
+            power.setAbilityCooldown(KingCrimsonReflexErase.REFLEX, 600);
+            power.setAbilityCooldown(KingCrimsonReflexErase.LAST_CHANCE, 0);
+            scene.restore();
+            scene.rule(!scene.hit(deadly) && KingCrimsonEraseFixture.state(player).eraseKind() == EraseKind.LAST_CHANCE,
+                    "without Resolve the same hit was not escaped: health " + player.getHealth() + ", " + scene.erase());
+            scene.finish("The last chance and his Resolve");
+        }));
+    }
+
+    // Owner, 2026-12-31: "被時停凍結時，時刪自動閃避也必須失效". A creature's passive erase in stopped time:
+    // KingCrimsonCreatureEraseGameTests.
+    @GameTest(template = "empty", timeoutTicks = 60, batch = "kc_reflex_stopped")
+    public static void inStoppedTimeHeEscapesNoHit(GameTestHelper helper) {
+        Scene scene = new Scene(helper, "kc-reflex-stopped");
+        ServerPlayer player = scene.player;
+        StandPower power = scene.power;
+        helper.runAfterDelay(2, () -> scene.fixture.guarded(() -> {
+            GameTestTimeStops.Held stop = GameTestTimeStops.hold(helper, player.chunkPosition(), 3, 1200);
+            scene.fixture.onClose(stop::release);
+            helper.assertTrue(TimeStopState.shouldFreezeOnServer(player), "Setup: the stopped time does not hold him");
+            scene.rule(scene.hit(6.0F) && player.getHealth() == 14.0F && scene.idle()
+                            && power.getAbilityCooldown(KingCrimsonReflexErase.REFLEX) == 0,
+                    "in stopped time a hit of 6 on 20 health was escaped: health " + player.getHealth() + ", " + scene.erase());
+            player.setHealth(2.0F);
+            scene.rule(scene.hit(0.5F) && player.getHealth() == 1.5F && scene.idle()
+                            && power.getAbilityCooldown(KingCrimsonReflexErase.LAST_CHANCE) == 0,
+                    "in stopped time a hit on a nearly dead user was escaped: health " + player.getHealth() + ", " + scene.erase());
+            scene.restore();
+            long now = helper.getLevel().getGameTime();
+            helper.assertTrue(KingCrimsonEraseFixture.state(player).beginTimeSkip(now, now + 10), "Setup: no Time Skip");
+            scene.rule(scene.hit(1.0F) && player.getHealth() == 19.0F,
+                    "in stopped time what was left of a Time Skip stopped a hit: health " + player.getHealth());
+            stop.release();
+            scene.rule(!scene.hit(1.0F) && player.getHealth() == 19.0F,
+                    "as time resumed the Time Skip stopped no hit: health " + player.getHealth());
+        }));
+        helper.runAfterDelay(20, () -> scene.fixture.guarded(() -> {
+            scene.restore();
+            scene.rule(scene.idle() && !scene.hit(6.0F) && KingCrimsonEraseFixture.erasing(player),
+                    "after time resumed a hit of 6 was not escaped: health " + player.getHealth() + ", " + scene.erase());
+            scene.finish("The passive erase in stopped time");
         }));
     }
 

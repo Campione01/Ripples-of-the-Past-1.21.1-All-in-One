@@ -9,7 +9,6 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -98,14 +97,11 @@ public final class D4CCompanions {
         if (!owns(owner, pet) || D4CLoveTrainManga.isCarrying(pet) || !D4CSaintCorpse.isCorpse(stack)
                 || stack.getCount() != 1 || D4CParallelItemService.isParallel(stack)) return false;
         Item item = stack.getItem();
-        boolean wrapper = D4CCorpseRegistry.isWrapper(item);
-        List<Item> incoming = wrapper ? D4CCorpseRegistry.wrappedKinds(item) : List.of(item);
-        var body = new LinkedHashSet<>(D4CSaintCorpse.absorbed(pet));
-        if (incoming.stream().anyMatch(part -> body.contains(D4CSaintCorpse.id(part)))) return false;
+        if (D4CSaintCorpse.hasAbsorbed(pet, item)) return false;
         var registry = D4CCorpseRegistry.get(owner.server);
         if (!registry.mayUseStack(owner, stack)) return false;
-        Tag payload = wrapper ? null : D4CNpcCustody.bodyComponents(pet, stack);
-        if (!wrapper && payload == null) return false;
+        Tag payload = D4CNpcCustody.bodyComponents(pet, stack);
+        if (payload == null) return false;
         boolean original = D4CCorpseRegistry.enforced(owner.server) || registry.activeStack(stack);
         if (original) {
             if (!registry.absorbStack(owner, pet, stack)) return false;
@@ -114,14 +110,14 @@ public final class D4CCompanions {
                         || !D4CCorpseAwakenings.acceptSeal(owner, pet, stack))) {
             return false;
         }
-        if (payload != null) D4CNpcCustody.storeComponents(pet, item, payload, original);
-        else if (!original) D4CNpcCustody.storePlainChildren(pet, incoming);
-        incoming.forEach(part -> body.add(D4CSaintCorpse.id(part)));
+        D4CNpcCustody.storeComponents(pet, item, payload, original);
+        var body = new LinkedHashSet<>(D4CSaintCorpse.absorbed(pet));
+        body.add(D4CSaintCorpse.id(item));
         D4CSaintCorpse.setAbsorbed(pet, body);
         ItemStack received = stack.copyWithCount(1);
         stack.shrink(1);
         D4CCorpseEvents.refreshHeld(owner);
-        D4CCorpseEyes.onAbsorbed(pet, incoming);
+        D4CCorpseEyes.onAbsorbed(pet, List.of(item));
         D4CCompanionAwakening.received(pet, List.of(received), body);
         return true;
     }
@@ -146,10 +142,7 @@ public final class D4CCompanions {
             if (!D4CSaintCorpse.isCorpse(stack)) continue;
             var registry = D4CCorpseRegistry.get(level.getServer());
             UUID token = stack.get(D4CSaintCorpse.TOKEN.get());
-            if (registry.recalled(stack)) {
-                if (!registry.settleReceipt(stack, HolderKind.NPC, maid.getUUID(), null, level, maid.blockPosition(),
-                        null, 0)) continue;
-            } else if ((token == null || !D4CNpcCustody.carries(maid, token, stack)) && real(maid, registry, stack)) {
+            if ((token == null || !D4CNpcCustody.carries(maid, token, stack)) && real(maid, registry, stack)) {
                 var left = ItemHandlerHelper.insertItem(pack, stack.copy(), false);
                 if (!left.isEmpty() && !registry.dropOriginal(level, maid.position(), left, registry.npcStack(maid, stack))) {
                     continue;
@@ -237,10 +230,6 @@ public final class D4CCompanions {
             Set<UUID> seen, List<ItemStack> carried) {
         if (!D4CSaintCorpse.isCorpse(stack)) return false;
         UUID token = stack.get(D4CSaintCorpse.TOKEN.get());
-        if (registry.recalled(stack)) {
-            return registry.settleReceipt(stack, HolderKind.NPC, pet.getUUID(), null, (ServerLevel) pet.level(),
-                    pet.blockPosition(), null, 0);
-        }
         if (token != null && seen.contains(token) || !real(pet, registry, stack)) return true;
         token = stack.get(D4CSaintCorpse.TOKEN.get());
         if (token != null) seen.add(token);
@@ -275,9 +264,7 @@ public final class D4CCompanions {
                 if (!D4CSaintCorpse.isCorpse(stack)) return;
                 boolean held = maid ? real(pet, registry, stack) : slot.startsWith("pack/")
                         && (!D4CCorpseRegistry.enforced(pet.getServer()) || registry.npcStack(pet, stack) != null);
-                if (!held) return;
-                if (D4CCorpseRegistry.isWrapper(stack.getItem())) parts.addAll(D4CCorpseRegistry.wrappedKinds(stack.getItem()));
-                else parts.add(stack.getItem());
+                if (held) parts.add(stack.getItem());
             });
         }
         return parts;
@@ -362,6 +349,6 @@ public final class D4CCompanions {
 
     private static boolean corpseItem(CompoundTag stack) {
         ResourceLocation id = ResourceLocation.tryParse(stack.getString("id"));
-        return id != null && D4CSaintCorpse.isCorpse(BuiltInRegistries.ITEM.get(id));
+        return id != null && D4CSaintCorpse.part(id) != null;
     }
 }

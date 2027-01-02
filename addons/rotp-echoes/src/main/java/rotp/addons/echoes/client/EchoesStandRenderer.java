@@ -28,8 +28,11 @@ public final class EchoesStandRenderer extends StandEntityRenderer<
             EchoesStandRenderState renderState,
             float partialTick) {
         super.extractRenderState(entity, renderState, partialTick);
-        renderState.yRot = entity.getSyncedHeadYaw();
-        renderState.xRot = entity.getSyncedHeadPitch();
+        // the server sends the user's head only while the Stand follows them; a steered one has its own look
+        if (!entity.isManuallyControlled()) {
+            renderState.yRot = entity.getSyncedHeadYaw();
+            renderState.xRot = entity.getSyncedHeadPitch();
+        }
         renderState.tailHidden = entity.isTailOut();
     }
 }

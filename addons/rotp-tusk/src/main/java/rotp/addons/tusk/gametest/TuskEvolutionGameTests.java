@@ -91,6 +91,14 @@ public final class TuskEvolutionGameTests {
             enterResolve(fixture, 2);
             helper.assertTrue(!state.selectAct(ACT_3), "The two arms substituted for the legs");
             fixture.owner.removeEffect(ModStatusEffects.RESOLVE);
+            for (int leg = 1; leg <= 2; leg++) {
+                fixture.owner.getInventory().clearContent();
+                corpseParts(fixture, true);
+                fixture.owner.getInventory().setItem(leg, ItemStack.EMPTY);
+                enterResolve(fixture, 2);
+                helper.assertTrue(!state.selectAct(ACT_3), "One leg and the spine opened ACT3");
+                fixture.owner.removeEffect(ModStatusEffects.RESOLVE);
+            }
             fixture.owner.getInventory().clearContent();
             corpseParts(fixture, false);
             enterResolve(fixture, 2);
@@ -127,7 +135,7 @@ public final class TuskEvolutionGameTests {
                 fixture.owner.removeEffect(ModStatusEffects.RESOLVE);
                 if (ModList.get().isLoaded("rotp_d4c")) {
                     helper.assertTrue(!state.selectAct(ACT_3), "ACT3 opened without the corpse");
-                    fixture.owner.getInventory().setItem(2, corpse("complete_saint_corpse"));
+                    corpseParts(fixture, true);
                     enterResolve(fixture, 2);
                     fixture.owner.removeEffect(ModStatusEffects.RESOLVE);
                 }
@@ -324,7 +332,8 @@ public final class TuskEvolutionGameTests {
     }
 
     private static void corpseParts(TuskFixture fixture, boolean spine) {
-        fixture.owner.getInventory().setItem(0, corpse("saint_corpse_legs"));
+        fixture.owner.getInventory().setItem(1, corpse("saint_corpse_left_leg"));
+        fixture.owner.getInventory().setItem(2, corpse("saint_corpse_right_leg"));
         fixture.owner.setItemSlot(EquipmentSlot.OFFHAND, spine ? corpse("saint_corpse_spine") : ItemStack.EMPTY);
     }
 

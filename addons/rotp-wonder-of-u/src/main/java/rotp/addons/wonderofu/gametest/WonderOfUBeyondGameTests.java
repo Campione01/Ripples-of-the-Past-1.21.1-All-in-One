@@ -139,6 +139,7 @@ public final class WonderOfUBeyondGameTests {
         Pig ordinary = helper.spawnWithNoFreeWill(EntityType.PIG, 1, 2, 3);
         StandPower power = PowerClass.STAND.attachGet(user);
         List<Projectile> shots = List.of(EntityType.SNOWBALL.create(level), EntityType.SNOWBALL.create(level));
+        PowerEffectImmunity.Verdict[] verdict = {PowerEffectImmunity.Verdict.VOID};
         var shield = new PowerEffectImmunity.Provider() {
             @Override
             public PowerEffectImmunity.Mode mode() {
@@ -152,12 +153,12 @@ public final class WonderOfUBeyondGameTests {
 
             @Override
             public PowerEffectImmunity.Verdict test(PowerEffectImmunity.Query query) {
-                return PowerEffectImmunity.Verdict.VOID;
+                return verdict[0];
             }
 
             @Override
             public PowerEffectImmunity.Verdict commit(PowerEffectImmunity.Query query) {
-                return PowerEffectImmunity.Verdict.VOID;
+                return verdict[0];
             }
         };
         try (var hits = HitAnswerExemptions.register(rule, (victim, source) -> source.getEntity() == free);
@@ -201,6 +202,12 @@ public final class WonderOfUBeyondGameTests {
             helper.assertTrue(ordinary.getHealth() < ordinary.getMaxHealth() && ordinary.hasEffect(MobEffects.POISON),
                     "An ordinary pursuer met no calamity");
             assertUnharmed(helper, free);
+
+            // R778: whoever only sends harm back (Requiem, the Love Trains) is struck, or their answer would never come.
+            verdict[0] = PowerEffectImmunity.Verdict.RETURNED;
+            free.setTarget(null);
+            free.setTarget(user);
+            helper.assertTrue(free.getHealth() < free.getMaxHealth(), "Calamity passed by whoever would have sent it back");
         }
         finally {
             PowerEffectImmunity.unprotect(rule, free);

@@ -26,6 +26,11 @@ public final class BloodSpikesBlock extends BloodPuddleBlock {
     }
 
     @Override
+    protected boolean dries() {
+        return false;
+    }
+
+    @Override
     protected void entityInside(
             BlockState state,
             Level level,

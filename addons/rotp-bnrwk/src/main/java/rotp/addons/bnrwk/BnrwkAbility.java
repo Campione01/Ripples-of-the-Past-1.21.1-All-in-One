@@ -3,6 +3,7 @@ package rotp.addons.bnrwk;
 import javax.annotation.Nullable;
 
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -35,6 +36,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 /** The donor's five StandEntityActions: one standPerform at the first perform tick, then its staminaCost. */
 public final class BnrwkAbility extends StandEntityAbility {
@@ -282,7 +284,7 @@ public final class BnrwkAbility extends StandEntityAbility {
         RandomSource rand = level.getRandom();
         float radius = THROW_RADIUS * StandUserSize.moveSizeScale(user);
         Vec3 origin = stand.getEyePosition(1.0F);
-        Vec3 look = user.getViewVector(1.0F);
+        Vec3 look = ActionTargetRange.standLooker(stand, user).getViewVector(1.0F);
         for (int i = 0; i < THROW_PELLETS; i++) {
             Vec3 dir = look.add(rand.nextGaussian() * 0.1, rand.nextGaussian() * 0.1, rand.nextGaussian() * 0.1).normalize();
             ClockBombEntity bomb = new ClockBombEntity(level);
@@ -324,11 +326,12 @@ public final class BnrwkAbility extends StandEntityAbility {
         stand.playSound(BnrwkAddon.SMOKE.get(), 1.0F, 1.0F);
     }
 
+    // The blast takes the item, and its damage does not depend on it, so tools, weapons and armour are left alone.
     @Nullable
     private static ItemStack itemToArm(LivingEntity user) {
         InteractionHand hand = !user.getMainHandItem().isEmpty() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         ItemStack held = user.getItemInHand(hand);
-        return held.isEmpty() || BombUtil.isProtected(held) ? null : held;
+        return held.isEmpty() || BombUtil.isProtected(held) || held.has(DataComponents.MAX_DAMAGE) ? null : held;
     }
 
     private static boolean itemBomb(ServerLevel level, StandEntity stand, LivingEntity user) {
@@ -339,7 +342,7 @@ public final class BnrwkAbility extends StandEntityAbility {
         }
         ItemStack single = held.copyWithCount(1);
         Vec3 start = stand.getEyePosition(1.0F);
-        Vec3 look = user.getViewVector(1.0F);
+        Vec3 look = ActionTargetRange.standLooker(stand, user).getViewVector(1.0F);
         ItemEntity item = new ItemEntity(level, start.x, start.y - 0.2, start.z, single);
         item.setDeltaMovement(look.scale(0.9).add(0, 0.12, 0));
         item.setPickUpDelay(15);
@@ -370,8 +373,9 @@ public final class BnrwkAbility extends StandEntityAbility {
 
     @Nullable
     private static BombUtil.Touch entityTarget(LivingEntity user) {
-        BombUtil.Touch touch = BombUtil.touchEntity(user.level(), user, user.getEyePosition(1.0F),
-                user.getViewVector(1.0F), entityRange(user), canTouchItems(user));
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        BombUtil.Touch touch = BombUtil.touchEntity(user.level(), user, looker.getEyePosition(1.0F),
+                looker.getViewVector(1.0F), entityRange(user), canTouchItems(user));
         return touch != null && !BombUtil.isProtectedCarrier(touch.entity()) ? touch : null;
     }
 
@@ -382,7 +386,8 @@ public final class BnrwkAbility extends StandEntityAbility {
         // A press can deliver its aim before the user's new rotation. The perform still checks the actual eye ray.
         Entity aimed = LivingComponentAction.getAimTarget(user).getEntity();
         return aimed != null && aimed.isAlive() && !aimed.isSpectator() && !BombUtil.isProtectedCarrier(aimed)
-                && aimed.getBoundingBox().inflate(0.35).distanceToSqr(user.getEyePosition(1.0F)) <= Mth.square(entityRange(user));
+                && aimed.getBoundingBox().inflate(0.35).distanceToSqr(ActionTargetRange.standLooker(user).getEyePosition(1.0F))
+                        <= Mth.square(entityRange(user));
     }
 
     private static boolean entityBomb(ServerLevel level, StandEntity stand, LivingEntity user, @Nullable BombUtil.Touch touch) {

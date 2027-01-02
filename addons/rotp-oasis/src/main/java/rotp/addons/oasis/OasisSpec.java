@@ -132,5 +132,62 @@ public final class OasisSpec {
     public static final int CLIMB_TICKS = 20;
     public static final int CLIMBED_OUT_TICKS = 40;
 
+    // Things that lie on it
+    public static final double ITEM_SINK_BLOCKS_PER_TICK = 0.03;
+    /** How far below the surface the upper side of a thing comes to rest: its picture stands this much higher than its box. */
+    public static final double ITEM_UNDER_BLOCKS = 0.5;
+
+    // The domain. How long it lasts is in OasisConfig.
+    public static final int DOMAIN_SIDE_BLOCKS = 40;
+    /** How far above and below its middle it reaches. */
+    public static final int DOMAIN_UP_BLOCKS = 16;
+    public static final int DOMAIN_DOWN_BLOCKS = 8;
+    public static final int DOMAIN_CHARGE_TICKS = 100;
+    public static final int DOMAIN_RECOVERY_TICKS = 10;
+    public static final float DOMAIN_STAMINA = 400;
+    public static final int DOMAIN_COOLDOWN_TICKS = 1200;
+    /** How far below the surface the eyes are taken. */
+    public static final double DOMAIN_UNDER_BLOCKS = 0.1;
+    /** How far above it they are while a player holds the key for jumping. */
+    public static final double DOMAIN_HEAD_OUT_BLOCKS = 0.25;
+    /** The wearer's own side sinks this deep in it, and that is all it feels. */
+    public static final double DOMAIN_OWN_SIDE_BLOCKS = 0.15;
+    /** Each time the air is gone, as often as under water: once a second. */
+    public static final float DOMAIN_SMOTHER_DAMAGE = 2;
+
+    // Buildings in it
+    public static final int BUILDING_STEP_TICKS = 200;
+    public static final int BUILDING_HEIGHT_BLOCKS = 16;
+    /** Written in one tick, in one domain, down and up. */
+    public static final int BUILDING_WRITES_PER_TICK = 400;
+
+    // Liquefied things
+    public static final int LIQUEFY_ITEMS = 5;
+    public static final int LIQUEFY_COOLDOWN_TICKS = 10;
+    public static final float LIQUEFIED_DAMAGE_FACTOR = 0.5F;
+    /** Added to the wear of each blow. */
+    public static final int LIQUEFIED_EXTRA_WEAR = 2;
+
+    // Melting
+    public static final int MELT_STEPS = 5;
+    /** One step wears off after each of these. */
+    public static final int MELT_STEP_TICKS = 100;
+    public static final double MELT_HEALTH_SHARE_PER_STEP = 0.08;
+    public static final double MELT_MINING_SHARE_PER_STEP = 0.15;
+    /** Of the whole durability of each piece of armour, and never the last of it. */
+    public static final double MELT_ARMOR_WEAR_SHARE = 0.05;
+    /** So often at most does the guard melt the same one. */
+    public static final int GUARD_MELTS_EVERY_TICKS = 10;
+
+    // Loud sounds
+    public static final double EARS_WITHIN_BLOCKS = 10;
+    public static final int EARS_COOLDOWN_TICKS = 40;
+    /** From more health than this a burst leaves this much; at this or less it kills. */
+    public static final float EARS_LEAVE_HEALTH = 1;
+    public static final double EARS_THROWN_BLOCKS_PER_TICK = 0.6;
+
+    /** Whoever has more Hamon than this is not taken by the ground. */
+    public static final float HAMON_STANDS_ON_TOP_ENERGY = 200;
+
     private OasisSpec() {}
 }

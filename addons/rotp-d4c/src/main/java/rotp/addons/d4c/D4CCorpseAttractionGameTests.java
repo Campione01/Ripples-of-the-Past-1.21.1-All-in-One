@@ -73,7 +73,7 @@ public final class D4CCorpseAttractionGameTests {
             assertChance(helper, opener, BASE_CHANCE * 5.0D, "ATTRACTION_CAP_5");
 
             D4CConfig.CORPSE_ATTRACTION_BONUS_PER_PART.set(0.25D);
-            assertChance(helper, opener, BASE_CHANCE * 3.5D, "ATTRACTION_CONFIG_BONUS");
+            assertChance(helper, opener, BASE_CHANCE * 3.75D, "ATTRACTION_CONFIG_BONUS");
             D4CConfig.CORPSE_ATTRACTION_MAX_MULTIPLIER.set(1.4D);
             assertChance(helper, opener, BASE_CHANCE * 1.4D, "ATTRACTION_CONFIG_CAP");
         });
@@ -117,7 +117,8 @@ public final class D4CCorpseAttractionGameTests {
 
             for (var source : List.of(BuiltInLootTables.ANCIENT_CITY, BuiltInLootTables.DESERT_PYRAMID,
                     BuiltInLootTables.TRIAL_CHAMBERS_REWARD_RARE, BuiltInLootTables.JUNGLE_TEMPLE,
-                    BuiltInLootTables.BASTION_TREASURE, BuiltInLootTables.PILLAGER_OUTPOST)) {
+                    BuiltInLootTables.BASTION_TREASURE, BuiltInLootTables.PILLAGER_OUTPOST,
+                    BuiltInLootTables.ABANDONED_MINESHAFT)) {
                 // This roll only passes because the four held parts boost 9% to 27%.
                 List<ItemStack> loot = roll(helper, source.location(), opener, 0.20D);
                 helper.assertTrue(loot.size() == 1, "ATTRACTION_UNIQUE_ISSUE: expected one part, got " + loot);
@@ -126,7 +127,7 @@ public final class D4CCorpseAttractionGameTests {
                                 && stack.get(D4CSaintCorpse.TOKEN.get()).equals(registry.entry(stack.getItem()).token()),
                         "ATTRACTION_UNIQUE_TOKEN: part was duplicated or bypassed the registry: " + stack);
             }
-            helper.assertTrue(ownedOrIssued.size() == 10 && registry.unassigned(helper.getLevel().getGameTime()).isEmpty()
+            helper.assertTrue(ownedOrIssued.size() == D4CSaintCorpse.parts().size() &&registry.unassigned(helper.getLevel().getGameTime()).isEmpty()
                             && roll(helper, PARTS, opener, 0.0D).isEmpty(),
                     "ATTRACTION_UNIQUE_EXHAUSTED: issued a part with every registry entry taken");
         }));
@@ -166,7 +167,6 @@ public final class D4CCorpseAttractionGameTests {
             var portal = BuiltInLootTables.RUINED_PORTAL.location();
             var city = BuiltInLootTables.ANCIENT_CITY.location();
             var shaft = BuiltInLootTables.ABANDONED_MINESHAFT.location();
-            var legs = D4CAddon.SAINT_CORPSE_LEGS.get();
             expectOnly(helper, opener, registry, portal, 0, D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
             expectOnly(helper, opener, registry, portal, 1, D4CAddon.SAINT_CORPSE_RIGHT_EYE.get());
             expectOnly(helper, opener, registry, city, 0, D4CAddon.SAINT_CORPSE_HEAD.get());
@@ -178,13 +178,8 @@ public final class D4CCorpseAttractionGameTests {
             expectOnly(helper, opener, registry, BuiltInLootTables.DESERT_PYRAMID.location(), 0,
                     D4CAddon.SAINT_CORPSE_HEART.get());
             expectOnly(helper, opener, registry, PALM, 0, D4CAddon.SAINT_CORPSE_LEFT_ARM.get());
-            expectOnly(helper, opener, registry, PARTS, 0, legs);
-            helper.assertTrue(roll(helper, shaft, opener, 0.0D).isEmpty()
-                            && registry.release(legs, registry.entry(legs).token()),
-                    "The mineshaft replaced or duplicated the jungle temple's legs");
-            expectOnly(helper, opener, registry, shaft, 0, legs);
-            helper.assertTrue(roll(helper, PARTS, opener, 0.0D).isEmpty(),
-                    "The jungle temple duplicated the mineshaft's legs");
+            expectOnly(helper, opener, registry, PARTS, 0, D4CAddon.SAINT_CORPSE_RIGHT_LEG.get());
+            expectOnly(helper, opener, registry, shaft, 0, D4CAddon.SAINT_CORPSE_LEFT_LEG.get());
 
             var arm = D4CAddon.SAINT_CORPSE_RIGHT_ARM.get();
             helper.assertTrue(roll(helper, VAULT, null, 0.0D, 0).isEmpty()
@@ -273,7 +268,7 @@ public final class D4CCorpseAttractionGameTests {
 
     private static ServerPlayer completeHolder(GameTestHelper helper, String name) {
         ServerPlayer player = D4CCorpseTestPlayers.silent(helper, name, CHEST);
-        player.getInventory().setItem(0, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+        D4CCorpseTestPlayers.giveWhole(player, 0);
         return player;
     }
 

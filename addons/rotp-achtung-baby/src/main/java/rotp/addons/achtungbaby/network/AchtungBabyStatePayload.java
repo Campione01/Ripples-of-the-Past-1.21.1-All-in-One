@@ -43,7 +43,7 @@ public record AchtungBabyStatePayload(
         var state = AchtungBabyAddon.state(player);
         return new AchtungBabyStatePayload(
                 player.getId(),
-                state.perfectInvisible(),
+                state.perfectlyHidden(),
                 state.ghostMode(),
                 state.standInvisible());
     }

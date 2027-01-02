@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "rotp.addons.ultimate_lifeform.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["EntityUltimateLiquidWalkingMixin", "PlayerUltimateFireArmorMixin", "PlayerWallClimbTravelMixin"],
+  "mixins": ["PlayerUltimateFireArmorMixin", "PlayerWallClimbTravelMixin"],
   "client": ["client.BarsBorderTintMixin", "client.LocalPlayerWallClimbTravelMixin"],
   "injectors": {
     "defaultRequire": 1

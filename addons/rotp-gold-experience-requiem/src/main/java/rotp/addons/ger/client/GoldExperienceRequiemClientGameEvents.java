@@ -6,6 +6,7 @@ import rotp.addons.ger.client.evolution.GerEvolutionPreviewCommand;
 import rotp.addons.ger.client.evolution.GerEvolutionScreenFx;
 import rotp.addons.ger.client.evolution.EvolutionOpacity;
 import rotp.addons.ger.client.evolution.EvolutionPicture;
+import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -13,6 +14,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.client.event.RenderHighlightEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
@@ -28,18 +30,30 @@ public final class GoldExperienceRequiemClientGameEvents {
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         GerDisablerPostEffect.syncFromLevel();
-        if (net.minecraft.client.Minecraft
-                        .getInstance().level == null) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
             GerRtzClientState.reset();
             GerInvasionClientState.reset();
             GerEvolutionClient.reset();
             return;
         }
-        GerRtzClientState.tick();
-        GerInvasionClientState.tick();
+        // A paused game ticks its client on: the server's clock stands, and the show and the evolution wait with it.
+        if (!minecraft.isPaused()) {
+            GerRtzClientState.tick();
+            GerInvasionClientState.tick();
+            GerAnswerClientState.tick();
+            GerEvolutionClient.tick();
+        }
         GerReturnToZeroPostEffect.tick();
-        GerAnswerClientState.tick();
-        GerEvolutionClient.tick();
+        GerRtzGoldenPostEffect.tick();
+    }
+
+    // No outline of a block that is not drawn.
+    @SubscribeEvent
+    public static void onBlockHighlight(RenderHighlightEvent.Block event) {
+        if (GerRtzClientState.hidesTerrain()) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent
@@ -62,6 +76,7 @@ public final class GoldExperienceRequiemClientGameEvents {
     public static void renderRtzVoidShell(
             RenderLevelStageEvent event) {
         GerRtzVoidShell.onRenderLevelStage(event);
+        GerRtzGoldenPostEffect.captureView(event);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

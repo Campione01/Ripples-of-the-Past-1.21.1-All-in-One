@@ -6,6 +6,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.HumanoidArm;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -16,6 +17,7 @@ import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.ObservedCow;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility.StandEntityPunch;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -28,12 +30,12 @@ public final class GerStandBodyGameTests {
     private GerStandBodyGameTests() {}
 
     /**
-     * Donor GoldExprienceRequiemEntity: the main arm is always the right one,
-     * and the eye sits 0.7 above the standing eye of a 0.35 x 1.05 body.
+     * Donor GoldExprienceRequiemEntity: the main arm is always the right one. Its 0.35 x 1.05 body with the eye raised
+     * by 0.7 is gone since R778: the body is as large as Star Platinum's, as the add-on's 1.2.3 has it.
      */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 200, batch = "ger_stand_body")
-    public static void standBodyKeepsDonorArmEyeHeightAndSize(GameTestHelper helper) {
+    public static void theStandHasAFullBodyAndLeadsWithItsRightArm(GameTestHelper helper) {
         new Body(helper).start();
     }
 
@@ -87,17 +89,17 @@ public final class GerStandBodyGameTests {
                     actor = scene.actor(scene.origin, 0, user -> user.setMainArm(HumanoidArm.LEFT));
                     cow = scene.cow(scene.origin.add(0, 0, 1.5));
                     actor.stand().setFinisherMeter(0);
-                    float eyeHeight = 1.05F * 0.85F + 0.7F;
+                    EntityDimensions human = ModEntityTypes.STAR_PLATINUM_STAND.get().getDimensions();
                     scene.log("mainArm=" + actor.stand().getMainArm() + " width=" + actor.stand().getBbWidth()
                             + " height=" + actor.stand().getBbHeight() + " eye=" + actor.stand().getEyeHeight());
                     helper.assertTrue(actor.user().getMainArm() == HumanoidArm.LEFT
                                     && actor.stand().getMainArm() == HumanoidArm.RIGHT,
                             scene.id + ": a left-handed user's GER leads with " + actor.stand().getMainArm());
-                    helper.assertTrue(Math.abs(actor.stand().getBbWidth() - 0.35F) < GerMeleeGameTestScene.EPS
-                                    && Math.abs(actor.stand().getBbHeight() - 1.05F) < GerMeleeGameTestScene.EPS,
+                    helper.assertTrue(Math.abs(actor.stand().getBbWidth() - human.width()) < GerMeleeGameTestScene.EPS
+                                    && Math.abs(actor.stand().getBbHeight() - human.height()) < GerMeleeGameTestScene.EPS,
                             scene.id + ": body " + actor.stand().getBbWidth() + " x " + actor.stand().getBbHeight());
-                    helper.assertTrue(Math.abs(actor.stand().getEyeHeight() - eyeHeight) < GerMeleeGameTestScene.EPS,
-                            scene.id + ": eye height " + actor.stand().getEyeHeight() + ", expected " + eyeHeight);
+                    helper.assertTrue(Math.abs(actor.stand().getEyeHeight() - human.eyeHeight()) < GerMeleeGameTestScene.EPS,
+                            scene.id + ": eye height " + actor.stand().getEyeHeight() + ", expected " + human.eyeHeight());
                     stage = 1;
                 }
                 case 1 -> {

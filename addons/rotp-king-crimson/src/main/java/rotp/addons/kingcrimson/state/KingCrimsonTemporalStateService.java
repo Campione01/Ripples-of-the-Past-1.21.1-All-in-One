@@ -21,6 +21,7 @@ import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.api.time.event.TimeEraseRunningEvent;
 import rotp.core.api.time.event.TimeEraseStartEvent;
 import rotp.core.api.time.event.TimeEraseStartEvent.StartResult;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.Ability;
@@ -49,16 +50,20 @@ import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -167,6 +172,10 @@ public final class KingCrimsonTemporalStateService {
             return false;
         }
         state.noteStartPlace(player.position(), player.level().dimension().location());
+        KingCrimsonEraseWard.mark(player);
+        if (hiddenStand != null) {
+            KingCrimsonEraseWard.mark(hiddenStand);
+        }
         if (suspension != null) {
             if (swift) {
                 if (!suspension.temporal.resume(KingCrimsonEraseSuspension.clock(player))) {
@@ -647,7 +656,7 @@ public final class KingCrimsonTemporalStateService {
 
     /**
      * Whether the hit does not reach him. During an erase, the same rule governs invulnerability and this damage gate.
-     * A Time Skip's ten ticks stop what invulnerability stops.
+     * A Time Skip's ten ticks stop what invulnerability stops, but not for whoever is frozen in somebody's time stop.
      */
     public static boolean blocksDamage(
             ServerPlayer player, DamageSource source) {
@@ -658,6 +667,7 @@ public final class KingCrimsonTemporalStateService {
             return !KingCrimsonEraseReach.allowsDamage(player, source);
         }
         return state.isSkipping(gameTime)
+                && !TimeStopState.shouldFreezeOnServer(player)
                 && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY);
     }
 
@@ -1090,6 +1100,7 @@ public final class KingCrimsonTemporalStateService {
                 : null;
         return findDirectionalDestination(
                 player,
+                grounded,
                 timeSkipDirection(
                         grounded,
                         player.getYRot(),
@@ -1134,6 +1145,7 @@ public final class KingCrimsonTemporalStateService {
 
     private static Vec3 findDirectionalDestination(
             ServerPlayer player,
+            boolean grounded,
             Vec3 direction,
             double maximumDistance) {
         Vec3 origin = player.position();
@@ -1141,18 +1153,52 @@ public final class KingCrimsonTemporalStateService {
             return origin;
         }
         direction = direction.normalize();
+        EntityDimensions size = player.getDimensions(player.getPose());
         Vec3 best = origin;
         for (double distance = KingCrimsonPhase5Spec.TIME_SKIP_STEP;
                 distance <= maximumDistance;
                 distance += KingCrimsonPhase5Spec.TIME_SKIP_STEP) {
             Vec3 candidate =
                     origin.add(direction.scale(distance));
+            if (grounded && !StandingPlaces.withinBounds(player.level(), size.makeBoundingBox(candidate), origin.y)) {
+                break;
+            }
             if (!isLoadedCollisionFree(player, candidate)) {
                 break;
             }
-            best = candidate;
+            // A gap can be crossed even when it cannot be the end of a grounded skip.
+            Vec3 landing = grounded
+                    ? StandingPlaces.find(player.level(), player, size, candidate, origin.y, 0, 3, 0,
+                            feet -> feet.y <= origin.y && feet.y >= origin.y - 3)
+                    : candidate;
+            if (landing != null) {
+                best = landing;
+            }
+            else if (canSkipIntoWater(player, size, candidate)) {
+                best = candidate;
+            }
         }
         return best;
+    }
+
+    // Time Skip keeps its height in water and over a short drop into water.
+    private static boolean canSkipIntoWater(ServerPlayer player, EntityDimensions size, Vec3 feet) {
+        var level = player.level();
+        if (!StandingPlaces.freeWithoutLava(level, player, size, feet, player.getY())) {
+            return false;
+        }
+        AABB box = size.makeBoundingBox(feet);
+        BlockPos low = BlockPos.containing(box.minX, box.minY, box.minZ);
+        BlockPos high = BlockPos.containing(Math.nextDown(box.maxX), Math.nextDown(box.maxY), Math.nextDown(box.maxZ));
+        for (BlockPos pos : BlockPos.betweenClosed(low, high)) {
+            var fluid = level.getFluidState(pos);
+            if (fluid.is(FluidTags.WATER) && pos.getY() + fluid.getHeight(level, pos) > feet.y) {
+                return true;
+            }
+        }
+        var hit = level.clip(new ClipContext(feet, feet.add(0, -3, 0),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, player));
+        return hit.getType() == HitResult.Type.BLOCK && level.getFluidState(hit.getBlockPos()).is(FluidTags.WATER);
     }
 
     private static boolean isLoadedCollisionFree(

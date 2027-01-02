@@ -1,5 +1,7 @@
 package rotp.addons.catchtherainbow.ability;
 
+import rotp.core.api.stand.StandStaminaCostFactors;
+import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -58,15 +60,14 @@ public final class RainStopAbility extends Ability {
                 && !RainExposure.isExposedToRain(user)) {
             return ConditionCheck.createNegative("needs_rain");
         }
-        StandPower power = StandPower.get(user);
-        if (!CatchTheRainbowAddon.isCreative(user)
-                && (power == null
-                        || power.getStamina()
-                                <= ACTIVATION_STAMINA_COST)) {
-            return ConditionCheck.createNegative(
-                    "not_enough_stamina");
+        if (!(context instanceof StandPower power)) return ConditionCheck.NEGATIVE;
+        if (!power.isStaminaInfinite() && ResolveModeEffect.getResolveEffectLvl(user) >= 0) {
+            return power.getStamina() > ACTIVATION_STAMINA_COST
+                    ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("not_enough_stamina");
         }
-        return ConditionCheck.POSITIVE;
+        return RainControlAbility.checkFirstPayment(power,
+                StandStaminaCostFactors.apply(this, power, ACTIVATION_STAMINA_COST, false),
+                power.getStaminaCostShare(CatchTheRainbowEntity.RAIN_STOP_STAMINA_PER_TICK));
     }
 
     @Override
@@ -78,7 +79,7 @@ public final class RainStopAbility extends Ability {
             return;
         }
         StandPower power = StandPower.get(user);
-        if (power == null) {
+        if (power == null || !checkSpecificConditions(power).isPositive()) {
             return;
         }
         autoSummonStand(user, power);
@@ -92,12 +93,6 @@ public final class RainStopAbility extends Ability {
             return;
         }
         boolean creative = CatchTheRainbowAddon.isCreative(user);
-        if (!creative
-                && (!RainExposure.isExposedToRain(user)
-                        || power.getStamina()
-                                <= ACTIVATION_STAMINA_COST)) {
-            return;
-        }
         StandAbilityStamina.consume(
                 this,
                 power,

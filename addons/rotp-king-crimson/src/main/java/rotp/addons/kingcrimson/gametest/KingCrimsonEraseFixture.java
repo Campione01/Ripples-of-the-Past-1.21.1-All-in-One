@@ -189,15 +189,19 @@ final class KingCrimsonEraseFixture {
     }
 
     private ServerPlayer player(String name, double x, double y, double z, boolean wired) {
-        ServerLevel level = helper.getLevel();
+        Vec3 at = helper.absoluteVec(new Vec3(x, y, z));
+        tickets.force(at);
+        return playerOnHeldGround(helper.getLevel(), name, at, wired);
+    }
+
+    /** Absolute coordinates in a dimension whose chunks the scene holds. */
+    ServerPlayer playerOnHeldGround(ServerLevel level, String name, Vec3 at, boolean wired) {
         MinecraftServer server = level.getServer();
         GameProfile profile = new GameProfile(UUID.randomUUID(), name);
         ServerPlayer player = new ServerPlayer(server, level, profile, ClientInformation.createDefault());
         Connection connection = wired ? new Wire() : new Connection(PacketFlow.SERVERBOUND);
         new EmbeddedChannel(connection);
         new Listener(server, connection, player, CommonListenerCookie.createInitial(profile, false));
-        Vec3 at = helper.absoluteVec(new Vec3(x, y, z));
-        tickets.force(at);
         player.moveTo(at.x, at.y, at.z, -90.0F, 0.0F);
         player.setYHeadRot(-90.0F);
         level.addNewPlayer(player);
@@ -375,7 +379,7 @@ final class KingCrimsonEraseFixture {
         }
         for (ServerPlayer player : players) {
             if (!player.isRemoved()) {
-                helper.getLevel().removePlayerImmediately(player, Entity.RemovalReason.UNLOADED_WITH_PLAYER);
+                player.serverLevel().removePlayerImmediately(player, Entity.RemovalReason.UNLOADED_WITH_PLAYER);
             }
         }
         if (floorLength >= 0) {

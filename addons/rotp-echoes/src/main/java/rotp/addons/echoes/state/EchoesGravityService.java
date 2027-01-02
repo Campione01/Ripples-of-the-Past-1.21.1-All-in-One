@@ -1,8 +1,11 @@
 package rotp.addons.echoes.state;
 
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 import javax.annotation.Nullable;
 
@@ -15,6 +18,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.util.functions.JojoModUtil;
 
@@ -48,11 +52,16 @@ import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
+@EventBusSubscriber(modid = RotpEchoes.MOD_ID)
 public final class EchoesGravityService {
     // master GRAVITY_INFUSE_RANGE and the author's 1.21.1: an item on the ground keeps its gravity this near its owner
     public static final double GRAVITY_ITEM_RANGE = 5.0D;
@@ -127,9 +136,10 @@ public final class EchoesGravityService {
     private static LivingEntity aimedFreezeTarget(LivingEntity user) {
         StandPower power = StandPower.get(user);
         StandEntity performer = power != null ? power.getSummonedStandEntity() : null;
+        LivingEntity looker = ActionTargetRange.standLooker(user);
         ActionTarget aimed = HitResultUtil.clip(
-                user.getEyePosition(),
-                user.getLookAngle(),
+                looker.getEyePosition(),
+                looker.getLookAngle(),
                 freezeReach(user),
                 freezeReach(user),
                 user.level(),
@@ -546,6 +556,8 @@ public final class EchoesGravityService {
         }
         EchoesFreezeState state = RotpEchoes.freezeState(target);
         if (!state.active()) {
+            // put back to a moment when it was free, which a hold that is not saved outlives
+            releaseHolds(target);
             return;
         }
         if (EchoesFreezeTiming.expired(state.expiresAt(), level.getGameTime())) {
@@ -698,6 +710,7 @@ public final class EchoesGravityService {
     public static void tickUser(ServerPlayer player) {
         EchoesUserState state = RotpEchoes.userState(player);
         if (state.activeSkill() == ActiveSkill.NONE) {
+            releaseSelfHolds(player);
             return;
         }
         StandPower power = StandPower.get(player);
@@ -719,7 +732,8 @@ public final class EchoesGravityService {
                     clearSelfEffects(player);
                     return;
                 }
-                power.consumeStamina(SELF_STAMINA_DRAIN);
+                // taken with the regeneration, or a full bar would flicker on the user's screen
+                power.consumeStamina(SELF_STAMINA_DRAIN, true);
             }
             if (state.activeSkill() == ActiveSkill.FREEZE_SELF) {
                 applySelfEffects(player);
@@ -764,12 +778,30 @@ public final class EchoesGravityService {
         }
     }
 
+    // Mandom keeps the current abilities. Only the lender can renew borrowed flight.
+    private static final Set<ServerPlayer> HELD_FLIGHT = Collections.newSetFromMap(new WeakHashMap<>());
+
+    @SubscribeEvent
+    static void restoreUnwoundFlight(PlayerEvent.StartTracking event) {
+        if (event.getEntity() instanceof ServerPlayer player && event.getTarget() == player && !isFreezeDisabled(player)
+                && HELD_FLIGHT.remove(player) && fliesByGameMode(player) && !player.getAbilities().mayfly) {
+            player.getAbilities().mayfly = true;
+            player.onUpdateAbilities();
+        }
+    }
+
+    private static boolean fliesByGameMode(ServerPlayer player) {
+        GameType mode = player.gameMode.getGameModeForPlayer();
+        return mode == GameType.CREATIVE || mode == GameType.SPECTATOR;
+    }
+
     public static void releaseFrozenTarget(LivingEntity target) {
         EchoesFreezeState freezeState = RotpEchoes.freezeState(target);
         if (!freezeState.active()) {
             return;
         }
         UUID ownerId = freezeState.owner();
+        if (target instanceof ServerPlayer player) HELD_FLIGHT.remove(player);
         freezeState.clear(target);
         clearTargetEffects(target);
         if (ownerId == null
@@ -822,14 +854,15 @@ public final class EchoesGravityService {
             power.consumeStamina(Mode.PROJECTILE.staminaCost());
         }
         source.set(EchoesDataComponents.GRAVITY_INFUSION, new GravityInfusion(player.getUUID(), true));
+        LivingEntity looker = ActionTargetRange.standLooker(player);
         ItemEntity projectile = new ItemEntity(
                 player.level(),
-                player.getX(),
-                player.getEyeY() - 0.1D,
-                player.getZ(),
+                looker.getX(),
+                looker.getEyeY() - 0.1D,
+                looker.getZ(),
                 source);
         projectile.setDeltaMovement(
-                player.getLookAngle().scale(PROJECTILE_SPEED));
+                looker.getLookAngle().scale(PROJECTILE_SPEED));
         projectile.setPickUpDelay(20);
         projectile.setThrower(player);
         player.level().addFreshEntity(projectile);
@@ -909,9 +942,10 @@ public final class EchoesGravityService {
     @Nullable
     private static BlockPos aimedBlockToMark(Player player) {
         double range = INFUSE_BLOCK_RANGE * StandUserSize.stand(player).reachScale();
+        LivingEntity looker = ActionTargetRange.standLooker(player);
         ActionTarget aimed = HitResultUtil.clip(
-                player.getEyePosition(),
-                player.getLookAngle(),
+                looker.getEyePosition(),
+                looker.getLookAngle(),
                 range,
                 range,
                 player.level(),
@@ -1084,7 +1118,7 @@ public final class EchoesGravityService {
     // From the user's eyes to the target's box, as the aim that picks it reaches: the feet-to-feet distance of the master
     // and the author would let go at once of a target picked at the edge of the range.
     private static boolean inFreezeReach(LivingEntity user, LivingEntity target) {
-        return target.getBoundingBox().distanceToSqr(user.getEyePosition())
+        return target.getBoundingBox().distanceToSqr(ActionTargetRange.standLooker(user).getEyePosition())
                 <= Mth.square(freezeReach(user));
     }
 
@@ -1163,6 +1197,9 @@ public final class EchoesGravityService {
             player.setSwimming(false);
             Abilities abilities = player.getAbilities();
             if (abilities.flying || abilities.mayfly) {
+                if (abilities.mayfly && player instanceof ServerPlayer server && fliesByGameMode(server)) {
+                    HELD_FLIGHT.add(server);
+                }
                 abilities.flying = false;
                 abilities.mayfly = false;
                 player.onUpdateAbilities();
@@ -1228,6 +1265,10 @@ public final class EchoesGravityService {
         target.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
         target.removeEffect(MobEffects.DIG_SLOWDOWN);
         target.removeEffect(MobEffects.WEAKNESS);
+        releaseHolds(target);
+    }
+
+    static void releaseHolds(LivingEntity target) {
         releaseJump(target, FREEZE_JUMP_MODIFIER);
         releaseJump(target, SHEER_OWNER_JUMP_MODIFIER);
     }
@@ -1236,12 +1277,13 @@ public final class EchoesGravityService {
         player.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
         player.removeEffect(MobEffects.WEAKNESS);
         player.removeEffect(MobEffects.DIG_SLOWDOWN);
-        releaseJump(player, SELF_FREEZE_JUMP_MODIFIER);
-        AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null && speed.hasModifier(SELF_HAND_FREEZE_SPEED_MODIFIER)) {
-            // only the self hand freeze adds the speed hold
-            speed.removeModifier(SELF_HAND_FREEZE_SPEED_MODIFIER);
-        }
+        releaseSelfHolds(player);
+    }
+
+    static void releaseSelfHolds(LivingEntity user) {
+        releaseJump(user, SELF_FREEZE_JUMP_MODIFIER);
+        // only the self hand freeze adds the speed hold
+        releaseModifier(user, Attributes.MOVEMENT_SPEED, SELF_HAND_FREEZE_SPEED_MODIFIER);
     }
 
     private static void holdJump(

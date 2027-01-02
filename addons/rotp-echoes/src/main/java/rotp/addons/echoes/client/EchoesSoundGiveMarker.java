@@ -28,8 +28,7 @@ public final class EchoesSoundGiveMarker extends MarkerRenderer {
         for (Entity entity : mc.level.getEntities(mc.player, mc.player.getBoundingBox().inflate(RANGE),
                 entity -> EchoesSoundClient.gaveTo(entity.getUUID()))) {
             if (entity instanceof LivingEntity living && !EchoesSoundService.isImmune(living)) {
-                list.add(new MarkerInstance(entity.getPosition(partialTick).add(0.0D, entity.getBbHeight() * 1.1D, 0.0D),
-                        true));
+                list.add(new MarkerInstance(entityMarkerPos(entity, partialTick), true));
             }
         }
     }

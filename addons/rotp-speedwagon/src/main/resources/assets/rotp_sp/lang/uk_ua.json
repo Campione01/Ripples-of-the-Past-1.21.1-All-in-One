@@ -28,7 +28,7 @@
   "jojo_ripples.skill.rotp_sp_skill3.controls": "Утримувати вибрану здібність",
   "rotp_sp.chat.message.learnt_sp": "Тепер ви можете використовувати Силу S",
   "rotp_sp.chat.message.new_sp_learner": "%s хоче почати вивчати Силу S (взаємодійте з ним, щоб навчити його Сили S)",
-  "rotp_sp.chat.message.cant_learn_sp": "Ви вже маєте силу, несумісну із Силою S",
+  "rotp_sp.chat.message.cant_learn_sp": "Ви вже маєте Силу S",
   "rotp_sp.hud_layout.element.speedwagon_energy": "Енергія Спідваґона",
   "jojo.message.action_condition.no_energy_speedwagon": "Я втомився, босе",
   "jojo.message.action_condition.hat": "Де ваш Ріжучий Капелюх?",

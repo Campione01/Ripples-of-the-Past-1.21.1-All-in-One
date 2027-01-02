@@ -37,6 +37,7 @@
   "jojo.message.action_condition.beach_boy_reel_or_hook": "먼저 낚싯바늘을 감아 들이거나 적에게 걸어야 합니다",
   "jojo.message.action_condition.beach_boy_need_hooked": "먼저 대상에게 낚싯바늘을 걸어야 합니다",
   "jojo.message.action_condition.beach_boy_need_trap_target": "생물이나 블록에 사용하세요",
+  "jojo.message.action_condition.beach_boy_no_room": "인벤토리가 가득 찼습니다",
   "rotp_beach_boy.ability.beach_boy_whip": "채찍질",
   "rotp_beach_boy.ability.beach_boy_slash": "내려베기",
   "rotp_beach_boy.ability.beach_boy_rip": "찢기",

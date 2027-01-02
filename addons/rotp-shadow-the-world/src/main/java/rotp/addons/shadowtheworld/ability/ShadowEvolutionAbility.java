@@ -172,12 +172,12 @@ public final class ShadowEvolutionAbility
             return false;
         }
         power.skipProgression();
-        // 1.16 toggleSummon if not active: The World always comes out,
-        // then the HUD switches to it
+        // 1.16 toggleSummon if not active: The World always comes out. Its
+        // bar shows by itself; owner 12-31: another power's open bar stays
+        // (1.16 OpenStandPanelPacket closed it)
         if (!power.isSummoned()) {
             ModStands.THE_WORLD.get().summon(player, power);
         }
-        ShadowTheWorldGameEvents.scheduleStandPanel(player);
         ShadowAbilitySupport.burst(
                 player.serverLevel(), player);
         return true;

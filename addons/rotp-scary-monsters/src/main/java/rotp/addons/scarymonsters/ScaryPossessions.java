@@ -49,7 +49,10 @@ final class ScaryPossessions {
         var state = ScaryMonstersAddon.state(player);
         state.setPossessedDinosaur(dinosaur.getUUID());
         if (state.dinosaurForm()) DinosaurParts.refresh(player);
-        state.applyOwnedEffect(FACET, player, new MobEffectInstance(MobEffects.INVISIBILITY, 6000));
+        // without icon and particles; the game would take them from a potion they have had themselves, too
+        MobEffectInstance own = player.getEffect(MobEffects.INVISIBILITY);
+        state.applyOwnedEffect(FACET, player, new MobEffectInstance(MobEffects.INVISIBILITY, 6000, 0, false,
+                own != null && own.isVisible(), own != null && own.showIcon()));
         return true;
     }
 

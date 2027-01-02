@@ -26,7 +26,7 @@ import net.minecraft.resources.ResourceLocation;
  * A charge the server could not begin because it refused every target: its START carries the refusals and no entry.
  * The client made a priced charge of it, and the action bar said only "0 · short 0" (US-D27: nine parts of the Saint's
  * Corpse and an erase of another player). Each refusal here is the result the charge would have ended with, so the
- * line of {@link OwFeedback} says why; a corpse refusal names what it takes, from the code (all ten) or from the
+ * line of {@link OwFeedback} says why; a corpse refusal names what it takes, from the code (every part) or from the
  * operation's own thresholds. A world write's refusals come the same way in its END, before or after he speaks. Pure.
  */
 public final class StartRefusal {
@@ -82,7 +82,7 @@ public final class StartRefusal {
     }
 
     /**
-     * What a corpse refusal takes: all ten when the code says so; else the operation's one threshold of that kind he
+     * What a corpse refusal takes: every part when the code says so; else the operation's one threshold of that kind he
      * does not meet (its own, or a variant's), and null, the plain "not enough parts", when there is none or several.
      */
     @Nullable
@@ -122,12 +122,12 @@ public final class StartRefusal {
         return whole != null ? whole : CorpseCaps.raise(op.corpse(), mask);
     }
 
-    /** The server names a requirement by how it reads: all ten, three parts or more, else a part or two. */
+    /** The server names a requirement by how it reads: every part, three parts or more, else a part or two. */
     private static boolean named(Code code, CorpseCaps.Need need) {
-        boolean allTen = need.equals(CorpseCaps.Need.ALL);
+        boolean every = need.equals(CorpseCaps.Need.ALL);
         return switch (code) {
-            case CORPSE_SPINE_AND_THREE_REQUIRED -> !allTen && need.minParts() >= 3;
-            case CORPSE_PART_REQUIRED -> !allTen && need.minParts() < 3;
+            case CORPSE_SPINE_AND_THREE_REQUIRED -> !every && need.minParts() >= 3;
+            case CORPSE_PART_REQUIRED -> !every && need.minParts() < 3;
             default -> false;
         };
     }

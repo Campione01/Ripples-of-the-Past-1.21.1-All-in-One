@@ -61,6 +61,7 @@ public final class ResolveDownedClient {
     public static final String ID = "rotp_nextalbum:downed_timer";
     private static final int CLASSIC_WIDTH = 182;
     private static boolean lastGiveUpPacket;
+    private static boolean toldHowToGiveUp;
 
     private ResolveDownedClient() {}
 
@@ -102,6 +103,7 @@ public final class ResolveDownedClient {
                 PacketDistributor.sendToServer(new ResolveDownedGiveUpPayload(false));
                 lastGiveUpPacket = false;
             }
+            toldHowToGiveUp = false;
             return;
         }
         player.deathTime = ResolveDowned.DOWNED_POSE_TICKS;
@@ -110,7 +112,9 @@ public final class ResolveDownedClient {
             PacketDistributor.sendToServer(new ResolveDownedGiveUpPayload(holding));
             lastGiveUpPacket = holding;
         }
-        if (holding) {
+        // 0.1.13 said it only to whoever was holding the keys already
+        if (!toldHowToGiveUp) {
+            toldHowToGiveUp = true;
             player.displayClientMessage(Component.translatable(
                     "message.rotp_nextalbum.resolve_downed.give_up",
                     VariationKeyName.get(), mc.options.keyJump.getTranslatedKeyMessage()), true);
@@ -282,5 +286,6 @@ public final class ResolveDownedClient {
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ResolveDowned.clearClientViews();
         lastGiveUpPacket = false;
+        toldHowToGiveUp = false;
     }
 }

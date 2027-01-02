@@ -20,6 +20,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.powers.hamon.abilities.HamonSoapHelper;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.killerqueen.KillerQueenAddon;
 import rotp.addons.killerqueen.KillerQueenPhase1Spec;
@@ -221,8 +222,9 @@ public final class LaunchBombProjectileAbility
                                     user, stand, level())
                             : new BubbleBombEntity(
                                     user, stand, level());
-            projectile.setShootingPosOf(user);
-            projectile.shootFromRotation(user, 0.25F, 1.0F);
+            LivingEntity looker = ActionTargetRange.standLooker(stand, user);
+            projectile.setShootingPosOf(looker);
+            projectile.shootFromRotation(looker, 0.25F, 1.0F);
             // owner: the user steers his bubble with his crosshair while he holds the key that launched it (no steering
             // in 1.16); this action is that press's held input
             if (projectile instanceof BubbleBombEntity bubble) {

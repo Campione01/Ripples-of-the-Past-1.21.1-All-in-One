@@ -4,7 +4,9 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -44,6 +46,9 @@ final class SugarStandAbility extends Ability {
         }
     }
 
+    /** How far a refusal looks along the view for what is out of the move's reach. */
+    private static final double SEEN_BLOCKS = 64;
+
     private final Move move;
 
     SugarStandAbility(AbilityType<?> type, AbilityId id, Move move) {
@@ -75,8 +80,39 @@ final class SugarStandAbility extends Ability {
     @Override
     public void onClick(Level level, LivingEntity user, FriendlyByteBuf extraClientInput) {
         if (level instanceof ServerLevel) {
-            use(user, move == Move.SPRING ? null : aimed(user));
+            LivingEntity target = move == Move.SPRING ? null : aimed(user);
+            if (!use(user, target) && user instanceof ServerPlayer player && checkConditions(StandPower.get(user)).isPositive()) {
+                String refusal = refusal(player, target);
+                if (refusal != null) {
+                    player.displayClientMessage(Component.translatable(
+                            "message.rotp_sugarmountain.refuse." + refusal), true);
+                }
+            }
         }
+    }
+
+    /** Why {@link #use} did nothing, though the Stand itself was ready; null for a target it may not be used on. */
+    @Nullable
+    private String refusal(ServerPlayer user, @Nullable LivingEntity target) {
+        if (move == Move.TRADE && !FairTrade.needsTrade(user)) {
+            return "no_reward";
+        }
+        if (move == Move.SPRING) {
+            if (user.pick(range(user), 1.0F, false).getType() == HitResult.Type.BLOCK) {
+                return "no_space";
+            }
+            return user.pick(SEEN_BLOCKS, 1.0F, false).getType() == HitResult.Type.BLOCK ? "too_far" : "no_target";
+        }
+        if (target == null) {
+            return along(user, SEEN_BLOCKS).getEntity() != null ? "too_far" : "no_target";
+        }
+        if (user.distanceToSqr(target) > Mth.square(range(user))) {
+            return "too_far";
+        }
+        if (move == Move.TRIBUTE && Tribute.stillOwes(user, target)) {
+            return "already_indebted";
+        }
+        return move == Move.TRADE && FairTrade.holdsNoFood(user, target) ? "no_food" : null;
     }
 
     private double range(LivingEntity user) {
@@ -116,17 +152,24 @@ final class SugarStandAbility extends Ability {
 
     @Nullable
     private LivingEntity aimed(LivingEntity user) {
-        Predicate<Entity> eligible = e -> e instanceof LivingEntity living && e != user && e.isAlive()
-                && e.isPickable() && !e.isSpectator() && !(living instanceof StandEntity stand && stand.getUser() == user);
         ActionTarget hit = PlayerClientBroadcastedSettings.isStandAimAssistEnabled(user)
                 ? StandPrecisionRay.closestWithPriority(StandPrecisionRay.clipTargets(user, range(user),
-                        eligible, 0, SugarStand.TYPE.get().getStandStats().precision(), true))
-                : HitResultUtil.clip(user.getEyePosition(), user.getLookAngle(), range(user),
-                        range(user), user.level(), eligible, user, 0, true);
+                        eligible(user), 0, SugarStand.TYPE.get().getStandStats().precision(), true))
+                : along(user, range(user));
         Entity entity = hit.getEntity();
         if (entity instanceof StandEntity stand) {
             return stand.getUser();
         }
         return entity instanceof LivingEntity living ? living : null;
+    }
+
+    private static Predicate<Entity> eligible(LivingEntity user) {
+        return e -> e instanceof LivingEntity living && e != user && e.isAlive()
+                && e.isPickable() && !e.isSpectator() && !(living instanceof StandEntity stand && stand.getUser() == user);
+    }
+
+    private static ActionTarget along(LivingEntity user, double reach) {
+        return HitResultUtil.clip(user.getEyePosition(), user.getLookAngle(), reach,
+                reach, user.level(), eligible(user), user, 0, true);
     }
 }

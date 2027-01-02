@@ -30,7 +30,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.core.api.history.WorldCopies;
-import rotp.core.api.stand.SaintCorpseHolders;
+import rotp.core.subsystems.history.items.ItemWatcher;
 
 /** SBR 45. Only the server knows which of the two offerings the visitor dropped. */
 public final class SpringTrial {
@@ -71,6 +71,7 @@ public final class SpringTrial {
         tag.putInt("Answer", level.random.nextBoolean() ? 1 : 2);
         tag.putBoolean("Portable", portable);
         visitor.setData(OFFER, tag);
+        ItemWatcher.took(visitor, drop, original.getCount(), original);
         drop.discard();
         if (!portable) Guardian.present(level, pos, original, treasure);
         prompt(visitor, source);
@@ -149,10 +150,14 @@ public final class SpringTrial {
         int truthful = tag.getInt("Answer");
         player.getInventory().placeItemBackInInventory(choice(player, tag, truthful));
         if (number != truthful) {
-            player.serverLevel().sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.SWEET_BERRY_BUSH
-                    .defaultBlockState()), player.getX(), player.getEyeY(), player.getZ(), 48, 0.3, 0.4, 0.3, 0.08);
-            player.sendSystemMessage(Component.translatable("message.rotp_sugarmountain.lie"));
-            player.hurt(SaintCorpseHolders.asAttack(player.damageSources().genericKill()), Float.MAX_VALUE);
+            boolean waits = Assimilation.mustWait(player);
+            if (waits || !Assimilation.isRefused(player)) {
+                player.serverLevel().sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.SWEET_BERRY_BUSH
+                        .defaultBlockState()), player.getX(), player.getEyeY(), player.getZ(), 48, 0.3, 0.4, 0.3, 0.08);
+                player.sendSystemMessage(Component.translatable("message.rotp_sugarmountain.lie"));
+                if (waits) SunsetLedger.condemn(player);
+                else Assimilation.take(player);
+            }
         } else {
             GlobalPos source = source(tag);
             UUID trial = SunsetLedger.begin(player, source, !tag.getBoolean("Portable"));

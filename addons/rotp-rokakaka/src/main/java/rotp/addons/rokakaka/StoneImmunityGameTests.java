@@ -106,6 +106,8 @@ public final class StoneImmunityGameTests {
                 state.exchangeCooldownDeadlineGameTime = 12345;
                 WallEyesFusionState.get(player).fused = true;
                 group.give(h, player);
+                // immune with another bar open too
+                PowerClass.PLAYER_POWER.attachGet(player).setPowerType(ModPlayerPowers.HAMON.get());
                 player.onlineTick();
                 h.assertTrue(clean(state) && state.exchangeCooldownDeadlineGameTime == 12345
                         && WallEyesFusionState.get(player).fused

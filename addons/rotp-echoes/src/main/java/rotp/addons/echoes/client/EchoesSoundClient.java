@@ -23,11 +23,14 @@ public final class EchoesSoundClient {
     private static final Set<ResourceLocation> FAVORITES = new LinkedHashSet<>();
     private static final Map<ResourceLocation, String> NAMES = new HashMap<>();
     private static int marks;
+    private static int changesFromServer;
     private static final Set<UUID> GIVE_TARGETS = new HashSet<>();
 
     private EchoesSoundClient() {}
 
     public static void onSync(EchoesSoundPayloads.Sync payload) {
+        Set<ResourceLocation> favoritesBefore = Set.copyOf(FAVORITES);
+        Map<ResourceLocation, String> namesBefore = Map.copyOf(NAMES);
         sound = EchoesSoundPayloads.id(payload.sound());
         selfSound = payload.selfSound();
         FAVORITES.clear();
@@ -45,6 +48,14 @@ public final class EchoesSoundClient {
             }
         });
         marks = payload.marks();
+        if (!favoritesBefore.equals(FAVORITES) || !namesBefore.equals(NAMES)) {
+            changesFromServer++;
+        }
+    }
+
+    /** Grows when the server's favourites or names are not those shown here, as after a rewind. */
+    public static int changesFromServer() {
+        return changesFromServer;
     }
 
     public static void onGiveTargets(EchoesSoundPayloads.GiveTargets payload) {

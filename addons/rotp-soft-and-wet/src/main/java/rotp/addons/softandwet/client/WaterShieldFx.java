@@ -17,6 +17,7 @@ import rotp.addons.softandwet.SoftAndWetAddon;
 import rotp.addons.softandwet.client.film.FilmBubbles;
 import rotp.addons.softandwet.client.film.FilmPass;
 import rotp.core.client.ClientGlobals;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -103,7 +104,7 @@ public final class WaterShieldFx {
         if (fade <= 0) {
             return;
         }
-        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        float partialTick = ClientUtil.partialTick(user);
         Vec3 centre = user.getPosition(partialTick).add(0, user.getBbHeight() / 2, 0);
         int light = Minecraft.getInstance().getEntityRenderDispatcher().getPackedLightCoords(user, partialTick);
         FilmBubbles.waterShield(user, centre, shieldSize(user) * 0.98F, fade, light);

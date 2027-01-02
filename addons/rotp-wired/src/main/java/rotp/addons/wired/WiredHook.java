@@ -53,6 +53,7 @@ import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.Interplay;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModDamageTypes;
@@ -408,8 +409,9 @@ public final class WiredHook extends OwnerBoundProjectileEntity {
     private boolean loaded(Vec3 first, Vec3 last) {
         AABB box = new AABB(first, last);
         // A barb that enters a loaded chunk which does not tick entities would hang there, frozen and out of reach.
-        return level().hasChunksAt(BlockPos.containing(box.minX, box.minY, box.minZ),
-                BlockPos.containing(box.maxX, box.maxY, box.maxZ))
+        return box.maxY >= level().getMinBuildHeight() && box.minY < level().getMaxBuildHeight()
+                && FinishedChunks.areReady(level(), BlockPos.containing(box.minX, box.minY, box.minZ),
+                        BlockPos.containing(box.maxX, box.maxY, box.maxZ))
                 && level().getWorldBorder().isWithinBounds(BlockPos.containing(last))
                 && (!(level() instanceof ServerLevel server) || server.isPositionEntityTicking(BlockPos.containing(last)));
     }
@@ -616,7 +618,7 @@ public final class WiredHook extends OwnerBoundProjectileEntity {
 
     // Vanilla requires uniform 5x5 layers, starting in source water and never returning to water above air.
     private static boolean openWater(ServerLevel server, BlockPos center) {
-        if (!server.hasChunksAt(center.offset(-2, -1, -2), center.offset(2, 2, 2))) return false;
+        if (!FinishedChunks.areReadyForCollision(server, center.offset(-2, -1, -2), center.offset(2, 2, 2))) return false;
         boolean above = false;
         for (int y = -1; y <= 2; y++) {
             int air = 0;

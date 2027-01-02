@@ -143,7 +143,7 @@ public final class AgingInjectAbility extends Ability {
             Entity entity = punchTarget != null ? punchTarget.getMainEntity() : null;
             target = entity instanceof LivingEntity living ? living : null;
         }
-        if (target != null && target != user) {
+        if (target != null && target != user && !AgingService.isTouchTurnedAway(target, user)) {
             AgingService.ageLiving(target, user.getUUID(),
                     AgingService.generation(level.getServer(), user.getUUID()),
                     AGING_INJECT_AMOUNT, true);

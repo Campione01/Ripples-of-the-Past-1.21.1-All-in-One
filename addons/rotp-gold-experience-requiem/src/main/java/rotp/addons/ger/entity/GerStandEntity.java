@@ -12,6 +12,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 
+import rotp.addons.ger.ability.GerDisablerAbility;
 import rotp.addons.ger.damage.GerDamageTypes;
 import rotp.addons.ger.damage.GerUnavoidableDamage;
 import rotp.addons.ger.evolution.GerEvolutionEntrance;
@@ -20,16 +21,14 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class GerStandEntity extends StandEntity {
-    private static final float EYE_HEIGHT_ABOVE_STANDING_EYE = 0.7F;
     /** An age at which the core neither fades a Stand in nor plays its summon pose. */
     private static final int SETTLED_TICKS = 1000;
 
@@ -38,6 +37,8 @@ public final class GerStandEntity extends StandEntity {
     private int entranceTicks;
     /** In degrees: how far round its user the usual place lies from the one it came in at. */
     private float wayRound;
+    /** Client: while it is drawn on guard before its user; else null. */
+    @Nullable private GerDisablerGuard guard;
 
     public GerStandEntity(
             EntityType<? extends GerStandEntity> entityType,
@@ -134,7 +135,57 @@ public final class GerStandEntity extends StandEntity {
         if (action != null && entrance != null && user != null) {
             leaveEntrance(user);
         }
+        if (action != null && level().isClientSide()) {
+            // The Disabler keeps it for two ticks; the guard goes on after that, until another order ends it.
+            guard = action instanceof GerDisablerAbility.DisablerAction && user != null && isAtItsUsersSide()
+                    ? new GerDisablerGuard(tickCount, user.getYRot())
+                    : null;
+        }
         return super.onActionSet(action);
+    }
+
+    private boolean isAtItsUsersSide() {
+        return !isManuallyControlled() && followingUserIsEnabled() && !isArmsOnlyMode();
+    }
+
+    /** Client: ticks since it went on guard for the Disabler, -1 when it is not on guard. */
+    public float guardTime(float partialTick) {
+        if (guard == null) {
+            return -1.0F;
+        }
+        float age = Math.max(tickCount - guard.sinceTick() + partialTick, 0.0F);
+        if (age >= GerDisablerGuard.OVER_TICKS || getUser() == null || !isAtItsUsersSide()) {
+            guard = null;
+            return -1.0F;
+        }
+        return age;
+    }
+
+    /** Client: from where it is to where it is drawn on guard, beside its user at their own partial tick. */
+    public Vec3 guardShift(float partialTick, float usersPartialTick) {
+        float age = guardTime(partialTick);
+        LivingEntity user = getUser();
+        if (age < 0.0F || user == null) {
+            return Vec3.ZERO;
+        }
+        return drawnFeet(user, usersPartialTick)
+                .add(guard.place().scale(offsetFromUser.horizontalScale(user)))
+                .subtract(drawnFeet(this, partialTick))
+                .scale(GerDisablerGuard.share(age));
+    }
+
+    private static Vec3 drawnFeet(Entity entity, float partialTick) {
+        return new Vec3(
+                Mth.lerp(partialTick, entity.xOld, entity.getX()),
+                Mth.lerp(partialTick, entity.yOld, entity.getY()),
+                Mth.lerp(partialTick, entity.zOld, entity.getZ()));
+    }
+
+    // Its usual place is behind the user's own eyes: there it would not be drawn on guard before them.
+    @Override
+    public AABB getBoundingBoxForCulling() {
+        AABB box = super.getBoundingBoxForCulling();
+        return guardTime(1.0F) < 0.0F ? box : box.minmax(box.move(guardShift(1.0F, 1.0F)));
     }
 
     private void leaveEntrance(LivingEntity user) {
@@ -172,13 +223,6 @@ public final class GerStandEntity extends StandEntity {
         entrance = GerEvolutionEntrance.STREAM_CODEC.decode(buffer);
         tickCount = SETTLED_TICKS;
         nonIdlePoseTimeStamp = tickCount;
-    }
-
-    @Override
-    public EntityDimensions getDefaultDimensions(Pose pose) {
-        EntityDimensions dimensions = super.getDefaultDimensions(pose);
-        return dimensions.withEyeHeight(
-                dimensions.eyeHeight() + EYE_HEIGHT_ABOVE_STANDING_EYE);
     }
 
     @Override

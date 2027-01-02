@@ -37,6 +37,7 @@
   "jojo.message.action_condition.beach_boy_reel_or_hook": "Debes recoger el anzuelo o enganchar primero a un enemigo",
   "jojo.message.action_condition.beach_boy_need_hooked": "Necesitas enganchar primero a un objetivo",
   "jojo.message.action_condition.beach_boy_need_trap_target": "Úsalo sobre un objetivo vivo o un bloque",
+  "jojo.message.action_condition.beach_boy_no_room": "Tu inventario está lleno",
   "rotp_beach_boy.ability.beach_boy_whip": "Latigazo",
   "rotp_beach_boy.ability.beach_boy_slash": "Tajo vertical",
   "rotp_beach_boy.ability.beach_boy_rip": "Desgarrar",

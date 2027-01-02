@@ -5,9 +5,11 @@ import javax.annotation.Nullable;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility.StandEntityPunch;
+import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandTuning;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -60,6 +62,12 @@ public final class RainThreadAbility extends NovemberRainStandAbility {
                 .standRecoveryTicks(RECOVERY_TICKS)
                 .pose(RAIN_ANIM));
         isSubAbility = true;
+    }
+
+    @Override
+    public ConditionCheck checkSpecificConditions(Power<?> context) {
+        ConditionCheck base = super.checkSpecificConditions(context);
+        return base.isPositive() ? StandAbilityStamina.check(this, context, STAMINA_PER_HIT, false) : base;
     }
 
     /** Whether the hold's perform tick (0 at the press) is due a hit: the first at once, then one every HIT_INTERVAL. */

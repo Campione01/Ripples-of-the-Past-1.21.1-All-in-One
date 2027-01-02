@@ -53,6 +53,8 @@ import rotp.core.api.fate.FateKinds;
 import rotp.core.api.fate.FateLedger;
 import rotp.core.api.fate.LedgerSession;
 import rotp.core.api.fate.SettledNode;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.powersystem.entityaction.ActionReplayState;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -599,7 +601,8 @@ public final class KingCrimsonEpitaphRevision3GameTests {
         String[] said = new String[1];
         EpitaphSession[] pressed = new EpitaphSession[1];
         helper.runAfterDelay(5, () -> scene.guarded(() -> {
-            var session = scene.press(zombie);
+            // nobody under his crosshair: with one there, a shot that misses him yields to that one (2026-12-31)
+            var session = scene.press(null);
             pressed[0] = session;
             session.foreseeAll();
             unseenAndShowable(scene, session, user, skeleton, said);
@@ -903,7 +906,8 @@ public final class KingCrimsonEpitaphRevision3GameTests {
         EpitaphSession[] pressed = new EpitaphSession[1];
         helper.runAfterDelay(3, () -> scene.guarded(() -> {
             helper.assertTrue(PlayerHostility.hostile(archer, user), "Setup: the archer drawing at him is hostile");
-            var session = scene.press(zombie);
+            // nobody under his crosshair, as for the skeleton (B14)
+            var session = scene.press(null);
             pressed[0] = session;
             session.foreseeAll();
             helper.assertTrue(session.record().track(archer.getId()) != null, "The hostile archer behind him is not foreseen");
@@ -1384,7 +1388,7 @@ public final class KingCrimsonEpitaphRevision3GameTests {
                             false))), rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates.request()).orElseThrow();
             scene.base.onClose(() -> fate.end(KingCrimsonAddon.id("gametest_cleanup")));
             fates.add(fate);
-            rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates.add(caster, session++, fate, new EpitaphClip(40, 20, 40));
+            rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates.add(caster, session++, fate, new EpitaphClip(40, 20, 40), true);
         }
         dies.hurt(dies.damageSources().genericKill(), 1000.0F);
         helper.assertTrue(!dies.isAlive() && !fates.get(0).running() && fates.get(1).running(), "His death ends the vision's fate");
@@ -2362,6 +2366,41 @@ public final class KingCrimsonEpitaphRevision3GameTests {
         }));
     }
 
+    // A death he foresees is one he would die: his Resolve is counted for his phantom as for him.
+    @GameTest(template = "empty", timeoutTicks = 120, batch = "kc_phantom_resolve")
+    public static void aBlowOnHisPhantomIsLessenedByHisResolve(GameTestHelper helper) {
+        var scene = scene(helper, "kc-phantom-resolve", 24, 8);
+        scene.noReflexErase();
+        var user = scene.user;
+        ServerPlayer foe = scene.other("kc-phantom-resolve-foe", 16.5D, 3.5D);
+        helper.runAfterDelay(5, () -> scene.guarded(() -> {
+            user.addEffect(new net.minecraft.world.effect.MobEffectInstance(rotp.core.init.ModStatusEffects.RESOLVE, 2000, 0));
+            scene.foe(foe);
+        }));
+        helper.runAfterDelay(8, () -> scene.guarded(() -> {
+            EpitaphSession session = scene.press(foe);
+            var room = session.room();
+            helper.assertTrue(room.phantom(user.getId()) instanceof LivingEntity && room.phantom(foe.getId()) != null,
+                    "Setup: no room of him and the foe at the press");
+            float health = user.getHealth();
+            var blow = scene.level.damageSources().playerAttack(foe).typeHolder();
+            rotp.addons.kingcrimson.epitaph.sandbox.EpitaphSandbox.enter(room, rotp.addons.kingcrimson.epitaph.sandbox.EpitaphSandbox.Mode.SEALED);
+            try {
+                room.phantom(user.getId()).hurt(new DamageSource(blow, room.phantom(foe.getId())), 1.2F * health);
+            }
+            finally {
+                rotp.addons.kingcrimson.epitaph.sandbox.EpitaphSandbox.exit();
+            }
+            var hits = KingCrimsonEpitaphFixture.ops(session, RecordedOp.Damage.class).stream()
+                    .filter(hit -> hit.victim().equals(ActorKey.of(user))).toList();
+            float expected = health - 1.2F * health * (1.0F - rotp.core.mechanics.resolve.ResolveCounter.RESOLVE_DMG_REDUCTION);
+            helper.assertTrue(hits.size() == 1 && Math.abs(hits.getFirst().healthAfter() - expected) < 0.01F,
+                    "In Resolve mode a blow of 1.2 times his health leaves his phantom at "
+                            + (hits.isEmpty() ? "nothing recorded" : hits.getFirst().healthAfter()) + ", not at " + expected);
+            scene.finish("His phantom's Resolve");
+        }));
+    }
+
     // ---- stop 31c: his phantom wears what he wears from the press on
 
     @GameTest(template = "empty", timeoutTicks = 120, batch = "kc_s31c_armored_caster")
@@ -2449,9 +2488,14 @@ public final class KingCrimsonEpitaphRevision3GameTests {
             helper.assertTrue(health.hasModifier(pillar) && user.getMaxHealth() > 20.0F,
                     "Setup: being a Pillar Man gave him no more health: " + user.getMaxHealth());
             user.setHealth(user.getMaxHealth());
+            // as a form or a dash of a Stand's lends it, which saved data does not hold
+            NativeGifts.lend(user, KingCrimsonAddon.id("fixture_form"), NativeGift.RESISTANCE, 3, 100);
             EpitaphSession session = scene.press(null);
             var room = session.room();
             helper.assertTrue(room.tick() == 0 && room.phantom(user.getId()) instanceof LivingEntity, "Setup: no untouched room of him");
+            helper.assertTrue(NativeGifts.resistanceLevel((LivingEntity) room.phantom(user.getId())) == 3,
+                    "His phantom has not what a form lends him: "
+                            + NativeGifts.resistanceLevel((LivingEntity) room.phantom(user.getId())));
             var phantom = (LivingEntity) room.phantom(user.getId());
             helper.assertTrue(phantom.getAttribute(Attributes.MAX_HEALTH).hasModifier(pillar) && phantom.getMaxHealth() == user.getMaxHealth()
                     && phantom.getHealth() == user.getHealth(), "Before its first tick his phantom has not his Pillar Man's health: max "

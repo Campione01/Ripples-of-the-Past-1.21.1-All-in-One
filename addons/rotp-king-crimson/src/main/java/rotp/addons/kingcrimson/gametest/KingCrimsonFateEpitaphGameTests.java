@@ -20,9 +20,11 @@ import rotp.addons.kingcrimson.epitaph.EpitaphEnd;
 import rotp.addons.kingcrimson.epitaph.EpitaphMode;
 import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
 import rotp.addons.kingcrimson.epitaph.clip.EpitaphClip;
+import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipChooser;
 import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates;
 import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipSlowdown;
 import rotp.addons.kingcrimson.epitaph.sandbox.FatedBeat;
+import rotp.addons.kingcrimson.network.EpitaphClipPayload;
 import rotp.addons.kingcrimson.state.KingCrimsonFateEpitaph;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
 import rotp.core.api.fate.FateCause;
@@ -331,6 +333,41 @@ public final class KingCrimsonFateEpitaphGameTests {
             scene.fixture.rule(scene.shown.size() == 1 && scene.shownBetween(landing[0], scene.user, 79, 82) >= 0,
                     "the prediction did not wait for his clip to be over, at tick 80, to begin: " + scene.shown);
             scene.fixture.finish("A clip that still plays holds the prediction back");
+        }));
+    }
+
+    // What a creature does that he points at can wait, and what comes for him cannot: up to 40 ticks to decide and 61 to play
+    // cover the whole window of a node, and it would never be foretold.
+    @GameTest(template = "empty", timeoutTicks = 90, batch = "kc_fate_epitaph_busy_quiet")
+    public static void aClipAboutTheOneHePointsAtGivesWayToIt(GameTestHelper helper) {
+        var scene = new KingCrimsonFateEpitaphScene(helper, "kc-fate-busy-quiet");
+        scene.keepRunning();
+        var cow = scene.fixture.mob(EntityType.COW, 8.5D, 2.5D);
+        long[] landing = new long[1];
+        helper.runAfterDelay(2, () -> scene.fixture.guarded(() -> landing[0] = scene.fate(BITES_THE_DUST, ledger -> ledger
+                .injury(scene.user.getUUID(), 180, 15.0F, 20.0F, scene.cause()))));
+        // his press is decided at tick 51 and its clip plays 21 ticks at the least, over the first of the window (59 to 99)
+        var pressed = new rotp.addons.kingcrimson.epitaph.EpitaphSession[1];
+        helper.runAfterDelay(2 + 50, () -> scene.fixture.guarded(() -> {
+            pressed[0] = scene.fixture.pressAtFriend(cow);
+            pressed[0].foreseeAll();
+        }));
+        helper.runAfterDelay(2 + 57, () -> scene.fixture.guarded(() -> {
+            var decision = pressed[0].decision();
+            var chosen = decision == null ? null : EpitaphClipChooser.chosen(decision.events(), decision.clip());
+            helper.assertTrue(chosen != null && chosen.victim() == cow.getId() && EpitaphClipFates.plays(scene.user),
+                    "Setup: no clip about the cow plays: " + pressed[0].clipSummary());
+        }));
+        helper.runAfterDelay(2 + 66, () -> scene.fixture.guarded(() -> {
+            // his own press and the one that came by itself
+            scene.fixture.rule(scene.shown.size() == 2 && scene.shown.getFirst().session() == pressed[0]
+                            && scene.shownAt(landing[0], scene.user, 180 - LEAD),
+                    "the prediction did not begin at the lead, at tick 59, while a clip about a cow played: " + scene.shown);
+            scene.fixture.rule(KingCrimsonEraseFixture.listener(scene.user).payloads(EpitaphClipPayload.class).stream()
+                            .anyMatch(told -> told.session() == pressed[0].id() && told.reason() == EpitaphClipPayload.Reason.CANCELLED)
+                            && !EpitaphClipSlowdown.active(),
+                    "the clip about the cow was not called off, or time is still slowed for it");
+            scene.fixture.finish("A clip about the one he points at gives way to the prediction");
         }));
     }
 

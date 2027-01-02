@@ -111,8 +111,9 @@ public final class ClientCigaretteState {
     }
 
     public static void tick() {
-        ClientLevel level = Minecraft.getInstance().level;
-        if (level == null || MOUTH_COUNTS.isEmpty()) {
+        Minecraft minecraft = Minecraft.getInstance();
+        ClientLevel level = minecraft.level;
+        if (level == null || minecraft.isPaused() || MOUTH_COUNTS.isEmpty()) {
             return;
         }
         for (Player player : level.players()) {

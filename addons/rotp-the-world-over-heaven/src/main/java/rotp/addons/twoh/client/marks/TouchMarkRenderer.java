@@ -98,7 +98,7 @@ public final class TouchMarkRenderer extends MarkerRenderer {
             // a walking portal is larger than the being it is
             var portal = PortalForms.of(entity);
             Vec3 tip = portal == null ? entityMarkerPos(entity, partialTick).add(0, HIGHER_BLOCKS, 0)
-                    : portal.over(mc.level, entity.getPosition(partialTick), HIGHER_BLOCKS);
+                    : portal.over(mc.level, drawnPosition(entity), HIGHER_BLOCKS);
             if (tip != null) {
                 list.add(new Mark(tip, id == selected, id));
             }

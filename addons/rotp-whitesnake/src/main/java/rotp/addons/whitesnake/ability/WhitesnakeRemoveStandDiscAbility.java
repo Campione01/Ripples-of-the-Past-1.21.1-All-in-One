@@ -36,6 +36,8 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.addons.whitesnake.disc.DiscPayload;
+import rotp.addons.whitesnake.standdisc.AnubisHold;
+import rotp.addons.whitesnake.standdisc.CheapTrickDisc;
 import rotp.addons.whitesnake.standdisc.StandDiscService;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -170,6 +172,9 @@ public final class WhitesnakeRemoveStandDiscAbility
         if (!isInStandRange(user, aimed)) {
             return ConditionCheck.createNegative("target_too_far");
         }
+        if (takesCheapTrick(user, target)) {
+            return ConditionCheck.POSITIVE;
+        }
         if (occupiedDiscTarget(user, target)) {
             return ConditionCheck.createNegative("whitesnake_stand_already_present");
         }
@@ -232,7 +237,14 @@ public final class WhitesnakeRemoveStandDiscAbility
     private static boolean isInsertion(LivingEntity user, LivingEntity target) {
         StandPower targetPower = StandPower.get(target);
         return (targetPower == null || !targetPower.hasPower())
+                && !CheapTrickDisc.isBody(target)
                 && DiscPayload.captureStandDisc(user).isPresent();
+    }
+
+    // The owner, R778: Cheap Trick comes off its host before the Stand of their own. Ridding somebody of it is help, so
+    // whose friend, creature or maid they are is not asked.
+    private static boolean takesCheapTrick(LivingEntity user, LivingEntity target) {
+        return CheapTrickDisc.isAt(target) && !isInsertion(user, target);
     }
 
     @Override
@@ -260,12 +272,15 @@ public final class WhitesnakeRemoveStandDiscAbility
         if (user == null) {
             return ActionTarget.EMPTY;
         }
+        LivingEntity aiming = aimingEntity(user);
         // The aims only go from the user's client to the server, so that
         // client reads the aim it sends
         ActionTargetAim aim = level.isClientSide()
                         && user == ClientProxy.getClientPlayer()
-                ? ClientsideAim.playerAim
-                : LivingComponentAction.getAim(user);
+                ? aiming == user
+                        ? ClientsideAim.playerAim
+                        : ClientsideAim.standAim
+                : LivingComponentAction.getAim(aiming);
         ActionTarget target =
                 aim != null ? aim.getTarget() : ActionTarget.EMPTY;
         target = target != null
@@ -284,17 +299,25 @@ public final class WhitesnakeRemoveStandDiscAbility
         }
 
         target = HitResultUtil.clip(
-                user.getEyePosition(),
-                user.getLookAngle(),
+                aiming.getEyePosition(),
+                aiming.getLookAngle(),
                 targetRange(user),
                 targetRange(user),
                 level,
                 entity -> canUseAsTarget(entity, user),
-                user,
+                aiming,
                 0);
         return isValidTarget(user, target, level)
                 ? target
                 : ActionTarget.EMPTY;
+    }
+
+    /** Whose eyes and aim count: the Stand's while its user steers it from afar, else the user's own. */
+    private static LivingEntity aimingEntity(LivingEntity user) {
+        return ActionTargetRange.standPerformer(user) instanceof StandEntity stand
+                        && stand.isManuallyControlled()
+                ? stand
+                : user;
     }
 
     private static boolean canUseAsTarget(
@@ -313,7 +336,7 @@ public final class WhitesnakeRemoveStandDiscAbility
             return false;
         }
         return living.getBoundingBox().distanceToSqr(
-                user.getEyePosition()) <= Mth.square(targetRange(user));
+                aimingEntity(user).getEyePosition()) <= Mth.square(targetRange(user));
     }
 
     private static double targetRange(LivingEntity user) {
@@ -454,7 +477,10 @@ public final class WhitesnakeRemoveStandDiscAbility
             }
 
             StandPower targetPower = StandPower.get(targetUser);
-            if (targetPower != null && targetPower.hasPower()) {
+            if (takesCheapTrick(user, targetUser)) {
+                takeCheapTrick(user, userPower, targetUser);
+            }
+            else if (targetPower != null && targetPower.hasPower()) {
                 if (occupiedDiscTarget(user, targetUser)) {
                     fail(user, "whitesnake_stand_already_present");
                     return;
@@ -482,12 +508,17 @@ public final class WhitesnakeRemoveStandDiscAbility
                 LivingEntity user,
                 StandPower userPower,
                 StandPower targetPower) {
+            LivingEntity host = targetPower.getUser();
+            boolean possessed = AnubisHold.isOn(host);
             StandDiscService.Result result =
                     StandDiscService.extractTo(
-                            targetPower.getUser(), user);
+                            host, user);
             if (!result.applied()) {
                 fail(user, standDiscReason(result.status()));
                 return false;
+            }
+            if (possessed) {
+                AnubisHold.knockOutOf(host);
             }
 
             StandAbilityStamina.consume(
@@ -496,6 +527,21 @@ public final class WhitesnakeRemoveStandDiscAbility
                     EXTRACTION_STAMINA_COST,
                     false);
             return true;
+        }
+
+        private void takeCheapTrick(
+                LivingEntity user,
+                StandPower userPower,
+                LivingEntity hostOrBody) {
+            if (!CheapTrickDisc.takeTo(hostOrBody, user)) {
+                fail(user, "whitesnake_no_stand");
+                return;
+            }
+            StandAbilityStamina.consume(
+                    ability,
+                    userPower,
+                    EXTRACTION_STAMINA_COST,
+                    false);
         }
 
         private boolean insert(

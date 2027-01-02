@@ -21,7 +21,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -39,6 +38,8 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.anubis.dwelling.Dwellings;
 import rotp.addons.anubis.grip.Grips;
 import rotp.addons.whitealbum.entity.WhiteAlbumControllerEntity;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
@@ -46,6 +47,7 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.util.functions.DamageUtil;
 
 @GameTestHolder(WhiteAlbumAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -196,8 +198,8 @@ public final class WhiteAlbumNullificationGameTests {
         helper.assertTrue(mixed.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, 240, 5))
                         && mixed.getEffect(ModStatusEffects.FREEZE) == merged,
                 "Fixture: foreign Freeze did not merge into the active White Album instance");
-        helper.assertTrue(wearer.getArmorValue() > 0 && wearer.hasEffect(ModStatusEffects.INTEGRATED_STAND)
-                        && wearer.hasEffect(MobEffects.MOVEMENT_SPEED)
+        helper.assertTrue(wearer.getArmorValue() > 0 && DamageUtil.hasIntegratedStand(wearer)
+                        && NativeGifts.level(wearer, NativeGift.SPEED) == 3 && wearer.getActiveEffects().isEmpty()
                         && scene.level.getBlockState(layer).is(WhiteAlbumAddon.ICE_LAYER.get()),
                 "Fixture: the active suit did not give its passives or place ice");
 
@@ -207,8 +209,8 @@ public final class WhiteAlbumNullificationGameTests {
                         && WhiteAlbumControllerEntity.recalled(wearer) == null
                         && wearerStand.isRemoved() && wearerStand.getCurStandAction() == null
                         && !wearerStand.isGentlyWeepsActive() && !wearerStand.isFreezeFloorActive()
-                        && wearer.getArmorValue() == 0 && !wearer.hasEffect(ModStatusEffects.INTEGRATED_STAND)
-                        && !wearer.hasEffect(MobEffects.MOVEMENT_SPEED),
+                        && wearer.getArmorValue() == 0 && !DamageUtil.hasIntegratedStand(wearer)
+                        && NativeGifts.level(wearer, NativeGift.SPEED) == 0,
                 "Range must stop the suit, guard and both toggles through recall");
         helper.assertTrue(!proven.hasEffect(ModStatusEffects.FREEZE), "Range must clear proven White Album Freeze");
         helper.assertTrue(mixed.getEffect(ModStatusEffects.FREEZE) == merged && merged.getDuration() == 240,
@@ -239,7 +241,7 @@ public final class WhiteAlbumNullificationGameTests {
             WhiteAlbumAddon.WHITE_ALBUM.get().forceUnsummon(user, power);
             helper.assertTrue(WhiteAlbumAddon.controller(user) == null && WhiteAlbumControllerEntity.recalled(user) == recalled
                             && recalled.isGentlyWeepsActive() && recalled.isFreezeFloorActive()
-                            && user.hasEffect(MobEffects.MOVEMENT_SPEED),
+                            && NativeGifts.level(user, NativeGift.SPEED) == 3,
                     "Fixture: native recall did not leave the two toggles and remaining ice speed");
             MobEffectInstance gapFreeze = between.getEffect(ModStatusEffects.FREEZE);
             helper.assertTrue(gapFreeze != null && victim.hasEffect(ModStatusEffects.FREEZE),
@@ -253,7 +255,7 @@ public final class WhiteAlbumNullificationGameTests {
 
             helper.assertTrue(WhiteAlbumControllerEntity.recalled(user) == null
                             && !recalled.isGentlyWeepsActive() && !recalled.isFreezeFloorActive()
-                            && !user.hasEffect(MobEffects.MOVEMENT_SPEED),
+                            && NativeGifts.level(user, NativeGift.SPEED) == 0,
                     "Contact must end the recalled toggles and the suit's remaining ice speed");
             helper.assertTrue(!victim.hasEffect(ModStatusEffects.FREEZE)
                             && between.getEffect(ModStatusEffects.FREEZE) == gapFreeze

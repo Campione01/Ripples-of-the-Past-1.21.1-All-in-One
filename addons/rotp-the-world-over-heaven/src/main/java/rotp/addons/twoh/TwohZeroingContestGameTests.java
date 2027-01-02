@@ -278,7 +278,7 @@ public final class TwohZeroingContestGameTests {
         }
 
         scene.write(cow, TwohAuthorScene.order("attr/max_health", 50));
-        // D4C counts once more as he logs off, and he has nine parts.
+        // D4C counts once more as he logs off, and he has one part.
         TwohMaterialAreaRuntimeGameTests.giveParts(scene.author(), Set.copyOf(CorpsePower.PART_IDS.subList(0, 1)), 20);
         TwohMockPlayer.holdParts(requiem, 1);
         scene.owner.logout();
@@ -574,7 +574,8 @@ public final class TwohZeroingContestGameTests {
 
         var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
         zombie.setItemSlot(EquipmentSlot.OFFHAND, part("saint_corpse_heart"));
-        zombie.setItemSlot(EquipmentSlot.HEAD, part("saint_corpse_eye_bundle"));
+        zombie.setItemSlot(EquipmentSlot.HEAD, part("saint_corpse_left_eye"));
+        zombie.setItemSlot(EquipmentSlot.MAINHAND, part("saint_corpse_right_eye"));
         helper.assertValueEqual(ZeroingContest.of(server, requiem.getUUID(), zombie.getUUID()), Standing.LESS,
                 "A creature that carries a heart and both eyes");
         helper.succeed();

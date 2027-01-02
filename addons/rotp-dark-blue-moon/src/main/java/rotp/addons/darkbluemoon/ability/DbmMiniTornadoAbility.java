@@ -12,6 +12,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
+import rotp.core.subsystems.target.ActionTargetRange;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -54,7 +55,7 @@ public class DbmMiniTornadoAbility extends StandEntityHeavyPunchAbility {
             if (user == null) {
                 return;
             }
-            Vec3 look = user.getLookAngle();
+            Vec3 look = ActionTargetRange.standLooker(stand, user).getLookAngle();
             if (DbmWater.isInWater(user)) {
                 stand.playSound(DbmWater.randomWaterUseSound(stand.getRandom()), 1.0F, 1.0F);
                 MiniTornadoEntity tornado = new MiniTornadoEntity(level, user, stand.position().add(look.scale(1.5)));

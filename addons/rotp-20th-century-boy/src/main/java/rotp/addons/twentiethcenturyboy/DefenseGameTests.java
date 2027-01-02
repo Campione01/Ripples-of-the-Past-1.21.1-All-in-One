@@ -12,6 +12,7 @@ import static rotp.addons.twentiethcenturyboy.TwentiethCenturyBoyAddon.worn;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -58,11 +59,14 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -70,6 +74,7 @@ import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 
 @GameTestHolder(MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -127,6 +132,24 @@ public final class DefenseGameTests {
         });
         s.at(11, () -> {
             s.check(!user.isOnFire() && user.getTicksFrozen() == 0, "Fire or freezing persisted in stasis");
+            helper.succeed();
+        });
+    }
+
+    // Owner #856: nothing takes hold of the body while the suit defends; out of the suit the same grab takes.
+    @GameTest(template = "empty", batch = "twenty_grab", timeoutTicks = 100)
+    public static void aGrabDoesNotGetThroughTheSuit(GameTestHelper helper) {
+        Scene s = new Scene(helper);
+        s.at(0, s::summon);
+        s.at(4, () -> {
+            s.check(defending(s.user), "Fixture: the suit does not defend");
+            Cow grabber = s.cow(2, 0);
+            var grab = grabber.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
+            grab.setGrabTarget(s.user);
+            s.check(LivingComponentGrab.getEntityGrabbing(s.user) == null, "The grab took hold through the suit");
+            s.press(DEFENSE, InputMethod.CLICK);
+            grab.setGrabTarget(s.user);
+            s.check(LivingComponentGrab.getEntityGrabbing(s.user) == grabber, "Out of the suit the grab was refused");
             helper.succeed();
         });
     }
@@ -199,6 +222,33 @@ public final class DefenseGameTests {
             s.check(bystander.getHealth() == bystander.getMaxHealth() && bystander.getDeltaMovement().lengthSqr() == 0,
                     "The redirected energy struck or pushed a bystander");
             s.check(s.level.getBlockState(s.feet.below()).is(Blocks.OBSIDIAN), "Venting broke the floor");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "twenty_lava", timeoutTicks = 140)
+    public static void lavaSoundsOnceInTenTicks(GameTestHelper helper) {
+        Scene s = new Scene(helper);
+        ServerPlayer user = s.user;
+        int[] before = new int[1];
+        s.listen();
+        s.at(0, () -> {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                s.place(s.feet.relative(side), Blocks.OBSIDIAN);
+            }
+            s.summon();
+        });
+        s.at(3, () -> {
+            s.check(defending(user) && s.redirects == 0, "The stance did not engage in silence");
+            s.place(s.feet, Blocks.LAVA);
+        });
+        s.at(34, () -> {
+            s.check(user.isInLava() && user.getHealth() == user.getMaxHealth(), "The lava burned the wearer");
+            s.check(s.redirects >= 3 && s.redirects <= 4,
+                    "Thirty ticks in lava must sound three or four times, not " + s.redirects);
+            before[0] = s.redirects;
+            s.blockedHit(user.damageSources().generic(), 12);
+            s.check(s.redirects == before[0] + 1, "The lava silenced a heavy blow");
             helper.succeed();
         });
     }
@@ -397,9 +447,18 @@ public final class DefenseGameTests {
         public final BlockPos feet;
         final List<BlockPos> placed = new ArrayList<>();
         final List<Entity> spawned = new ArrayList<>();
+        private final List<Runnable> afterwards = new ArrayList<>();
         final EmbeddedChannel channel;
         int debris;
         int bubbles;
+        int redirects;
+        // The user is in no player list, so a sound never reaches their connection.
+        private final Consumer<PlayLevelSoundEvent.AtPosition> ear = event -> {
+            if (event.getSound() != null && event.getSound().value() == TwentiethCenturyBoyAddon.REDIRECT.get()
+                    && event.getPosition().distanceToSqr(user().position()) < 1) {
+                redirects++;
+            }
+        };
         int correction = -1;
         DisconnectionDetails kicked;
         boolean closed;
@@ -458,6 +517,19 @@ public final class DefenseGameTests {
                     "Could not grant the registered Stand");
             power.setStamina(power.getMaxStamina());
             check(!power.isStaminaInfinite(), "The test needs finite survival stamina");
+        }
+
+        private ServerPlayer user() {
+            return user;
+        }
+
+        void listen() {
+            NeoForge.EVENT_BUS.addListener(ear);
+        }
+
+        /** Runs when the test has ended, however it ended. */
+        void afterwards(Runnable step) {
+            afterwards.add(step);
         }
 
         public void at(int offset, Runnable action) {
@@ -542,7 +614,9 @@ public final class DefenseGameTests {
                 return;
             }
             closed = true;
+            NeoForge.EVENT_BUS.unregister(ear);
             try {
+                afterwards.forEach(Runnable::run);
                 AbilityInput.keyRelease(KEY, user);
                 if (power != null && power.isSummoned()) {
                     STAND.get().forceUnsummon(user, power);

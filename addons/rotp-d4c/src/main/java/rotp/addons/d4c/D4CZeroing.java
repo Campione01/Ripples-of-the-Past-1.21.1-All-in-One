@@ -39,10 +39,10 @@ final class D4CZeroing {
         ServerPlayer player = server.getPlayerList().getPlayer(id);
         if (player != null) return SaintCorpseHolders.isStandUserWithAll(player);
 
-        // Offline, only confirmed custody counts. Parts in a wrapper follow the wrapper.
+        // Offline, only confirmed custody counts.
         var registry = D4CCorpseRegistry.existing(server);
         return registry != null && D4CSaintCorpse.parts().stream().allMatch(part -> registry.instances(part).stream()
-                .map(registry::custody).anyMatch(place -> place != null && !place.pendingConfirmation()
+                .anyMatch(place -> !place.pendingConfirmation()
                         && place.holderKind() == HolderKind.PLAYER && id.equals(place.holder())
                         && (place.state() == State.STACK || place.state() == State.ABSORBED || place.state() == State.LOVE_TRAIN)));
     }

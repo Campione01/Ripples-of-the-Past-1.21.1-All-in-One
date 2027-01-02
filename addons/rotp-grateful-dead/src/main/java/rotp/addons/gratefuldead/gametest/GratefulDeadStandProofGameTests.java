@@ -24,6 +24,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -49,6 +50,8 @@ import rotp.addons.gratefuldead.GratefulDeadAddon;
 import rotp.addons.gratefuldead.service.AgingService;
 import rotp.addons.gratefuldead.state.BlockAgingData;
 import rotp.addons.gratefuldead.state.ItemAgingState;
+import rotp.addons.gratefuldead.state.LivingAgingState;
+import rotp.core.api.power.PowerEffectImmunity;
 
 @EventBusSubscriber(modid = GratefulDeadAddon.MOD_ID)
 @GameTestHolder(GratefulDeadAddon.MOD_ID)
@@ -67,6 +70,68 @@ public final class GratefulDeadStandProofGameTests {
         if (Boolean.getBoolean("neoforge.gameTestServer")) {
             event.register(Registries.ITEM, items -> items.register(FIXTURE_ID, new Item(new Item.Properties())));
         }
+    }
+
+    // Room #865 (12-31): the heat aged a user of King Crimson in the middle of an erase, whom nothing else reaches. The heat
+    // meets the same body every few ticks, so it may only ask: an answer (commit) is paid and shown each time.
+    @GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "Body")
+    public static void theHeatAgesNobodyWhoIsProof(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 centre = helper.absoluteVec(new Vec3(0.5D, 6.0D, 0.5D));
+        Cow owner = heatCow(helper, centre);
+        Cow proof = heatCow(helper, centre.add(2.0D, 0.0D, 0.0D));
+        Cow open = heatCow(helper, centre.add(-2.0D, 0.0D, 0.0D));
+        int[] answers = new int[1];
+        var registration = PowerEffectImmunity.register(FIXTURE_ID, 100, new PowerEffectImmunity.Provider() {
+            @Override
+            public PowerEffectImmunity.Mode mode() {
+                return PowerEffectImmunity.Mode.VOID;
+            }
+
+            @Override
+            public boolean protects(Entity entity) {
+                return entity == proof;
+            }
+
+            @Override
+            public PowerEffectImmunity.Verdict test(PowerEffectImmunity.Query query) {
+                return query.sourceUser() == owner ? PowerEffectImmunity.Verdict.VOID : PowerEffectImmunity.Verdict.PASS;
+            }
+
+            @Override
+            public PowerEffectImmunity.Verdict commit(PowerEffectImmunity.Query query) {
+                answers[0]++;
+                return test(query);
+            }
+        });
+        PowerEffectImmunity.protect(FIXTURE_ID, proof);
+        helper.onEachTick(() -> {
+            if (owner.isAlive()) {
+                AgingService.tickAura(owner, 300);
+            }
+        });
+        // the aura goes round its nine chunks, one a tick
+        helper.runAfterDelay(20, () -> {
+            float proofAge = LivingAgingState.get(proof).progress();
+            float openAge = LivingAgingState.get(open).progress();
+            PowerEffectImmunity.unprotect(FIXTURE_ID, proof);
+            registration.close();
+            for (Cow cow : List.of(owner, proof, open)) {
+                cow.discard();
+            }
+            helper.assertTrue(openAge > 0.0F && proofAge == 0.0F && answers[0] == 0, "The heat aged a proof body by " + proofAge
+                    + " and an open one by " + openAge + ", and was answered " + answers[0] + " times");
+            helper.succeed();
+        });
+    }
+
+    private static Cow heatCow(GameTestHelper helper, Vec3 at) {
+        Cow cow = EntityType.COW.create(helper.getLevel());
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        cow.setPos(at);
+        helper.assertTrue(helper.getLevel().addFreshEntity(cow), "Setup: a cow was not added");
+        return cow;
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)

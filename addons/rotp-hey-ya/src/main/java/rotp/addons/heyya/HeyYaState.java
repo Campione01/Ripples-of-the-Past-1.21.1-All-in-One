@@ -15,6 +15,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.powersystem.standpower.StandPower;
 
 /** Absolute game ticks let a new observer enter the current clip without replaying its opening. */
@@ -59,6 +60,15 @@ public record HeyYaState(boolean active, long summonedAt, long recalledAt, long 
         }
         new HeyYaState(false, view(user).summonedAt, user.level().getGameTime(), 0, 0, 0, 0, 0, 0).publish(user);
         WindowWrites.recall(user);
+    }
+
+    /** A rewind to before Hey Ya! takes the Stand without clearing it, and neither this state nor the luck is saved. */
+    static void endWithoutStand(LivingEntity user) {
+        var luck = user.getAttribute(Attributes.LUCK);
+        if (!view(user).active && (luck == null || !luck.hasModifier(STREAK))
+                || StandSlots.powers(user).stream().anyMatch(power -> power.getPowerType() == HeyYaMod.HEY_YA.get())) return;
+        recall(user);
+        luck(user, 0);
     }
 
     static void tick(LivingEntity user, boolean summoned) {

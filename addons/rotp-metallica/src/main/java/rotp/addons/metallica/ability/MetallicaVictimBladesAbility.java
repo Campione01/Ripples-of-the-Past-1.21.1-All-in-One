@@ -4,20 +4,23 @@ import rotp.core.api.interplay.Elements;
 import net.minecraft.world.damagesource.DamageTypes;
 import java.util.List;
 
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.client.sound.ClientsideSoundsHelper;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.metallica.MetallicaAddon;
 import rotp.addons.metallica.MetallicaPhase1Spec;
+import rotp.addons.metallica.state.MetallicaIronService;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
@@ -76,11 +79,19 @@ public final class MetallicaVictimBladesAbility
 
     private static final class VictimBladesAction
             extends EntityActionInstance {
-        private boolean started;
-
         private VictimBladesAction(
                 EntityActionType ability) {
             super(ability);
+        }
+
+        @Override
+        public void onSetPhase(ActionPhase newPhase) {
+            // the clip is the held move's and ends with it
+            if (level().isClientSide() && newPhase == ActionPhase.PERFORM
+                    && getPerformer() instanceof StandEntity stand) {
+                ClientsideSoundsHelper.playStandActionClip(MetallicaAddon.USER_CREATE_BLADES.get(),
+                        stand, this, ActionPhase.PERFORM, 1.0F, 1.0F);
+            }
         }
 
         @Override
@@ -106,12 +117,6 @@ public final class MetallicaVictimBladesAbility
                 startRecovery();
                 return;
             }
-            if (!started) {
-                if (getPerformer() instanceof StandEntity stand) {
-                    StandUtil.playStandEntitySound(stand, MetallicaAddon.USER_CREATE_BLADES.get(), 1.0F, 1.0F);
-                }
-                started = true;
-            }
             // 1.16: Stand attack damage / 12; POWER / 12 without a Stand body
             float damage = getPerformer()
                             instanceof StandEntity stand
@@ -127,7 +132,9 @@ public final class MetallicaVictimBladesAbility
                                             .MAX_RANGE
                                             * StandUserSize.stand(user).rangeScale()),
                             target -> isCanonicalTarget(
-                                    user, target));
+                                    user, target)
+                                    && !MetallicaIronService.isOwnSide(
+                                            user, target));
             for (LivingEntity target : targets) {
                 applyToTarget(level, user, target, damage);
             }
@@ -157,6 +164,11 @@ public final class MetallicaVictimBladesAbility
                 LivingEntity user,
                 LivingEntity target,
                 float damage) {
+            // The iron of whoever is proof is out of reach: no mark, no blades, no wound.
+            if (PowerEffectImmunity.isProof(target, user, PowerClass.STAND,
+                    MetallicaAddon.METALLICA.getId(), PowerEffectImmunity.Kind.STATE)) {
+                return;
+            }
             target.addEffect(lackOfIron(), user);
             MetallicaAddon.ironState(target)
                     .mark(target, user);

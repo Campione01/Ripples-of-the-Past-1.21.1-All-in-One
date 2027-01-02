@@ -367,7 +367,7 @@ public final class GerUndieGameTests {
 
     /**
      * 1.16 UndieManager: the body really dies, is pulled back from deathTime 15
-     * to 0 with pull and revive packets for the whole dimension, and revives
+     * to 0 with pull and revive packets for whoever sees it, and revives
      * extinguished with a fresh combat tracker. Under the owner's rule the
      * loop death itself has no death effect.
      */
@@ -439,7 +439,7 @@ public final class GerUndieGameTests {
                 helper.assertTrue(window == null, scene.id + ": " + window);
                 helper.assertTrue(!watch.movedWhileDead, scene.id + ": the body moved before it was revived");
                 helper.assertTrue(payloads.equals(List.of("dying", "pulling", "revive:1.0")),
-                        scene.id + ": players in the dimension were sent " + payloads);
+                        scene.id + ": a player who sees it was sent " + payloads);
                 helper.assertTrue(deathEvents == 0, scene.id + ": the loop death posted " + deathEvents + " death events");
                 helper.assertTrue(dropped == 0, scene.id + ": the loop death dropped " + dropped + " entities");
                 helper.assertTrue(Boolean.FALSE.equals(hurtWhileDead), scene.id + ": the dying body could be hurt");
@@ -450,6 +450,65 @@ public final class GerUndieGameTests {
                         scene.id + ": the combat tracker kept " + cow.getCombatTracker().getDeathMessage().getString());
                 helper.assertTrue(state(cow).undieActive() && state(cow).undieDeaths() == 1,
                         scene.id + ": loop count " + state(cow).undieDeaths());
+            }
+        }.start();
+    }
+
+    /**
+     * The add-on's 1.2.3 (UndieManager) tells the loop death to those who see its victim, and whoever comes to see it in
+     * the middle where it is. A player of the level who does not see the victim hears nothing of it.
+     */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 300, batch = "ger_undie_viewers")
+    public static void undieLoopDeathIsToldToWhoSeesItAndToALateViewer(GameTestHelper helper) {
+        new Sequence(helper, "undie/viewers", 250) {
+            private Actor actor;
+            private Actor late;
+            private Client unseeing;
+            private ObservedCow cow;
+            private LoopWatch watch;
+            private boolean pressed;
+
+            @Override
+            boolean step() {
+                if (actor == null) {
+                    actor = scene.actor();
+                    // takes no chunks, so the server never shows it the cow
+                    unseeing = scene.client(scene.origin.add(3, 0, 0));
+                    cow = markableCow(scene, scene.origin.add(0, 0, 1.5));
+                    watch = new LoopWatch(cow);
+                    return false;
+                }
+                if (!pressed) {
+                    scene.pressAction(actor, cow, UNDIE, UNDIE, InputMethod.CLICK, GerMeleeGameTestScene.SPECIAL);
+                    pressed = true;
+                    return false;
+                }
+                boolean revived = watch.observe();
+                if (watch.dying && late == null && cow.deathTime >= 3) {
+                    late = scene.actor(scene.origin.add(3, 0, 3), 180, null);
+                }
+                if (!revived) {
+                    return false;
+                }
+                List<String> seen = undiePayloads(actor.received(), cow.getId());
+                List<String> middle = undiePayloads(late.received(), cow.getId());
+                int startsAt = late.received().stream()
+                        .filter(GerUndiePayloads.StatePayload.class::isInstance)
+                        .map(GerUndiePayloads.StatePayload.class::cast)
+                        .filter(state -> state.entityId() == cow.getId())
+                        .mapToInt(GerUndiePayloads.StatePayload::deathTicks)
+                        .findFirst().orElse(-1);
+                scene.log("seen=" + seen + " middle=" + middle + " startsAt=" + startsAt);
+                helper.assertTrue(seen.equals(List.of("dying", "pulling", "revive:1.0")),
+                        scene.id + ": the one who saw it all was sent " + seen);
+                helper.assertTrue(startsAt >= 3 && (middle.equals(List.of("dying", "pulling", "revive:1.0"))
+                                || middle.equals(List.of("pulling", "revive:1.0"))),
+                        scene.id + ": the late viewer was sent " + middle + ", starting " + startsAt + " ticks into it");
+                helper.assertTrue(undiePayloads(unseeing.received(), cow.getId()).isEmpty(),
+                        scene.id + ": who does not see the cow was sent "
+                                + undiePayloads(unseeing.received(), cow.getId()));
+                return true;
             }
         }.start();
     }

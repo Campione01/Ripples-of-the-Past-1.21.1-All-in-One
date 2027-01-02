@@ -28,10 +28,12 @@ import net.minecraft.world.level.gameevent.GameEvent;
 import net.neoforged.neoforge.common.IShearable;
 import net.neoforged.neoforge.common.ItemAbilities;
 import net.neoforged.neoforge.common.ItemAbility;
+import rotp.addons.spin.SpinAddon;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.item.SteelBallItem;
 import rotp.addons.spin.power.SpinData;
 import rotp.addons.spin.power.SpinSkill;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -270,13 +272,17 @@ public final class SpinTechniques {
     public static boolean onBallHit(BallTechnique technique, LivingEntity owner, LivingEntity target) {
         if (!(owner.level() instanceof ServerLevel server) || !validTarget(owner, target) || !technique.isAvailable(owner)) return false;
         return switch (technique) {
-            case DISARM -> disarm(server, target);
+            case DISARM -> disarm(server, owner, target);
             case REDIRECT -> SpinTechniqueEffects.markRedirected(target);
             default -> false;
         };
     }
 
-    private static boolean disarm(ServerLevel level, LivingEntity target) {
+    private static boolean disarm(ServerLevel level, LivingEntity owner, LivingEntity target) {
+        boolean holdsSomething = !target.getMainHandItem().isEmpty() || !target.getOffhandItem().isEmpty();
+        // The ball flies outside the ability that threw it, so the question names it.
+        if (holdsSomething && PowerEffectImmunity.isImmune(target, owner, PowerClass.PLAYER_POWER,
+                SpinAddon.id(SpinAddon.DISARM_NAME), PowerEffectImmunity.Kind.INVENTORY)) return false;
         boolean dropped = false;
         target.stopUsingItem();
         for (InteractionHand hand : InteractionHand.values()) {

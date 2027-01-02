@@ -82,6 +82,7 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
 
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -750,6 +751,8 @@ public final class KingCrimsonGameTests {
             StandPower decoyPower = StandPower.get(decoy);
             StandEntity decoyStand = decoyPower != null ? decoyPower.getSummonedStandEntity() : null;
             helper.assertTrue(decoyStand != null, "The decoy summoned no Stand at its first tick");
+            helper.assertTrue(CreatureStandRegistry.get(player.server).row(decoy.getUUID()) == null,
+                    "The decoy counts as a second user of King Crimson");
             helper.assertTrue(decoyStand.getYRot() == 100.0F && decoyStand.yBodyRot == 100.0F
                             && decoyStand.yBodyRotO == 100.0F,
                     "1.16 put a Stand's body on its yaw in its summon pose; the decoy's Stand (yaw "

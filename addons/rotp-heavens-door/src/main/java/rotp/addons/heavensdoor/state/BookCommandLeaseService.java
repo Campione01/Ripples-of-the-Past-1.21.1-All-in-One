@@ -229,66 +229,6 @@ public final class BookCommandLeaseService {
                 && !(mob instanceof AmbientCreature);
     }
 
-    public static synchronized void onBookRecast(
-            ServerPlayer issuer, LivingEntity target) {
-        BehaviorRecord retained =
-                retainedBehaviorOnRecast(issuer, target);
-        if (issuer != null) {
-            invalidateIssuerCommands(issuer, retained);
-        }
-        if (target != null) {
-            if (retained == null) {
-                releaseSubjectPermanently(target);
-            }
-            else {
-                releaseCombatPermanently(target);
-                HeavensDoorAddon.bookCommandState(target)
-                        .markBehavior(
-                                target.getUUID(),
-                                issuer.getUUID(),
-                                retained.lease().leaseId(),
-                                playerEpoch(issuer),
-                                PageOwnerSavedData.get(issuer.getServer()).begin(issuer.getUUID()),
-                                target.level().dimension().location(),
-                                retained.lease().mode());
-                markIssuerActive(issuer);
-            }
-        }
-    }
-
-    private static BehaviorRecord retainedBehaviorOnRecast(
-            ServerPlayer issuer, LivingEntity target) {
-        if (issuer == null
-                || !behaviorEligible(target)
-                || !target.isAlive()
-                || target.isRemoved()
-                || !target.hasData(
-                        HeavensDoorAddon.BOOK_COMMAND_STATE)) {
-            return null;
-        }
-        BookCommandState state =
-                HeavensDoorAddon.bookCommandState(target);
-        BehaviorRecord record = BEHAVIOR.get(target.getUUID());
-        return state.behaviorActive()
-                        && state.belongsTo(target.getUUID())
-                        && record != null
-                        && record.subject() == target
-                        && issuer.getUUID().equals(record.issuerUuid())
-                        && issuer.getUUID().equals(state.behaviorIssuerUuid())
-                        && target.level().dimension().location()
-                                .equals(state.behaviorDimension())
-                        && validIssuer(
-                                issuer, target, state.behaviorIssuerEpoch())
-                        && PageOwnerSavedData.get(issuer.getServer()).matches(
-                                issuer.getUUID(), state.behaviorIssuerDeathEpoch())
-                        && record.lease().isActive()
-                        && record.lease().leaseId()
-                                .equals(state.behaviorLeaseId())
-                        && record.lease().mode() == state.behaviorMode()
-                ? record
-                : null;
-    }
-
     public static synchronized void tickSubject(
             LivingEntity subject) {
         if (subject == null
@@ -300,10 +240,26 @@ public final class BookCommandLeaseService {
         pruneInactive();
         BookCommandState state =
                 HeavensDoorAddon.bookCommandState(subject);
+        // A rewind can replace the record without unloading the body.
+        UUID id = subject.getUUID();
+        CombatRecord combat = COMBAT.get(id);
+        if (combat != null && (!state.combatActive()
+                || !combat.lease().leaseId().equals(state.combatLeaseId())
+                || !combat.issuerUuid().equals(state.combatIssuerUuid()))) {
+            releaseCombatRuntime(id);
+            combat = null;
+        }
+        BehaviorRecord behavior = BEHAVIOR.get(id);
+        if (behavior != null && (!state.behaviorActive()
+                || !behavior.lease().leaseId().equals(state.behaviorLeaseId())
+                || !behavior.issuerUuid().equals(state.behaviorIssuerUuid()))) {
+            releaseBehaviorRuntime(id);
+            behavior = null;
+        }
         if (!state.active()) {
             return;
         }
-        if (!state.belongsTo(subject.getUUID())
+        if (!state.belongsTo(id)
                 || !subject.isAlive()) {
             releaseSubjectPermanently(subject);
             return;
@@ -313,8 +269,7 @@ public final class BookCommandLeaseService {
                         state.combatIssuerUuid(), state.combatRestrictedEpoch())) {
             releaseCombatPermanently(subject);
         }
-        if (state.combatActive()
-                && !COMBAT.containsKey(subject.getUUID())) {
+        if (state.combatActive() && combat == null) {
             restoreCombat(subject, state);
         }
         if (state.behaviorActive()
@@ -322,8 +277,7 @@ public final class BookCommandLeaseService {
                         state.behaviorIssuerUuid(), state.behaviorIssuerDeathEpoch())) {
             releaseBehaviorPermanently(subject);
         }
-        if (state.behaviorActive()
-                && !BEHAVIOR.containsKey(subject.getUUID())) {
+        if (state.behaviorActive() && behavior == null) {
             if (subject instanceof Mob mob) {
                 restoreBehavior(mob, state);
             }
@@ -405,9 +359,13 @@ public final class BookCommandLeaseService {
             return;
         }
         if (entity != null) {
-            releaseCombatRuntime(entity.getUUID());
-            releaseBehaviorRuntime(entity.getUUID());
+            releaseSubjectRuntime(entity.getUUID());
         }
+    }
+
+    static synchronized void releaseSubjectRuntime(UUID subjectUuid) {
+        releaseCombatRuntime(subjectUuid);
+        releaseBehaviorRuntime(subjectUuid);
     }
 
     public static synchronized void releaseAllRuntime() {
@@ -453,10 +411,10 @@ public final class BookCommandLeaseService {
                 .getPlayer(state.combatIssuerUuid());
         ServerPlayer forbidden = server.getPlayerList()
                 .getPlayer(state.combatForbiddenUuid());
-        if (issuer == null || forbidden == null) {
-            return;
-        }
-        if (!validIssuer(
+        // whoever is offline comes back with a newer epoch: kept, the record would only swallow the next writer's command
+        if (issuer == null
+                || forbidden == null
+                || !validIssuer(
                         issuer,
                         subject,
                         state.combatIssuerEpoch())
@@ -505,10 +463,8 @@ public final class BookCommandLeaseService {
         }
         ServerPlayer issuer = server.getPlayerList()
                 .getPlayer(state.behaviorIssuerUuid());
-        if (issuer == null) {
-            return;
-        }
-        if (!validIssuer(
+        // as in restoreCombat
+        if (issuer == null || !validIssuer(
                 issuer,
                 subject,
                 state.behaviorIssuerEpoch())) {
@@ -543,11 +499,6 @@ public final class BookCommandLeaseService {
 
     private static void invalidateIssuerCommands(
             ServerPlayer issuer) {
-        invalidateIssuerCommands(issuer, null);
-    }
-
-    private static void invalidateIssuerCommands(
-            ServerPlayer issuer, BehaviorRecord retainedBehavior) {
         advancePlayerEpoch(issuer);
         issuer.getPersistentData().remove(
                 PLAYER_ACTIVE_ISSUER_TAG);
@@ -559,8 +510,7 @@ public final class BookCommandLeaseService {
         }
         for (BehaviorRecord record :
                 List.copyOf(BEHAVIOR.values())) {
-            if (record != retainedBehavior
-                    && record.issuerUuid().equals(issuerUuid)) {
+            if (record.issuerUuid().equals(issuerUuid)) {
                 releaseBehaviorPermanently(record.subject());
             }
         }

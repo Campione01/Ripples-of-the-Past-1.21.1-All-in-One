@@ -2,8 +2,11 @@ package rotp.addons.heavensdoor.state;
 
 import java.util.UUID;
 
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.init.ModStatusEffects;
 
@@ -56,23 +59,23 @@ public final class BookStateService {
                 || target.level().isClientSide()
                 || !target.isAlive()
                 || owner.level() != target.level()
-                || HeavensDoorAddon.controller(owner) != stand) {
+                || HeavensDoorAddon.controller(owner) != stand
+                || PowerEffectImmunity.isImmune(target, owner, PowerClass.STAND, HeavensDoorAddon.HEAVENS_DOOR.getId(),
+                        PowerEffectImmunity.Kind.TRANSFORM)) {
             return false;
         }
 
         BookState state = HeavensDoorAddon.bookState(target);
         validatePages(target);
-        if (state.active()) {
+        // 1.16's page had no session: a blow already on its way only renewed the book its writer had open
+        ServerPlayer openPageWriter = owner instanceof ServerPlayer player
+                && BookCommandSessionService.hasOpenPageOf(player, target) ? player : null;
+        if (state.active() && openPageWriter == null) {
             BookCommandSessionService.revokeMatchingBook(
                     target.getServer(),
                     state.ownerUuid(),
                     target.getUUID(),
                     state.generation());
-        }
-        if (owner instanceof ServerPlayer player) {
-            BookCommandLeaseService.onBookRecast(
-                    player, target);
-            BookCommandSessionService.revoke(player);
         }
         BookStateRules.BookStrength strength = BookStateRules.strengthFor(owner, target);
         int duration = strength.durationTicks();
@@ -95,6 +98,9 @@ public final class BookStateService {
         if (changed) {
             HeavensDoorAddon.syncBookState(target);
         }
+        if (openPageWriter != null) {
+            BookCommandSessionService.followRenewedBook(openPageWriter, target, state);
+        }
         return changed;
     }
 
@@ -111,6 +117,22 @@ public final class BookStateService {
      */
     public static LivingEntity ownedBookTarget(
             LivingEntity owner, LivingEntity rawTarget) {
+        LivingEntity target = ownedBook(owner, rawTarget);
+        return target != null
+                && owner.distanceToSqr(target)
+                        <= Mth.square(BookStateRules.actionRange(owner))
+                ? target
+                : null;
+    }
+
+    /**
+     * ownedBookTarget however far from the owner: 1.16 measured the book's
+     * distance from the user for opening and tearing alone.
+     * Nobody writes into a book whose bearer has become proof since.
+     * Server side; null on a client and for no such book.
+     */
+    public static LivingEntity ownedBook(
+            LivingEntity owner, LivingEntity rawTarget) {
         LivingEntity target = stateTarget(rawTarget);
         if (owner == null
                 || target == null
@@ -119,9 +141,10 @@ public final class BookStateService {
                 || owner.level().isClientSide()
                 || !owner.isAlive()
                 || !target.isAlive()
-                || owner.distanceToSqr(target)
-                        > Mth.square(BookStateRules.actionRange(owner))
-                || !target.hasData(HeavensDoorAddon.BOOK_STATE)) {
+                || !target.hasData(HeavensDoorAddon.BOOK_STATE)
+                || PowerEffectImmunity.test(new PowerEffectImmunity.Query(target, owner, PowerClass.STAND,
+                        HeavensDoorAddon.HEAVENS_DOOR.getId(), PowerEffectImmunity.Kind.TRANSFORM,
+                        PowerEffectImmunity.Intent.HARMFUL, false, null)) != PowerEffectImmunity.Verdict.PASS) {
             return null;
         }
         BookState state = HeavensDoorAddon.bookState(target);
@@ -300,6 +323,10 @@ public final class BookStateService {
             return false;
         }
         BookState state = HeavensDoorAddon.bookState(target);
+        // a rewind loads an earlier book in place of the one the clients know
+        if (!state.toldToClients()) {
+            HeavensDoorAddon.syncBookState(target);
+        }
         if (!target.isAlive()) {
             clearPages(target);
             clear(target);
@@ -325,10 +352,7 @@ public final class BookStateService {
                 || !state.matches(
                         target.getUUID(),
                         level.dimension().location())
-                || level.getGameTime() > state.expiresAt()
-                || owner.distanceToSqr(target)
-                        > Mth.square(BookStateRules.OWNER_RANGE
-                                * StandUserSize.stand(owner).rangeScale())) {
+                || level.getGameTime() > state.expiresAt()) {
             clear(target);
             return false;
         }
@@ -354,6 +378,14 @@ public final class BookStateService {
                     owner,
                     remaining,
                     state.bookAmplifier());
+        }
+        if (target.tickCount % BookStateRules.OPEN_BOOK_FREE_TICK_INTERVAL != 0) {
+            StandPower ownerPower = StandPower.get(owner);
+            if (ownerPower != null) {
+                // 1.16 asked for no answer: a bar that cannot pay drops to 0 and the book stays open.
+                // Taken with the regeneration, or a full bar would flicker on the writer's screen.
+                ownerPower.consumeStamina(BookStateRules.OPEN_BOOK_STAMINA_PER_TICK, true);
+            }
         }
         if (target.tickCount % 20 == 0) {
             updatePageEffects(target, state);

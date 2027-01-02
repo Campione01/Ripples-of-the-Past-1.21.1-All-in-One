@@ -1,7 +1,13 @@
 package rotp.addons.greenday.entity;
 
+import java.util.List;
+
+import javax.annotation.Nullable;
+
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 
 import rotp.addons.greenday.GreenDayAddon;
@@ -183,7 +189,9 @@ public final class ShootingArmEntity
         // into; only an empty arm picks its target up, with the plain
         // startRiding that a sneaking target refuses
         // A limb shares its owner's entity type. Saving it as a passenger would recreate the owner.
-        if (getPassengers().isEmpty() && TargetContacts.owner(target) == target) {
+        if (getPassengers().isEmpty() && TargetContacts.owner(target) == target
+                && !PowerEffectImmunity.isImmune(target, owner, PowerClass.STAND, GreenDayAddon.GREEN_DAY.getId(),
+                        PowerEffectImmunity.Kind.CONTROL)) {
             target.startRiding(this);
         }
     }
@@ -269,6 +277,26 @@ public final class ShootingArmEntity
                     level().isClientSide());
         }
         return InteractionResult.PASS;
+    }
+
+    /** Server. The arm this player shot from that side, or null when none is in a loaded chunk of their level. */
+    @Nullable
+    public static ShootingArmEntity of(Player owner, boolean right) {
+        if (!(owner.level() instanceof ServerLevel level)
+                || !owner.hasEffect(right
+                        ? GreenDayAddon.RIGHT_ARMLESS
+                        : GreenDayAddon.LEFT_ARMLESS)) {
+            return null;
+        }
+        List<? extends ShootingArmEntity> arms = level.getEntities(
+                GreenDayAddon.SHOOTING_ARM.get(),
+                arm -> arm.isAlive() && arm.isRight() == right && arm.getOwner() == owner);
+        return arms.isEmpty() ? null : arms.getFirst();
+    }
+
+    /** Server. Brings the arm back from wherever it is; whoever it carries is set down there. */
+    public void recall(Player owner) {
+        returnToOwner(owner, "recall");
     }
 
     private boolean returnToOwner(Player player, String route) {

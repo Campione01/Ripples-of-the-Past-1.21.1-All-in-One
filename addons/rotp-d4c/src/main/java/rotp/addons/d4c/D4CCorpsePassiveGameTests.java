@@ -12,6 +12,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
@@ -32,19 +34,66 @@ public final class D4CCorpsePassiveGameTests {
                     "D4C_EYES_SIGHT_ISSUE_CONTROL");
             player.getInventory().setItem(0, left);
             D4CCorpseService.tickPlayer(player);
-            helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "D4C_EYES_CARRIED_LEFT_NO_NIGHT_VISION");
+            helper.assertTrue(!seesInTheDark(player), "D4C_EYES_CARRIED_LEFT_NO_NIGHT_VISION");
             player.getInventory().setItem(0, ItemStack.EMPTY);
             player.setItemInHand(InteractionHand.OFF_HAND, right);
             D4CCorpseService.tickPlayer(player);
-            helper.assertTrue(D4CCorpseEyes.hasRightEyeGuidance(player) && !player.hasEffect(MobEffects.NIGHT_VISION),
+            helper.assertTrue(D4CCorpseEyes.hasRightEyeGuidance(player) && !seesInTheDark(player),
                     "D4C_EYES_OFFHAND_RIGHT_NO_NIGHT_VISION");
             player.setItemInHand(InteractionHand.MAIN_HAND, left);
             helper.assertTrue(D4CCorpseEvents.absorb(player, player.getMainHandItem()).isEmpty()
                             && D4CSaintCorpse.hasAbsorbed(player, D4CAddon.SAINT_CORPSE_LEFT_EYE.get()),
                     "D4C_EYES_LEFT_ABSORB_CONTROL");
             D4CCorpseService.tickPlayer(player);
-            helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "D4C_EYES_ABSORBED_LEFT_NO_NIGHT_VISION");
+            helper.assertTrue(!seesInTheDark(player), "D4C_EYES_ABSORBED_LEFT_NO_NIGHT_VISION");
         });
+        helper.succeed();
+    }
+
+    /** By a potion effect or by nature (the owner, 2026-12-31: what a Stand gives its user is no potion effect any more). */
+    static boolean seesInTheDark(ServerPlayer player) {
+        return player.hasEffect(MobEffects.NIGHT_VISION) || NativeGifts.seesInTheDark(player);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_love_train_gifts")
+    public static void loveTrainGivesItsUserNatureAndTakesOverAnOldSave(GameTestHelper helper) {
+        ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-lt-gifts", new Vec3(1.5D, 2.0D, 1.5D));
+        try {
+            double walking = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
+            // a save up to R777, in which the train runs: its effects over a potion of the player's own
+            player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 6000, 0));
+            player.addEffect(new MobEffectInstance(D4CAddon.LOVE_TRAIN, 100, 0, false, false, true));
+            player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 300, 0, true, false, false));
+            player.getPersistentData().putBoolean("rotp_d4c.phase2b.eyes_night_vision", true);
+            player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 600, 0, true, false, false));
+            D4CCorpseCustodyFixGameTests.writeOldPartEffect(player, MobEffects.MOVEMENT_SPEED, 0);
+            D4CCorpseCustodyFixGameTests.writeOldPartEffect(player, MobEffects.FIRE_RESISTANCE, 0);
+
+            D4CCorpseService.tickPlayer(player);
+            helper.assertTrue(player.hasEffect(D4CAddon.LOVE_TRAIN), "fixture: the train does not run");
+            helper.assertTrue(Math.abs(player.getAttributeValue(Attributes.MOVEMENT_SPEED) - walking * 1.2D) < 1.0E-6D
+                            && NativeGifts.level(player, NativeGift.FIRE_PROOF) == 1 && NativeGifts.seesInTheDark(player),
+                    "Love Train gives speed " + player.getAttributeValue(Attributes.MOVEMENT_SPEED) + " of " + walking
+                            + ", fire proof " + NativeGifts.level(player, NativeGift.FIRE_PROOF) + ", sight "
+                            + NativeGifts.seesInTheDark(player));
+            helper.assertTrue(!player.hasEffect(MobEffects.MOVEMENT_SPEED) && !player.hasEffect(MobEffects.NIGHT_VISION)
+                            && player.hasEffect(MobEffects.FIRE_RESISTANCE) && player.hasEffect(D4CAddon.SAINTS_CORPSE)
+                            && player.getActiveEffects().size() == 3,
+                    "Only the train, the corpse's sign and the player's own potion were to stay: " + player.getActiveEffects());
+
+            player.removeEffect(D4CAddon.LOVE_TRAIN);
+            for (int tick = 0; tick < 2; tick++) {
+                NativeGifts.tick(player);
+                D4CCorpseService.tickPlayer(player);
+            }
+            helper.assertTrue(player.getAttributeValue(Attributes.MOVEMENT_SPEED) == walking
+                            && NativeGifts.level(player, NativeGift.FIRE_PROOF) == 0 && !seesInTheDark(player)
+                            && !player.hasEffect(D4CAddon.SAINTS_CORPSE),
+                    "Something of Love Train is left without it: " + player.getActiveEffects());
+        }
+        finally {
+            player.discard();
+        }
         helper.succeed();
     }
 
@@ -140,23 +189,24 @@ public final class D4CCorpsePassiveGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_legs_fall")
-    public static void theLegsSoftenALongFall(GameTestHelper helper) {
-        ServerPlayer legs = D4CCorpseTestPlayers.silent(helper, "d4c-legs-fall", new Vec3(1.5D, 2.0D, 1.5D));
-        ServerPlayer none = D4CCorpseTestPlayers.silent(helper, "d4c-no-legs-fall", new Vec3(3.5D, 2.0D, 1.5D));
-        legs.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_LEGS.get()));
-        legs.doTick();
-        none.doTick();
-        double safe = legs.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
-        double multiplier = legs.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER);
-        legs.causeFallDamage(12.0F, 1.0F, legs.damageSources().fall());
-        none.causeFallDamage(12.0F, 1.0F, none.damageSources().fall());
-        float withLegs = legs.getHealth();
-        float without = none.getHealth();
-        legs.discard();
-        none.discard();
-        helper.assertTrue(without == 11.0F, "Expected 9 damage from an ordinary 12-block fall: " + without);
-        helper.assertTrue(safe == 7.0D && multiplier == 0.5D && withLegs == 17.0F,
-                "The legs should leave 3 damage from a 12-block fall: " + safe + ", " + multiplier + ", " + withLegs);
+    public static void onlyTheRightLegSoftensALongFall(GameTestHelper helper) {
+        ServerPlayer right = D4CCorpseTestPlayers.silent(helper, "d4c-right-leg", new Vec3(1.5D, 2.0D, 1.5D));
+        ServerPlayer left = D4CCorpseTestPlayers.silent(helper, "d4c-left-leg", new Vec3(3.5D, 2.0D, 1.5D));
+        right.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_RIGHT_LEG.get()));
+        left.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_LEG.get()));
+        right.doTick();
+        left.doTick();
+        double safe = right.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
+        double multiplier = right.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER);
+        right.causeFallDamage(12.0F, 1.0F, right.damageSources().fall());
+        left.causeFallDamage(12.0F, 1.0F, left.damageSources().fall());
+        float softened = right.getHealth();
+        float ordinary = left.getHealth();
+        right.discard();
+        left.discard();
+        helper.assertTrue(ordinary == 11.0F, "Expected 9 damage from an ordinary 12-block fall: " + ordinary);
+        helper.assertTrue(safe == 7.0D && multiplier == 0.5D && softened == 17.0F,
+                "The right leg should leave 3 damage from a 12-block fall: " + safe + ", " + multiplier + ", " + softened);
         helper.succeed();
     }
 
@@ -166,10 +216,10 @@ public final class D4CCorpsePassiveGameTests {
                 helper, "d4c-corpse-packets", helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)))) {
             ServerPlayer player = recording.player;
             attachStand(player);
-            player.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+            D4CCorpseTestPlayers.giveWhole(player, 0);
             player.doTick();
             helper.assertTrue(player.hasEffect(D4CAddon.SAINTS_CORPSE) && player.getActiveEffects().size() == 1,
-                    "Expected only the complete corpse's marker: " + player.getActiveEffects());
+                    "Expected only the whole corpse's marker: " + player.getActiveEffects());
             recording.clear();
             D4CCorpseTestPlayers.ticks(player, 200);
             int updates = recording.count(ClientboundUpdateMobEffectPacket.class);

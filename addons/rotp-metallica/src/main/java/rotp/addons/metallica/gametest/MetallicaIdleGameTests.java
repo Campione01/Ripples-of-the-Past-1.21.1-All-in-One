@@ -29,6 +29,7 @@ import rotp.addons.metallica.MetallicaPhase1Spec;
 import rotp.addons.metallica.entity.MetallicaStandEntity;
 import rotp.addons.metallica.state.MetallicaInvisibilityState;
 import rotp.addons.metallica.state.MetallicaInvisibilityState.ClearReason;
+import rotp.core.api.power.KeptUpEffects;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
@@ -163,6 +164,9 @@ public final class MetallicaIdleGameTests {
             helper.assertTrue(user.hasEffect(ModStatusEffects.SUN_RESISTANCE)
                             && !user.hasEffect(ModStatusEffects.VAMPIRE_SUN_BURN),
                     "Invisibility must replace the first burn with sun resistance");
+            helper.assertTrue(user.hasEffect(MobEffects.INVISIBILITY)
+                            && user.getActiveEffects().stream().noneMatch(effect -> KeptUpEffects.isListed(user, effect)),
+                    "The inventory lists what Metallica gives its user: " + user.getActiveEffects());
 
             user.removeEffect(ModStatusEffects.SUN_RESISTANCE);
             user.addEffect(new MobEffectInstance(ModStatusEffects.SUN_RESISTANCE, 5,

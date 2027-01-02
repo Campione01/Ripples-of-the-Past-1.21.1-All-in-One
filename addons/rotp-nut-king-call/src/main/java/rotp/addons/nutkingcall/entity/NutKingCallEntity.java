@@ -15,7 +15,7 @@ public final class NutKingCallEntity extends StandEntity {
     private static final EntityDataAccessor<Boolean> FLYING_KICK_HIT =
             SynchedEntityData.defineId(NutKingCallEntity.class, EntityDataSerializers.BOOLEAN);
     // the Assemble / Disassemble toggle is its user's, through a recall (owner's rule of 2026-11-05)
-    private static final String MODE_TAG = "rotp_nut_king_call:disassemble_mode";
+    public static final String MODE_TAG = "rotp_nut_king_call:disassemble_mode";
     private boolean modeRestored;
 
     public NutKingCallEntity(EntityType<? extends NutKingCallEntity> type, Level level) {

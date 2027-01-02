@@ -69,13 +69,14 @@ public final class D4CCorpseProofGameTests {
 
     @GameTest(template = "empty", batch = "d4c_corpse_proof_cactus")
     public static void corpseSurvivesCactus(GameTestHelper helper) {
-        assertResists(helper, D4CAddon.SAINT_CORPSE_LEGS.get(), "cactus", DamageSources::cactus);
+        assertResists(helper, D4CAddon.SAINT_CORPSE_LEFT_LEG.get(), "cactus", DamageSources::cactus);
+        assertResists(helper, D4CAddon.SAINT_CORPSE_RIGHT_LEG.get(), "cactus", DamageSources::cactus);
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "d4c_corpse_proof_other_damage")
     public static void corpseSurvivesMagicLightningAndBypassDamage(GameTestHelper helper) {
-        assertResists(helper, D4CAddon.COMPLETE_SAINT_CORPSE.get(), "magic",
+        assertResists(helper, D4CAddon.SAINT_CORPSE_SPINE.get(), "magic",
                 DamageSources::magic);
         assertResists(helper, D4CAddon.SAINT_CORPSE_LEFT_EYE.get(), "lightning",
                 DamageSources::lightningBolt);
@@ -163,7 +164,7 @@ public final class D4CCorpseProofGameTests {
     public static void corpseSurvivesTheDespawnTimer(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             var level = helper.getLevel();
-            Item corpse = D4CAddon.COMPLETE_SAINT_CORPSE.get();
+            Item corpse = D4CAddon.SAINT_CORPSE_HEAD.get();
             ItemEntity item = drop(helper, corpse);
             ItemEntity loaded = null;
             try {
@@ -202,11 +203,6 @@ public final class D4CCorpseProofGameTests {
         for (Item part : D4CSaintCorpse.parts()) {
             helper.assertTrue(new ItemStack(part).is(tag), "stand_proof is missing " + D4CSaintCorpse.id(part));
         }
-        helper.assertTrue(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()).is(tag),
-                "stand_proof is missing the complete corpse");
-        helper.assertTrue(new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get()).is(tag)
-                        && !new ItemStack(D4CAddon.SAINT_CORPSE_EYES.get()).is(tag),
-                "D4C_EYES_PROTECTION_TAG_EXCLUDES_ONLY_LEGACY_EYES");
         helper.assertTrue(!new ItemStack(D4CAddon.SAINT_CORPSE_REPLICA.get()).is(tag),
                 "stand_proof includes the replica");
         helper.succeed();
@@ -251,17 +247,12 @@ public final class D4CCorpseProofGameTests {
     }
 
     private static ItemEntity drop(GameTestHelper helper, Item part) {
-        if (D4CSaintCorpse.isComplete(part)) {
-            var player = D4CCorpseTestPlayers.silent(helper, "d4c-proof-issuer", new Vec3(1.5D, 2.0D, 1.5D));
-            var registry = D4CCorpseRegistry.get(player.server);
-            return D4CCorpseUniquenessGameTests.drop(helper, D4CCorpseUniquenessGameTests.issueComplete(helper, registry, player));
-        }
         return D4CCorpseUniquenessGameTests.drop(helper, new ItemStack(part));
     }
 
     private static void unchanged(GameTestHelper helper, D4CCorpseRegistry registry, CompoundTag before,
             ItemEntity item, Item part, String hazard) {
-        var entry = D4CSaintCorpse.isComplete(part) ? registry.completeEntry() : registry.entry(part);
+        var entry = registry.entry(part);
         helper.assertTrue(!item.isRemoved() && item.getItem().is(part) && entry.token() != null
                         && entry.token().equals(item.getItem().get(D4CSaintCorpse.TOKEN.get())),
                 hazard + " removed or replaced the real corpse drop");

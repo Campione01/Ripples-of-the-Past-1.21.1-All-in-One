@@ -33,6 +33,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.addons.tomboftheboom.SandLinks.Link;
 
 /** Each caster owns their field. Transient references end with the entity's lifetime. */
@@ -108,13 +109,14 @@ public final class Magnetism {
 
     static LivingEntity drawTarget(LivingEntity user, TombStandEntity stand) {
         LivingEntity nearest = null;
+        LivingEntity looker = ActionTargetRange.standLooker(stand, user);
         double reach = stand.getMaxRangeForMovement(user);
         double best = reach * reach;
         for (LivingEntity target : user.getData(FIELD).marks.keySet()) {
             double distance = target.distanceToSqr(user);
             if (distance <= best && target.level() == user.level() && stand.canAttackEntity(target)
-                    && !TombCombat.protectedFromMob(user, target) && user.hasLineOfSight(target)
-                    && user.getLookAngle().dot(target.getEyePosition().subtract(user.getEyePosition()).normalize())
+                    && !TombCombat.protectedFromMob(user, target) && looker.hasLineOfSight(target)
+                    && looker.getLookAngle().dot(target.getEyePosition().subtract(looker.getEyePosition()).normalize())
                             >= Math.cos(Math.toRadians(45))) {
                 nearest = target;
                 best = distance;
@@ -364,7 +366,7 @@ public final class Magnetism {
                 // A pair with either end activated by blood never charges upkeep. A dry pair pulls only when paid.
                 if (mark.tier == 0 && second.tier == 0
                         && !power.consumeStamina(TombConfig.PAIR_COST.get().floatValue(), true)) continue;
-                MagneticMetal.pullPair(target, other, mark.tier, second.tier, scale);
+                MagneticMetal.pullPair(user, target, other, mark.tier, second.tier, scale);
                 power.addExp(TombConfig.PAIR_XP.get().floatValue());
             }
             if (now % 3 == 0) filings(level, target, mark.tier);

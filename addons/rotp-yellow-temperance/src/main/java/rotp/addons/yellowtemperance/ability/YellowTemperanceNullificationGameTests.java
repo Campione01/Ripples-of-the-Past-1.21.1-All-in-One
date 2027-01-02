@@ -45,8 +45,8 @@ public final class YellowTemperanceNullificationGameTests {
 
     private YellowTemperanceNullificationGameTests() {}
 
-    // YT1: the erosion of another user, or of none, ends through ErosionService.remove; one out of the box, the caster's
-    // own and the one on the caster himself stay.
+    // YT1: the erosion of another user, or of none, ends through ErosionService.remove; one out of the box and the
+    // caster's own stay.
     @GameTest(template = "empty", templateNamespace = YellowTemperanceAddon.MOD_ID, batch = "yt_nullification_erosion",
             timeoutTicks = 40)
     public static void anotherUsersErosionEndsByItsOwnPath(GameTestHelper helper) {
@@ -114,7 +114,7 @@ public final class YellowTemperanceNullificationGameTests {
     }
 
     // A nullification of one target takes another's erosion off that target, whoever nullifies, itself too; the erosion
-    // the target put on somebody else stays.
+    // the target put on somebody else stays, and so does another's on whoever stands beside.
     @GameTest(template = "empty", templateNamespace = YellowTemperanceAddon.MOD_ID, batch = "yt_nullification_target",
             timeoutTicks = 40)
     public static void aFreedTargetLosesTheErosionAndKeepsItsOwnOnOthers(GameTestHelper helper) {
@@ -124,6 +124,7 @@ public final class YellowTemperanceNullificationGameTests {
         caster.moveTo(centre.x, centre.y, centre.z, 0.0F, 0.0F);
         Cow target = cow(level, centre, UUID.randomUUID());
         Cow held = cow(level, centre, target.getUUID());
+        Cow beside = cow(level, centre, UUID.randomUUID());
         Cow self = null;
         try {
             helper.assertTrue(target.hasEffect(YellowTemperanceAddon.EROSION)
@@ -136,6 +137,8 @@ public final class YellowTemperanceNullificationGameTests {
             helper.assertTrue(held.hasEffect(YellowTemperanceAddon.EROSION)
                             && held.getPersistentData().hasUUID(ErosionService.CASTER_KEY),
                     "The target's own erosion on another creature ended");
+            helper.assertTrue(beside.hasEffect(YellowTemperanceAddon.EROSION),
+                    "The nullification of one creature reached the one beside it");
 
             self = cow(level, centre, UUID.randomUUID());
             held.getPersistentData().putUUID(ErosionService.CASTER_KEY, self.getUUID());
@@ -149,9 +152,35 @@ public final class YellowTemperanceNullificationGameTests {
         finally {
             target.discard();
             held.discard();
+            beside.discard();
             if (self != null) {
                 self.discard();
             }
+        }
+        helper.succeed();
+    }
+
+    // Owner #856: who nullifies is rid of somebody else's erosion; their own on themselves stays.
+    @GameTest(template = "empty", templateNamespace = YellowTemperanceAddon.MOD_ID, batch = "yt_nullification_self",
+            timeoutTicks = 40)
+    public static void whoNullifiesIsFreedOfAnothersErosion(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 centre = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        Cow caster = cow(level, centre, UUID.randomUUID());
+        try {
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+            helper.assertTrue(!caster.hasEffect(YellowTemperanceAddon.EROSION)
+                            && ErosionService.casterId(caster) == null,
+                    "Another user's erosion stayed on who nullifies");
+
+            caster.addEffect(new MobEffectInstance(YellowTemperanceAddon.EROSION, 2000, 0, false, true, true));
+            caster.getPersistentData().putUUID(ErosionService.CASTER_KEY, caster.getUUID());
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+            helper.assertTrue(caster.hasEffect(YellowTemperanceAddon.EROSION),
+                    "The caster's own erosion on the caster ended");
+        }
+        finally {
+            caster.discard();
         }
         helper.succeed();
     }

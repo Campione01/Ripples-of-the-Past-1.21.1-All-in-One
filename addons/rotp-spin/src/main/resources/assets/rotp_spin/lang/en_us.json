@@ -71,7 +71,6 @@
   "item.rotp_spin.spin_master_egg": "Spin Master Spawn Egg",
   "entity.rotp_spin.spin_master.horse": "Spin Master's Horse",
   "rotp_spin.message.master_spin_given": "\"Lesson one. If there is a will, do it.\" You have learned the Spin.",
-  "rotp_spin.message.master_has_other": "\"You already follow another path. I cannot teach you the Spin.\"",
   "rotp_spin.message.master_status": "Lesson %1$s \"%2$s\", steel ball hits %3$s, Muscle Hijacks %4$s, golden hits %5$s",
   "rotp_spin.message.master_learn_all": "Learn All Eligible Techniques",
   "action.rotp_spin.spin_golden_frame": "Golden Rectangle",

@@ -9,7 +9,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
@@ -18,7 +17,6 @@ import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -26,12 +24,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
-import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohCorpsePower;
 import rotp.addons.twoh.TwohMockPlayer;
@@ -182,8 +179,8 @@ public final class OverwriteTraceGameTests {
             long duration = Math.min(grace, OverwriteMarks.durationTicks(author));
             helper.assertValueEqual(initial.expiresAt(), start + duration, "B42 trace ends at the earlier deadline");
             if (defaultScale) {
-                helper.assertValueEqual((long) grace, hasD4c ? 1600L : 1200L,
-                        "B42 one equipped corpse part adds 20 seconds at the default scale");
+                helper.assertValueEqual((long) grace, hasD4c ? 2180L : 1200L,
+                        "B42 two carried corpse parts add 49 seconds at the default scale");
             }
             remote.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
             helper.assertTrue(OverwriteMarks.resolveTrace(author, id) == null
@@ -261,9 +258,7 @@ public final class OverwriteTraceGameTests {
     }
 
     public static void giveLegs(TwohMockPlayer author) {
-        author.getInventory().setItem(0, new ItemStack(BuiltInRegistries.ITEM.get(TwohCorpseLimits.part("legs"))));
-        author.tickCount = 20;
-        NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(author));
+        TwohMockPlayer.carry(author, 0, CorpsePower.BOTH_LEGS);
     }
 
     private static OverwritePosition.Check plan(TwohMockPlayer author, String operation, LivingEntity target) {

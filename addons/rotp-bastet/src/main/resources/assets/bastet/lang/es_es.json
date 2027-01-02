@@ -4,6 +4,7 @@
   "action.bastet.bastet_place_outlet": "Colocar enchufe",
   "action.bastet.bastet_remove_outlet": "Quitar enchufe",
   "block.bastet.bastet_outlet": "Enchufe de Bastet",
+  "bastet.message.no_room": "No se puede colocar aquí",
   "bastet.ability.bastet_place_outlet": "Colocar enchufe",
   "bastet.ability.bastet_remove_outlet": "Quitar enchufe"
 }

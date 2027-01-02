@@ -19,6 +19,7 @@ import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CConfig;
@@ -111,7 +112,7 @@ public final class D4CCorpseExtractAbility extends StandEntityAbility {
         LivingEntity target = D4CPhase2BService.findLookTarget(user, range, true);
         return target != null && target != user && target.isAlive()
                 && !D4CSaintCorpse.absorbed(target).isEmpty()
-                && user.getEyePosition().distanceTo(target.getBoundingBox().getCenter())
+                && ActionTargetRange.standLooker(user).getEyePosition().distanceTo(target.getBoundingBox().getCenter())
                         <= range + target.getBbWidth()
                 ? target : null;
     }

@@ -26,6 +26,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import rotp.addons.twoh.TwohTrueDamage;
 import rotp.addons.twoh.net.MorphAbilityPayload;
@@ -221,6 +222,11 @@ public final class MorphAbilityService {
                 effectSender.accept(viewer, payload);
             }
         }
+    }
+
+    @SubscribeEvent
+    static void stopped(ServerStoppedEvent event) {
+        PLAYERS.keySet().removeIf(player -> player.getServer() == event.getServer());
     }
 
     @SubscribeEvent

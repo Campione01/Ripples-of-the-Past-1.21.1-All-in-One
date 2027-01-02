@@ -17,6 +17,7 @@ import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.canonfx.real.RealFxFrame;
 import rotp.addons.twoh.client.canonfx.real.RealFxItem;
 import rotp.addons.twoh.client.canonfx.refvideo.real.RealSoulStar;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 
 /**
  * The realistic version of erosion (CANON-FX.md 12.4.6). The vapour: every spawn of the eroded effect's particle (vanilla
@@ -107,7 +108,7 @@ public final class RealErosion implements RealFxItem {
         ClientLevel level = f.level();
         for (ErosionWisp.Wisp w : ErosionWisp.wisps()) {
             Entity eroder = level.getEntity(w.eroderId());
-            Vec3 to = eroder != null ? ErosionWisp.chest(eroder, f.partial()) : w.fallback();
+            Vec3 to = eroder != null ? ErosionWisp.chest(eroder, FxShapes.drawnTick(eroder, f.partial())) : w.fallback();
             emitSoul(f, w.from(), to, f.now() - w.start(), w.duration(), w.corpse(), eroder != null);
         }
     }

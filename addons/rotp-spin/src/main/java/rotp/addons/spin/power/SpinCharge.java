@@ -26,10 +26,6 @@ public final class SpinCharge {
         return fraction(chargeTicks, maxTicks) >= limit(chipped, chippedMax) - 1.0E-9;
     }
 
-    public static int percent(double fraction) {
-        return (int)Math.round(clamp01(fraction) * 100.0);
-    }
-
     private static double clamp01(double v) {
         return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
     }

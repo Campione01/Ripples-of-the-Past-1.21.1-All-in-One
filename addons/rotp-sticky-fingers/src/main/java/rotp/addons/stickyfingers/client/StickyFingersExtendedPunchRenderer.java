@@ -8,6 +8,7 @@ import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.MathUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -168,7 +169,7 @@ public final class StickyFingersExtendedPunchRenderer
             int packedLight,
             float alpha) {
         Vec3 endpoint = entity.getPosition(partialTick);
-        Vec3 origin = entity.getOriginPoint(partialTick);
+        Vec3 origin = entity.getOriginPoint(ClientUtil.partialTickOfOther(entity.getOwner(), partialTick));
         Vec3 extent = endpoint.subtract(origin);
         float length = (float) extent.length();
         if (length <= 1.0E-5F) {

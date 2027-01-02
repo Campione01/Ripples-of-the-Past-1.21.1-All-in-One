@@ -19,6 +19,7 @@ import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 import rotp.core.api.entity.EntityWeaknesses;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.hamon.abilities.HamonBreathAbility;
@@ -166,8 +167,9 @@ public final class MorphPowerInteropGameTests {
                                 && !player.hasEffect(ModStatusEffects.VAMPIRE_SUN_BURN),
                         "Petrification overlapped with sunlight burning");
                 pillar.tick(power);
-                helper.assertTrue(player.hasEffect(ModStatusEffects.STUN) && player.hasEffect(MobEffects.FIRE_RESISTANCE),
-                        "The native Pillar Man stone state did not grant its effects");
+                helper.assertTrue(player.hasEffect(ModStatusEffects.STUN) && NativeGifts.isFireProof(player)
+                                && NativeGifts.resistanceLevel(player) == 4 && !player.hasEffect(MobEffects.FIRE_RESISTANCE),
+                        "The native Pillar Man stone state did not protect its holder by nature");
                 assertNoSunHit(helper, player);
             });
             helper.succeed();

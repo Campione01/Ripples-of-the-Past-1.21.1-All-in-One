@@ -22,6 +22,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
 import rotp.addons.badcompany.BadCompanyAddon;
@@ -168,7 +169,7 @@ public final class BadCompanyStandEntity extends StandEntity {
         builder.define(WAIT_MASK, 0);
         builder.define(CLOSE_MASK, 0);
         builder.define(SUMMON_MASK, ALL_UNIT_MASK);
-        builder.define(EXPLOSIVE_MISSILES, true);
+        builder.define(EXPLOSIVE_MISSILES, BadCompanyOrders.DEFAULT.explosiveMissiles());
         builder.define(VOLLEY_MODE, false);
         builder.define(HAS_MINES, false);
         builder.define(SOLDIER_TARGET, Optional.empty());
@@ -748,7 +749,7 @@ public final class BadCompanyStandEntity extends StandEntity {
                 || !isActiveFor(owner)) {
             return 0;
         }
-        Vec3 direction = owner.getLookAngle();
+        Vec3 direction = ActionTargetRange.standLooker(this, owner).getLookAngle();
         int fired = 0;
         for (BadCompanyUnitEntity unit :
                 loadedUnits(BadCompanyUnitType.SOLDIER)) {

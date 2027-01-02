@@ -26,6 +26,12 @@ public final class ClientSquash {
         return STATES.get(entityId);
     }
 
+    static void tick(boolean paused) {
+        if (!paused) {
+            tick();
+        }
+    }
+
     public static void tick() {
         ++clientTicks;
         Iterator<State> it = STATES.values().iterator();
@@ -40,6 +46,7 @@ public final class ClientSquash {
 
     public static void clear() {
         STATES.clear();
+        clientTicks = 0;
     }
 
     public static final class State {

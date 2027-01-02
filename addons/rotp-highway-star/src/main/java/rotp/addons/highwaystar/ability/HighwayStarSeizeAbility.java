@@ -15,6 +15,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.highwaystar.HighwayStarAddon;
 import rotp.addons.highwaystar.entity.HighwayStarEntity;
@@ -91,7 +92,7 @@ public final class HighwayStarSeizeAbility extends StandEntityHeavyPunchAbility 
             if (!aimed.isEmpty(level)) {
                 setTaskTarget(aimed);
             }
-            Vec3 look = user.getLookAngle();
+            Vec3 look = ActionTargetRange.standLooker(stand, user).getLookAngle();
             float size = StandUserSize.of(stand).moveSizeScale();
             double range = RANGE * size;
             Vec3 start = stand.position().add(0.0, stand.getBbHeight() * 0.5, 0.0);

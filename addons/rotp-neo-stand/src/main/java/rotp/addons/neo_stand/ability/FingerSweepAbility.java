@@ -272,8 +272,10 @@ public final class FingerSweepAbility extends StandEntityAbility {
             Vec3 forward = stand.getLookAngle()
                     .multiply(1.0D, 0.0D, 1.0D);
             if (forward.lengthSqr() < 1.0E-6D && user != null) {
-                forward = user.getLookAngle()
-                        .multiply(1.0D, 0.0D, 1.0D);
+                // one steered from afar that looks straight up or down keeps to its own yaw
+                forward = stand.isManuallyControlled() ? Vec3.directionFromRotation(0.0F, stand.getYRot())
+                        : user.getLookAngle()
+                                .multiply(1.0D, 0.0D, 1.0D);
             }
             if (forward.lengthSqr() < 1.0E-6D) {
                 forward = new Vec3(0.0D, 0.0D, 1.0D);

@@ -17,6 +17,8 @@ import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
+import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.powersystem.PowerClass;
 
 @GameTestHolder(MobsWithPowersAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -43,6 +45,18 @@ public final class MobPowerFeedbackGameTests {
                     "The query must keep the entity name as a translatable component argument");
             helper.assertTrue(count != null && Integer.valueOf(1).equals(count.getArgs()[0]),
                     "The query must report a translated count");
+
+            var power = PowerClass.PLAYER_POWER.attachGet(mob);
+            power.setPowerType(null);
+            power.setPowerType(ModPlayerPowers.HAMON.get());
+            power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+            output.messages.clear();
+            dispatcher.execute(query, operator);
+            Object powers = output.find("query.line").getArgs()[2];
+            helper.assertTrue("jojo_ripples:hamon, jojo_ripples:vampirism".equals(powers),
+                    "The query must name every power of the mob, said: " + powers);
+            helper.assertTrue(dispatcher.execute("rotp_mwp random_power " + mob.getUUID(), operator) == 1
+                    && power.heldTypes().size() == 1, "A random power must take the place of what the mob had: " + power.heldTypes());
 
             boolean noAi = mob.isNoAi();
             helper.assertTrue(dispatcher.execute("rotp_mwp no_ai " + mob.getUUID(), operator) == 1

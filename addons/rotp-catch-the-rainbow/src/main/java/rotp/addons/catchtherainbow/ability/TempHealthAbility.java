@@ -37,7 +37,7 @@ public final class TempHealthAbility extends StandEntityAbility {
             CatchTheRainbowAddon.id("temp_health");
     // Marks the Absorption this ability granted; saved with the
     // player, so the mark survives a relog along with the effect.
-    private static final String ABSORPTION_TAG =
+    public static final String ABSORPTION_TAG =
             "rotp_ctr:temp_health_absorption";
     // Marks a cut made while no Stand was out: 1.16 kept it on the user,
     // since only a Stand's removal (onRemovedFromWorld) or dry weather

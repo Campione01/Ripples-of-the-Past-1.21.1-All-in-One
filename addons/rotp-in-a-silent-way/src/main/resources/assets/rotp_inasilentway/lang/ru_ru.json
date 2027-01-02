@@ -39,6 +39,7 @@
   "jojo_ripples.skill.in_a_silent_way.detonate.desc": "Высвобождает звуковые отпечатки, оставленные поблизости.",
   "jojo_ripples.skill.in_a_silent_way.detonate.controls": "Особая способность",
   "rotp_inasilentway.message.capture_first": "Сначала изучите нужный звук",
+  "rotp_inasilentway.message.no_target": "Нет цели",
   "rotp_inasilentway.message.no_sound_left": "Сначала изучите или выберите звук",
   "rotp_inasilentway.message.construct_limit": "Уже активно слишком много конструкций",
   "rotp_inasilentway.message.aim_at_surface": "Наведитесь на ближайший блок или поверхность воды",

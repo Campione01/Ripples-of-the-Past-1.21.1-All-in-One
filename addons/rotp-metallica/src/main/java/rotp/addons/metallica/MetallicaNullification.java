@@ -10,8 +10,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 
 /**
- * Metallica's rows of the Disabler table (R773): MT1, the lack of iron of every creature in range that another user
- * put on it (the state and the effect both go); MT2, the invisibility of every other user in range, ended as its
+ * Metallica's rows of the Disabler table (R773): MT1, the lack of iron that another user put on a creature in range, the
+ * caster too (the state and the effect both go); MT2, the invisibility of every other user in range, ended as its
  * user's own toggle ends it.
  */
 @EventBusSubscriber(modid = MetallicaAddon.MOD_ID)
@@ -22,10 +22,11 @@ public final class MetallicaNullification {
     public static void onOthers(StandNullificationEvent.Others event) {
         ServerLevel level = event.getLevel();
         for (LivingEntity living : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                living -> living.isAlive() && (living == event.getTarget() || !event.isCastersOwn(living)))) {
+                living -> living.isAlive() && event.isInRange(living) && (living == event.getCaster()
+                        || living == event.getTarget() || !event.isCastersOwn(living)))) {
             endLackOfIron(event, living);
-            // A freed target's invisibility is its own.
-            if (living != event.getTarget() && living.hasData(MetallicaAddon.INVISIBILITY_STATE)
+            // The invisibility of the caster and of a freed target is their own.
+            if (!event.isCastersOwn(living) && living.hasData(MetallicaAddon.INVISIBILITY_STATE)
                     && MetallicaAddon.invisibility(living).active()) {
                 MetallicaAddon.invisibility(living).clear(living, ClearReason.NULLIFIED);
             }

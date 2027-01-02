@@ -461,9 +461,6 @@ public final class SpinLessonAbilities {
                 14, 0.35D, 0.5D, 0.35D, 0.25D);
         level.sendParticles(ParticleTypes.ENCHANTED_HIT, user.getX(), user.getY(0.6D), user.getZ(),
                 8, 0.3D, 0.4D, 0.3D, 0.1D);
-        user.displayClientMessage(Component.translatable("rotp_spin.message.brace_absorbed",
-                String.format(Locale.ROOT, "%.1f", absorbed), String.format(Locale.ROOT, "%.1f", amount - absorbed))
-                .withStyle(ChatFormatting.AQUA), true);
         SpinData.sync(user);
         return amount - absorbed;
     }

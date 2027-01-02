@@ -14,6 +14,7 @@ import rotp.addons.softandwet.entity.EncasementBubbleEntity;
 import rotp.addons.softandwet.entity.PlunderBubbleEntity;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import static rotp.addons.softandwet.SoftAndWetTuning.BUBBLE_CONTROL_RANGE;
 import static rotp.addons.softandwet.SoftAndWetTuning.BUBBLE_POP_ANGLE;
@@ -60,7 +61,8 @@ public final class SoftAndWetPopTargeting {
 
     public static List<Candidate> candidates(LivingEntity user) {
         UUID owner = user.getUUID();
-        AABB range = new AABB(user.getEyePosition(), user.getEyePosition()).inflate(range(user));
+        Vec3 eyes = ActionTargetRange.standLooker(user).getEyePosition();
+        AABB range = new AABB(eyes, eyes).inflate(range(user));
         return user.level().getEntities(user, range,
                 entity -> entity.isAlive() && owner.equals(ownerOf(entity))).stream()
                 .map(entity -> new Candidate(entity.getId(), entity.getBoundingBox(), canPerceive(user, entity)))
@@ -80,7 +82,8 @@ public final class SoftAndWetPopTargeting {
         if (PerceptionBlockers.isBlocked(user, entity)) {
             return false;
         }
-        return user.level().clip(new ClipContext(user.getEyePosition(), entity.getBoundingBox().getCenter(),
+        Vec3 eyes = ActionTargetRange.standLooker(user).getEyePosition();
+        return user.level().clip(new ClipContext(eyes, entity.getBoundingBox().getCenter(),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user)).getType() == HitResult.Type.MISS;
     }
 

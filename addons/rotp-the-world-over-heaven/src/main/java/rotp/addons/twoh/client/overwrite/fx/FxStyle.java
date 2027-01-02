@@ -18,7 +18,7 @@ public enum FxStyle {
     RESHAPE,
     /** A thing is taken away: a front runs over it, as over a written block. */
     ERASE_OBJECT,
-    /** A world rule: the light warp alone. */
+    /** A world rule: the ground there is bent, and no more. */
     WORLD,
     /** Drawn elsewhere, by EraseFx and by ReviveFx. */
     ERASE, REVIVE;
@@ -42,7 +42,7 @@ public enum FxStyle {
     enum Twist { NOTHING, STAND, TARGET, OWN_VIEW }
 
     /**
-     * The air round what is written on is bent. But whoever writes on themself is not: their own view gives way instead, in
+     * What is written on is bent (PetalFx). But whoever writes on themself is not: their own view gives way instead, in
      * first person; and that only for what is written on their body, not for a thing they hold or carry.
      *
      * @param onStand  the write is on a Stand that this client has
@@ -97,8 +97,8 @@ public enum FxStyle {
     }
 
     /**
-     * Every overwrite released on a target plays the short light warp by default, Revive included.
-     * Only the living erase skips it: its own payload plays the erase twirl.
+     * Every overwrite released on a target bends it for a moment by default, one brought back from the dead as it is seen again.
+     * Only the living erase does not: its own payload takes the body away.
      */
     public static boolean lightWarp(FxStyle style) {
         return style != ERASE;

@@ -24,6 +24,7 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.StickyFingersPhase1Spec;
@@ -90,8 +91,9 @@ public final class StickyFingersZipperAbility extends Ability {
         if (user == null) {
             return super.getSpriteName(context);
         }
-        Vec3 start = user.getEyePosition();
-        Vec3 end = start.add(user.getViewVector(1.0F).scale(
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 start = looker.getEyePosition();
+        Vec3 end = start.add(looker.getViewVector(1.0F).scale(
                 StickyFingersPhase1Spec.ZIPPER_RANGE * StandUserSize.stand(user).reachScale()));
         BlockHitResult hit = ZipperInGround.clip(
                 user.level(), user, new ClipContext(
@@ -202,8 +204,9 @@ public final class StickyFingersZipperAbility extends Ability {
         if (!StickyFingersAddon.isStickyFingersActive(user)) {
             return false;
         }
-        Vec3 start = user.getEyePosition();
-        Vec3 end = start.add(user.getViewVector(1.0F).scale(
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 start = looker.getEyePosition();
+        Vec3 end = start.add(looker.getViewVector(1.0F).scale(
                 StickyFingersPhase1Spec.ZIPPER_RANGE * StandUserSize.stand(user).reachScale()));
         BlockHitResult hit = ZipperInGround.clip(
                 level, user, new ClipContext(
@@ -219,8 +222,9 @@ public final class StickyFingersZipperAbility extends Ability {
 
     private static BlockHitResult aim(
             ServerLevel serverLevel, LivingEntity user) {
-        Vec3 start = user.getEyePosition();
-        Vec3 end = start.add(user.getViewVector(1.0F).scale(
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 start = looker.getEyePosition();
+        Vec3 end = start.add(looker.getViewVector(1.0F).scale(
                 StickyFingersPhase1Spec.ZIPPER_RANGE * StandUserSize.stand(user).reachScale()));
         // skips the open zipper the user stands in (1.16 in-ground zipping)
         BlockHitResult hitResult = ZipperInGround.clip(

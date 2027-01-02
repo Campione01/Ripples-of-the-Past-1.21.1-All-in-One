@@ -57,7 +57,7 @@ public final class FateVisions {
 
     /** How the phantoms look. */
     public enum Look {
-        /** Epitaph's foreseen future: pink-white with a magenta rim. */
+        /** Epitaph's foreseen future: the red afterimages of a Time Erase, with their halo (the owner, 2026-12-31). */
         EPITAPH,
         /** The owner's gold phantoms (DECISIONS round 2: Epitaph-grade visions, the phantoms in gold): gold body, amber rim. */
         GOLD

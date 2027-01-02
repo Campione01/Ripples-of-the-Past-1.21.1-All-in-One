@@ -6,11 +6,13 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.loot.LootChanceSettings;
+import rotp.core.api.power.NightVisionAbility;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.api.stand.StandSummonCommandBlockers;
 import rotp.core.config.editor.ConfigChoices;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModItems;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.AbilityType;
@@ -48,7 +50,6 @@ import rotp.addons.d4c.entity.D4CMarkerEntity;
 import rotp.addons.d4c.entity.D4CMinionEntity;
 import rotp.addons.d4c.entity.D4CSummonKickEntity;
 import rotp.addons.d4c.item.D4CColtItem;
-import rotp.addons.d4c.item.SaintCorpseEyeBundleItem;
 import rotp.addons.d4c.entity.D4CCorpseRemainsEntity;
 import rotp.addons.d4c.item.SaintCorpsePartItem;
 import rotp.addons.d4c.item.SaintCorpseReplicaItem;
@@ -394,16 +395,10 @@ public final class D4CAddon {
                                     .rarity(Rarity.UNCOMMON)));
     public static final DeferredHolder<Item, SaintCorpsePartItem>
             SAINT_CORPSE_EARS = corpsePart("saint_corpse_ears");
-    /** Save compatibility for the old combined item. */
-    public static final DeferredHolder<Item, Item> SAINT_CORPSE_EYES =
-            ITEMS.register("saint_corpse_eyes", () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
     public static final DeferredHolder<Item, SaintCorpsePartItem>
             SAINT_CORPSE_LEFT_EYE = corpsePart("saint_corpse_left_eye");
     public static final DeferredHolder<Item, SaintCorpsePartItem>
             SAINT_CORPSE_RIGHT_EYE = corpsePart("saint_corpse_right_eye");
-    public static final DeferredHolder<Item, SaintCorpseEyeBundleItem> SAINT_CORPSE_EYE_BUNDLE =
-            ITEMS.register("saint_corpse_eye_bundle",
-                    () -> new SaintCorpseEyeBundleItem(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
     public static final DeferredHolder<Item, SaintCorpsePartItem>
             SAINT_CORPSE_HEAD = corpsePart("saint_corpse_head");
     public static final DeferredHolder<Item, SaintCorpsePartItem>
@@ -411,13 +406,13 @@ public final class D4CAddon {
     public static final DeferredHolder<Item, SaintCorpsePartItem>
             SAINT_CORPSE_RIGHT_ARM = corpsePart("saint_corpse_right_arm");
     public static final DeferredHolder<Item, SaintCorpsePartItem>
-            SAINT_CORPSE_LEGS = corpsePart("saint_corpse_legs");
+            SAINT_CORPSE_LEFT_LEG = corpsePart("saint_corpse_left_leg");
+    public static final DeferredHolder<Item, SaintCorpsePartItem>
+            SAINT_CORPSE_RIGHT_LEG = corpsePart("saint_corpse_right_leg");
     public static final DeferredHolder<Item, SaintCorpsePartItem>
             SAINT_CORPSE_THORAX = corpsePart("saint_corpse_thorax");
     public static final DeferredHolder<Item, SaintCorpsePartItem>
             SAINT_CORPSE_SPINE = corpsePart("saint_corpse_spine");
-    public static final DeferredHolder<Item, SaintCorpsePartItem>
-            COMPLETE_SAINT_CORPSE = corpsePart("complete_saint_corpse");
     public static final DeferredHolder<Item, SaintCorpseReplicaItem>
             SAINT_CORPSE_REPLICA = ITEMS.register(
                     "saint_corpse_replica",
@@ -820,14 +815,13 @@ public final class D4CAddon {
             event.accept(SAINT_CORPSE_EARS.get());
             event.accept(SAINT_CORPSE_LEFT_EYE.get());
             event.accept(SAINT_CORPSE_RIGHT_EYE.get());
-            event.accept(SAINT_CORPSE_EYE_BUNDLE.get());
             event.accept(SAINT_CORPSE_HEAD.get());
             event.accept(SAINT_CORPSE_LEFT_ARM.get());
             event.accept(SAINT_CORPSE_RIGHT_ARM.get());
-            event.accept(SAINT_CORPSE_LEGS.get());
+            event.accept(SAINT_CORPSE_LEFT_LEG.get());
+            event.accept(SAINT_CORPSE_RIGHT_LEG.get());
             event.accept(SAINT_CORPSE_THORAX.get());
             event.accept(SAINT_CORPSE_SPINE.get());
-            event.accept(COMPLETE_SAINT_CORPSE.get());
             event.accept(DESERT_RUMOR_MAP.get());
         }
     }
@@ -914,6 +908,7 @@ public final class D4CAddon {
                 .addAbility(
                         "love_train_light_wall_deactivate",
                         LOVE_TRAIN_LIGHT_WALL_DEACTIVATE_ABILITY)
+                .addAbility(NightVisionAbility.NAME, ModPlayerPowers.NIGHT_VISION)
                 .addAbility("minion_ai_control", MINION_AI_CONTROL)
                 .addAbility(
                         "pullin_parallel_world_travel",
@@ -998,6 +993,11 @@ public final class D4CAddon {
                             "love_train_light_wall",
                             InputKey.Modifier.SHIFT,
                             InputMethod.CLICK)
+                    // shown only while Love Train runs (D4CClientEvents)
+                    .addToHotbar(
+                            NightVisionAbility.NAME,
+                            0,
+                            InputMethod.CLICK)
                     .addToHotbar(
                             "pullin_parallel_world_travel",
                             0,
@@ -1072,6 +1072,7 @@ public final class D4CAddon {
                 "love_train_deactivate",
                 "love_train_light_wall",
                 "love_train_light_wall_deactivate",
+                NightVisionAbility.NAME,
                 "minion_ai_control",
                 "pullin_parallel_world_travel",
                 "summon_kick",

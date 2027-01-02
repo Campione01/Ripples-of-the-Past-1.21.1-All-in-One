@@ -1,20 +1,19 @@
 package rotp.addons.ger.state;
 
 import java.util.HashMap;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.ger.network.GerRtzPayloads.GhostPose;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
 public final class GerLivingState
@@ -50,8 +49,7 @@ public final class GerLivingState
     private transient Boolean undieStandSummoned;
     @Nullable
     private transient Integer undieStandArms;
-    private final Map<UUID, ReturnToZeroDisable>
-            returnToZeroDisables = new LinkedHashMap<>();
+    private final GerRtzHolds returnToZeroHolds = new GerRtzHolds();
     private boolean actionsDisabledSent;
     private boolean disablerSent;
     private transient int untouchableTicks;
@@ -266,75 +264,63 @@ public final class GerLivingState
         undieStandArms = null;
     }
 
+    /** The lockdown of a show for whoever stands where they are. */
     public void startReturnToZeroDisable(
             UUID owner, LivingEntity entity, int ticks) {
-        returnToZeroDisables.remove(owner);
-        // This rewind moved the entity: an older lockdown that outlasts this
-        // one must not pull it back to where that one held it.
-        returnToZeroDisables.replaceAll((other, disable) ->
-                new ReturnToZeroDisable(
-                        disable.ticks(),
-                        entity.position(),
-                        entity.getYRot(),
-                        entity.getXRot()));
-        returnToZeroDisables.put(
-                owner,
-                new ReturnToZeroDisable(
-                        Math.max(1, ticks),
-                        entity.position(),
-                        entity.getYRot(),
-                        entity.getXRot()));
+        startReturnToZeroDisable(owner, entity, ticks, List.of(GhostPose.of(entity)), 0);
+    }
+
+    /**
+     * The lockdown of a show. The entity stands where the rewind has put it, which is its goal.
+     *
+     * @param way       the way it is led to its goal; one pose if it is not led, none for a Stand that goes with its user
+     * @param walkTicks how long that takes
+     */
+    void startReturnToZeroDisable(
+            UUID owner, LivingEntity entity, int ticks, List<GhostPose> way, int walkTicks) {
+        returnToZeroHolds.begin(owner, entity, ticks, way, walkTicks);
     }
 
     public boolean returnToZeroDisabled() {
-        return !returnToZeroDisables.isEmpty();
+        return !returnToZeroHolds.isEmpty();
     }
 
-    public void tickReturnToZeroDisable() {
-        Iterator<Map.Entry<UUID, ReturnToZeroDisable>>
-                iterator =
-                        returnToZeroDisables.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<UUID, ReturnToZeroDisable> entry =
-                    iterator.next();
-            ReturnToZeroDisable disable = entry.getValue();
-            int remaining = disable.ticks() - 1;
-            if (remaining <= 0) {
-                iterator.remove();
-            }
-            else {
-                entry.setValue(disable.withTicks(remaining));
-            }
-        }
+    /** Whether the show leads it back at this moment. */
+    public boolean returnToZeroLeads() {
+        return returnToZeroHolds.isWalking();
+    }
+
+    public void tickReturnToZeroDisable(LivingEntity entity) {
+        returnToZeroHolds.tick(entity);
     }
 
     public void enforceReturnToZeroDisable(
             LivingEntity entity) {
-        ReturnToZeroDisable active = null;
-        for (ReturnToZeroDisable disable :
-                returnToZeroDisables.values()) {
-            active = disable;
-        }
-        if (active != null) {
-            entity.teleportTo(
-                    active.position().x,
-                    active.position().y,
-                    active.position().z);
-            entity.setYRot(active.yRot());
-            entity.setXRot(active.xRot());
-        }
-        entity.setDeltaMovement(Vec3.ZERO);
-        entity.hasImpulse = true;
-        entity.fallDistance = 0.0F;
+        returnToZeroHolds.enforce(entity);
     }
 
-    public void clearReturnToZeroDisable(UUID owner) {
-        returnToZeroDisables.remove(owner);
+    /**
+     * What a lockdown cannot go on for: the dead stay where they fell, whoever has entered another level where that took them.
+     * And whoever was saved while they were led is put where they truly were.
+     */
+    public void settleReturnToZeroDisable(LivingEntity entity) {
+        if (!returnToZeroHolds.isEmpty() && (!entity.isAlive() || returnToZeroHolds.isElsewhere(entity)
+                || GerZeroingRules.blocked(entity.level()))) {
+            returnToZeroHolds.letGo(entity);
+        }
+        if (returnToZeroHolds.isUnsettled()) {
+            returnToZeroHolds.settle(entity);
+        }
     }
 
-    /** Every lockdown but those of the kept owners ends. */
-    public void clearReturnToZeroDisablesExcept(Predicate<UUID> kept) {
-        returnToZeroDisables.keySet().removeIf(owner -> !kept.test(owner));
+    /** The lockdown of this user ends, the entity at its goal. */
+    public void clearReturnToZeroDisable(UUID owner, LivingEntity entity) {
+        returnToZeroHolds.release(entity, owner::equals);
+    }
+
+    /** Every lockdown but those of the kept owners ends, the entity at its goal. */
+    public void clearReturnToZeroDisablesExcept(Predicate<UUID> kept, LivingEntity entity) {
+        returnToZeroHolds.release(entity, owner -> !kept.test(owner));
     }
 
     public void copyFrom(GerLivingState other) {
@@ -351,7 +337,7 @@ public final class GerLivingState
         undieDeaths = other.undieDeaths;
         rekillDelay = other.rekillDelay;
         undiePhase = other.undiePhase;
-        returnToZeroDisables.clear();
+        returnToZeroHolds.forget();
     }
 
     @Override
@@ -371,6 +357,7 @@ public final class GerLivingState
         tag.putInt("UndieDeaths", undieDeaths);
         tag.putInt("RekillDelay", rekillDelay);
         tag.putByte("UndiePhase", (byte) undiePhase.ordinal());
+        returnToZeroHolds.save(tag);
         return tag;
     }
 
@@ -390,17 +377,6 @@ public final class GerLivingState
         undieDeaths = Math.max(0, tag.getInt("UndieDeaths"));
         rekillDelay = Math.max(0, tag.getInt("RekillDelay"));
         undiePhase = UndiePhase.byOrdinal(tag.getByte("UndiePhase"));
-        returnToZeroDisables.clear();
-    }
-
-    private record ReturnToZeroDisable(
-            int ticks,
-            Vec3 position,
-            float yRot,
-            float xRot) {
-        private ReturnToZeroDisable withTicks(int ticks) {
-            return new ReturnToZeroDisable(
-                    ticks, position, yRot, xRot);
-        }
+        returnToZeroHolds.load(tag);
     }
 }

@@ -71,7 +71,6 @@
   "item.rotp_spin.spin_master_egg": "回旋大师刷怪蛋",
   "entity.rotp_spin.spin_master.horse": "回旋大师的马",
   "rotp_spin.message.master_spin_given": "“第一课，想做就去做。”你学会了回旋。",
-  "rotp_spin.message.master_has_other": "“你已经走上了另一条路，我没法教你回旋。”",
   "rotp_spin.message.master_status": "第 %1$s 课“%2$s”，铁球命中 %3$s，肌肉操控 %4$s，黄金回旋命中 %5$s",
   "rotp_spin.message.master_learn_all": "习得所有可学招式",
   "action.rotp_spin.spin_golden_frame": "黄金矩形",

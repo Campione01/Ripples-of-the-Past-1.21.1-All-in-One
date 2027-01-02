@@ -16,7 +16,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.config.editor.CommonConfigEditor;
 
-/** A server file from before the parts alone set how many rules stand gets the new limits once; a chosen value stays. */
+/** A server file with old defaults that are wrong by now gets the new ones once; a chosen value stays. */
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class TwohOldServerFileGameTests {
@@ -40,6 +40,45 @@ public final class TwohOldServerFileGameTests {
         helper.assertTrue(shown.contains("rotp_twoh/maxWorldRulesPerUser") && !shown.contains("rotp_twoh/worldRuleLimitsVersion"),
                 "The settings screen must show the limits and not the mark that they were raised");
         helper.succeed();
+    }
+
+    /** From when the Corpse had ten parts: ten keep nothing that takes all eleven, unless somebody chose it so. */
+    @GameTest(template = "empty", batch = "twoh_old_server_file")
+    public static void whatTenPartsGaveIsMovedToTheWholeCorpseOnce(GameTestHelper helper) {
+        ModConfig registered = ModConfigs.getModConfigs(TheWorldOverHeavenAddon.MOD_ID).stream()
+                .filter(config -> config.getSpec() == TwohConfig.SERVER).findFirst().orElseThrow();
+        ILoadedConfig original = registered.getLoadedConfig();
+        var mod = ModList.get().getModContainerById(TheWorldOverHeavenAddon.MOD_ID).orElseThrow();
+        try {
+            ModConfig server = memoryFile(mod);
+            var file = server.getLoadedConfig();
+            file.config().clear();
+            TwohConfig.SERVER.correct(file.config());
+            file.config().set("worldRuleLimitsVersion", 1);
+            writeTen(file);
+            file.config().set("maxUniverseRules", 8);
+            TwohConfig.SERVER.acceptConfig(file);
+            mod.acceptEvent(new ModConfigEvent.Loading(server));
+            helper.assertValueEqual(List.copyOf(TwohConfig.EROSION_TIER_PARTS.get()), List.of(1, 4, 11), "the steps of erosion");
+            helper.assertValueEqual(TwohConfig.markDurationTicks(10), 30_720L * 20, "a mark with ten parts");
+            helper.assertValueEqual(TwohConfig.markDurationTicks(11), Long.MAX_VALUE, "a mark with every part");
+            helper.assertValueEqual(TwohConfig.MAX_UNIVERSE_RULES.get(), 8, "a limit chosen since the first step");
+
+            writeTen(file);
+            TwohConfig.SERVER.acceptConfig(file);
+            mod.acceptEvent(new ModConfigEvent.Reloading(server));
+            mod.acceptEvent(new ModConfigEvent.Loading(server));
+            helper.assertValueEqual(List.copyOf(TwohConfig.EROSION_TIER_PARTS.get()), List.of(1, 4, 10), "steps chosen after the update");
+            helper.assertValueEqual(TwohConfig.markDurationTicks(10), Long.MAX_VALUE, "a duration chosen after the update");
+        } finally {
+            TwohConfig.SERVER.acceptConfig(original);
+        }
+        helper.succeed();
+    }
+
+    private static void writeTen(ILoadedConfig file) {
+        file.config().set("erosionTierParts", List.of(1, 4, 10));
+        file.config().set("markDuration10Seconds", -1);
     }
 
     private static void check(GameTestHelper helper, List<Integer> old, List<Integer> expected) {

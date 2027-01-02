@@ -76,7 +76,7 @@ final class AnubisBond extends LentInfusion {
             DamageUtil.hurtThroughInvulTicks(struck, damage, 1);
         }
         if (!PowerEffectImmunity.isImmune(struck, user, PowerEffectImmunity.Kind.CONTROL)) {
-            MagneticMetal.pull(struck, stand.position().subtract(struck.position()).normalize().scale(strength * TombConfig.PAIR_POWER.get()));
+            MagneticMetal.pull(user, struck, stand.position().subtract(struck.position()).normalize().scale(strength * TombConfig.PAIR_POWER.get()));
         }
     }
 }

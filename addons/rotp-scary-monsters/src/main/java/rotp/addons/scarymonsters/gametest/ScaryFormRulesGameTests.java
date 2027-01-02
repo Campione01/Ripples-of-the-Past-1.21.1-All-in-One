@@ -11,6 +11,7 @@ import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
@@ -25,6 +26,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.monster.Husk;
@@ -33,6 +36,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -50,9 +54,14 @@ import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.entity.PlayerForms;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.impl.powers.vampirism.VampirismState;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -68,6 +77,11 @@ public final class ScaryFormRulesGameTests {
     private static final int OWN_TICKS = 140;
     /** Hunting 80, then the owner's fight unordered 40 and under a Defensive stance 50. */
     private static final int ORDER_TICKS = 220;
+    // speed, jump, resistance; the levels of 1.16's effects
+    private static final List<Integer> DRAGON_GIFTS = List.of(3, 3, 3);
+    private static final List<Integer> DINOSAUR_GIFTS = List.of(3, 3, 1);
+    private static final List<Integer> NO_GIFTS = List.of(0, 0, 0);
+    private static final double EPSILON = 1.0E-5D;
 
     private ScaryFormRulesGameTests() {}
 
@@ -278,8 +292,10 @@ public final class ScaryFormRulesGameTests {
                 ScaryMonstersService.enableDinosaurForm(owner);
                 h.assertTrue(PlayerForms.form(owner).filter(foreign::equals).isPresent()
                                 && ScaryMonstersAddon.state(owner).dragonForm()
-                                && !owner.hasEffect(ScaryMonstersAddon.DINOSAUR_FORM),
-                        "A competing form was overwritten or blocked activation changed the Scary Monsters effects");
+                                && !ScaryMonstersAddon.state(owner).dinosaurForm() && gifts(owner).equals(DRAGON_GIFTS)
+                                && owner.getMaxHealth() == 30.0F,
+                        "A competing form was overwritten or blocked activation changed what the Dragon Form gives: "
+                                + gifts(owner) + ", " + owner.getMaxHealth() + " health");
                 ScaryMonstersService.disableDinosaurForm(owner, true);
                 h.assertTrue(PlayerForms.clear(owner, foreign.source()),
                         "Dinosaur Form reversion cleared a different source's form");
@@ -288,9 +304,13 @@ public final class ScaryFormRulesGameTests {
                 var expected = new PlayerForms.Form(ScaryMonstersAddon.DINOSAUR_FORM_SOURCE,
                         ScaryMonstersAddon.DINOSAUR.get(), false, false);
                 h.assertTrue(PlayerForms.form(owner).filter(expected::equals).isPresent()
-                                && owner.hasEffect(ScaryMonstersAddon.DINOSAUR_FORM)
+                                && ScaryMonstersAddon.state(owner).dinosaurForm()
                                 && !ScaryMonstersAddon.state(owner).dragonForm() && owner.getVehicle() == null,
                         "Dinosaur Form did not replace Dragon Form with a temporary core appearance");
+                h.assertTrue(gifts(owner).equals(DINOSAUR_GIFTS) && owner.getMaxHealth() == 50.0F
+                                && owner.getHealth() == 50.0F && owner.getActiveEffects().isEmpty(),
+                        "Dinosaur Form gives " + gifts(owner) + " and " + owner.getHealth() + " of " + owner.getMaxHealth()
+                                + " health, with the effects " + effects(owner));
                 h.assertTrue(standing.equals(owner.getDimensions(Pose.STANDING))
                                 && crouching.equals(owner.getDimensions(Pose.CROUCHING))
                                 && owner.getBbWidth() == width && owner.getBbHeight() == height
@@ -298,8 +318,10 @@ public final class ScaryFormRulesGameTests {
                         "Dinosaur Form changed the player's body or eye height");
 
                 ScaryMonstersService.disableDinosaurForm(owner, true);
-                h.assertTrue(PlayerForms.form(owner).isEmpty() && !owner.hasEffect(ScaryMonstersAddon.DINOSAUR_FORM),
-                        "Dinosaur Form reversion left its appearance or marker effect");
+                h.assertTrue(PlayerForms.form(owner).isEmpty() && !ScaryMonstersAddon.state(owner).dinosaurForm()
+                                && gifts(owner).equals(NO_GIFTS) && owner.getMaxHealth() == 20.0F && owner.getHealth() == 20.0F,
+                        "Dinosaur Form reversion left its appearance or what it gives: " + gifts(owner) + ", "
+                                + owner.getHealth() + " of " + owner.getMaxHealth() + " health");
             }
             h.succeed();
         });
@@ -311,30 +333,32 @@ public final class ScaryFormRulesGameTests {
             try (Fixture f = new Fixture(h, "ScaryOldForm", false)) {
                 var owner = f.owner;
                 var state = ScaryMonstersAddon.state(owner);
-                var saved = new CompoundTag();
-                saved.putBoolean("DinosaurForm", true);
-                state.deserializeNBT(f.level.registryAccess(), saved);
-                owner.addEffect(new MobEffectInstance(ScaryMonstersAddon.DINOSAUR_FORM, 180, 0));
-                h.assertTrue(PlayerForms.form(owner).isEmpty(), "fixture: legacy save already has a core form");
+                owner.addEffect(new MobEffectInstance(MobEffects.JUMP, 6000, 0));
+                oldFormSave(f);
+                h.assertTrue(PlayerForms.form(owner).isEmpty() && owner.getActiveEffects().size() == 4,
+                        "fixture: legacy save already has a core form, or not the old form's effects: " + effects(owner));
 
                 ScaryMonstersEvents.onLogin(new PlayerEvent.PlayerLoggedInEvent(owner));
                 var expected = new PlayerForms.Form(ScaryMonstersAddon.DINOSAUR_FORM_SOURCE,
                         ScaryMonstersAddon.DINOSAUR.get(), false, false);
-                var effect = owner.getEffect(ScaryMonstersAddon.DINOSAUR_FORM);
-                h.assertTrue(PlayerForms.form(owner).filter(expected::equals).isPresent()
-                                && effect != null && effect.getDuration() == 180 && owner.getVehicle() == null,
+                h.assertTrue(PlayerForms.form(owner).filter(expected::equals).isPresent() && owner.getVehicle() == null,
                         "Logging in from a legacy save did not restore only the expected appearance");
+                h.assertTrue(gifts(owner).equals(DINOSAUR_GIFTS) && owner.getMaxHealth() == 50.0F,
+                        "The form of a legacy save gives " + gifts(owner) + " and " + owner.getMaxHealth() + " health");
+                h.assertTrue(owner.getActiveEffects().size() == 1 && strength(owner.getEffect(MobEffects.JUMP)) == 0,
+                        "Of a legacy save's effects only the player's own potion was to stay: " + effects(owner));
 
                 ScaryMonstersService.disableDinosaurForm(owner, true);
                 var foreign = new PlayerForms.Form(ScaryMonstersAddon.id("fixture_foreign_form"),
                         EntityType.COW, false, false);
                 h.assertTrue(PlayerForms.set(owner, foreign), "fixture: could not install a form from another source");
-                state.deserializeNBT(f.level.registryAccess(), saved);
-                owner.addEffect(new MobEffectInstance(ScaryMonstersAddon.DINOSAUR_FORM, 180, 0));
+                oldFormSave(f);
                 ScaryMonstersEvents.onLogin(new PlayerEvent.PlayerLoggedInEvent(owner));
                 h.assertTrue(PlayerForms.form(owner).filter(foreign::equals).isPresent()
-                                && !state.dinosaurForm() && !owner.hasEffect(ScaryMonstersAddon.DINOSAUR_FORM),
-                        "A stale legacy form changed another source's appearance or left Scary Monsters effects");
+                                && !state.dinosaurForm() && gifts(owner).equals(NO_GIFTS) && owner.getMaxHealth() == 20.0F
+                                && owner.getActiveEffects().size() == 1,
+                        "A stale legacy form changed another source's appearance or left something of its own: "
+                                + gifts(owner) + ", " + owner.getMaxHealth() + " health, " + effects(owner));
                 PlayerForms.clear(owner, foreign.source());
             }
             h.succeed();
@@ -427,6 +451,127 @@ public final class ScaryFormRulesGameTests {
         });
     }
 
+    /** The Dinosaur Form as a save up to R777 has it: four effects on the body, three of them owned by the form. */
+    private static void oldFormSave(Fixture f) {
+        var state = ScaryMonstersAddon.state(f.owner);
+        f.owner.addEffect(new MobEffectInstance(ScaryMonstersAddon.DINOSAUR_FORM, Integer.MAX_VALUE, 0, false, false, true));
+        state.applyOwnedEffect("dinosaur_form", f.owner,
+                new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Integer.MAX_VALUE, 2, false, false, true));
+        state.applyOwnedEffect("dinosaur_form", f.owner,
+                new MobEffectInstance(MobEffects.JUMP, Integer.MAX_VALUE, 2, false, false, true));
+        state.applyOwnedEffect("dinosaur_form", f.owner,
+                new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, Integer.MAX_VALUE, 0, false, false, true));
+        CompoundTag saved = state.serializeNBT(f.level.registryAccess());
+        saved.putBoolean("DinosaurForm", true);
+        state.deserializeNBT(f.level.registryAccess(), saved);
+    }
+
+    // Who leaves the End for the first time is a new player to the game, which puts every effect on them: what a form or
+    // the vision gave ends with it, and what they had drunk before stays as it was.
+    @GameTest(template = "empty", batch = "scary_r778_new_player", timeoutTicks = OWN_TICKS + GameTestChunkTickets.WAIT_TICKS)
+    public static void theNewPlayerIsFreeOfWhatTheFormsGave(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            Fixture f = new Fixture(h, "R778FormEnd", false);
+            try {
+                f.owner.addEffect(new MobEffectInstance(MobEffects.JUMP, 6000, 0));
+                for (boolean dragon : new boolean[] {true, false}) {
+                    ScaryMonstersService.enableDynamicVision(f.owner);
+                    if (dragon) ScaryMonstersService.enableDragonForm(f.owner);
+                    else ScaryMonstersService.enableDinosaurForm(f.owner);
+                    String form = dragon ? "Dragon Form" : "Dinosaur Form";
+                    // the vision's Speed VI is stronger than a form's III and counts alone
+                    h.assertTrue(gifts(f.owner).equals(List.of(6, 3, dragon ? 3 : 1))
+                                    && Math.abs(value(f.owner, Attributes.MOVEMENT_SPEED) - 0.1D * 2.2D) < EPSILON
+                                    && Math.abs(value(f.owner, Attributes.JUMP_STRENGTH) - (0.42D + 0.3D)) < EPSILON
+                                    && f.owner.getMaxHealth() == (dragon ? 30.0F : 50.0F),
+                            form + " and the vision give " + gifts(f.owner) + ", speed "
+                                    + value(f.owner, Attributes.MOVEMENT_SPEED) + ", jump "
+                                    + value(f.owner, Attributes.JUMP_STRENGTH) + ", " + f.owner.getMaxHealth() + " health");
+                    h.assertTrue(f.owner.getActiveEffects().size() == 1
+                                    && strength(f.owner.getEffect(MobEffects.JUMP)) == 0,
+                            form + " and the vision give potion effects or touched the player's own: " + effects(f.owner));
+
+                    FakePlayer now = new FakePlayer(f.level, f.owner.getGameProfile());
+                    now.restoreFrom(f.owner, true);
+                    h.assertTrue(gifts(now).equals(NO_GIFTS) && now.getMaxHealth() == 20.0F && now.getHealth() <= 20.0F
+                                    && Math.abs(value(now, Attributes.MOVEMENT_SPEED) - 0.1D) < EPSILON,
+                            form + " and the vision left something on the new player: " + gifts(now) + ", "
+                                    + now.getHealth() + " of " + now.getMaxHealth() + " health");
+                    h.assertTrue(now.getActiveEffects().size() == 1 && strength(now.getEffect(MobEffects.JUMP)) == 0,
+                            "The new player has not just their own potion after " + form + ": " + effects(now));
+                    h.assertTrue(!ScaryMonstersAddon.state(now).dragonForm() && !ScaryMonstersAddon.state(now).dinosaurForm()
+                                    && !ScaryMonstersAddon.state(now).dynamicVision() && PlayerForms.form(now).isEmpty(),
+                            form + " or the vision is still on for the new player");
+                }
+            }
+            finally {
+                f.close();
+            }
+            h.succeed();
+        });
+    }
+
+    // Of a vampire's own speed and jump and a form's the stronger count. The vampire's are the vampirism's: gone with
+    // it, and as strong as its blood is by then, whatever the form had found (R778).
+    @GameTest(template = "empty", batch = "scary_r778_vampire", timeoutTicks = OWN_TICKS + GameTestChunkTickets.WAIT_TICKS)
+    public static void aFormGivesBackOnlyWhatTheVampirismGivesByThen(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            Fixture f = new Fixture(h, "R778Vampire", false);
+            try {
+                PlayerPower vampirism = PowerClass.PLAYER_POWER.attachGet(f.owner);
+                for (boolean dragon : new boolean[] {true, false}) {
+                    String form = dragon ? "Dragon Form" : "Dinosaur Form";
+                    vampirism.givePower(ModPlayerPowers.VAMPIRISM.get());
+                    blood(f.owner, vampirism, 0.5F);
+                    int speedAtHalf = NativeGifts.level(f.owner, NativeGift.SPEED);
+                    int jumpAtHalf = NativeGifts.level(f.owner, NativeGift.JUMP);
+                    blood(f.owner, vampirism, 1.0F);
+                    h.assertTrue(NativeGifts.level(f.owner, NativeGift.SPEED) > speedAtHalf
+                                    && NativeGifts.level(f.owner, NativeGift.JUMP) > jumpAtHalf,
+                            "fixture: the vampire's speed and jump do not follow its blood: " + gifts(f.owner));
+
+                    enable(f.owner, dragon);
+                    blood(f.owner, vampirism, 0.5F);
+                    h.assertTrue(gifts(f.owner).equals(dragon ? DRAGON_GIFTS : DINOSAUR_GIFTS),
+                            "The vampire's falling blood took what " + form + " gives: " + gifts(f.owner));
+                    disable(f.owner, dragon);
+                    h.assertTrue(gifts(f.owner).equals(List.of(speedAtHalf, jumpAtHalf, 0)),
+                            "After " + form + " the vampire with half its blood has " + gifts(f.owner)
+                                    + ", not speed " + speedAtHalf + " and jump " + jumpAtHalf);
+
+                    blood(f.owner, vampirism, 1.0F);
+                    enable(f.owner, dragon);
+                    vampirism.takePower(ModPlayerPowers.VAMPIRISM.get());
+                    h.assertTrue(gifts(f.owner).equals(dragon ? DRAGON_GIFTS : DINOSAUR_GIFTS),
+                            "With the vampirism went what " + form + " gives: " + gifts(f.owner));
+                    disable(f.owner, dragon);
+                    h.assertTrue(gifts(f.owner).equals(NO_GIFTS) && f.owner.getActiveEffects().isEmpty(),
+                            form + " gave back what the lost vampirism had given: " + gifts(f.owner) + ", "
+                                    + effects(f.owner));
+                }
+            }
+            finally {
+                f.close();
+            }
+            h.succeed();
+        });
+    }
+
+    private static void blood(OnlinePlayer vampire, PlayerPower power, float share) {
+        VampirismState.get(vampire).blood().setCurrent(VampirismState.get(vampire).blood().max() * share);
+        power.tick();
+    }
+
+    private static void enable(OnlinePlayer player, boolean dragon) {
+        if (dragon) ScaryMonstersService.enableDragonForm(player);
+        else ScaryMonstersService.enableDinosaurForm(player);
+    }
+
+    private static void disable(OnlinePlayer player, boolean dragon) {
+        if (dragon) ScaryMonstersService.disableDragonForm(player);
+        else ScaryMonstersService.disableDinosaurForm(player, true);
+    }
+
     private static boolean frozen(LivingEntity entity) {
         return strength(entity.getEffect(MobEffects.MOVEMENT_SLOWDOWN)) == 255
                 && strength(entity.getEffect(MobEffects.WEAKNESS)) == 255
@@ -441,6 +586,16 @@ public final class ScaryFormRulesGameTests {
 
     private static int strength(MobEffectInstance effect) {
         return effect != null ? effect.getAmplifier() : -1;
+    }
+
+    /** The levels of speed, jump and resistance that the being has by nature. */
+    private static List<Integer> gifts(LivingEntity entity) {
+        return List.of(NativeGifts.level(entity, NativeGift.SPEED), NativeGifts.level(entity, NativeGift.JUMP),
+                NativeGifts.level(entity, NativeGift.RESISTANCE));
+    }
+
+    private static double value(LivingEntity entity, Holder<Attribute> attribute) {
+        return entity.getAttributeValue(attribute);
     }
 
     private static String effects(LivingEntity entity) {

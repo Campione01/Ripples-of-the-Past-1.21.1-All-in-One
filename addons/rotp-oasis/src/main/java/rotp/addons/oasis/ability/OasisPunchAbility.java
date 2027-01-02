@@ -17,6 +17,8 @@ public final class OasisPunchAbility extends StandEntityPunchAbility {
     public OasisPunchAbility(AbilityType<?> type, AbilityId id) {
         super(type, id, Punch::new);
         punchImpactSound(OasisAddon.PUNCH);
+        // a worn suit has no arms that come without it: no arms' mode
+        standArmsForm(AutoSummonMode.DISABLED);
     }
 
     private static final class Punch extends StandEntityPunch {

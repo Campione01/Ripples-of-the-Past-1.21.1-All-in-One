@@ -15,6 +15,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.scarymonsters.ScaryMonstersAddon;
 import rotp.addons.scarymonsters.ScaryMonstersService;
 import rotp.addons.scarymonsters.state.ScaryMonstersState;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -57,13 +59,32 @@ public final class ScaryRecallGameTests {
             ScaryMonstersAddon.SCARY_MONSTERS.get().forceUnsummon(user, power);
             EventHooks.firePlayerTickPost(user);
             helper.assertTrue(!power.isSummoned(), "setup: the Stand is still out");
-            helper.assertTrue(state.dragonForm() && user.hasEffect(ScaryMonstersAddon.DRAGON_FORM),
-                    "the dragon form ended with the recall");
+            // the vision's 5 a tick, taken before the regeneration of the same tick, would make a full bar flicker
+            power.tick(); // nothing booked before is left
+            float half = power.getMaxStamina() / 2;
+            power.setStamina(half);
+            EventHooks.firePlayerTickPost(user);
+            helper.assertTrue(power.getStamina() == half,
+                    "the vision was taken before the bar's own tick: " + half + " -> " + power.getStamina());
+            float gain = power.getStaminaTickGain();
+            power.tick();
+            helper.assertTrue(Math.abs(half + gain - 5.0F - power.getStamina()) < 0.01F,
+                    "the vision took " + (half + gain - power.getStamina()) + " of 5");
+            // two ticks of the user's own time: what is lent for one tick only would be gone by the second
+            for (int tick = 0; tick < 2; tick++) {
+                NativeGifts.tick(user);
+                EventHooks.firePlayerTickPost(user);
+            }
+            helper.assertTrue(state.dragonForm() && NativeGifts.resistanceLevel(user) == 3
+                            && NativeGifts.level(user, NativeGift.SPEED) == 6 && user.getMaxHealth() == 30.0F,
+                    "the dragon form ended with the recall, or what it and the vision give: resistance "
+                            + NativeGifts.resistanceLevel(user) + ", speed " + NativeGifts.level(user, NativeGift.SPEED));
             helper.assertTrue(state.dynamicVision(), "the dynamic vision ended with the recall");
 
             power.setStand(null);
             EventHooks.firePlayerTickPost(user);
-            helper.assertTrue(!state.dragonForm() && !user.hasEffect(ScaryMonstersAddon.DRAGON_FORM)
+            helper.assertTrue(!state.dragonForm() && NativeGifts.resistanceLevel(user) == 0
+                            && NativeGifts.level(user, NativeGift.SPEED) == 0 && user.getMaxHealth() == 20.0F
                             && !state.dynamicVision(),
                     "the forms and the vision must end when their user loses the Stand: dragon " + state.dragonForm()
                             + ", vision " + state.dynamicVision());

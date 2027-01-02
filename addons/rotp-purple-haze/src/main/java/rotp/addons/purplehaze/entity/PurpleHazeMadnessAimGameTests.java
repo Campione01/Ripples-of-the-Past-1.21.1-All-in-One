@@ -125,8 +125,66 @@ public final class PurpleHazeMadnessAimGameTests {
     public static void madnessExplainsRefusedControl(GameTestHelper helper) {
         withStand(helper, scene -> {
             scene.stand.setMadness(true, true);
-            scene.checkRefusal(scene.stand::onUnsummonUserInput, "unsummon");
-            scene.checkRefusal(() -> scene.stand.setManuallyControlled(true), "manual control");
+            Husk hostile = scene.huskNearTheUser();
+            try {
+                scene.stand.tick();
+                helper.assertTrue(hostile.getUUID().equals(scene.stand.getMadTargetUuid()),
+                        "Fixture: the husk was not acquired");
+                scene.checkRefusal(() -> PurpleHazeAddon.PURPLE_HAZE.get().unsummon(scene.owner, scene.power), "unsummon");
+                scene.checkRefusal(() -> scene.stand.setManuallyControlled(true), "manual control");
+            } finally {
+                hostile.discard();
+            }
+        });
+    }
+
+    // R778 B9: at Resolve 0 it is mad as it is summoned; with nobody to go for it can be put away all the same, and one who
+    // comes near on its way back does not hold it up.
+    @GameTest(template = "empty", batch = "ph_mad_put_away", timeoutTicks = WAIT_TICKS + OWN_TICKS)
+    public static void madnessWithoutATargetCanBePutAway(GameTestHelper helper) {
+        whenTicking(helper, () -> {
+            Scene scene = new Scene(helper);
+            try {
+                scene.summon(false);
+                scene.stand.tick();
+                helper.assertTrue(scene.stand.isMad() && scene.stand.getMadTargetUuid() == null,
+                        "Fixture: Purple Haze must be mad with no target");
+                PurpleHazeAddon.PURPLE_HAZE.get().unsummon(scene.owner, scene.power);
+                helper.assertTrue(scene.stand.isUnsummoning() && scene.owner.actionBars.isEmpty(),
+                        "A mad Purple Haze with no target refused to be put away: " + scene.owner.actionBars);
+                Husk hostile = scene.huskNearTheUser();
+                helper.runAfterDelay(40, () -> {
+                    try {
+                        helper.assertTrue(!scene.power.isSummoned() && scene.stand.isRemoved(),
+                                "The mad Purple Haze put away is still out");
+                    } finally {
+                        hostile.discard();
+                        scene.close();
+                    }
+                    helper.succeed();
+                });
+            } catch (Throwable error) {
+                scene.close();
+                throw error;
+            }
+        });
+    }
+
+    // R778 B9: the frenzy near death ends by itself, three seconds after the user is well again.
+    @GameTest(template = "empty", batch = "ph_mad_calms", timeoutTicks = WAIT_TICKS + OWN_TICKS)
+    public static void automaticMadnessEndsThreeSecondsAfterItsCause(GameTestHelper helper) {
+        withStand(helper, scene -> {
+            scene.owner.setHealth(scene.owner.getMaxHealth() * 0.05F);
+            scene.stand.tick();
+            helper.assertTrue(scene.stand.isMad() && !scene.stand.isMadCauseOfAbility(),
+                    "Fixture: low health did not bring the madness");
+            scene.owner.setHealth(scene.owner.getMaxHealth());
+            for (int tick = 1; tick < PurpleHazeEntity.MADNESS_CALM_TICKS; tick++) {
+                scene.stand.tick();
+            }
+            helper.assertTrue(scene.stand.isMad(), "The madness ended before its three seconds");
+            scene.stand.tick();
+            helper.assertTrue(!scene.stand.isMad(), "The madness goes on though its cause is gone");
         });
     }
 
@@ -227,13 +285,8 @@ public final class PurpleHazeMadnessAimGameTests {
                     "Purple Haze missed the idle offset " + offset + " at " + stand.position());
             helper.assertTrue(Math.abs(Mth.wrapDegrees(stand.getYRot() - owner.getYRot())) < 1.0F,
                     "Idle madness lost the user's yaw");
-            Husk hostile = EntityType.HUSK.create(level);
-            helper.assertTrue(hostile != null, "Fixture: could not create a husk");
+            Husk hostile = huskNearTheUser();
             try {
-                hostile.setNoAi(true);
-                hostile.setNoGravity(true);
-                hostile.setPos(owner.position().add(2, 0, 0));
-                helper.assertTrue(level.addFreshEntity(hostile), "Fixture: could not spawn the husk");
                 stand.tick();
                 helper.assertTrue(hostile.getUUID().equals(stand.getMadTargetUuid()),
                         "Fixture: the husk was not acquired");
@@ -244,6 +297,16 @@ public final class PurpleHazeMadnessAimGameTests {
             stand.tick();
             helper.assertTrue(stand.getMadTargetUuid() == null && stand.isBeingRetracted(),
                     "Losing its madness target should start one return");
+        }
+
+        Husk huskNearTheUser() {
+            Husk hostile = EntityType.HUSK.create(level);
+            helper.assertTrue(hostile != null, "Fixture: could not create a husk");
+            hostile.setNoAi(true);
+            hostile.setNoGravity(true);
+            hostile.setPos(owner.position().add(2, 0, 0));
+            helper.assertTrue(level.addFreshEntity(hostile), "Fixture: could not spawn the husk");
+            return hostile;
         }
 
         void checkRefusal(Runnable input, String label) {

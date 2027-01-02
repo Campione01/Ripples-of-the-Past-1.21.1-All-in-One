@@ -13,8 +13,6 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectCategory;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -27,26 +25,32 @@ import rotp.addons.kingcrimson.epitaph.record.EntityTrack;
 import rotp.addons.kingcrimson.epitaph.record.EpitaphRecord;
 import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
 import rotp.addons.kingcrimson.epitaph.sandbox.SandboxRoom;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.api.fate.FateLedger;
+import rotp.core.api.power.NativeGifts;
 
 /**
- * What a clip of the manga form can be about (revision 3, R1-R7 and R11): only what is done to the one who foresees.
- * Each attack on him that the room made is one event, a HIT (an injury, his death or a harmful effect, by an attacker)
- * or a DODGE (an attack made at him that did not land). Nothing he or his Stand does, and nothing done to anybody
- * else, is an event; nor is what nobody did to him (a fall, fire).
+ * What a clip of the manga form can be about (revision 3, R1-R7 and R11): what is done to the one who foresees. Each
+ * attack on him that the room made is one event, a HIT (an injury, his death or a harmful effect, by an attacker) or a
+ * DODGE (an attack made at him that did not land). Nothing he or his Stand does, and nothing done to anybody else, is an
+ * event; nor is what nobody did to him (a fall, fire). With a creature or a player under his crosshair, whatever happens
+ * to that one and whatever it does are events too, and only a blow that lands on him comes before them (EpitaphClipTarget).
  */
 public final class EpitaphClipEvents {
-    public enum Kind { HIT, DEATH, AFFLICTION, DODGE }
+    /** The first four are done to somebody; the others only the one under the crosshair does (EpitaphClipTarget.worth). */
+    public enum Kind { HIT, DEATH, AFFLICTION, DODGE, STRIKE, FALL, DEED, WALK, STIR, QUIET }
 
     /**
-     * @param op         the op of the result (a Damage, Death or Effect), or the Attack of a dodge
+     * @param op         the op of the result (a Damage, Death or Effect), or the Attack of a dodge; null for a fall, a way or
+     *                   a rest of the one under the crosshair, which are in its track alone
+     * @param victim     whom the event is about: the one who foresees, or the one under his crosshair
      * @param attacker   the root whose attack it was (the user of a Stand, the shooter of an arrow)
      * @param unseen     whether the one who foresees had not seen that attacker by the attack
      * @param attackTick when the attack was made: the shot, the blast, the blow, the Stand's move
      * @param fated      whether it is a node of a running fate, which the room was told to bring about on him (no attacker
      *                   of the room did it): nothing is carried out for it, it is shown
      */
-    public record ClipEvent(RecordedOp op, int victim, int hit, int causeStart, int effectEnd, int score, boolean player,
+    public record ClipEvent(@Nullable RecordedOp op, int victim, int hit, int causeStart, int effectEnd, int score, boolean player,
             Kind kind, ActorKey attacker, boolean unseen, int attackTick, boolean fated) {
         public ClipEvent(RecordedOp op, int victim, int hit, int causeStart, int effectEnd, int score, boolean player,
                 Kind kind, ActorKey attacker, boolean unseen, int attackTick) {
@@ -82,10 +86,13 @@ public final class EpitaphClipEvents {
     public static List<ClipEvent> of(EpitaphRecord record, int lived, EpitaphClipScope scope, SandboxRoom room,
             IntFunction<LivingEntity> realBody) {
         Context context = new Context(record, lived, room, realBody, scope.caster());
+        // null with nobody under the crosshair: then the list is what it always was, and with it every draw of the chooser
+        EpitaphClipTarget aimed = EpitaphClipTarget.of(context, scope);
         List<ClipEvent> events = new ArrayList<>();
         LivingEntity caster = realBody.apply(context.caster.id());
         if (!realVictim(caster)) {
-            return List.of();
+            // he could not be copied: nothing is known of what will be done to him
+            return aimed == null ? List.of() : List.copyOf(aimed.with(events));
         }
         List<Attack> attacks = context.attacks();
         for (int tick = 0; tick < lived; tick++) {
@@ -146,6 +153,9 @@ public final class EpitaphClipEvents {
                 events.add(fated);
             }
         }
+        if (aimed != null) {
+            events = aimed.with(events);
+        }
         events.sort(java.util.Comparator.comparingInt(ClipEvent::hit));
         return List.copyOf(events);
     }
@@ -188,7 +198,7 @@ public final class EpitaphClipEvents {
     /** One attack made at the one who foresees: the shots of a volley or the fangs of one cast are one. */
     record Attack(RecordedOp.Attack op, int tick, List<ActorKey> parts) {}
 
-    private static final class Context {
+    static final class Context {
         final EpitaphRecord record;
         final int lived;
         final SandboxRoom room;
@@ -563,7 +573,7 @@ public final class EpitaphClipEvents {
                     yield hitBase(damage.lost(), damage.healthAfter(), caster);
                 }
                 case AFFLICTION -> ((RecordedOp.Effect) op).effect().getEffect().equals(KingCrimsonAddon.BLEEDING) ? 24 : 20;
-                case DODGE -> HIT_BASE;
+                default -> HIT_BASE;
             };
         }
 
@@ -619,15 +629,19 @@ public final class EpitaphClipEvents {
                     // AbstractArrow.onHitEntity
                     float dealt = net.minecraft.util.Mth.ceil(net.minecraft.util.Mth.clamp(
                             shot.frame(passTick).motion().length() * arrow.getBaseDamage(), 0.0D, 2.147483647E9D));
-                    yield throughDefences(him, room.level().damageSources().arrow(arrow, attacker), byCreature(attacker, dealt));
+                    yield taken(him, room.level().damageSources().arrow(arrow, attacker), byCreature(attacker, dealt));
                 }
                 case MELEE -> attacker instanceof LivingEntity living && living.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE)
-                        ? throughDefences(him, living instanceof net.minecraft.world.entity.player.Player player
+                        ? taken(him, living instanceof net.minecraft.world.entity.player.Player player
                                 ? room.level().damageSources().playerAttack(player) : room.level().damageSources().mobAttack(living),
                                 byCreature(attacker, (float) living.getAttributeValue(Attributes.ATTACK_DAMAGE)))
                         : 0.0F;
                 default -> 0.0F;
             };
+        }
+
+        private static float taken(LivingEntity him, DamageSource source, float amount) {
+            return LateDefences.past(him, source, throughDefences(him, source, amount));
         }
 
         // What a blow of this amount takes from him through his armour, his Resistance and his enchantments: the reductions
@@ -643,9 +657,9 @@ public final class EpitaphClipEvents {
             if (source.is(DamageTypeTags.BYPASSES_EFFECTS)) {
                 return amount;
             }
-            MobEffectInstance resistance = body.getEffect(MobEffects.DAMAGE_RESISTANCE);
-            if (resistance != null && !source.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
-                amount = Math.max(amount * (25 - (resistance.getAmplifier() + 1) * 5) / 25.0F, 0.0F);
+            int resistance = NativeGifts.resistanceLevel(body);
+            if (resistance > 0 && !source.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
+                amount = Math.max(amount * (25 - resistance * 5) / 25.0F, 0.0F);
             }
             if (amount <= 0.0F || source.is(DamageTypeTags.BYPASSES_ENCHANTMENTS) || !(body.level() instanceof ServerLevel level)) {
                 return Math.max(0.0F, amount);

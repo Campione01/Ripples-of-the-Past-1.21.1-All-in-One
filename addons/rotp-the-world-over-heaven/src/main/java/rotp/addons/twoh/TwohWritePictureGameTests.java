@@ -9,6 +9,7 @@ import java.util.function.Consumer;
 import javax.annotation.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
@@ -42,6 +43,7 @@ import rotp.addons.twoh.net.OverwriteClientPayloads;
 import rotp.addons.twoh.net.OverwriteFxPayload;
 import rotp.addons.twoh.net.OverwritePagePayload;
 import rotp.addons.twoh.net.OverwriteWire.EffectChoice;
+import rotp.addons.twoh.net.OverwriteWire.FormKind;
 import rotp.addons.twoh.net.OverwriteWire.FxKind;
 import rotp.addons.twoh.net.OverwriteWire.InputKind;
 import rotp.addons.twoh.net.OverwriteWire.ItemEdit;
@@ -63,6 +65,7 @@ import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
 import rotp.addons.twoh.overwrite.OverwriteStates;
+import rotp.addons.twoh.overwrite.OverwriteTargetLock;
 import rotp.addons.twoh.overwrite.conversion.ConversionResult;
 import rotp.addons.twoh.overwrite.conversion.ConversionService;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
@@ -262,6 +265,133 @@ public final class TwohWritePictureGameTests {
             scene.assertUndone(scene.back(cow));
         }
         helper.succeed();
+    }
+
+    /** No client has the body any more that was written on, so the picture names what it was turned into as well. */
+    @GameTest(template = "empty", batch = BATCH)
+    public static void whatABeingWasTurnedIntoIsInItsPicture(GameTestHelper helper) {
+        try (var scene = new Scene(helper)) {
+            scene.fullCorpse();
+            TwohOwnedItems.add(scene.player, Items.STICK);
+            TwohOwnedItems.add(scene.player, Items.STONE);
+            TwohSoulEnergy.set(scene.player, 10_000_000);
+            var level = helper.getLevel();
+            for (var order : List.of(TwohAuthorScene.form(FormKind.ENTITY, EntityType.getKey(EntityType.PIG)),
+                    TwohAuthorScene.form(FormKind.ITEM, ResourceLocation.withDefaultNamespace("stick")),
+                    TwohAuthorScene.form(FormKind.BLOCK, ResourceLocation.withDefaultNamespace("stone")))) {
+                var cow = scene.creature();
+                scene.clear();
+                var written = TwohOverwriteWrites.write(scene.player,
+                        new TwohOverwriteRuntime.Bound(TargetKind.MARK, cow.getUUID(), false), new TargetRef(TargetKind.MARK, 0), order);
+                helper.assertValueEqual(written.code(), ResultCode.SUCCESS, "The fixture form " + order.result());
+                helper.assertTrue(cow.isRemoved(), "The fixture kept the body it reshaped");
+                var form = ConversionService.recordsFor(scene.player).getFirst();
+                var shown = scene.successes();
+                helper.assertTrue(shown.size() == 1 && shown.getFirst().targets().size() == 2
+                                && shown.getFirst().targets().getFirst().entityId() == cow.getId()
+                                && shown.getFirst().operations().stream().map(OverwriteFxPayload.OperationFx::targetIndex).toList()
+                                        .equals(List.of(0)),
+                        "One picture must name the written body and then, without an operation, what it is now: " + shown);
+                var now = shown.getFirst().targets().get(1);
+                var there = now.entityId() >= 0 ? ConversionService.being(level, level.getEntity(now.entityId()))
+                        : ConversionService.being(level, now.position());
+                helper.assertTrue(there.isPresent() && there.get().id().equals(form.id())
+                                && (now.entityId() < 0) == (order.result().kind() == FormKind.BLOCK),
+                        "What stands there after " + order.result() + " is not in the picture: " + now);
+                helper.assertTrue(ConversionService.restore(scene.player, form.id(), () -> true).success(),
+                        "The fixture could not undo " + order.result());
+                scene.back(cow).discard();
+            }
+        }
+        helper.succeed();
+    }
+
+    /** The same of a block, of a thing and of what he holds: what was made of it is another body or stands in another cell. */
+    @GameTest(template = "empty", batch = BATCH + "_turned")
+    public static void whatABlockOrAThingWasTurnedIntoIsInItsPicture(GameTestHelper helper) {
+        var scene = new TwohAuthorScene(helper);
+        var author = scene.author();
+        TwohOwnedItems.add(author, Items.STONE);
+        var pig = TwohAuthorScene.form(FormKind.ENTITY, EntityType.getKey(EntityType.PIG));
+        var rack = TwohAuthorScene.form(FormKind.ENTITY, EntityType.getKey(EntityType.ARMOR_STAND));
+        var stick = TwohAuthorScene.form(FormKind.ITEM, ResourceLocation.withDefaultNamespace("stick"));
+        var stone = TwohAuthorScene.form(FormKind.BLOCK, ResourceLocation.withDefaultNamespace("stone"));
+
+        // one after the other in the same place, which is free again for the next
+        var place = new BlockPos(3, 2, 2);
+        for (var type : List.of(EntityType.BOAT, EntityType.MINECART)) {
+            for (var order : List.of(pig, stick, stone)) {
+                var thing = type.create(scene.level);
+                thing.setPos(helper.absoluteVec(Vec3.atBottomCenterOf(place)));
+                thing.setNoGravity(true);
+                helper.assertTrue(scene.level.addFreshEntity(thing), "Could not spawn " + thing);
+                var now = turned(scene, aimedAt(scene, thing), order);
+                assertStands(scene, order, now);
+                helper.assertTrue(thing.isRemoved(), "The fixture kept " + thing);
+                if (now.entityId() < 0) scene.level.removeBlock(now.position(), false);
+                else scene.level.getEntity(now.entityId()).discard();
+            }
+        }
+
+        int row = 2;
+        for (var order : List.of(pig, rack, stick)) {
+            var cell = scene.block(new BlockPos(3, 2, row++));
+            assertStands(scene, order, turned(scene, aimedAt(scene, cell), order));
+        }
+        for (var made : Map.of(new BlockPos(1, 2, 4), pig, new BlockPos(1, 2, 5), rack, new BlockPos(4, 2, 3), stone).entrySet()) {
+            var at = helper.absoluteVec(Vec3.atBottomCenterOf(made.getKey()));
+            var drop = new ItemEntity(scene.level, at.x, at.y, at.z, new ItemStack(Items.COAL, 2), 0, 0, 0);
+            drop.setNoGravity(true);
+            helper.assertTrue(scene.level.addFreshEntity(drop), "Could not spawn the coal");
+            assertStands(scene, made.getValue(), turned(scene, aimedAt(scene, drop), made.getValue()));
+        }
+        author.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.APPLE));
+        assertStands(scene, pig, turned(scene, new TwohOverwriteRuntime.Bound(TargetKind.HELD_MAIN, null, false),
+                TwohRealmFormsGameTests.into(TargetMode.HELD_MAIN, FormKind.ENTITY, "pig", true)));
+
+        // a being that is a thing by now looks for its room itself
+        var cow = scene.cow(new BlockPos(2, 2, 4));
+        helper.assertTrue(OverwriteMarks.contact(author, cow), "Could not mark the cow");
+        var vessel = turned(scene, new TwohOverwriteRuntime.Bound(TargetKind.MARK, cow.getUUID(), false), stick);
+        assertStands(scene, stick, vessel);
+        assertStands(scene, stone, turned(scene, aimedAt(scene, scene.level.getEntity(vessel.entityId())), stone));
+
+        var cell = scene.block(new BlockPos(4, 2, 1));
+        helper.assertTrue(turned(scene, aimedAt(scene, cell), stone) == null && scene.level.getBlockState(cell).is(Blocks.STONE),
+                "Another block in the same cell is what the picture names already");
+        helper.succeed();
+    }
+
+    private static TwohOverwriteRuntime.Bound aimedAt(TwohAuthorScene scene, BlockPos cell) {
+        return TwohOverwriteRuntime.Bound.object(TargetKind.CROSSHAIR,
+                OverwriteTargetLock.on(scene.level, cell, Direction.UP, TwohOverwriteRuntime.standFor(scene.author())));
+    }
+
+    private static TwohOverwriteRuntime.Bound aimedAt(TwohAuthorScene scene, Entity thing) {
+        return TwohOverwriteRuntime.Bound.object(TargetKind.CROSSHAIR,
+                OverwriteTargetLock.on(thing, TwohOverwriteRuntime.standFor(scene.author())));
+    }
+
+    /** What the picture of this change says stands there now; null where it names nothing but the target. */
+    private static @Nullable TargetDescriptor turned(TwohAuthorScene scene, TwohOverwriteRuntime.Bound target, TwohOverwriteOrder order) {
+        scene.owner.drain(OverwriteFxPayload.class);
+        scene.write(target, order);
+        var shown = scene.owner.drain(OverwriteFxPayload.class).stream().filter(fx -> fx.kind() == FxKind.SUCCESS).toList();
+        scene.helper.assertTrue(shown.size() == 1 && shown.getFirst().operations().stream()
+                        .map(OverwriteFxPayload.OperationFx::targetIndex).toList().equals(List.of(0)),
+                "One picture must name the one operation on " + target + ": " + shown);
+        var targets = shown.getFirst().targets();
+        return targets.size() == 1 ? null : targets.get(1);
+    }
+
+    private static void assertStands(TwohAuthorScene scene, TwohOverwriteOrder order, @Nullable TargetDescriptor now) {
+        var id = order.result().id();
+        var body = now == null ? null : scene.level.getEntity(now.entityId());
+        scene.helper.assertTrue(now != null && switch (order.result().kind()) {
+            case BLOCK -> now.entityId() < 0 && BuiltInRegistries.BLOCK.getKey(scene.level.getBlockState(now.position()).getBlock()).equals(id);
+            case ITEM -> body instanceof ItemEntity drop && BuiltInRegistries.ITEM.getKey(drop.getItem().getItem()).equals(id);
+            case ENTITY -> body != null && EntityType.getKey(body.getType()).equals(id);
+        }, "What stands there as " + id + " is not in the picture: " + now);
     }
 
     @GameTest(template = "empty", batch = BATCH)

@@ -1,10 +1,14 @@
 package rotp.addons.twoh.overwrite.conversion.abilities;
 
+import java.util.ArrayList;
+import java.util.function.Function;
+
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.EntityType;
@@ -15,6 +19,8 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TwohTestIsolation;
+import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
+import rotp.core.gametest.GameTestPlayers;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.subsystems.target.ActionTarget;
 
@@ -163,8 +169,8 @@ public final class MorphMotionAbilityGameTests {
         var rabbit = MorphAbilityFixtures.morph(helper, EntityType.RABBIT, START);
         rabbit.setDeltaMovement(new Vec3(0.2, -0.1, 0.3));
         helper.assertTrue(MorphAbilityService.cast(rabbit, 0), "Rabbit leap did not cast");
-        helper.assertTrue(rabbit.getDeltaMovement().distanceTo(new Vec3(0.2, 1.0, 0.3)) < 1.0e-6 && rabbit.hurtMarked,
-                "Rabbit leap did not synchronize 1.0 upward velocity while retaining its horizontal movement");
+        helper.assertTrue(rabbit.getDeltaMovement().distanceTo(new Vec3(0.2, 1.0, 0.3)) < 1.0e-6,
+                "Rabbit leap did not set 1.0 upward velocity while retaining its horizontal movement");
         helper.succeed();
     }
 
@@ -174,8 +180,8 @@ public final class MorphMotionAbilityGameTests {
         MorphAbilityFixtures.aim(vex, vex.getEyePosition().add(4, 3, 0));
         Vec3 velocity = vex.getLookAngle().normalize().scale(1.5);
         helper.assertTrue(MorphAbilityService.cast(vex, 0), "Vex dash did not cast");
-        helper.assertTrue(vex.getDeltaMovement().distanceTo(velocity) < 1.0e-6 && vex.hurtMarked,
-                "Vex dash did not synchronize 1.5 velocity along the three-dimensional aim");
+        helper.assertTrue(vex.getDeltaMovement().distanceTo(velocity) < 1.0e-6,
+                "Vex dash did not set 1.5 velocity along the three-dimensional aim");
         helper.runAfterDelay(6, () -> vex.setDeltaMovement(Vec3.ZERO));
         helper.runAfterDelay(8, () -> helper.assertTrue(vex.getDeltaMovement().distanceTo(velocity) < 1.0e-6,
                 "Vex dash stopped sustaining its velocity before ten ticks"));
@@ -183,6 +189,70 @@ public final class MorphMotionAbilityGameTests {
             helper.assertTrue(vex.getDeltaMovement().lengthSqr() == 0, "Vex dash still controlled velocity after ten ticks");
             helper.succeed();
         });
+    }
+
+    /** A motion that waits for the next tick is cut by the server's own ground and gravity first. */
+    @GameTest(template = "empty", batch = "morphMotionDashSent")
+    public static void theDashReachesItsPlayerAtOnceAndWhole(GameTestHelper helper) {
+        assertSentWhole(helper, EntityType.VEX, vex -> vex.getLookAngle().normalize().scale(1.5));
+    }
+
+    @GameTest(template = "empty", batch = "morphMotionLeapSent")
+    public static void theLeapReachesItsPlayerAtOnceAndWhole(GameTestHelper helper) {
+        assertSentWhole(helper, EntityType.RABBIT, rabbit -> new Vec3(0.2, 1.0, 0.3));
+    }
+
+    /** With the server's own ticks of the player between: those change the motion it was given. */
+    @GameTest(template = "empty", batch = "morphMotionDashEnd", timeoutTicks = 40)
+    public static void theDashStopsItsPlayerAtItsEnd(GameTestHelper helper) {
+        var sent = new ArrayList<Vec3>();
+        Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(START.above(4)));
+        var vex = GameTestPlayers.addServerPlayer(helper, "MorphStopper", at, packet -> {
+            if (packet instanceof ClientboundSetEntityMotionPacket motion) {
+                sent.add(new Vec3(motion.getXa(), motion.getYa(), motion.getZa()));
+            }
+        });
+        MorphAbilityGameTests.cleanup(helper, vex::discard);
+        helper.assertTrue(ConversionMorphs.apply(vex, EntityType.VEX, false), "Fixture: could not take the vex form");
+        MorphAbilityFixtures.aim(vex, vex.getEyePosition().add(4, 3, 0));
+        sent.clear();
+        helper.assertTrue(MorphAbilityService.cast(vex, 0), "Vex dash did not cast");
+        for (int tick = 1; tick <= 14; tick++) {
+            helper.runAfterDelay(tick, () -> {
+                vex.doTick();
+                vex.setPos(at);
+            });
+        }
+        helper.runAfterDelay(15, () -> {
+            helper.assertTrue(sent.size() == 11 && sent.subList(0, 10).stream().allMatch(motion -> motion.length() > 1.4),
+                    "A dash of ten ticks and its end were sent as " + sent);
+            helper.assertTrue(sent.getLast().equals(Vec3.ZERO), "The dash ends with " + sent.getLast());
+            helper.succeed();
+        });
+    }
+
+    private static void assertSentWhole(GameTestHelper helper, EntityType<?> form, Function<ServerPlayer, Vec3> expected) {
+        var sent = new ArrayList<Vec3>();
+        var player = GameTestPlayers.addServerPlayer(helper, "MorphMover",
+                Vec3.atBottomCenterOf(helper.absolutePos(START.above(4))), packet -> {
+                    if (packet instanceof ClientboundSetEntityMotionPacket motion) {
+                        sent.add(new Vec3(motion.getXa(), motion.getYa(), motion.getZa()));
+                    }
+                });
+        try {
+            helper.assertTrue(ConversionMorphs.apply(player, form, false), "Fixture: could not take the form of " + form);
+            MorphAbilityFixtures.aim(player, player.getEyePosition().add(4, 3, 0));
+            player.setDeltaMovement(new Vec3(0.2, -0.1, 0.3));
+            player.hurtMarked = false;
+            sent.clear();
+            Vec3 velocity = expected.apply(player);
+            helper.assertTrue(MorphAbilityService.cast(player, 0), form + ": the move did not cast");
+            helper.assertTrue(sent.size() == 1 && sent.getFirst().distanceTo(velocity) < 1.0e-3 && !player.hurtMarked,
+                    form + ": " + velocity + " was sent as " + sent + ", again after the tick: " + player.hurtMarked);
+        } finally {
+            player.discard();
+        }
+        helper.succeed();
     }
 
     private static Cow cowAt(GameTestHelper helper, Vec3 position) {

@@ -1,7 +1,6 @@
 package rotp.addons.d4c;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -45,15 +44,13 @@ final class D4CWholeCorpse implements SaintCorpseHolders.Corpse {
     public boolean isWholeWith(LivingEntity body) {
         if (D4CLoveTrainManga.runsWithCorpseOf(body) != null) return true;
         if (!(body instanceof Player player)) return D4CNpcCustody.countParts(body) == D4CSaintCorpse.parts().size();
-        var parts = new LinkedHashSet<>(D4CSaintCorpse.absorbed(player));
-        for (Place place : places(player)) {
-            ItemStack stack = place.stack;
-            if (!D4CSaintCorpse.isCorpse(stack) || !D4CPhase2BService.countsAsRealCorpse(player, stack)) continue;
-            if (D4CCorpseRegistry.isWrapper(stack.getItem())) {
-                D4CCorpseRegistry.wrappedKinds(stack.getItem()).forEach(item -> parts.add(D4CSaintCorpse.id(item)));
-            } else parts.add(D4CSaintCorpse.id(stack.getItem()));
+        var kinds = D4CSaintCorpse.kinds(player);
+        if (player instanceof ServerPlayer serverPlayer) {
+            for (ItemStack waiting : D4CCorpseEvents.corpseReturns(serverPlayer)) {
+                if (D4CPhase2BService.countsAsRealCorpse(player, waiting)) kinds.add(waiting.getItem());
+            }
         }
-        return D4CSaintCorpse.parts().stream().allMatch(item -> parts.contains(D4CSaintCorpse.id(item)));
+        return kinds.size() == D4CSaintCorpse.parts().size();
     }
 
     @Override
@@ -140,10 +137,8 @@ final class D4CWholeCorpse implements SaintCorpseHolders.Corpse {
     private static boolean dropFrom(ServerPlayer player, Item part, Vec3 at) {
         var registry = D4CCorpseRegistry.get(player.server);
         boolean fallen = dropFromBody(player, part, at, registry)
-                || places(player).stream().filter(place -> D4CCorpseRegistry.holds(place.stack, part))
-                        // a loose one before a wrapper is opened for it
-                        .sorted(Comparator.comparing(place -> D4CCorpseRegistry.isWrapper(place.stack.getItem())))
-                        .anyMatch(place -> registry.dropPartOf(player, place.stack, part, at, place.empty));
+                || places(player).stream().filter(place -> place.stack.is(part))
+                        .anyMatch(place -> registry.dropCarried(player, place.stack, at, place.empty));
         if (fallen) D4CCorpseEvents.refreshHeld(player);
         return fallen;
     }
@@ -161,7 +156,9 @@ final class D4CWholeCorpse implements SaintCorpseHolders.Corpse {
         return true;
     }
 
-    record Place(ItemStack stack, Runnable empty) {}
+    static final int NO_BAG_SLOT = -1;
+
+    record Place(int bagSlot, ItemStack stack, Runnable empty) {}
 
     // Those that wait for room too: that is where a Love Train leaves the corpse of somebody dying.
     static List<Place> places(Player player) {
@@ -169,13 +166,13 @@ final class D4CWholeCorpse implements SaintCorpseHolders.Corpse {
         var inventory = player.getInventory();
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             int index = slot;
-            places.add(new Place(inventory.getItem(slot), () -> inventory.setItem(index, ItemStack.EMPTY)));
+            places.add(new Place(index, inventory.getItem(slot), () -> inventory.setItem(index, ItemStack.EMPTY)));
         }
         var menu = player.containerMenu;
-        places.add(new Place(menu.getCarried(), () -> menu.setCarried(ItemStack.EMPTY)));
+        places.add(new Place(NO_BAG_SLOT, menu.getCarried(), () -> menu.setCarried(ItemStack.EMPTY)));
         if (player instanceof ServerPlayer serverPlayer) {
             for (ItemStack waiting : D4CCorpseEvents.corpseReturns(serverPlayer)) {
-                places.add(new Place(waiting, () -> D4CCorpseEvents.forgetReturn(serverPlayer, waiting)));
+                places.add(new Place(NO_BAG_SLOT, waiting, () -> D4CCorpseEvents.forgetReturn(serverPlayer, waiting)));
             }
         }
         return places;

@@ -6,6 +6,8 @@ import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.mechanics.resolve.ResolveModeEffect;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -71,8 +73,14 @@ public final class EmperorItem extends Item {
         if (flight.busy()) {
             return InteractionResultHolder.fail(stack);
         }
+        boolean burst = StandManualInput.isShiftHeld(player);
+        ConditionCheck shot = checkShot(player, burst);
+        if (!shot.isPositive()) {
+            ConditionCheck.sendActionFailedMessage(null, shot, player);
+            return InteractionResultHolder.fail(stack);
+        }
         if (flight.guided()) {
-            String name = StandManualInput.isShiftHeld(player)
+            String name = burst
                     ? EmperorAddon.GUIDED_BURST_NAME : EmperorAddon.GUIDE_NAME;
             if (StandPower.get(player).getAbility(name) instanceof EmperorGuideAbility guide && guide.start(player)) {
                 return InteractionResultHolder.consume(stack);
@@ -294,13 +302,26 @@ public final class EmperorItem extends Item {
         return true;
     }
 
-    /** A shot's stamina, the same for an ordinary shot and a guided one. */
+    public static ConditionCheck checkShot(Player player, boolean burst) {
+        return canPayForShot(StandPower.get(player), shotCost(player, burst))
+                ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("not_enough_stamina");
+    }
+
+    private static float shotCost(Player player, boolean burst) {
+        return EmperorFireRules.staminaCost(burst, player.hasEffect(ModStatusEffects.RESOLVE));
+    }
+
+    private static boolean canPayForShot(StandPower power, float cost) {
+        // Resolve keeps the gun's original threshold and accepts a partial debit above it.
+        float threshold = ResolveModeEffect.getResolveEffectLvl(power.getUser()) >= 0
+                ? cost : power.getStaminaCostShare(cost);
+        return power.isStaminaInfinite() || power.getStamina() >= threshold;
+    }
+
+    /** Recheck each bullet at firing time. The direct debit applies the Stand's share itself. */
     public static boolean payForShot(Player player, StandPower power, boolean burst) {
-        float cost = EmperorFireRules.staminaCost(burst, player.hasEffect(ModStatusEffects.RESOLVE));
-        if (!power.isStaminaInfinite() && power.getStamina() < cost) {
-            return false;
-        }
-        return power.consumeStamina(cost);
+        float cost = shotCost(player, burst);
+        return canPayForShot(power, cost) && power.consumeStamina(cost);
     }
 
     private static LivingEntity autoTarget(Player player) {

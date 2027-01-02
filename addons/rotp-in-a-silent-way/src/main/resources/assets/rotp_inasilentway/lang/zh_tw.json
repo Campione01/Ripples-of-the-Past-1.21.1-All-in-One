@@ -40,6 +40,7 @@
   "jojo_ripples.skill.in_a_silent_way.detonate.desc": "釋放附近留下的聲音印記。",
   "jojo_ripples.skill.in_a_silent_way.detonate.controls": "特殊能力",
   "rotp_inasilentway.message.capture_first": "先習得所需的聲音",
+  "rotp_inasilentway.message.no_target": "沒有目標",
   "rotp_inasilentway.message.no_sound_left": "先習得或選擇一個聲音",
   "rotp_inasilentway.message.construct_limit": "此類聲音構體已達上限",
   "rotp_inasilentway.message.aim_at_surface": "需要瞄準附近的方塊或水面",

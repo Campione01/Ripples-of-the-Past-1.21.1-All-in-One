@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.LongFunction;
 import javax.annotation.Nullable;
 
@@ -437,11 +438,17 @@ public final class OverwritePosition {
         if (!PositionRestrictions.canPlanTeleport(target, level.dimension(), saved.position())) {
             return fail(Status.POSITION_RETURN_LOCKED);
         }
-        // Nobody keeps the ground of a far point loaded: it is looked at on arrival, and an unsafe one refunds.
-        return approve(List.of(charge(op, target, 1)), paid -> {
-            PositionLanding.loadChunks(level, landing);
-            return applyMoves(List.of(move));
-        });
+        // A quote never loads the destination. The write waits for it before checking and paying again.
+        return approve(List.of(charge(op, target, 1)), paid -> applyMoves(List.of(move)));
+    }
+
+    /** For an approved recall on the server, before payment. True if a cold destination will call back on a later tick. */
+    public static boolean awaitReturn(ServerPlayer author, LivingEntity target, PositionInput.ReturnPoint point,
+            Consumer<Status> resume) {
+        var saved = savedPoint(author, point.slot());
+        if (point.save() || saved == null) return false;
+        var level = author.server.getLevel(ResourceKey.create(Registries.DIMENSION, saved.dimension()));
+        return level != null && RecallGround.await(author, target, level, saved, resume);
     }
 
     /** D4C's parallel worlds and a Heaven are entered and left by their own ways only. */
@@ -729,7 +736,7 @@ public final class OverwritePosition {
     }
 
     @Nullable
-    private static SavedPoint savedPoint(ServerPlayer author, int slot) {
+    static SavedPoint savedPoint(ServerPlayer author, int slot) {
         var data = author.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getCompound(RETURN_POINTS);
         if (!data.contains(Integer.toString(slot), Tag.TAG_COMPOUND)) {
             return null;

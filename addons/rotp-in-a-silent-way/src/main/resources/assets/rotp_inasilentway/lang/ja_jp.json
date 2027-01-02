@@ -39,6 +39,7 @@
   "jojo_ripples.skill.in_a_silent_way.detonate.desc": "近くに刻んだ音の文字を発動させる。",
   "jojo_ripples.skill.in_a_silent_way.detonate.controls": "特殊能力",
   "rotp_inasilentway.message.capture_first": "先に必要な音を覚える必要がある",
+  "rotp_inasilentway.message.no_target": "対象なし",
   "rotp_inasilentway.message.no_sound_left": "先に音を覚えるか選ぶ必要がある",
   "rotp_inasilentway.message.construct_limit": "音の構築物が上限に達している",
   "rotp_inasilentway.message.aim_at_surface": "近くのブロックまたは水面を狙う必要がある",

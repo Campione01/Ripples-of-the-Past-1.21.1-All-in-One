@@ -18,8 +18,9 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import rotp.core.api.history.BodyTraces;
 
-public final class RokakakaState {
+public final class RokakakaState implements BodyTraces {
     private static final DeferredRegister<AttachmentType<?>> TYPES =
             DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, RokakakaAddon.MOD_ID);
     static final Supplier<AttachmentType<RokakakaState>> STATE = TYPES.register("rokakaka_state",
@@ -56,6 +57,8 @@ public final class RokakakaState {
     transient boolean fusionDeathMarked;
     transient boolean heartMoving;
     transient boolean rapidBite;
+    // Loaded, and its body not made to match: nobody tells when King Crimson puts a body back with a state of then.
+    transient boolean unapplied;
     transient ExchangeFeedback.Contact contact = ExchangeFeedback.Contact.NONE;
 
     public int diseaseStage() { return rockDiseaseStage; }
@@ -150,6 +153,13 @@ public final class RokakakaState {
         onlineTicks = tag.getInt("Online");
         heartTicks = tag.getInt("Heart");
         fusionDeathMarked = false;
+        unapplied = true;
+    }
+
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        load(new CompoundTag());
+        snapshot(body);
     }
 
     static void sync(LivingEntity entity) {

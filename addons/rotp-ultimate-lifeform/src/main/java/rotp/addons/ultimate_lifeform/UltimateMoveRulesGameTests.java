@@ -15,7 +15,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.PacketSendListener;
@@ -67,6 +66,8 @@ import rotp.addons.ultimate_lifeform.entity.UltimateScaleProjectileEntity;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformPowerType;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.KnockbackCollisionImpact;
@@ -787,10 +788,10 @@ public final class UltimateMoveRulesGameTests {
         Sounds sounds = new Sounds(helper);
         float[] afterFirst = new float[1];
         helper.runAfterDelay(1, () -> {
+            sounds.heard.clear();
             UltimateLifeformCombat.started(player, holder.data,
                     UltimateLifeformSpec.ULTIMATE_BARRAGE);
-            helper.assertTrue(!sounds.anyOf(UltimateLifeformAddon.SOUNDS
-                            .get("ultimate_hamon_barrage").get()),
+            helper.assertTrue(sounds.heard.isEmpty(),
                     "1.16 played no start sound for the Ultimate Barrage;"
                             + " heard " + sounds.heard);
             holder.aim(cow);
@@ -1011,8 +1012,9 @@ public final class UltimateMoveRulesGameTests {
     }
 
     /*
-     * 1.16 UltimateLifeformPowerType.tickUser: Regeneration III with its icon
-     * while not burning below Y 400, no jump boost; the Caelus flight went
+     * 1.16 UltimateLifeformPowerType.tickUser: Regeneration III while not
+     * burning below Y 400 (the owner, 2026-12-31: by its nature, no effect, and
+     * it really heals), no jump boost; the Caelus flight went
      * away on every tick without a glide, so a glide that ended in the air
      * needed a new leap.
      */
@@ -1026,19 +1028,24 @@ public final class UltimateMoveRulesGameTests {
         player.setOnGround(false);
         player.setRemainingFireTicks(-20);
         holder.data.tick(holder.power);
-        MobEffectInstance regeneration =
-                player.getEffect(MobEffects.REGENERATION);
-        helper.assertTrue(regeneration != null
-                        && regeneration.getAmplifier() == 2
-                        && regeneration.showIcon()
+        helper.assertTrue(NativeGifts.level(player, NativeGift.HEALING) == 3
+                        && NativeGifts.level(player, NativeGift.JUMP) == 0
+                        && !player.hasEffect(MobEffects.REGENERATION)
                         && !player.hasEffect(MobEffects.JUMP),
-                "1.16 gave a shown Regeneration III and no jump boost; got "
-                        + regeneration + " jump=" + player.hasEffect(
-                                MobEffects.JUMP));
-        player.removeEffect(MobEffects.REGENERATION);
+                "The body heals at level "
+                        + NativeGifts.level(player, NativeGift.HEALING)
+                        + ", not at Regeneration III's, or has effects: "
+                        + player.getActiveEffects());
+        player.setHealth(10.0F);
+        for (int tick = 0; tick < 24; tick++) {
+            NativeGifts.tick(player);
+        }
+        helper.assertTrue(player.getHealth() == 12.0F,
+                "In 24 ticks, twice Regeneration III's pace of 12, it healed"
+                        + " from 10 to " + player.getHealth());
+        player.setHealth(player.getMaxHealth());
         player.setRemainingFireTicks(100);
-        holder.data.tick(holder.power);
-        helper.assertTrue(!player.hasEffect(MobEffects.REGENERATION),
+        helper.assertTrue(NativeGifts.level(player, NativeGift.HEALING) == 0,
                 "1.16 gave no Regeneration while burning");
         player.setRemainingFireTicks(-20);
         holder.power.onLeap();
@@ -1057,24 +1064,66 @@ public final class UltimateMoveRulesGameTests {
         helper.succeed();
     }
 
-    // 1.16 UltimateLifeformData.writeNBT kept no NightVision: a relog found
-    // it off, while a death (the data object moved) kept it.
+    // The leap is the client's: when the server ticks between its packet and
+    // the first position off the ground, the leaper still stands there. That
+    // is no landing, and the wings open once the leap has arrived (R778).
     @GameTest(template = "empty", timeoutTicks = 20)
-    public static void nightVisionIsOffAfterALogin(GameTestHelper helper) {
+    public static void theWingsWaitForTheLeapOfTheClient(
+            GameTestHelper helper) {
+        Holder holder = holder(helper, "UltimateRulesTakeOff",
+                "a1c0e2f4-0b1d-4c2e-8f3a-5b6c7d8eaf20", GameType.SURVIVAL,
+                false);
+        ServerPlayer player = holder.player;
+        player.setOnGround(true);
+        holder.power.onLeap();
+        holder.data.tick(holder.power);
+        // ServerPlayer.doTick ends the glide of a player who stands
+        player.stopFallFlying();
+        helper.assertTrue(hasUltimateFlight(player),
+                "A tick before the leap had arrived took the flight away");
+        player.setOnGround(false);
+        holder.data.tick(holder.power);
+        helper.assertTrue(player.isFallFlying() && hasUltimateFlight(player),
+                "The leap arrived and the wings stayed shut: gliding="
+                        + player.isFallFlying() + " flight="
+                        + hasUltimateFlight(player));
+        player.stopFallFlying();
+        player.setOnGround(true);
+        holder.data.tick(holder.power);
+        helper.assertTrue(!hasUltimateFlight(player)
+                        && !holder.data.isFlying(),
+                "The landing did not end the flight");
+        holder.power.onLeap();
+        player.stopFallFlying();
+        for (int tick = 0; tick <= 10; tick++) {
+            holder.data.tick(holder.power);
+        }
+        helper.assertTrue(!hasUltimateFlight(player)
+                        && !holder.data.isFlying(),
+                "A leap that never left the ground kept the flight");
+        holder.close((short) 32_227);
+        helper.succeed();
+    }
+
+    // 1.16 found it off after every relog. The owner, 2026-12-31: it is on by
+    // default, and a login keeps the player's choice.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void aLoginKeepsTheChoiceOfNightVision(GameTestHelper helper) {
         Holder holder = holder(helper, "UltimateRulesNightVision",
                 "a1c0e2f4-0b1d-4c2e-8f3a-5b6c7d8e9f18", GameType.SURVIVAL,
                 false);
-        holder.data.toggleNightVision(holder.player);
-        CompoundTag saved = holder.data.serializeNBT(
-                helper.getLevel().registryAccess());
-        UltimateLifeformData respawned = new UltimateLifeformData();
-        respawned.deserializeNBT(helper.getLevel().registryAccess(), saved);
-        helper.assertTrue(respawned.isNightVision(),
-                "1.16 kept Night Vision across a death");
+        helper.assertTrue(NativeGifts.seesInTheDark(holder.player),
+                "A new Ultimate Lifeform does not see in the dark");
         UltimateLifeformGameEvents.onPlayerLoggedIn(
                 new PlayerEvent.PlayerLoggedInEvent(holder.player));
-        helper.assertTrue(!holder.data.isNightVision(),
-                "1.16 found Night Vision off after a relog");
+        helper.assertTrue(NativeGifts.seesInTheDark(holder.player),
+                "A login turned its night vision off");
+        UltimateLifeformCombat.perform(holder.player, holder.data,
+                UltimateLifeformSpec.NIGHT_VISION, 0);
+        UltimateLifeformGameEvents.onPlayerLoggedIn(
+                new PlayerEvent.PlayerLoggedInEvent(holder.player));
+        helper.assertTrue(!NativeGifts.seesInTheDark(holder.player),
+                "A login turned its night vision on again");
         holder.close((short) 32_221);
         helper.succeed();
     }

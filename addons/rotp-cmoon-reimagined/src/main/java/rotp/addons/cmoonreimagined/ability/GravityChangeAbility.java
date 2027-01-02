@@ -10,6 +10,7 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.cmoonreimagined.CMoonAddon;
 import rotp.addons.cmoonreimagined.entity.CMoonStandEntity;
@@ -60,7 +61,7 @@ public final class GravityChangeAbility extends StandEntityAbility {
                 stand.setGravityDirection(Direction.DOWN);
             }
             else {
-                stand.setGravityDirection(user.getDirection());
+                stand.setGravityDirection(ActionTargetRange.standLooker(stand, user).getDirection());
             }
             StandUtil.playStandEntitySound(
                     stand,

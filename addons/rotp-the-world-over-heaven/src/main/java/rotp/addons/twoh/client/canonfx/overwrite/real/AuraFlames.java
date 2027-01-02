@@ -12,6 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.addons.twoh.client.canonfx.FxClock;
 import rotp.addons.twoh.client.canonfx.StoppedTime;
 import rotp.addons.twoh.client.canonfx.overwrite.lasting.RealArmor;
 import rotp.addons.twoh.client.canonfx.overwrite.lasting.RealBodyTime;
@@ -19,6 +20,7 @@ import rotp.addons.twoh.client.canonfx.overwrite.lasting.RealCharge;
 import rotp.addons.twoh.client.canonfx.real.RealFxFrame;
 import rotp.addons.twoh.client.canonfx.refvideo.RefAuraFx;
 import rotp.addons.twoh.client.fx.RealAscension;
+import rotp.addons.twoh.client.overwrite.fx.FxShapes;
 
 /**
  * The Stand's aura as the overwriting uses it: one flame on a body, however many effects ask for one. The aura itself, a
@@ -91,7 +93,8 @@ public final class AuraFlames {
     public static void stand(RealFxFrame frame, Entity body, FlameStance stance) {
         Minecraft mc = Minecraft.getInstance();
         boolean ownEyes = body == mc.getCameraEntity() && mc.options.getCameraType().isFirstPerson();
-        flame(body.getId(), body.getPosition(frame.partial()), body.getBbHeight(), body.getBbWidth(), ownEyes).stances.add(stance);
+        Vec3 feet = body.getPosition(FxShapes.drawnTick(body, frame.partial()));
+        flame(body.getId(), feet, body.getBbHeight(), body.getBbWidth(), ownEyes).stances.add(stance);
     }
 
     /**
@@ -128,9 +131,10 @@ public final class AuraFlames {
 
     static void draw(RealFxFrame frame) {
         try {
+            double frameNow = FxClock.exact(frame.level(), frame.partial());
             for (Flame flame : FLAMES.values()) {
                 Entity body = flame.seed >= 0L ? frame.level().getEntity((int) flame.seed) : null;
-                double now = body == null ? frame.now() : StoppedTime.now(body, frame.now());
+                double now = body == null ? frameNow : StoppedTime.now(body, frameNow);
                 AuraFlare flare = flame.ownEyes
                         ? AuraFlare.inOwnView(flame.write, flame.stances, flame.seed, now, frame.view().width() / (double) frame.view().height())
                         : AuraFlare.of(flame.write, flame.whole, flame.stances, flame.height, flame.width, flame.seed, now,

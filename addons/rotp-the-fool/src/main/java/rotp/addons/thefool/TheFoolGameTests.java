@@ -29,6 +29,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -60,6 +61,7 @@ import rotp.addons.thefool.sand.SandConstructs;
 import rotp.addons.thefool.sand.SandData;
 import rotp.addons.thefool.sand.SandManager;
 import rotp.addons.thefool.sand.SandPrisons;
+import rotp.core.api.damage.LateDefences;
 import rotp.core.api.power.PowerSkillUnlocks;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -168,7 +170,7 @@ public final class TheFoolGameTests {
         var warning = scene.power.getAbility("sand_armor").checkSpecificConditions(scene.power).getWarning();
         scene.check(warning != null && warning.getContents() instanceof TranslatableContents text
                 && text.getKey().equals("rotp_the_fool.message.not_enough_sand_for")
-                && List.of(text.getArgs()).equals(List.of(TheFoolConfig.COMMON.costArmorTick.get() * 10)),
+                && List.of(text.getArgs()).equals(List.of(TheFoolConfig.COMMON.costSummon.get() + TheFoolConfig.COMMON.costArmorTick.get() * 10)),
                 "Ability shortage must use its own translation key and name the sand requirement");
         helper.succeed();
     }
@@ -183,6 +185,33 @@ public final class TheFoolGameTests {
         scene.check(SandData.getReservoir(scene.user) == 50 && SandManager.countInventoryBlocks(scene.user) == 0,
                 "One block gives 100 units, the summon takes 50: reservoir " + SandData.getReservoir(scene.user));
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
+    public static void autoSummonRequiresSandForTheBodyAndTheMove(GameTestHelper helper) {
+        TheFoolConfig cfg = TheFoolConfig.COMMON;
+        Scene punch = new Scene(helper, 244, false);
+        punch.pressWithSummon("punch", cfg.costPunch.get());
+        punch.check(SandData.getReservoir(punch.user) == 0, "The punch and summon must each be paid once");
+
+        Scene armor = new Scene(helper, 256, false);
+        int reserve = cfg.costArmorTick.get() * 10;
+        armor.pressWithSummon("sand_armor", reserve);
+        armor.check(SandData.isArmorActive(armor.user) && SandData.getReservoir(armor.user) == reserve,
+                "Armor must leave its reserve for upkeep");
+
+        Scene shot = new Scene(helper, 268, false);
+        shot.listen(EntityJoinLevelEvent.class, event -> {
+            if (event.getEntity() instanceof SandBulletEntity bullet && bullet.getOwner() == shot.user) {
+                shot.spawned.add(bullet);
+            }
+        });
+        shot.pressWithSummon(Move.SAND_BULLET.id, cfg.costBullet.get());
+        helper.runAfterDelay(shot.power.getSummonedStandEntity().summonLockTicks + 2, () -> {
+            shot.check(shot.spawned.size() == 1 && SandData.getReservoir(shot.user) == 0,
+                    "The summoned Stand must fire and pay for one bullet");
+            helper.succeed();
+        });
     }
 
     @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
@@ -239,7 +268,8 @@ public final class TheFoolGameTests {
         });
     }
 
-    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 50)
+    // The recorder hears every tracked Stand, including the delayed shot in the auto-summon test.
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, batch = "fool_bullet_sound", timeoutTicks = 50)
     public static void sandBulletPlaysPunchLightOnce(GameTestHelper helper) {
         FakePlayer user = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "FoolSound"));
         SoundRecorder recorder = new SoundRecorder(user);
@@ -656,6 +686,19 @@ public final class TheFoolGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 20)
+    public static void sandArmorIsToldBeforeTheBlowLands(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 172, true);
+        scene.press("sand_armor");
+        scene.check(SandData.isArmorActive(scene.user), "Setup: no sand armor");
+        scene.toldAsItLands(true);
+        scene.check(SandData.isArmorActive(scene.user), "A paid blow ended the armor");
+        SandData.setReservoir(scene.user, 0);
+        scene.toldAsItLands(false);
+        scene.check(!SandData.isArmorActive(scene.user), "The armor outlived its sand");
+        helper.succeed();
+    }
+
     // The wall is 5 blocks wide and 3 high at size 1; the user's body size scales both and its distance.
     @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
     public static void sandWallIsAsLargeAsTheUsersBodySize(GameTestHelper helper) {
@@ -690,7 +733,7 @@ public final class TheFoolGameTests {
         });
     }
 
-    private static final class Scene implements GameTestListener {
+    static final class Scene implements GameTestListener {
         final GameTestHelper helper;
         final ServerLevel level;
         final Vec3 origin;
@@ -790,6 +833,22 @@ public final class TheFoolGameTests {
             return prisons.groupOf(id);
         }
 
+        void pressWithSummon(String name, int moveCost) {
+            int price = TheFoolConfig.COMMON.costSummon.get() + moveCost;
+            float stamina = power.getStamina();
+            SandData.setReservoir(user, price - 1);
+            var selected = resolve(name);
+            check(selected != null && !AbilityInput.withConditionCheck(selected, user, InputMethod.CLICK),
+                    "Admitted the summon and move one sand short: " + name);
+            check(!power.isSummoned() && SandData.getReservoir(user) == price - 1 && power.getStamina() == stamina
+                    && !power.isAbilityOnCooldown(name) && user.getInventory().isEmpty(),
+                    "The refused press changed the Stand, sand, stamina, cooldown or inventory: " + name);
+            SandData.setReservoir(user, price);
+            press(name);
+            check(power.getSummonedStandEntity() instanceof TheFoolEntity stand && stand.isAddedToLevel(),
+                    "Exact payment did not summon The Fool: " + name);
+        }
+
         void press(String name) {
             var selected = resolve(name);
             check(selected != null && AbilityInput.withConditionCheck(selected, user, InputMethod.CLICK),
@@ -801,7 +860,7 @@ public final class TheFoolGameTests {
         }
 
         // The power resolves its keys once a tick (Power.updateAvailableMoves); a press made in the tick of another needs a fresh one.
-        private AbilityConditionCheck resolve(String name) {
+        AbilityConditionCheck resolve(String name) {
             try {
                 Field cached = Power.class.getDeclaredField("cachedMovesThisTick");
                 cached.setAccessible(true);
@@ -811,6 +870,22 @@ public final class TheFoolGameTests {
                 throw new IllegalStateException("Power.cachedMovesThisTick is not reachable", e);
             }
             return power.updateAvailableMoves().getContextVariationContainer(power.getAbility(name));
+        }
+
+        void toldAsItLands(boolean lessened) {
+            DamageSource blow = level.damageSources().generic();
+            float amount = 6;
+            user.setHealth(user.getMaxHealth());
+            user.invulnerableTime = 0;
+            int sand = SandData.getReservoir(user);
+            int armor = SandData.getArmorTicks(user);
+            float told = LateDefences.past(user, blow, amount);
+            check(SandData.getReservoir(user) == sand && SandData.getArmorTicks(user) == armor
+                    && user.getHealth() == user.getMaxHealth(), "Asking what the armor takes changed its wearer");
+            float withoutArmor = LateDefences.pastResolve(user, blow, amount);
+            check(user.hurt(blow, amount), "The blow did not land");
+            near(told, user.getMaxHealth() - user.getHealth(), "Told beforehand and taken with " + sand + " sand");
+            check(told < withoutArmor == lessened, "With " + sand + " sand " + told + " was left of " + withoutArmor);
         }
 
         void near(double expected, double actual, String detail) {

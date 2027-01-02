@@ -150,13 +150,7 @@ public final class WeatherReportFuguRainAbility
                 EntityActionInstance previousAction) {
             super.onActionSet(previousAction);
             if (!level().isClientSide()
-                    && getPerformer() instanceof StandEntity stand) {
-                StandUtil.playStandEntitySound(
-                        stand,
-                        WeatherReportAddon
-                                .WEATHER_REPORT_FUGU_CAST,
-                        1.0F,
-                        1.0F);
+                    && getPerformer() instanceof StandEntity) {
                 LivingEntity user = getPowerUser();
                 if (user != null) {
                     sayShoutOf(
@@ -212,6 +206,13 @@ public final class WeatherReportFuguRainAbility
                     target.y + SUMMON_HEIGHT,
                     target.z);
             if (serverLevel.addFreshEntity(summoner)) {
+                // 1.16: the cast is heard as it happens, never for a held press that casts nothing
+                StandUtil.playStandEntitySound(
+                        stand,
+                        WeatherReportAddon
+                                .WEATHER_REPORT_FUGU_CAST,
+                        1.0F,
+                        1.0F);
                 stand.activateFugaSummoner(summoner);
                 StandPower standPower = StandPower.get(user);
                 if (ability

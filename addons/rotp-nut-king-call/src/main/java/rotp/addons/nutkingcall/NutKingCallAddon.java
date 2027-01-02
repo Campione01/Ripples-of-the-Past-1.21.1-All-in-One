@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.entity.PlayerDataCarryOver;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModStandAbilities;
@@ -193,6 +194,7 @@ public final class NutKingCallAddon {
         STAND_TYPES.register(modEventBus);
         modEventBus.addListener(NutKingCallEvents::registerAttributes);
         modEventBus.addListener(NutKingCallAddon::registerPayloads);
+        PlayerDataCarryOver.register(NutKingCallEntity.MODE_TAG);
     }
 
     public static ResourceLocation id(String path) {

@@ -4,6 +4,7 @@
   "action.bastet.bastet_place_outlet": "コンセント設置",
   "action.bastet.bastet_remove_outlet": "コンセント撤去",
   "block.bastet.bastet_outlet": "バステト女神のコンセント",
+  "bastet.message.no_room": "ここには設置できない",
   "bastet.ability.bastet_place_outlet": "コンセント設置",
   "bastet.ability.bastet_remove_outlet": "コンセント撤去"
 }

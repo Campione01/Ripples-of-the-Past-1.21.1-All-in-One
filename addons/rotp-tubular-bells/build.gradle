@@ -7,6 +7,13 @@ plugins {
 
 apply from: rootProject.file('gradle/addon-module.gradle')
 
+tasks.named('processResources', ProcessResources) {
+    from('src/main/resources/assets/rotp_tubularbells/textures/action') {
+        include '*.png'
+        into 'assets/rotp_tubularbells/textures/ability'
+    }
+}
+
 dependencies {
     compileOnly project(':rotp-frost-traveler')
     compileOnly project(':rotp-stand-bearing-creatures')

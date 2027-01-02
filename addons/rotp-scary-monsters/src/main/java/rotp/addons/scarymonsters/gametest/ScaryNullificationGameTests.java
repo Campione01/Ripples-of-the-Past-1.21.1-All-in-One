@@ -41,6 +41,7 @@ import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerVessels;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.PowerClass;
@@ -100,13 +101,17 @@ public final class ScaryNullificationGameTests {
 
     private static void anotherUsersDinosaursTurnBackInRangeAndTheRestStaysBody(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
+        Frame frame = ScaryOwnerDeathGameTests.frame(helper);
+        Vec3 captiveSpot = frame.at(6.0D, 0.0D, 5.0D);
+        BlockPos floor = BlockPos.containing(captiveSpot).below();
+        BlockState previousFloor = level.getBlockState(floor);
         OnlinePlayer owner = null;
         OnlinePlayer target = null;
         StandPower power = null;
         List<UUID> sourceUuids = new ArrayList<>();
         List<ScaryDinosaurEntity> dinosaurs = new ArrayList<>();
         try {
-            Frame frame = ScaryOwnerDeathGameTests.frame(helper);
+            level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
             owner = ScaryOwnerDeathGameTests.onlinePlayer(helper, "ScaryNullOwner", frame.at(0.0D, 0.0D, 0.0D), GameType.SURVIVAL);
             target = ScaryOwnerDeathGameTests.onlinePlayer(helper, "ScaryNullCaptive", frame.at(6.0D, 0.0D, 0.0D), GameType.ADVENTURE);
             power = PowerClass.STAND.attachGet(owner);
@@ -149,7 +154,7 @@ public final class ScaryNullificationGameTests {
             creatureDinosaur.moveTo(frame.at(4.0D, 0.0D, 4.0D));
             captiveDinosaur.setNoAi(true);
             captiveDinosaur.setNoGravity(true);
-            captiveDinosaur.moveTo(frame.at(6.0D, 0.0D, 5.0D));
+            captiveDinosaur.moveTo(captiveSpot);
             Vec3 restoredPosition = captiveDinosaur.position().add(0.0D, 1.0D, 0.0D);
             Zombie nullifier = EntityType.ZOMBIE.create(level);
             helper.assertTrue(nullifier != null, "Missing the nullifier");
@@ -162,18 +167,21 @@ public final class ScaryNullificationGameTests {
             dinosaurs.add(ownDinosaur);
             CompoundTag outOfRangeSource = outOfRange.getSourceEntityNbt().copy();
 
+            float health = target.getHealth();
             StandNullificationEvent.post(nullifier, centre, 2.0D, DISABLER);
 
             Entity restored = level.getEntity(original.getUUID());
             helper.assertTrue(creatureDinosaur.isRemoved() && restored instanceof Cow cow && cow.isAlive(),
                     "The creature dinosaur of another user in range did not turn back into its creature");
-            helper.assertTrue(target.isAlive() && target.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
+            helper.assertTrue(target.isAlive() && target.getHealth() == health
+                            && target.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
                             && !target.isSpectator() && target.getVehicle() == null
                             && target.position().distanceToSqr(restoredPosition) < 0.000001D
                             && !ScaryMonstersAddon.state(target).ownsFacet("possession")
                             && captiveDinosaur.isRemoved()
                             && PlayerVessels.binding(level.getServer(), targetUuid).isEmpty(),
-                    "The captive of another user's dinosaur in range was not released alive with its original game mode");
+                    "The dinosaur's captive was not released unharmed in its original game mode; position="
+                            + target.position() + ", expected=" + restoredPosition);
             helper.assertTrue(!outOfRange.isRemoved() && outOfRangeSource.equals(outOfRange.getSourceEntityNbt())
                             && level.getEntity(sourceUuidOf(outOfRange)) == null,
                     "A dinosaur out of range was turned back");
@@ -182,6 +190,7 @@ public final class ScaryNullificationGameTests {
             helper.succeed();
         }
         finally {
+            level.setBlockAndUpdate(floor, previousFloor);
             for (ScaryDinosaurEntity dinosaur : dinosaurs) {
                 if (dinosaur != null && !dinosaur.isRemoved()) {
                     if (target != null && target.getUUID().equals(dinosaur.getPossessedPlayerUuid())) {
@@ -212,13 +221,17 @@ public final class ScaryNullificationGameTests {
 
     private static void anotherUsersCamouflageStoneReleasesItsCaptiveInRangeBody(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
+        Frame frame = ScaryOwnerDeathGameTests.frame(helper);
+        Vec3 centre = frame.at(5.0D, 0.0D, 5.0D);
+        BlockPos floor = BlockPos.containing(centre).below();
+        BlockState previousFloor = level.getBlockState(floor);
         OnlinePlayer owner = null;
         OnlinePlayer inside = null;
         OnlinePlayer outside = null;
         StandPower power = null;
         List<ItemEntity> stones = new ArrayList<>();
         try {
-            Frame frame = ScaryOwnerDeathGameTests.frame(helper);
+            level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
             owner = ScaryOwnerDeathGameTests.onlinePlayer(helper, "ScaryStoneOwner", frame.at(0.0D, 0.0D, 0.0D), GameType.SURVIVAL);
             inside = ScaryOwnerDeathGameTests.onlinePlayer(helper, "ScaryStoneInside", frame.at(1.0D, 0.0D, 0.0D), GameType.ADVENTURE);
             outside = ScaryOwnerDeathGameTests.onlinePlayer(helper, "ScaryStoneOutside", frame.at(1.0D, 0.0D, 5.0D), GameType.ADVENTURE);
@@ -240,7 +253,7 @@ public final class ScaryNullificationGameTests {
                     "Production conversion did not possess both players");
             insideDinosaur.setNoAi(true);
             insideDinosaur.setNoGravity(true);
-            insideDinosaur.moveTo(frame.at(5.0D, 0.0D, 5.0D));
+            insideDinosaur.moveTo(centre);
             outsideDinosaur.setNoAi(true);
             outsideDinosaur.setNoGravity(true);
             outsideDinosaur.moveTo(frame.at(1.0D, 0.0D, 5.0D));
@@ -257,7 +270,6 @@ public final class ScaryNullificationGameTests {
             stones.add(outsideStone);
             Vec3 releaseSpot = insideStone.position().add(0.0D, 1.0D, 0.0D);
 
-            Vec3 centre = frame.at(5.0D, 0.0D, 5.0D);
             Zombie nullifier = EntityType.ZOMBIE.create(level);
             helper.assertTrue(nullifier != null, "Missing the nullifier");
             nullifier.moveTo(centre);
@@ -272,14 +284,17 @@ public final class ScaryNullificationGameTests {
             helper.assertTrue(level.addFreshEntity(ownStone), "Could not add the nullifier's own stone");
             stones.add(ownStone);
 
+            float health = inside.getHealth();
             StandNullificationEvent.post(nullifier, centre, 2.0D, DISABLER);
 
-            helper.assertTrue(inside.isAlive() && inside.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
+            helper.assertTrue(inside.isAlive() && inside.getHealth() == health
+                            && inside.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
                             && !inside.isSpectator() && inside.getVehicle() == null
                             && inside.position().distanceToSqr(releaseSpot) < 0.000001D
                             && !ScaryMonstersAddon.state(inside).ownsFacet("possession")
                             && insideStone.isRemoved() && PlayerVessels.binding(level.getServer(), inside.getUUID()).isEmpty(),
-                    "The captive of another user's stone in range was not released alive at the stone");
+                    "The captive was not released unharmed at the stone in its original game mode; position="
+                            + inside.position() + ", expected=" + releaseSpot);
             helper.assertTrue(outside.isSpectator() && ScaryMonstersAddon.state(outside).ownsFacet("possession")
                             && !outsideStone.isRemoved()
                             && PlayerVessels.binding(level.getServer(), outside.getUUID()).isPresent(),
@@ -289,6 +304,7 @@ public final class ScaryNullificationGameTests {
             helper.succeed();
         }
         finally {
+            level.setBlockAndUpdate(floor, previousFloor);
             for (ItemEntity stone : stones) {
                 if (!stone.isRemoved()) stone.discard();
             }
@@ -390,7 +406,7 @@ public final class ScaryNullificationGameTests {
             power = grantScaryMonsters(helper, owner);
             float originalMaxHealth = owner.getMaxHealth();
             ScaryMonstersService.enableDinosaurForm(owner);
-            helper.assertTrue(PlayerForms.form(owner).isPresent() && owner.hasEffect(ScaryMonstersAddon.DINOSAUR_FORM)
+            helper.assertTrue(PlayerForms.form(owner).isPresent() && NativeGifts.resistanceLevel(owner) == 1
                             && owner.getMaxHealth() > originalMaxHealth,
                     "Setup: the owner did not enter the persistent dinosaur form");
 
@@ -419,7 +435,7 @@ public final class ScaryNullificationGameTests {
             assertPending(helper, infections, outside, owner.getUUID(),
                     "Range nullification cleared a pending infection outside the field");
             helper.assertTrue(PlayerForms.form(owner).isEmpty() && !ScaryMonstersAddon.state(owner).dinosaurForm()
-                            && !owner.hasEffect(ScaryMonstersAddon.DINOSAUR_FORM) && owner.getMaxHealth() == originalMaxHealth,
+                            && NativeGifts.resistanceLevel(owner) == 0 && owner.getMaxHealth() == originalMaxHealth,
                     "Range nullification did not restore the owner's form and max health");
             helper.assertTrue(hider.isAlive() && !CreatureDisguise.isHeld(hider)
                             && CreatureDisguise.hidingPlace(hider) == null && level.getBlockState(hidingPlace).is(Blocks.STONE),
@@ -496,7 +512,7 @@ public final class ScaryNullificationGameTests {
             assertPending(helper, infections, caster, owner.getUUID(),
                     "Explicit target nullification cleared an infection on the caster's unselected body");
             helper.assertTrue(PlayerForms.form(target).isPresent() && ScaryMonstersAddon.state(target).dinosaurForm()
-                            && target.hasEffect(ScaryMonstersAddon.DINOSAUR_FORM),
+                            && NativeGifts.resistanceLevel(target) == 1,
                     "Explicit target nullification ended the target's own form");
 
             infect(helper, infections, target, caster.getUUID());

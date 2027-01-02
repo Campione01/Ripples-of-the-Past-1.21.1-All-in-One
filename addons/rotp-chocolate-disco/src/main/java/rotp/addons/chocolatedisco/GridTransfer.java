@@ -21,6 +21,7 @@ import rotp.core.api.overwrite.RestoreOutcome;
 import rotp.core.api.overwrite.SubjectRef;
 import rotp.core.api.overwrite.WritePlan;
 import rotp.core.api.overwrite.WriteRequest;
+import rotp.core.api.world.FinishedChunks;
 
 /** The peak grant moves one marked mob between cells of the same active grid. */
 final class GridTransfer {
@@ -31,7 +32,8 @@ final class GridTransfer {
 
     static boolean ground(ServerLevel level, BlockPos pos) {
         return level.isInWorldBounds(pos) && level.getWorldBorder().isWithinBounds(pos)
-                && level.hasChunkAt(pos) && !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
+                && FinishedChunks.areReadyForCollision(level, pos, pos)
+                && !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
     }
 
     static Vec3 surface(ServerLevel level, BlockPos pos) {
@@ -43,7 +45,8 @@ final class GridTransfer {
         var box = mob.getBoundingBox().move(point.subtract(mob.position()));
         BlockPos min = BlockPos.containing(box.minX, box.minY, box.minZ);
         BlockPos max = BlockPos.containing(box.maxX, box.maxY, box.maxZ);
-        return level.isInWorldBounds(min) && level.isInWorldBounds(max) && level.hasChunksAt(min, max)
+        return level.isInWorldBounds(min) && level.isInWorldBounds(max)
+                && FinishedChunks.areReadyForCollision(level, min, max)
                 && level.getWorldBorder().isWithinBounds(box) && level.noCollision(mob, box);
     }
 

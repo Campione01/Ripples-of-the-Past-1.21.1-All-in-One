@@ -39,6 +39,8 @@ final class OverwritePasses {
     static final float BEND_TICKS = 5.0F;
     /** A box round the eye: every ray of the picture goes through it. */
     private static final float OWN_VIEW_BOX = 2.0F;
+    /** Pixels round the tongues in one's own view, for what the shader's numbers are rounded to. */
+    private static final float OWN_VIEW_EDGE_PX = 2.0F;
     /** A pale flame: from which paleness on its glow and its veil are of its light, and how much of it each has. */
     private static final float PALE_ALTOGETHER = 0.2F;
     private static final float PALE_GLOW = 0.6F;
@@ -116,16 +118,49 @@ final class OverwritePasses {
         }
         Consumer<RealFxProgram> uniforms = hues(flare.pale).andThen(p -> p.set("PlaneO", px, py, pz).set("Middle", x, y, z)
                 .set("HalfWide", 0.5F * flare.width).set("Feet", (float) -RefAura.CENTRE * flare.height)
-                .set("MistR", flare.mistX, flare.mistY).set("MistPhase", (float) (Math.floorMod(flare.seed, 97L) * 0.37))
-                .set("Seed13", (float) (Math.floorMod(flare.seed, 997L) * 0.13)).set("Clock", (float) flare.clock)
+                .set("MistR", flare.mistX, flare.mistY).set("MistPhase", RealRefAura.mistPhase(flare.seed, flare.clock))
+                .set("Seed13", (float) (Math.floorMod(flare.seed, 997L) * 0.13)).set("Clock", RealRefAura.clock(flare.clock))
                 .set("K", flare.base).set("Breath", flare.breath).set("Breast", flare.breastY, flare.breastR, flare.breast)
                 .setInt("OwnEyes", ownEyes ? 1 : 0).setInt("Count", flare.count())
                 .setVec4Array("Tongue", packed, flare.count() * RealRefAura.VEC4_PER_TONGUE));
         float distance = distance(px, py, pz);
-        batch.pass(RealFxBatch.Layer.VOLUME, FLAME, distance, box[0], box[1], box[2], box[3], box[4], box[5],
-                uniforms.andThen(p -> p.setInt("Mode", 0)));
-        batch.pass(RealFxBatch.Layer.EMISSION, FLAME, distance, box[0], box[1], box[2], box[3], box[4], box[5],
-                uniforms.andThen(p -> p.setInt("Mode", 1)));
+        Consumer<RealFxProgram> volume = uniforms.andThen(p -> p.setInt("Mode", 0));
+        Consumer<RealFxProgram> light = uniforms.andThen(p -> p.setInt("Mode", 1));
+        if (ownEyes) {
+            float[] drawn = onPicture(packed, flare.count(), v.width(), v.height());
+            batch.passWithin(RealFxBatch.Layer.VOLUME, FLAME, distance, box[0], box[1], box[2], box[3], box[4], box[5], drawn, volume);
+            batch.passWithin(RealFxBatch.Layer.EMISSION, FLAME, distance, box[0], box[1], box[2], box[3], box[4], box[5], drawn, light);
+        } else {
+            batch.pass(RealFxBatch.Layer.VOLUME, FLAME, distance, box[0], box[1], box[2], box[3], box[4], box[5], volume);
+            batch.pass(RealFxBatch.Layer.EMISSION, FLAME, distance, box[0], box[1], box[2], box[3], box[4], box[5], light);
+        }
+    }
+
+    /**
+     * Where the tongues of one's own view are on the picture, (x0, y0, x1, y1) in frame pixels: ow_flame.fsh draws nothing of
+     * a tongue farther from its spine than its reach. No size where there is no tongue.
+     */
+    private static float[] onPicture(float[] packed, int count, int width, int height) {
+        if (count == 0) {
+            return new float[4];
+        }
+        float x0 = Float.MAX_VALUE;
+        float y0 = Float.MAX_VALUE;
+        float x1 = -Float.MAX_VALUE;
+        float y1 = -Float.MAX_VALUE;
+        for (int o = 0; o < count * AuraFlare.STRIDE; o += AuraFlare.STRIDE) {
+            float reach = packed[o + 18];
+            for (int i = o; i < o + 2 * RefAura.SPINE; i += 2) {
+                x0 = Math.min(x0, packed[i] - reach);
+                y0 = Math.min(y0, packed[i + 1] - reach);
+                x1 = Math.max(x1, packed[i] + reach);
+                y1 = Math.max(y1, packed[i + 1] + reach);
+            }
+        }
+        // the flare's places are halves of the picture's height from its middle
+        float half = 0.5F * height;
+        return new float[] {0.5F * width + half * x0 - OWN_VIEW_EDGE_PX, half + half * y0 - OWN_VIEW_EDGE_PX,
+                0.5F * width + half * x1 + OWN_VIEW_EDGE_PX, half + half * y1 + OWN_VIEW_EDGE_PX};
     }
 
     /** What {@link #BEND} needs: how much of it there is, from 0 to 1. */

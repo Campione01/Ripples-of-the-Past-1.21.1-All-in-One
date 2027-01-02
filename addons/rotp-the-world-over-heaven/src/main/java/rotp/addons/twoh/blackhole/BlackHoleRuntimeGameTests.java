@@ -69,7 +69,9 @@ import rotp.addons.twoh.net.BlackHoleFxPayload;
 import rotp.addons.twoh.overwrite.OverwriteTuning;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.api.time.TimeFlowFields;
+import rotp.core.gametest.GameTestPlayers;
 import rotp.core.gametest.GameTestTimeStops;
+import rotp.core.network.s2c.MotionImpulsePayload;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModGamerules;
 import rotp.core.init.ModStatusEffects;
@@ -347,6 +349,38 @@ public final class BlackHoleRuntimeGameTests {
         }
         finally {
             NeoForge.EVENT_BUS.unregister(blockPull);
+            server.setPvpAllowed(previousPvp);
+        }
+        helper.succeed();
+    }
+
+    /** The server knows no steps of a player: a motion of its own in place of them held whoever walked away. */
+    @GameTest(template = "empty", batch = "twohBlackHolePull")
+    public static void aPlayerIsPulledOnTopOfTheirOwnSteps(GameTestHelper helper) {
+        var owner = new RecordingPlayer(helper);
+        var centre = helper.absoluteVec(new Vec3(1.5, 5, 1.5));
+        open(helper, owner, centre, 2_000);
+        List<Packet<?>> sent = new ArrayList<>();
+        var walker = GameTestPlayers.addServerPlayer(helper, "HoleWalker", centre.add(12, 0, 0), sent::add);
+        owner.atCleanup(walker::discard);
+        walker.setGameMode(GameType.SURVIVAL);
+        walker.setDeltaMovement(Vec3.ZERO);
+        walker.hurtMarked = false;
+        sent.clear();
+        var server = helper.getLevel().getServer();
+        boolean previousPvp = server.isPvpAllowed();
+        try {
+            server.setPvpAllowed(true);
+            BlackHoleRuntime.applyEffects(BlackHoleRuntime.find(owner));
+            helper.assertTrue(!walker.hurtMarked, "The black hole sends a player a motion in place of their steps");
+            var pulls = sent.stream().filter(ClientboundCustomPayloadPacket.class::isInstance)
+                    .map(packet -> ((ClientboundCustomPayloadPacket) packet).payload())
+                    .filter(MotionImpulsePayload.class::isInstance).map(MotionImpulsePayload.class::cast).toList();
+            helper.assertTrue(pulls.size() == 1 && pulls.getFirst().x() < 0 && pulls.getFirst().x() > -0.2
+                            && pulls.getFirst().maxSpeed() > 0,
+                    "A player 12 blocks away was sent these pulls: " + pulls);
+        }
+        finally {
             server.setPvpAllowed(previousPvp);
         }
         helper.succeed();

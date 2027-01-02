@@ -13,7 +13,6 @@ public final class GerRtzGoldenFog {
     public static final float TARGET_GREEN = 0.76F;
     public static final float TARGET_BLUE = 0.24F;
     public static final float TARGET_DENSITY = 0.005F;
-    public static final float FADE_IN_SPEED = 0.18F;
     public static final float FADE_OUT_SPEED = 0.16F;
 
     private GerRtzGoldenFog() {}
@@ -60,10 +59,9 @@ public final class GerRtzGoldenFog {
                         != Mode.NORMAL) {
             return 0.0F;
         }
-        float elapsed =
-                GerRtzClientState.elapsedTicks() + partialTick;
-        float fadeIn = Mth.clamp(
-                elapsed * FADE_IN_SPEED, 0.0F, 1.0F);
+        // It comes with the band that runs out from the user, not all over the place at once.
+        float fadeIn = GerRtzGoldenBand.arrived(
+                GerRtzClientState.elapsedTicks() + partialTick);
         return Math.min(fadeIn, left(active, partialTick));
     }
 

@@ -1,12 +1,16 @@
 package rotp.addons.whitealbum.ability;
 
+import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 
 import rotp.addons.whitealbum.WhiteAlbumAddon;
@@ -29,6 +33,19 @@ public final class FreezeFloorAbility
         cooldown(
                 WhiteAlbumSpec
                         .FREEZE_FLOOR_COOLDOWN_TICKS);
+    }
+
+    @Override
+    protected ConditionCheck checkStandEntityConditions(StandPower power, StandEntity stand) {
+        ConditionCheck check = super.checkStandEntityConditions(power, stand);
+        if (!check.isPositive() || !(stand instanceof WhiteAlbumControllerEntity controller)
+                || controller.isFreezeFloorActive()) {
+            return check;
+        }
+        return power.isStaminaInfinite()
+                || power.getStamina() >= power.getStaminaCostShare(WhiteAlbumSpec.FREEZE_FLOOR_STAMINA_PER_TICK)
+                || ResolveModeEffect.getResolveEffectLvl(power.getUser()) >= 0
+                ? check : ConditionCheck.createNegative("not_enough_stamina");
     }
 
     @Override

@@ -9,6 +9,7 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,6 +20,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.monster.Drowned;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -44,7 +46,9 @@ import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.event.RipplesAbilityKeyPressEvent;
 import rotp.core.gametest.GameTestChunkSending;
+import rotp.core.gametest.GameTestStandUsers;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.power.ModStands;
 import rotp.core.network.s2c.TrBarrageHitSoundPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -155,6 +159,44 @@ public final class KingCrimsonEpitaphStandGameTests {
             }
             session.end(EpitaphEnd.CANCELLED);
             fixture.finish("The phantom of the user summons King Crimson and strikes with it");
+        }));
+    }
+
+    /** The new body of a creature that turns comes of the record, and its Stand of the old body, as in any turn. */
+    @GameTest(template = "empty", timeoutTicks = 400, batch = "kc_epitaph_stand_turned")
+    public static void aCreatureThatTurnsAsForeseenKeepsItsStand(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-turned", 4, 16, 8);
+        fixture.userKeepsControl();
+        quiet(fixture);
+        fixture.base.onClose(GameTestStandUsers.counted(fixture.level.getServer())::close);
+        StandType red = ModStands.MAGICIANS_RED.get();
+        Zombie zombie = fixture.mob(EntityType.ZOMBIE, 10.5D, 4.5D);
+        EpitaphSession[] running = new EpitaphSession[1];
+        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
+            PowerClass.STAND.attachGet(zombie).setStand(red);
+            CompoundTag drowning = new CompoundTag();
+            zombie.addAdditionalSaveData(drowning);
+            drowning.putInt("DrownedConversionTime", 20);
+            zombie.readAdditionalSaveData(drowning);
+            EpitaphSession session = fixture.predict(zombie);
+            session.foreseeAll();
+            helper.assertTrue(KingCrimsonEpitaphFixture.ops(session, RecordedOp.Spawn.class).stream()
+                    .anyMatch(spawn -> spawn.type() == EntityType.DROWNED), "Setup: the zombie did not drown in the room");
+            helper.assertTrue(StandPower.get(zombie).getPowerType() == red, "The room took the Stand of the real zombie");
+            running[0] = session;
+        }));
+        helper.onEachTick(() -> fixture.guarded(() -> {
+            if (running[0] == null || !running[0].ended()) {
+                return;
+            }
+            running[0] = null;
+            List<Drowned> turned = fixture.level.getEntitiesOfClass(Drowned.class, fixture.user.getBoundingBox().inflate(24.0D));
+            turned.forEach(fixture.base::track);
+            fixture.rule(zombie.isRemoved() && turned.size() == 1, "the zombie is " + (zombie.isRemoved() ? "gone" : "still there")
+                    + ", and there are " + turned.size() + " drowned");
+            fixture.rule(turned.stream().allMatch(drowned -> StandPower.get(drowned) != null
+                    && StandPower.get(drowned).getPowerType() == red), "the drowned it became has not its Stand");
+            fixture.finish("A creature that turns as foreseen keeps its Stand");
         }));
     }
 

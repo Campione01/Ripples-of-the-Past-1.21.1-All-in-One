@@ -51,6 +51,7 @@ public final class D4CEvents {
             ModStatusEffects.TRACKED_EFFECTS.add(D4CAddon.LOVE_TRAIN);
             ModStatusEffects.TRACKED_EFFECTS.add(
                     D4CAddon.LOVE_TRAIN_LIGHT_WALL);
+            D4CLoveTrainWard.register();
         });
     }
 }

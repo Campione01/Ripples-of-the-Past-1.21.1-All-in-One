@@ -20,7 +20,6 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.item.ItemStack;
@@ -517,26 +516,8 @@ public final class UltimateHeldRecheckGameTests {
                     "1.16 held Absorption drained only the entity under the"
                             + " crosshair; the cow beside an empty one lost "
                             + (health[0] - cow.getHealth()));
-            AbilityInput.keyRelease((short) 32_111, holder.player);
-        });
-        helper.runAfterDelay(14, () -> {
-            lookBeside(holder, cow);
-            holder.press(helper, UltimateLifeformSpec.EVASION,
-                    (short) 32_112);
-        });
-        helper.runAfterDelay(18, () -> {
-            helper.assertTrue(
-                    holder.data.getHeldAbility()
-                            == UltimateLifeformSpec.EVASION,
-                    "Premise: Evasion did not start");
-            LivingEntity held = holder.data.getHeldTarget(
-                    holder.player, 100.0D);
-            helper.assertTrue(held == null,
-                    "1.16 held the mouse target; pressed with nothing under"
-                            + " the crosshair, the held target was the cow"
-                            + " beside it: " + held);
             cow.discard();
-            holder.close((short) 32_112);
+            holder.close((short) 32_111);
             helper.succeed();
         });
     }

@@ -31,7 +31,7 @@ import rotp.addons.twoh.worldrules.WorldRuleGameRuleIndex;
 @EventBusSubscriber(modid = "rotp_twoh", bus = EventBusSubscriber.Bus.MOD)
 public final class TwohConfig {
     public static final int UNLIMITED = -1;
-    /** The server file's own note that its old rule limits were raised: no setting, so no screen shows it and it has no words. */
+    /** The server file's own note which old defaults were replaced in it: no setting, so no screen shows it and it has no words. */
     public static final String RULE_LIMITS_NOTE = "worldRuleLimitsVersion";
     public static final ModConfigSpec COMMON;
     public static final ModConfigSpec SERVER;
@@ -277,7 +277,8 @@ public final class TwohConfig {
                 server.define("markDuration7Seconds", 3840, TwohConfig::markSeconds),
                 server.define("markDuration8Seconds", 7680, TwohConfig::markSeconds),
                 server.define("markDuration9Seconds", 15360, TwohConfig::markSeconds),
-                server.define("markDuration10Seconds", UNLIMITED, TwohConfig::markSeconds));
+                server.define("markDuration10Seconds", 30720, TwohConfig::markSeconds),
+                server.define("markDuration11Seconds", UNLIMITED, TwohConfig::markSeconds));
         REWIND_JOURNAL_MAX_ENTRIES = server.defineInRange("rewindJournalMaxEntries",
                 TwohRewindJournal.DEFAULT_MAX_ENTRIES, 1, Integer.MAX_VALUE);
         OVERWRITE_OBJECT_REACH = server.defineInRange("overwriteObjectReach", 4.5, 0.0, 32.0);
@@ -747,17 +748,25 @@ public final class TwohConfig {
     }
 
     @SubscribeEvent
-    static void raiseOldRuleLimits(ModConfigEvent.Loading event) {
-        if (event.getConfig().getSpec() == SERVER) raiseOldRuleLimits();
+    static void replaceOldDefaults(ModConfigEvent.Loading event) {
+        if (event.getConfig().getSpec() == SERVER) replaceOldDefaults();
     }
 
-    /** Files from before the parts alone set the limits still hold the old defaults, and would keep everybody below his parts. */
-    private static void raiseOldRuleLimits() {
-        if (WORLD_RULE_LIMITS_VERSION.get() > 0) return;
-        Map.of(MAX_WORLD_RULES_PER_USER, 3, MAX_WORLD_RULES_PER_DIMENSION, 32, MAX_UNIVERSE_RULES, 8).forEach((limit, old) -> {
-            if (limit.get().equals(old)) limit.set(UNLIMITED);
-        });
-        WORLD_RULE_LIMITS_VERSION.set(1L);
+    /** A file keeps the defaults it was made with. Each step replaces, once, the ones that are wrong by now. */
+    private static void replaceOldDefaults() {
+        long version = WORLD_RULE_LIMITS_VERSION.get();
+        if (version >= 2) return;
+        // from before the parts alone set the limits: they would keep everybody below his parts
+        if (version < 1) {
+            Map.of(MAX_WORLD_RULES_PER_USER, 3, MAX_WORLD_RULES_PER_DIMENSION, 32, MAX_UNIVERSE_RULES, 8).forEach((limit, old) -> {
+                if (limit.get().equals(old)) limit.set(UNLIMITED);
+            });
+        }
+        // from when the Corpse had ten parts: they would give ten what takes the whole
+        if (EROSION_TIER_PARTS.get().equals(List.of(1, 4, 10))) EROSION_TIER_PARTS.set(EROSION_TIER_PARTS.getDefault());
+        var lastBeforeWhole = MARK_DURATIONS.get(CorpsePower.PART_COUNT - 1);
+        if (lastBeforeWhole.get() == UNLIMITED) lastBeforeWhole.set(lastBeforeWhole.getDefault());
+        WORLD_RULE_LIMITS_VERSION.set(2L);
         // This posts a reload at once, even while the server is only starting.
         SERVER.save();
     }
@@ -765,7 +774,7 @@ public final class TwohConfig {
     @SubscribeEvent
     static void reloadGamerules(ModConfigEvent.Reloading event) {
         if (!event.getConfig().getModId().equals("rotp_twoh") || event.getConfig().getSpec() != SERVER) return;
-        raiseOldRuleLimits();
+        replaceOldDefaults();
         var server = ServerLifecycleHooks.getCurrentServer();
         if (server != null && server.overworld() != null) server.execute(() -> {
             WorldRuleCatalog.refresh();

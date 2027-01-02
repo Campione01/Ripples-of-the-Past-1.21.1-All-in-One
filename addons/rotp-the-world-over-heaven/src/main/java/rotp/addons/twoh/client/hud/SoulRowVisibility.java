@@ -2,8 +2,8 @@ package rotp.addons.twoh.client.hud;
 
 /**
  * When the soul row shows (owner, 2026-12-04: the souls and the rest only once the Stand is out). The whole row (the
- * count, the corpse pips, the marks-off sign, the selected quick-write) needs the Stand summoned. Nothing in a container
- * screen. Pure.
+ * count, the corpse pips, the marks-off sign, the selected quick-write) needs the Stand summoned, or its arms' mode on.
+ * Nothing in a container screen. Pure.
  */
 public final class SoulRowVisibility {
     public enum Show { NONE, ROW }

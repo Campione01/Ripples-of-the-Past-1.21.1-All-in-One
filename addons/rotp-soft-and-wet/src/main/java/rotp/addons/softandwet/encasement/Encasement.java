@@ -13,6 +13,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -30,26 +31,32 @@ import net.neoforged.neoforge.event.entity.living.LivingBreatheEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.addons.softandwet.SoftAndWetAddon;
 import rotp.addons.softandwet.SoftAndWetTargets;
 import rotp.addons.softandwet.SoftAndWetTuning;
 import rotp.addons.softandwet.entity.EncasementBubbleEntity;
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 public final class Encasement {
     // Client and server copies have the same entity id in an integrated server.
     private static final Map<LivingEntity, EncasementBubbleEntity> ACTIVE =
             Collections.synchronizedMap(new IdentityHashMap<>());
     private static final int JUMP_REFRESH_TICKS = 2;
+    private static final ResourceLocation FRIENDLY_BUBBLE = SoftAndWetAddon.id("friendly_bubble");
 
     private Encasement() {}
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(Encasement::onEntityLeave);
+        NeoForge.EVENT_BUS.addListener(Encasement::onLevelUnload);
         NeoForge.EVENT_BUS.addListener(Encasement::onEntityTickPost);
         NeoForge.EVENT_BUS.addListener(Encasement::onFall);
         NeoForge.EVENT_BUS.addListener(Encasement::onIncomingDamage);
@@ -68,7 +75,8 @@ public final class Encasement {
         }
         StandUserSize.Snapshot size = StandUserSize.stand(user);
         bubble.setPlacedScale(size.moveSizeScale());
-        Vec3 centre = user.getEyePosition().add(user.getLookAngle().scale(
+        LivingEntity looker = ActionTargetRange.standLooker(user);
+        Vec3 centre = looker.getEyePosition().add(looker.getLookAngle().scale(
                 SoftAndWetTuning.ENCASE_PLACE_DISTANCE * size.reachScale()));
         bubble.setPos(centre.subtract(0, bubble.getBbHeight() / 2, 0));
         if (!level.noCollision(bubble) || !level.addFreshEntity(bubble)) {
@@ -259,6 +267,13 @@ public final class Encasement {
         return bubble != null && bubble.isFriendly();
     }
 
+    private static void onLevelUnload(LevelEvent.Unload event) {
+        synchronized (ACTIVE) {
+            ACTIVE.entrySet().removeIf(pair -> pair.getKey().level() == event.getLevel()
+                    || pair.getValue().level() == event.getLevel());
+        }
+    }
+
     private static void onEntityLeave(EntityLeaveLevelEvent event) {
         if (event.getEntity() instanceof LivingEntity target) {
             EncasementBubbleEntity bubble = bubbleOf(target);
@@ -281,14 +296,9 @@ public final class Encasement {
         }
     }
 
+    // Jump Boost II's strength, by nature and no potion effect; it is over a tick after the bubble
     private static void refreshJumpBoost(LivingEntity target) {
-        MobEffectInstance current = target.getEffect(MobEffects.JUMP);
-        int amplifier = SoftAndWetTuning.ENCASE_JUMP_AMPLIFIER;
-        // A short refresh lets existing effects take over naturally when the bubble breaks.
-        if (current == null || current.getAmplifier() < amplifier
-                || current.getAmplifier() == amplifier && current.getDuration() == 1) {
-            target.addEffect(new MobEffectInstance(MobEffects.JUMP, JUMP_REFRESH_TICKS, amplifier, false, false, true));
-        }
+        NativeGifts.lend(target, FRIENDLY_BUBBLE, NativeGift.JUMP, SoftAndWetTuning.ENCASE_JUMP_AMPLIFIER + 1, JUMP_REFRESH_TICKS);
     }
 
     private static void onFall(LivingFallEvent event) {

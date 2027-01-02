@@ -19,7 +19,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -70,9 +69,9 @@ public final class MeltHeartBlockEntity extends BlockEntity {
         return MeltHeartSpared.spares(spared, living instanceof Player, living.getUUID(), controller);
     }
 
-    // UF4-CG-D07: a client knows no bonds, so the server lists the players near a creature's melt that it spares
+    // UF4-CG-D07: a client knows no bonds, so the server lists the players near the melt that it spares
     private List<UUID> sparedNow(ServerLevel level) {
-        if (ownerId == null || !(level.getEntity(ownerId) instanceof Mob)) {
+        if (ownerId == null) {
             return List.of();
         }
         List<UUID> players = new ArrayList<>();
@@ -86,7 +85,7 @@ public final class MeltHeartBlockEntity extends BlockEntity {
     }
 
     // the owner's id goes to the client with the chunk and with each update, for the HUD's recall sign (OQ-C04); the
-    // players a creature's melt spares go with it
+    // players the melt spares go with it
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = saveWithoutMetadata(registries);

@@ -204,9 +204,9 @@ public final class KingCrimsonConfig {
                         + "future is silent.")
                 .define("epitaphPhantomSounds", false);
         EPITAPH_USER_FOLLOWS_PHANTOM = builder
-                .comment("Whether the one who foresees is walked along his own foreseen track from the press, so that "
-                        + "what he is shown is what happens; Time Erase frees him. Off, he keeps control, and nothing "
-                        + "that was foreseen of him or for him happens.")
+                .comment("In the full prediction: whether the phantom of the one who foresees moves and fights as he would, "
+                        + "and is shown. Off, it only stands where he stood and is not shown. He keeps control of himself "
+                        + "either way. The manga form does not ask it.")
                 .define("epitaphUserFollowsPhantom", true);
         EPITAPH_STEP_FREES_USER = builder
                 .comment("Whether the Time Erase step frees the one who foresees from his foreseen track, as an erase "

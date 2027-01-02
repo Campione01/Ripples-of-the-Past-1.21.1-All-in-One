@@ -13,6 +13,9 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
@@ -39,12 +42,14 @@ import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.OverwritePosition.Check;
 import rotp.addons.twoh.overwrite.OverwritePosition.Status;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.position.PositionInput;
+import rotp.addons.twoh.realm.RealmArrivalFixtures;
 
 import static rotp.addons.twoh.TheWorldOverHeavenAddon.id;
 
@@ -321,23 +326,43 @@ public final class PositionOverwriteGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", batch = "twohCorpsePosition")
+    @GameTest(template = "empty", batch = "twoh_cold_cross_world_recall", timeoutTicks = 200)
     public static void recallReachesAPointWhoseGroundIsNotLoaded(GameTestHelper helper) {
-        try (var scene = new Scene(helper)) {
-            var author = scene.author;
-            var level = scene.level;
-            var far = new Vec3(100_000.5, level.getMinBuildHeight() + 4, 100_000.5);
-            apply(helper, check(author, "pos_recall", true, new PositionInput.ReturnPoint(0, true), author));
-            author.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getCompound("rotp_twoh:return_points")
-                    .put("0", PositionRestrictions.point(level.dimension().location(), far));
-            var nether = scene.nether();
-            scene.floor(nether, NETHER_POINT);
-            helper.assertTrue(author.changeDimension(transition(nether, NETHER_POINT)) == author, "Could not leave the world");
-            helper.assertTrue(!level.hasChunkAt(BlockPos.containing(far)), "The far ground is loaded already");
-            apply(helper, check(author, "pos_recall", true, new PositionInput.ReturnPoint(0, false), author));
+        var scene = new Scene(helper);
+        helper.testInfo.addListener(new GameTestListener() {
+            @Override public void testStructureLoaded(GameTestInfo test) {}
+            @Override public void testPassed(GameTestInfo test, GameTestRunner runner) { scene.close(); }
+            @Override public void testFailed(GameTestInfo test, GameTestRunner runner) { scene.close(); }
+            @Override public void testAddedForRerun(GameTestInfo test, GameTestInfo rerun, GameTestRunner runner) {}
+        });
+        var author = scene.author;
+        var level = scene.level;
+        var far = new Vec3(100_000.5, level.getMinBuildHeight() + 4, 100_000.5);
+        apply(helper, check(author, "pos_recall", true, new PositionInput.ReturnPoint(0, true), author));
+        author.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getCompound("rotp_twoh:return_points")
+                .put("0", PositionRestrictions.point(level.dimension().location(), far));
+        var nether = scene.nether();
+        scene.floor(nether, NETHER_POINT);
+        helper.assertTrue(author.changeDimension(transition(nether, NETHER_POINT)) == author, "Could not leave the world");
+        helper.assertTrue(!level.hasChunkAt(BlockPos.containing(far)), "The far ground is loaded already");
+        var point = new PositionInput.ReturnPoint(0, false);
+        var recall = check(author, "pos_recall", true, point, author);
+        expect(helper, Status.OK, recall, "Cold recall preflight");
+        var replies = new ArrayList<Status>();
+        var arrivals = new ArrayList<OverwritePosition.Applied>();
+        helper.assertTrue(OverwritePosition.awaitReturn(author, author, point, status -> {
+            replies.add(status);
+            if (status == Status.OK) arrivals.add(OverwritePosition.apply(recall.plan(), 200));
+        }) && replies.isEmpty() && author.level() == nether, "The return did not wait for its ground");
+        var pacer = new RealmArrivalFixtures.Pacer(level);
+        helper.startSequence().thenWaitUntil(() -> {
+            if (replies.isEmpty()) pacer.waitATick();
+            helper.assertTrue(!replies.isEmpty(), "Waiting for the return ticket");
+        }).thenExecute(() -> {
+            helper.assertTrue(replies.equals(List.of(Status.OK)) && arrivals.size() == 1 && arrivals.getFirst().changed(),
+                    "Position order execution refused an approved plan: " + replies);
             helper.assertTrue(author.level() == level && near(author.position(), far), "He arrived at " + author.position());
-        }
-        helper.succeed();
+        }).thenSucceed();
     }
 
     @GameTest(template = "empty", batch = "twohCorpsePosition")
@@ -444,7 +469,7 @@ public final class PositionOverwriteGameTests {
 
     private static Check check(ServerPlayer author, String operation, boolean legs, PositionInput input, Entity... targets) {
         var definition = Objects.requireNonNull(OverwriteDefinitions.current().operation(id(operation)), operation);
-        var limits = TwohCorpseLimits.forParts(definition.id(), legs ? Set.of(TwohCorpseLimits.part("legs")) : Set.of());
+        var limits = TwohCorpseLimits.forParts(definition.id(), legs ? CorpsePower.BOTH_LEGS : Set.of());
         return OverwritePosition.plan(author, definition, List.of(targets), input, limits);
     }
 

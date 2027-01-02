@@ -56,10 +56,6 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 public final class TwohBlockCreatureFormGameTests {
     private static final TargetRef CROSSHAIR = new TargetRef(TargetKind.CROSSHAIR, -1);
     private static final long SOULS = 1_000;
-    private static final Set<ResourceLocation> ALL_PARTS = Set.of(
-            TwohCorpseLimits.part("ears"), TwohCorpseLimits.part("left_eye"), TwohCorpseLimits.part("head"),
-            TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("left_arm"), TwohCorpseLimits.part("right_arm"),
-            TwohCorpseLimits.part("legs"), TwohCorpseLimits.part("thorax"), TwohCorpseLimits.part("spine"), TwohCorpseLimits.part("right_eye"));
     private static final Set<ResourceLocation> PARTIAL_PARTS = Set.of(
             TwohCorpseLimits.part("spine"), TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("left_arm"));
 
@@ -92,7 +88,7 @@ public final class TwohBlockCreatureFormGameTests {
 
         boolean restricted = TwohCorpseLimits.restrictionsEnabled();
         if (restricted) {
-            publishAbsorbedParts(helper, player, ALL_PARTS, 20);
+            publishAbsorbedParts(helper, player, CorpsePower.allPartIds(), 20);
         }
         TwohSoulEnergy.set(player, SOULS);
         scene.level.setBlockAndUpdate(scene.target, scene.grass);
@@ -203,7 +199,7 @@ public final class TwohBlockCreatureFormGameTests {
             var stand = power.getSummonedStandEntity();
             stand.setManuallyControlled(true);
             if (TwohCorpseLimits.restrictionsEnabled()) {
-                publishAbsorbedParts(helper, player, ALL_PARTS, 20);
+                publishAbsorbedParts(helper, player, CorpsePower.allPartIds(), 20);
             }
             TwohSoulEnergy.set(player, SOULS);
             var origin = player.blockPosition();

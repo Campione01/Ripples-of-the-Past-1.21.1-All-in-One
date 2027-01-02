@@ -27,6 +27,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
+import rotp.core.subsystems.history.items.ItemWatcher;
 
 /** One physical water platter per link, placed by a player or carried by a creature. */
 @EventBusSubscriber(modid = WiredAddon.MOD_ID)
@@ -175,6 +177,8 @@ public final class WiredPortal {
         world = level;
         pot = pos.immutable();
         bait = sample;
+        user.setData(WiredAddon.BAIT.get(), sample);
+        ItemWatcher.took(user, item, 1, sample);
         selected = spots.getFirst();
         ItemStack rest = item.getItem().copy();
         rest.shrink(1);
@@ -290,7 +294,8 @@ public final class WiredPortal {
         OPEN.remove(user);
         releaseRemote(data);
         Vec3 surface = data.surface();
-        ItemStack refund = carried ? ItemStack.EMPTY : bait;
+        // Only a dropped sample was paid for. A carried platter borrows its sample.
+        ItemStack refund = user.removeData(WiredAddon.BAIT.get());
         carried = false;
         ServerLevel original = world;
         bait = ItemStack.EMPTY;
@@ -299,7 +304,7 @@ public final class WiredPortal {
         pot = null;
         retryAt.clear();
         data.portal(null, null);
-        if (!refund.isEmpty() && user.level() instanceof ServerLevel level) {
+        if (refund != null && !refund.isEmpty() && user.level() instanceof ServerLevel level) {
             if (surface != null && original != null && original.hasChunkAt(BlockPos.containing(surface))) {
                 level = original;
             } else {
@@ -308,7 +313,9 @@ public final class WiredPortal {
             ItemEntity item = new ItemEntity(level, surface.x, surface.y + 0.3, surface.z, refund, 0, 0.25, 0);
             item.setDefaultPickUpDelay();
             arrived(item);
-            if (!level.addFreshEntity(item) && user instanceof Player player) {
+            if (level.addFreshEntity(item)) {
+                ItemWatcher.returning(item, user, refund, null);
+            } else if (user instanceof Player player) {
                 player.getInventory().placeItemBackInInventory(refund);
             }
         }
@@ -405,7 +412,8 @@ public final class WiredPortal {
             return true;
         }
         AABB path = new AABB(from, entry);
-        if (!level.hasChunksAt(BlockPos.containing(path.minX, path.minY, path.minZ),
+        if (path.maxY < level.getMinBuildHeight() || path.minY >= level.getMaxBuildHeight()
+                || !FinishedChunks.areReady(level, BlockPos.containing(path.minX, path.minY, path.minZ),
                     BlockPos.containing(path.maxX, path.maxY, path.maxZ))
                 || level.clip(new ClipContext(from, entry, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, shot))
                         .getType() != HitResult.Type.MISS) {

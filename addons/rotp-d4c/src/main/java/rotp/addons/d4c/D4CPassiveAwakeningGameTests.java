@@ -9,6 +9,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -16,6 +17,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.powersystem.PowerClass;
 
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -47,7 +50,7 @@ public final class D4CPassiveAwakeningGameTests {
     }
 
     @GameTest(template = "empty", batch = "d4c_once_part")
-    public static void differentPartCannotRerollButCompleteStillAwakens(GameTestHelper helper) {
+    public static void differentPartCannotRerollButTheWholeCorpseStillAwakensOnce(GameTestHelper helper) {
         var player = D4CCorpseTestPlayers.silent(helper, "PartOnce", new Vec3(1.5, 2, 1.5));
         double chance = D4CConfig.partAwakenChance();
         try {
@@ -55,11 +58,22 @@ public final class D4CPassiveAwakeningGameTests {
             receive(player, new ItemStack(D4CAddon.SAINT_CORPSE_EARS.get()));
             var next = reloadAndRespawn(player);
             D4CConfig.CORPSE_PART_AWAKEN_CHANCE.set(1.0D);
-            receive(next, new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get()));
+            receive(next, new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_LEG.get()));
             helper.assertTrue(!D4CCorpseAwakenings.hasStand(next), "A different part rolled again");
             D4CConfig.CORPSE_PART_AWAKEN_CHANCE.set(0.0D);
-            receive(next, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
-            helper.assertTrue(D4CCorpseAwakenings.hasStand(next), "First complete corpse lost its guaranteed grant");
+            // some in the body, the others in the bag, the last one missing at first
+            var parts = D4CSaintCorpse.parts();
+            Set<ResourceLocation> body = Set.of(D4CSaintCorpse.id(parts.get(0)), D4CSaintCorpse.id(parts.get(1)));
+            List<ItemStack> bag = parts.stream().skip(2).map(ItemStack::new).toList();
+            D4CSaintCorpseAwakeningService.onReceived(next, bag.subList(1, bag.size()), body);
+            helper.assertTrue(!D4CCorpseAwakenings.hasStand(next), "The corpse awakened a Stand without " + bag.getFirst());
+            D4CSaintCorpseAwakeningService.onReceived(next, bag, body);
+            helper.assertTrue(D4CCorpseAwakenings.hasStand(next), "The first whole corpse lost its guaranteed grant");
+            helper.assertTrue(StandPowerTransitions.clear(PowerClass.STAND.get(next), new StandPowerTransitions.TransitionContext(
+                    D4CAddon.id("gametest_once"), next)).applied() && !D4CCorpseAwakenings.hasStand(next),
+                    "Fixture: the Stand did not go");
+            D4CSaintCorpseAwakeningService.onReceived(next, bag, body);
+            helper.assertTrue(!D4CCorpseAwakenings.hasStand(next), "The whole corpse awakened a Stand twice");
         }
         finally {
             D4CConfig.CORPSE_PART_AWAKEN_CHANCE.set(chance);

@@ -2,6 +2,8 @@ package rotp.addons.darkbluemoon.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.darkbluemoon.util.BarnacleItemHelper;
+import rotp.addons.darkbluemoon.util.DbmWater;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
@@ -11,9 +13,12 @@ import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
@@ -23,6 +28,7 @@ import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
 import rotp.core.subsystems.target.ActionTargetRange;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -34,7 +40,7 @@ import net.minecraft.world.phys.Vec3;
  * (StandRelativeOffset.withYOffset(0, 0, 1.2)) and plays the action's 1.16 pose for its perform, which lasts the
  * action's standPerformDuration with no windup or recovery; standPerform runs on the perform's first tick, then
  * standTickPerform on each of its ticks, and the stamina cost is taken right after standPerform, as 1.16 StandEntityTask
- * did (whatever the bar holds). The cooldown is 1.16 cooldown(n): set at the press, none in Creative, gone under Resolve.
+ * did (whatever the bar holds). Trap starts its cooldown on success, the others at the press.
  */
 public abstract class DbmStandAction extends StandEntityAbility {
     public enum TargetRequirement {
@@ -78,6 +84,35 @@ public abstract class DbmStandAction extends StandEntityAbility {
     /** 1.16 checkConditions of the action, after the target requirement. */
     protected ConditionCheck checkDbmConditions(LivingEntity user, @Nullable StandPower power) {
         return ConditionCheck.POSITIVE;
+    }
+
+    abstract static class Barnacle extends DbmStandAction {
+        Barnacle(AbilityType<?> type, AbilityId id, int performTicks, float stamina, int cooldownTicks, TargetRequirement target) {
+            super(type, id, "whirlpool", performTicks, stamina, cooldownTicks, target);
+        }
+
+        @Override
+        protected ConditionCheck checkDbmConditions(LivingEntity user, @Nullable StandPower power) {
+            return BarnacleItemHelper.checkBarnacleSkill(user);
+        }
+
+        @Override
+        public HeldInput setOrBufferAction(Level level, LivingEntity user, LivingEntity performer, InputMethod inputMethod,
+                FriendlyByteBuf extraClientInput, float skipWindupTime, BufferingState press) {
+            // Only a press about to start draws a price. A queued press draws it on replay.
+            int cost = 0;
+            if (!level.isClientSide() && !DbmWater.isInWater(user) && !wouldBufferInput(user)) {
+                cost = BarnacleItemHelper.getRandomCost(user);
+                if (BarnacleItemHelper.countBarnacle(user) < cost) {
+                    ConditionCheck.sendActionFailedMessage(this,
+                            BarnacleItemHelper.refusal("message.darkbluemoon.not_enough_barnacles"), user);
+                    return null;
+                }
+            }
+            HeldInput started = super.setOrBufferAction(level, user, performer, inputMethod, extraClientInput, skipWindupTime, press);
+            if (started != null && cost > 0) BarnacleItemHelper.consumeBarnacle(user, cost);
+            return started;
+        }
     }
 
     /** 1.16 standPerform, server side only (the 1.16 bodies all began with !world.isClientSide()). */
@@ -143,7 +178,7 @@ public abstract class DbmStandAction extends StandEntityAbility {
         }
     }
 
-    private ActionTarget getAimedTarget(LivingEntity performer, LivingEntity user) {
+    protected ActionTarget getAimedTarget(LivingEntity performer, LivingEntity user) {
         // the aims go only from the user's client to the server, so that client reads the aims it sends
         ActionTargetAim aim = performer.level().isClientSide() && user == ClientProxy.getClientPlayer()
                 ? performer == user ? ClientsideAim.playerAim : ClientsideAim.standAim
@@ -212,6 +247,7 @@ public abstract class DbmStandAction extends StandEntityAbility {
             if (!performed) {
                 performed = true;
                 dbm.standPerform(this, stand, user);
+                if (isOver()) return;
                 StandAbilityStamina.consume((Ability) dbm, StandPower.get(user), dbm.staminaCost, false);
             }
             dbm.standTickPerform(this, stand, user, (int) getPhaseTick());

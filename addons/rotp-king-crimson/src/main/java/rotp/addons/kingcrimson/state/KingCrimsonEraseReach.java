@@ -66,7 +66,8 @@ public final class KingCrimsonEraseReach {
     }
 
     /**
-     * What still reaches him: an operator's /kill, and what the core calls piercing invulnerable states
+     * What still reaches him: a /kill of his own (others' are kept off before: {@link KingCrimsonOutsideShelter}), an attack
+     * that borrows its damage type, and what the core calls piercing invulnerable states
      * (jojo_ripples:pierces_invulnerability), the owner's rule for Gold Experience Requiem's death loop: "應該能破除
      * 包括不死圖騰，紅王時刪在內的所有規避手段". Nothing else: a hit that only pierces guards or damage caps does not.
      */

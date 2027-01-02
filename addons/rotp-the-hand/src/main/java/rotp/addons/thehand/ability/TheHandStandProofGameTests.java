@@ -90,6 +90,13 @@ public final class TheHandStandProofGameTests {
                         LivingComponentAction.getCurEntityAction(context.stand());
                 helper.assertTrue(action.getPhase() == ActionPhase.PERFORM,
                         "Erase Item HOLD must begin in its perform phase.");
+                var standActions = LivingComponentAction.getComponent(context.stand());
+                while (!action.isOver()
+                        && action.getPhaseTick() < TheHandEraseItemAbility.HOLD_BEFORE_ERASE_TICKS) {
+                    standActions.tick();
+                    helper.assertTrue(ordinary.getCount() == 16,
+                            "Erase Item took from the offhand within half a second, at tick " + action.getPhaseTick());
+                }
                 action.actionTick();
                 helper.assertTrue(ordinary.getCount() == 16 - TheHandEraseItemAbility.UNLOCKED_ERASE_COUNT,
                         "An active Erase Item did not consume ordinary offhand items.");

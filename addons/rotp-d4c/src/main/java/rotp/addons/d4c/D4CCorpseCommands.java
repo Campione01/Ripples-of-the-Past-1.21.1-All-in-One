@@ -42,11 +42,7 @@ import rotp.addons.d4c.D4CCorpseRegistry.State;
 public final class D4CCorpseCommands {
     static final String KEY = "command.rotp_d4c.corpseadmin.";
     private static final Logger LOGGER = LogUtils.getLogger();
-    static final List<String> PART_NAMES = List.of("ears", "left_eye", "right_eye", "head", "heart", "left_arm",
-            "right_arm", "legs", "thorax", "spine", "complete");
-    private static final List<String> ORDINARY_PART_NAMES = PART_NAMES.subList(0, PART_NAMES.size() - 1);
-    private static final List<String> RELEASE_PART_NAMES = java.util.stream.Stream.concat(
-            PART_NAMES.stream(), java.util.stream.Stream.of("eye_bundle")).toList();
+    private static final String ITEM_PREFIX = "saint_corpse_";
 
     private D4CCorpseCommands() {}
 
@@ -90,7 +86,7 @@ public final class D4CCorpseCommands {
                                         .executes(context -> registry(context.getSource(), null,
                                                 IntegerArgumentType.getInteger(context, "page")))))
                         .then(Commands.argument("part", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(PART_NAMES, builder))
+                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(partNames(), builder))
                                 .executes(context -> registry(context.getSource(),
                                         StringArgumentType.getString(context, "part"), 1))
                                 .then(Commands.argument("page", IntegerArgumentType.integer(1))
@@ -100,7 +96,7 @@ public final class D4CCorpseCommands {
                 .then(Commands.literal("limit")
                         .then(Commands.argument("part", StringArgumentType.word())
                                 .suggests((context, builder) ->
-                                        SharedSuggestionProvider.suggest(ORDINARY_PART_NAMES, builder))
+                                        SharedSuggestionProvider.suggest(partNames(), builder))
                                 .executes(context -> limit(context.getSource(),
                                         StringArgumentType.getString(context, "part"), null))
                                 .then(Commands.argument("count", IntegerArgumentType.integer(0,
@@ -112,16 +108,15 @@ public final class D4CCorpseCommands {
                 .then(Commands.literal("release")
                         .then(Commands.argument("part", StringArgumentType.word())
                                 .suggests((context, builder) ->
-                                        SharedSuggestionProvider.suggest(RELEASE_PART_NAMES, builder))
+                                        SharedSuggestionProvider.suggest(partNames(), builder))
                                 .executes(context -> release(context.getSource(),
                                         StringArgumentType.getString(context, "part"), null))
                                 .then(Commands.argument("instance", StringArgumentType.word())
                                         .suggests((context, builder) -> {
-                                            Item part = releasePartNamed(StringArgumentType.getString(context, "part"));
+                                            Item part = partNamed(StringArgumentType.getString(context, "part"));
                                             List<String> tokens = part == null ? List.of()
                                                     : D4CCorpseRegistry.get(context.getSource().getServer())
-                                                    .instances(part).stream().filter(D4CCorpseCommands::releasable)
-                                                    .map(entry -> entry.token().toString()).toList();
+                                                    .instances(part).stream().map(entry -> entry.token().toString()).toList();
                                             return SharedSuggestionProvider.suggest(tokens, builder);
                                         })
                                         .executes(context -> release(context.getSource(),
@@ -131,20 +126,21 @@ public final class D4CCorpseCommands {
                         .then(Commands.argument("player", EntityArgument.player())
                                 .then(Commands.argument("part", StringArgumentType.word())
                                         .suggests((context, builder) ->
-                                                SharedSuggestionProvider.suggest(PART_NAMES, builder))
+                                                SharedSuggestionProvider.suggest(partNames(), builder))
                                         .executes(context -> extract(context.getSource(),
                                                 EntityArgument.getPlayer(context, "player"),
                                                 StringArgumentType.getString(context, "part")))))));
     }
 
+    static List<String> partNames() {
+        return D4CSaintCorpse.parts().stream().map(part -> D4CSaintCorpse.id(part).getPath().substring(ITEM_PREFIX.length()))
+                .toList();
+    }
+
     @Nullable
     static Item partNamed(String name) {
-        if (!PART_NAMES.contains(name)) {
-            return null;
-        }
-        Item item = BuiltInRegistries.ITEM.get(D4CAddon.id(
-                name.equals("complete") ? "complete_saint_corpse" : "saint_corpse_" + name));
-        return D4CSaintCorpse.isPart(item) || D4CSaintCorpse.isComplete(item) ? item : null;
+        int index = partNames().indexOf(name);
+        return index < 0 ? null : D4CSaintCorpse.parts().get(index);
     }
 
     private static int registry(CommandSourceStack source, @Nullable String name, int page) {
@@ -174,10 +170,6 @@ public final class D4CCorpseCommands {
 
     private static Component summarize(Summary summary) {
         Component part = BuiltInRegistries.ITEM.get(summary.partId()).getDescription();
-        if (summary.limit() == D4CCorpseAdminPayloads.NO_LIMIT) {
-            return Component.translatable(KEY + "registry.complete_summary", part,
-                    summary.issued(), summary.reserved(), summary.temporary());
-        }
         return Component.translatable(KEY + "registry.summary", part, summary.ordinaryUsed(), summary.limit(),
                 summary.issued(), summary.reserved(), summary.temporary());
     }
@@ -205,8 +197,8 @@ public final class D4CCorpseCommands {
 
     private static int limit(CommandSourceStack source, String name, @Nullable Integer requested) {
         Item part = partNamed(name);
-        if (part == null || !D4CSaintCorpse.isPart(part)) {
-            source.sendFailure(Component.translatable(KEY + "limit.unknown_part", name));
+        if (part == null) {
+            source.sendFailure(Component.translatable(KEY + "unknown_part", name));
             return 0;
         }
         D4CCorpseRegistry registry = D4CCorpseRegistry.get(source.getServer());
@@ -260,23 +252,8 @@ public final class D4CCorpseCommands {
         return player.getGameProfile().getName() + " (" + player.getUUID() + ")";
     }
 
-    private static boolean releasable(Entry entry) {
-        return entry.token() != null && entry.state() != State.IN_COMPLETE && entry.state() != State.IN_EYE_BUNDLE;
-    }
-
-    @Nullable
-    private static Item releasePartNamed(String name) {
-        return "eye_bundle".equals(name) ? D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get() : partNamed(name);
-    }
-
-    private static void explainGroupedRelease(CommandSourceStack source, Item part, Entry entry) {
-        String key = entry.state() == State.IN_EYE_BUNDLE ? "release_in_eye_bundle" : "release_in_complete";
-        source.sendFailure(Component.translatable(KEY + key, part.getDescription(),
-                entry.group == null ? "?" : entry.group.toString()));
-    }
-
     private static int release(CommandSourceStack source, String name, @Nullable String instance) {
-        Item part = releasePartNamed(name);
+        Item part = partNamed(name);
         if (part == null) {
             source.sendFailure(Component.translatable(KEY + "unknown_part", name));
             return 0;
@@ -285,26 +262,16 @@ public final class D4CCorpseCommands {
         List<Entry> entries = registry.instances(part);
         Entry selected;
         if (instance == null) {
-            List<Entry> releasable = entries.stream().filter(D4CCorpseCommands::releasable).toList();
-            if (releasable.size() > 1) {
+            if (entries.size() > 1) {
                 source.sendFailure(Component.translatable(KEY + "release_ambiguous", part.getDescription(),
-                        releasable.size(), name));
+                        entries.size(), name));
                 return 0;
             }
-            if (releasable.isEmpty()) {
-                if (entries.size() == 1) {
-                    explainGroupedRelease(source, part, entries.getFirst());
-                }
-                else if (entries.isEmpty()) {
-                    source.sendFailure(Component.translatable(KEY + "release_nothing", part.getDescription()));
-                }
-                else {
-                    source.sendFailure(Component.translatable(KEY + "release_ambiguous", part.getDescription(),
-                            entries.size(), name));
-                }
+            if (entries.isEmpty()) {
+                source.sendFailure(Component.translatable(KEY + "release_nothing", part.getDescription()));
                 return 0;
             }
-            selected = releasable.getFirst();
+            selected = entries.getFirst();
         }
         else {
             UUID token = parseInstance(instance);
@@ -316,10 +283,6 @@ public final class D4CCorpseCommands {
             if (selected == null) {
                 source.sendFailure(Component.translatable(KEY + "release_missing_instance", part.getDescription(),
                         instance));
-                return 0;
-            }
-            if (!releasable(selected)) {
-                explainGroupedRelease(source, part, selected);
                 return 0;
             }
         }
@@ -352,7 +315,7 @@ public final class D4CCorpseCommands {
 
     private static int extract(CommandSourceStack source, ServerPlayer player, String name) {
         Item part = partNamed(name);
-        if (part == null || !D4CSaintCorpse.isPart(part)) {
+        if (part == null) {
             source.sendFailure(Component.translatable(KEY + "unknown_part", name));
             return 0;
         }

@@ -712,6 +712,7 @@ final class TwohOverwritePlans {
             }, state(player).press.run(definition.id(), KindNames.of(type), seconds, realm.binding()));
             if (entity == null) return false;
             FormWatch.watch(player, entity, result, cost);
+            note.stands = standing(entity);
             if (livingResult && entity instanceof LivingEntity creature) {
                 if (creates) TwohCreatedCreatures.record(creature, player.getUUID());
                 // the page has a row for a living being only by his mark

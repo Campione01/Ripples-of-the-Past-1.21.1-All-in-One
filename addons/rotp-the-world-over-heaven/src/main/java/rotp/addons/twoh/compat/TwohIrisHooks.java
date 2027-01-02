@@ -29,8 +29,28 @@ public final class TwohIrisHooks {
     public static final String FACTORY_APPLY = "Ljava/util/function/Function;apply(Ljava/lang/Object;)Ljava/lang/Object;";
     static final List<String> ALIAS_ANCHORS = List.of(MAP_CONTAINS, MAP_GET, MAP_PUT, FACTORY_APPLY);
 
+    public static final String WORLD_INFO_CLASS = "net.irisshaders.iris.uniforms.IrisExclusiveUniforms$WorldInfoUniforms";
+    static final String WORLD_INFO = IRIS + "uniforms/IrisExclusiveUniforms$WorldInfoUniforms";
+    static final String DESCRIBE = "addWorldInfoUniforms";
+    static final String DESCRIBE_DESC = "(L" + IRIS + "gl/uniform/UniformHolder;)V";
+    /**
+     * The suppliers of the dimension's values, each compiled into a method that is given the level Iris took. Not the cloud
+     * height ($1): the realm has none, and Iris' NaN for that would reach programs written for the overworld.
+     */
+    private static final String VALUE = "lambda$" + DESCRIBE + "$";
+    private static final String OF_LEVEL = "(Lnet/minecraft/client/multiplayer/ClientLevel;)";
+    public static final String BEDROCK_LEVEL = VALUE + "0" + OF_LEVEL + "I";
+    public static final String HEIGHT_LIMIT = VALUE + "2" + OF_LEVEL + "I";
+    public static final String LOGICAL_HEIGHT_LIMIT = VALUE + "3" + OF_LEVEL + "I";
+    public static final String HAS_CEILING = VALUE + "4" + OF_LEVEL + "Z";
+    public static final String HAS_SKYLIGHT = VALUE + "5" + OF_LEVEL + "Z";
+    public static final String AMBIENT_LIGHT = VALUE + "6" + OF_LEVEL + "F";
+    static final List<String> DIMENSION_VALUES = List.of(BEDROCK_LEVEL, HEIGHT_LIMIT, LOGICAL_HEIGHT_LIMIT,
+            HAS_CEILING, HAS_SKYLIGHT, AMBIENT_LIGHT);
+
     public static final String RETAIN_BRANCH = "iris-realm-pipeline-retention";
     public static final String ALIAS_BRANCH = "iris-realm-pipeline-alias";
+    public static final String VALUES_BRANCH = "iris-realm-dimension-values";
     public static final String DOF_BRANCH = "iris-pack-depth-of-field";
     public static final Member CURRENT_PACK = new Member(IRIS + "Iris", "getCurrentPack", "()Ljava/util/Optional;", true);
     public static final Member DIMENSION_MAP = new Member(SHADER_PACK, "getDimensionMap", "()Ljava/util/Map;", false);

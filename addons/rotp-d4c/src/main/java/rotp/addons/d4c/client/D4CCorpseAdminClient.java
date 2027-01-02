@@ -69,7 +69,7 @@ public final class D4CCorpseAdminClient {
 
             @Override
             public void renderIcon(GuiGraphics graphics, int x, int y) {
-                graphics.renderItem(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()), x, y);
+                graphics.renderItem(new ItemStack(D4CAddon.SAINT_CORPSE_HEAD.get()), x, y);
             }
         }.withName(Component.translatable(D4CCorpseAdminPayloads.SCREEN_KEY + "title"))
                 .withScreen(t -> new D4CCorpseAdminScreen(t, VIEW));

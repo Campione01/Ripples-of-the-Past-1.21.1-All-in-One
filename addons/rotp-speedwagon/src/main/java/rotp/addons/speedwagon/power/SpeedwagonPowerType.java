@@ -1,6 +1,5 @@
 package rotp.addons.speedwagon.power;
 
-import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
@@ -22,15 +21,6 @@ public final class SpeedwagonPowerType
     @Override
     public SpeedwagonData newDataInstance() {
         return new SpeedwagonData();
-    }
-
-    // 1.16 SpeedwagonPowerType.isReplaceableWith: Hamon (a teacher) or
-    // Vampirism (the Stone Mask) may replace the Speedwagon power.
-    @Override
-    public boolean isReplaceableWith(PlayerPowerType<?> newType) {
-        return newType != null
-                && (newType == ModPlayerPowers.HAMON.get()
-                        || newType == ModPlayerPowers.VAMPIRISM.get());
     }
 
     @Override

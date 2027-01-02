@@ -29,6 +29,7 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -36,8 +37,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.d4c.D4CAddon;
@@ -82,7 +85,7 @@ public final class SpringRelicGameTests {
         var tables = List.of("minecraft:chests/ruined_portal", "minecraft:chests/ruined_portal",
                 "minecraft:chests/ancient_city", "minecraft:chests/bastion_treasure",
                 "minecraft:chests/pillager_outpost", "minecraft:chests/desert_pyramid",
-                "minecraft:chests/jungle_temple", "rotp_d4c:chests/devil_palm");
+                "minecraft:chests/jungle_temple", "minecraft:chests/abandoned_mineshaft", "rotp_d4c:chests/devil_palm");
         try (var ignored = D4CCorpseRegistry.enforceForGameTest()) {
             var spring = TagKey.create(Registries.ITEM, D4CAddon.id("spring_relics"));
             h.assertTrue(D4CAddon.SAINT_CORPSE_EARS.get().builtInRegistryHolder().is(spring)
@@ -99,7 +102,7 @@ public final class SpringRelicGameTests {
                 h.assertTrue(loot.size() == 1, "An ordinary part was skipped at " + tables.get(i));
             }
             issued.addAll(chest(player, tables.getLast(), 0));
-            h.assertTrue(issued.size() == 8, "The Palm could still take a spring part");
+            h.assertTrue(issued.size() == tables.size(), "The Palm could still take a spring part");
             answer(h, player, false, true);
             var treasure = player.getInventory().getItem(1);
             var trial = treasure.get(SunsetLedger.STAMP.get()).getUUID("Trial");
@@ -117,8 +120,33 @@ public final class SpringRelicGameTests {
         h.succeed();
     }
 
+    // Owner #856: whoever is under the Love Train is not taken, the tree has no fruit of theirs, and the goods are gone.
+    @GameTest(template = "empty", batch = "sugar_love_train")
+    public static void theLoveTrainKeepsTheVisitorFromTheTree(GameTestHelper h) {
+        if (!SpringRelics.loaded()) {
+            h.succeed();
+            return;
+        }
+        ServerPlayer player = visitor(h, "Passenger");
+        try {
+            player.addEffect(new MobEffectInstance(D4CAddon.LOVE_TRAIN, 200, 0, false, false, true));
+            NeoForge.EVENT_BUS.post(new EntityTickEvent.Pre(player));
+            SunsetLedger.grant(player, source(h), new ItemStack(Items.DIAMOND));
+            SunsetLedger.get(player.server).resolveTrial(player, SunsetLedger.nextDeadline(player));
+            h.assertTrue(player.isAlive() && player.getHealth() == player.getMaxHealth(), "The tree took a Love Train user");
+            h.assertTrue(SpringTrial.fruits(h.getLevel(), source(h).pos()) == 0
+                    && player.getInventory().countItem(Items.DIAMOND) == 0, "The fruit hangs or the goods are still there");
+            player.removeEffect(D4CAddon.LOVE_TRAIN);
+            EventHooks.firePlayerTickPost(player);
+            h.assertTrue(player.isAlive(), "The tree came for them again");
+        } finally {
+            player.discard();
+        }
+        h.succeed();
+    }
+
     // R775: thorns and sunset are deaths by a Stand, not the kill command, so either costs whoever has the whole Saint's Corpse
-    // one part, and with nine it kills.
+    // one part, and without that one it kills.
     @GameTest(template = "empty", batch = "sugar_whole_corpse")
     public static void thornsAndSunsetCostWhoeverHasTheWholeCorpseOnePart(GameTestHelper h) {
         if (!SpringRelics.loaded()) {
@@ -138,8 +166,10 @@ public final class SpringRelicGameTests {
         ServerPlayer holder = visitor(h, name);
         PowerClass.STAND.attachGet(holder).setStand(D4CAddon.D4C.get());
         try {
-            h.assertTrue(D4CCorpseEvents.absorb(holder, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get())).isEmpty()
-                    && SaintCorpseHolders.isStandUserWithAll(holder), "Setup: the corpse was not taken in");
+            for (Item part : D4CSaintCorpse.parts()) {
+                h.assertTrue(D4CCorpseEvents.absorb(holder, new ItemStack(part)).isEmpty(), "Setup: not taken in: " + part);
+            }
+            h.assertTrue(SaintCorpseHolders.isStandUserWithAll(holder), "Setup: the corpse is not whole");
             // the spine's own rescue comes first, once a minute, and costs no part
             verdict.accept(holder);
             h.assertTrue(holder.getHealth() == 1.0F && fallenParts(holder).isEmpty()
@@ -154,7 +184,7 @@ public final class SpringRelicGameTests {
                             + D4CSaintCorpse.absorbed(holder) + ", on the ground " + fallenParts(holder));
             holder.invulnerableTime = 0;
             verdict.accept(holder);
-            h.assertFalse(holder.isAlive(), name + " spared a visitor with nine parts");
+            h.assertFalse(holder.isAlive(), name + " spared a visitor who lacks a part");
         } finally {
             fallenParts(holder).forEach(ItemEntity::discard);
             holder.discard();

@@ -14,6 +14,8 @@ import javax.annotation.Nullable;
 
 import rotp.addons.killerqueen.KillerQueenAddon;
 import rotp.addons.killerqueen.btd.BitesTheDustService;
+import rotp.addons.killerqueen.network.KillerQueenStateSyncPayload;
+import rotp.core.api.history.BodyTraces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -21,11 +23,13 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.common.util.INBTSerializable;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class KillerQueenState
-        implements INBTSerializable<CompoundTag> {
+        implements INBTSerializable<CompoundTag>, BodyTraces {
     public static final int SERIALIZATION_VERSION = 4;
     public static final int MAX_BTD_PLAYER_SNAPSHOTS = 256;
 
@@ -38,6 +42,7 @@ public final class KillerQueenState
     private static final String SHEER_HEART_DIMENSION_TAG =
             "SheerHeartDimension";
     private static final String BTD_MARKED_TAG = "BtdMarked";
+    private static final String BTD_LOOPS_TAG = "BtdLoops";
     private static final String BTD_ARMED_TAG = "BtdArmed";
     private static final String BTD_VICTIM_TAG = "BtdVictim";
     private static final String BTD_VICTIM_DIMENSION_TAG =
@@ -73,6 +78,7 @@ public final class KillerQueenState
     private ResourceLocation bitesTheDustVictimDimension;
     private long bitesTheDustMarkerTime = -1L;
     private long bitesTheDustMarkerGameTime = -1L;
+    private int bitesTheDustLoops;
     @Nullable
     private ResourceLocation bitesTheDustMarkerDimension;
     @Nullable
@@ -174,6 +180,15 @@ public final class KillerQueenState
 
     public long bitesTheDustMarkerGameTime() {
         return bitesTheDustMarkerGameTime;
+    }
+
+    /** The loop at a history mark, even when several landings have since passed. */
+    public int bitesTheDustLoops() {
+        return bitesTheDustLoops;
+    }
+
+    public void bitesTheDustLoops(int loops) {
+        bitesTheDustLoops = loops;
     }
 
     @Nullable
@@ -334,6 +349,7 @@ public final class KillerQueenState
         bitesTheDustMarkerGameTime = markerGameTime;
         bitesTheDustMarkerDimension = markerDimension;
         bitesTheDustMarkerEpoch = markerEpoch;
+        bitesTheDustLoops = 0;
         bitesTheDustVictimUuid = null;
         bitesTheDustVictimDimension = null;
         linkedTimeStopId = -1;
@@ -471,6 +487,7 @@ public final class KillerQueenState
         bitesTheDustMarkerGameTime = -1L;
         bitesTheDustMarkerDimension = null;
         bitesTheDustMarkerEpoch = null;
+        bitesTheDustLoops = 0;
         bitesTheDustPlayerSnapshots.clear();
         linkedTimeStopId = -1;
         return changed;
@@ -586,6 +603,15 @@ public final class KillerQueenState
         }
     }
 
+    // a rewind removes this without a packet, and the clients' copy would stay; only a player's is ever sent
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        if (body instanceof Player player) {
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(
+                    player, KillerQueenStateSyncPayload.from(player, new KillerQueenState()));
+        }
+    }
+
     @Override
     public CompoundTag serializeNBT(
             HolderLookup.Provider provider) {
@@ -614,6 +640,7 @@ public final class KillerQueenState
         }
         if (hasBitesTheDustMarker()) {
             tag.putBoolean(BTD_MARKED_TAG, true);
+            if (bitesTheDustLoops > 0) tag.putInt(BTD_LOOPS_TAG, bitesTheDustLoops);
             tag.putLong(BTD_MARKER_TIME_TAG, bitesTheDustMarkerTime);
             tag.putLong(
                     BTD_MARKER_GAME_TIME_TAG,
@@ -733,6 +760,7 @@ public final class KillerQueenState
                     markerDimension,
                     markerEpoch,
                     snapshots);
+            bitesTheDustLoops = tag.getInt(BTD_LOOPS_TAG);
             ResourceLocation victimDimension = version >= 3
                     ? parseLocation(tag.getString(
                             BTD_VICTIM_DIMENSION_TAG))

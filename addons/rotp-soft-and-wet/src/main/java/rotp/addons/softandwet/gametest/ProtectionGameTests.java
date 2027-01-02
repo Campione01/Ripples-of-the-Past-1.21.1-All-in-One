@@ -37,6 +37,8 @@ import rotp.addons.softandwet.SoftAndWetTuning;
 import rotp.addons.softandwet.encasement.Encasement;
 import rotp.addons.softandwet.entity.EncasementBubbleEntity;
 import rotp.addons.softandwet.ladder.BubbleLadders;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.ModGamerules;
 import rotp.core.powersystem.PowerClass;
@@ -63,8 +65,8 @@ public final class ProtectionGameTests {
             helper.assertTrue(bubble.interact(user, InteractionHand.MAIN_HAND) == InteractionResult.CONSUME
                             && Encasement.isEncased(user) && bubble.isFriendly(),
                     "The owner could not enter the placed bubble by right-clicking it");
-            helper.assertTrue(user.hasEffect(MobEffects.JUMP) && user.getEffect(MobEffects.JUMP).getAmplifier() == 1,
-                    "Friendly encasement did not grant Jump Boost II");
+            helper.assertTrue(NativeGifts.level(user, NativeGift.JUMP) == 2 && !user.hasEffect(MobEffects.JUMP),
+                    "Friendly encasement did not grant a jump of level II by nature");
 
             press(helper, power, "bubble_pop_one", InputMethod.HOLD);
             helper.assertFalse(bubble.isRemoved(), "Precise Pop fired before release");

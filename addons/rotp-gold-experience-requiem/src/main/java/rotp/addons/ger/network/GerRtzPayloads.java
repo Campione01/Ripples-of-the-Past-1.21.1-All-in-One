@@ -8,12 +8,15 @@ import javax.annotation.Nullable;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.client.GerRtzClientState;
+import rotp.addons.ger.client.GerRtzWalkClient;
 import rotp.addons.ger.state.GerPlayerState;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -28,7 +31,7 @@ public final class GerRtzPayloads {
 
     public static void register(
             RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1");
+        var registrar = event.registrar("2");
         registrar.playToClient(
                 RunningPayload.TYPE,
                 RunningPayload.STREAM_CODEC,
@@ -44,13 +47,13 @@ public final class GerRtzPayloads {
     }
 
     /**
-     * The Return to Zero that runs for a player, to that player alone.
+     * The mark that stands for a player, to that player alone.
      *
-     * @param endsAt game time; 0 for none, and then the other two are null
+     * @param setAt game time; 0 for none, and then the other two are null
      */
     public record RunningPayload(
             UUID owner,
-            long endsAt,
+            long setAt,
             @Nullable ChunkPos center,
             @Nullable ResourceKey<Level> level)
             implements CustomPacketPayload {
@@ -65,11 +68,11 @@ public final class GerRtzPayloads {
                     public RunningPayload decode(
                             RegistryFriendlyByteBuf buffer) {
                         UUID owner = buffer.readUUID();
-                        long endsAt = buffer.readVarLong();
-                        return endsAt > 0L
+                        long setAt = buffer.readVarLong();
+                        return setAt > 0L
                                 ? new RunningPayload(
                                         owner,
-                                        endsAt,
+                                        setAt,
                                         buffer.readChunkPos(),
                                         buffer.readResourceKey(Registries.DIMENSION))
                                 : new RunningPayload(owner, 0L, null, null);
@@ -80,8 +83,8 @@ public final class GerRtzPayloads {
                             RegistryFriendlyByteBuf buffer,
                             RunningPayload payload) {
                         buffer.writeUUID(payload.owner());
-                        buffer.writeVarLong(payload.endsAt());
-                        if (payload.endsAt() > 0L) {
+                        buffer.writeVarLong(payload.setAt());
+                        if (payload.setAt() > 0L) {
                             buffer.writeChunkPos(payload.center());
                             buffer.writeResourceKey(payload.level());
                         }
@@ -91,7 +94,7 @@ public final class GerRtzPayloads {
         public static RunningPayload of(UUID owner, GerPlayerState state) {
             return new RunningPayload(
                     owner,
-                    state.returnToZeroEndsAt(),
+                    state.returnToZeroSetAt(),
                     state.returnToZeroCenter(),
                     state.returnToZeroLevel());
         }
@@ -108,17 +111,70 @@ public final class GerRtzPayloads {
         }
     }
 
+    /** One place of a way, and how the body was turned there, in degrees. */
+    public record GhostPose(Vec3 position, float yRot, float xRot) {
+        private static final float DEGREES_PER_STEP = 360.0F / 256.0F;
+
+        public static GhostPose of(Entity entity) {
+            return new GhostPose(entity.position(), entity.getYRot(), entity.getXRot());
+        }
+
+        /** @param share 0 for this one, 1 for the other */
+        public GhostPose towards(GhostPose other, float share) {
+            return new GhostPose(
+                    position.lerp(other.position, share),
+                    Mth.rotLerp(share, yRot, other.yRot),
+                    Mth.rotLerp(share, xRot, other.xRot));
+        }
+
+        /**
+         * Where on a way whoever is led along it is. The server, their own client and whoever draws the way ask this one.
+         *
+         * @param way          at least one pose, see {@link GhostTrail#poses}
+         * @param elapsedTicks since the start of the show
+         */
+        public static GhostPose along(List<GhostPose> way, int walkTicks, float elapsedTicks) {
+            if (way.size() == 1 || elapsedTicks >= walkTicks) {
+                return way.getLast();
+            }
+            float place = Math.max(elapsedTicks, 0.0F) * (way.size() - 1) / walkTicks;
+            int step = Math.min((int) place, way.size() - 2);
+            return way.get(step).towards(way.get(step + 1), place - step);
+        }
+
+        public static byte packAngle(float degrees) {
+            return (byte) Math.round(Mth.wrapDegrees(degrees) / DEGREES_PER_STEP);
+        }
+
+        public static float unpackAngle(byte packed) {
+            return packed * DEGREES_PER_STEP;
+        }
+    }
+
+    /**
+     * The way one opponent is led back.
+     *
+     * @param poses from where they stood at the press to where they stood at the mark, one step as long as the next: the
+     *              body passes the pose {@code i} of {@code n} at {@code i * walkTicks / (n - 1)} ticks. A single one for whoever
+     *              does not walk.
+     */
     public record GhostTrail(
-            int entityId, List<Vec3> points) {
+            int entityId, List<GhostPose> poses) {
         public GhostTrail {
-            points = List.copyOf(points);
-            if (points.size() > MAX_TRAIL_POINTS) {
+            poses = List.copyOf(poses);
+            if (poses.size() > MAX_TRAIL_POINTS) {
                 throw new IllegalArgumentException(
                         "RTZ ghost trail exceeds donor bound");
             }
         }
     }
 
+    /**
+     * The show of a zero, to everybody in its level. Its largest is 256 ways of 120 poses, 14 bytes each: 430 KB, well under
+     * the megabyte a packet may have.
+     *
+     * @param walkTicks how long the way back lasts from the start of the show
+     */
     public record StartPayload(
             UUID owner,
             int sourceEntityId,
@@ -130,6 +186,7 @@ public final class GerRtzPayloads {
             int elapsedTicks,
             int mode,
             Vec3 center,
+            int walkTicks,
             List<GhostTrail> trails)
             implements CustomPacketPayload {
         public static final Type<StartPayload> TYPE =
@@ -155,6 +212,7 @@ public final class GerRtzPayloads {
                                 buffer.readDouble(),
                                 buffer.readDouble(),
                                 buffer.readDouble());
+                        int walkTicks = buffer.readVarInt();
                         int trailCount = buffer.readVarInt();
                         if (trailCount < 0
                                 || trailCount > MAX_TRAIL_ENTITIES) {
@@ -174,18 +232,21 @@ public final class GerRtzPayloads {
                                 throw new IllegalArgumentException(
                                         "Invalid RTZ ghost point count");
                             }
-                            List<Vec3> points =
+                            List<GhostPose> poses =
                                     new ArrayList<>(pointCount);
                             for (int pointIndex = 0;
                                     pointIndex < pointCount;
                                     pointIndex++) {
-                                points.add(new Vec3(
-                                        buffer.readDouble(),
-                                        buffer.readDouble(),
-                                        buffer.readDouble()));
+                                poses.add(new GhostPose(
+                                        center.add(
+                                                buffer.readFloat(),
+                                                buffer.readFloat(),
+                                                buffer.readFloat()),
+                                        GhostPose.unpackAngle(buffer.readByte()),
+                                        GhostPose.unpackAngle(buffer.readByte())));
                             }
                             trails.add(new GhostTrail(
-                                    entityId, points));
+                                    entityId, poses));
                         }
                         return new StartPayload(
                                 owner,
@@ -198,6 +259,7 @@ public final class GerRtzPayloads {
                                 elapsedTicks,
                                 mode,
                                 center,
+                                walkTicks,
                                 trails);
                     }
 
@@ -222,14 +284,18 @@ public final class GerRtzPayloads {
                         buffer.writeDouble(payload.center().x);
                         buffer.writeDouble(payload.center().y);
                         buffer.writeDouble(payload.center().z);
+                        buffer.writeVarInt(payload.walkTicks());
                         buffer.writeVarInt(payload.trails().size());
                         for (GhostTrail trail : payload.trails()) {
                             buffer.writeVarInt(trail.entityId());
-                            buffer.writeVarInt(trail.points().size());
-                            for (Vec3 point : trail.points()) {
-                                buffer.writeDouble(point.x);
-                                buffer.writeDouble(point.y);
-                                buffer.writeDouble(point.z);
+                            buffer.writeVarInt(trail.poses().size());
+                            for (GhostPose pose : trail.poses()) {
+                                Vec3 fromCenter = pose.position().subtract(payload.center());
+                                buffer.writeFloat((float) fromCenter.x);
+                                buffer.writeFloat((float) fromCenter.y);
+                                buffer.writeFloat((float) fromCenter.z);
+                                buffer.writeByte(GhostPose.packAngle(pose.yRot()));
+                                buffer.writeByte(GhostPose.packAngle(pose.xRot()));
                             }
                         }
                     }
@@ -242,6 +308,7 @@ public final class GerRtzPayloads {
                     || fadeInTicks < 0
                     || fadeOutTicks < 0
                     || elapsedTicks < 0
+                    || walkTicks < 0
                     || mode < 0
                     || mode > 1) {
                 throw new IllegalArgumentException(
@@ -254,6 +321,7 @@ public final class GerRtzPayloads {
                 StartPayload payload,
                 IPayloadContext context) {
             GerRtzClientState.start(payload);
+            GerRtzWalkClient.start(payload);
         }
 
         @Override
@@ -289,6 +357,7 @@ public final class GerRtzPayloads {
                 StopPayload payload,
                 IPayloadContext context) {
             GerRtzClientState.stop(payload.owner());
+            GerRtzWalkClient.stop(payload.owner());
         }
 
         @Override

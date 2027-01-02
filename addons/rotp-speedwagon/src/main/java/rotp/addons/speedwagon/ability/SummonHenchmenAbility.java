@@ -1,5 +1,6 @@
 package rotp.addons.speedwagon.ability;
 
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -15,6 +16,7 @@ import rotp.addons.speedwagon.entity.HenchmanEntity;
 import rotp.addons.speedwagon.power.SpeedwagonData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 public final class SummonHenchmenAbility
         extends SpeedwagonActionAbility {
@@ -97,12 +99,20 @@ public final class SummonHenchmenAbility
             if (henchman == null) {
                 return;
             }
-            henchman.moveTo(
-                    owner.getX() + xOffset,
-                    owner.getY(),
-                    owner.getZ(),
-                    owner.getYRot(),
-                    0.0F);
+            Vec3 feet = owner.position().add(xOffset, 0.0D, 0.0D);
+            if (xOffset != 0.0D) {
+                var size = henchman.getDimensions(henchman.getPose());
+                Vec3 beside = StandingPlaces.find(level, henchman, size, feet, owner.getY(), 0, 1, 0,
+                        spot -> spot.y <= owner.getY() && spot.y >= owner.getY() - 1);
+                if (beside != null) {
+                    feet = beside;
+                }
+                else if (StandingPlaces.isClear(level, henchman, size, owner.position(), owner.getY())
+                        || !level.noBlockCollision(henchman, size.makeBoundingBox(feet))) {
+                    feet = owner.position();
+                }
+            }
+            henchman.moveTo(feet.x, feet.y, feet.z, owner.getYRot(), 0.0F);
             henchman.setSummonedBy(owner);
             if (level.addFreshEntity(henchman)) {
                 data.trackSummon(owner, henchman);

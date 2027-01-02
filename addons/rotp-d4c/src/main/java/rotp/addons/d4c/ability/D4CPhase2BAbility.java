@@ -1,5 +1,7 @@
 package rotp.addons.d4c.ability;
 
+import rotp.core.client.ClientGlobals;
+import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -54,6 +56,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 public final class D4CPhase2BAbility extends StandEntityAbility {
+    private static final int SONG_FADE_OUT_TICKS = 10;
+
     private final Mode mode;
 
     public D4CPhase2BAbility(
@@ -427,6 +431,7 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
         private boolean presentationStarted;
         private boolean presentationCancelled;
         private boolean playedHeavySwing;
+        private boolean songStarted;
         private int rapidHits;
         private Entity chopPart;
 
@@ -626,7 +631,6 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
                     && !level().isClientSide();
         }
 
-        // 1.16 love_train standSound(BUTTON_HOLD, valentine_love)
         @Override
         public void onSetPhase(ActionPhase newPhase) {
             // 1.16 StandEntityTask.moveToPhase read getStandRecoveryTicks
@@ -646,14 +650,26 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
                     && getPowerUser() instanceof ServerPlayer player) {
                 D4CParallelTerrainMirror.prewarm(player);
             }
-            if (mode == Mode.LOVE_TRAIN
-                    && newPhase == ActionPhase.BUTTON_CHARGE
-                    && !level().isClientSide()) {
-                StandEntity stand = actionStand();
-                if (stand != null) {
-                    StandUtil.playStandEntitySound(
-                            stand, D4CAddon.VALENTINE_LOVE, 1.0F, 1.0F);
-                }
+        }
+
+        // 1.16 love_train standSound(BUTTON_HOLD, valentine_love): each client played it with the held phase and
+        // stopped it as the phase ended (StandEntityAction.playSoundAtStand)
+        private void playLoveTrainSong() {
+            if (mode != Mode.LOVE_TRAIN
+                    || songStarted
+                    || getPhase() != ActionPhase.BUTTON_CHARGE
+                    || !level().isClientSide()) {
+                return;
+            }
+            StandEntity stand = actionStand();
+            if (stand == null) {
+                return;
+            }
+            songStarted = true;
+            if (ClientGlobals.canHearStand(stand)) {
+                ClientsideSoundsHelper.playLoopingActionSound(
+                        ClientsideSoundsHelper.withStandSkin(D4CAddon.VALENTINE_LOVE.get(), stand),
+                        stand, this, ActionPhase.BUTTON_CHARGE, 1.0F, 1.0F, SONG_FADE_OUT_TICKS);
             }
         }
 
@@ -746,6 +762,7 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
 
         @Override
         public void actionTick() {
+            playLoveTrainSong();
             startLoveTrainPresentation();
             tickHandChop();
             if (!committed

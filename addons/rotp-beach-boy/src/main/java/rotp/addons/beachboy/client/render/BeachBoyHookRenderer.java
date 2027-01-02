@@ -18,6 +18,7 @@ import rotp.addons.beachboy.entity.BeachBoyStandEntity;
 import rotp.addons.beachboy.util.BeachBoyCombatUtil;
 import rotp.addons.beachboy.util.BeachBoyLinePath;
 import rotp.addons.beachboy.util.BeachBoyStandUtil;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.entityglow.EntityGlowChannel;
 import net.minecraft.client.Minecraft;
@@ -199,8 +200,10 @@ public class BeachBoyHookRenderer extends EntityRenderer<BeachBoyHookEntity> {
 
     private static Vec3 getLineStartForRender(@Nullable BeachBoyHookEntity hook, Entity owner, float partialTicks) {
         if (owner instanceof LivingEntity living) {
-            Vec3 firstPerson = BeachBoyClientInput.tryFirstPersonRodTip(living, partialTicks);
-            return firstPerson != null ? firstPerson : BeachBoyHookEntity.getRodTip(living, partialTicks);
+            // the hook may hang in stopped time while its owner walks, or the other way round
+            float drawn = ClientUtil.partialTick(living);
+            Vec3 firstPerson = BeachBoyClientInput.tryFirstPersonRodTip(living, drawn);
+            return firstPerson != null ? firstPerson : BeachBoyHookEntity.getRodTip(living, drawn);
         }
         return hook != null ? hook.getLineStart(partialTicks) : owner.position();
     }
@@ -211,8 +214,8 @@ public class BeachBoyHookRenderer extends EntityRenderer<BeachBoyHookEntity> {
         if (stand.getWhipTicks() <= 0) {
             return;
         }
-        float progress = 1.0F - Mth.clamp((stand.getWhipTicks() - partialTicks) / BeachBoyCombatUtil.WHIP_ANIM_TICKS,
-                0.0F, 1.0F);
+        float progress = 1.0F - Mth.clamp(
+                (stand.getWhipTicks() - ClientUtil.partialTick(stand)) / BeachBoyCombatUtil.WHIP_ANIM_TICKS, 0.0F, 1.0F);
         Vec3 origin = getLineStartForRender(null, user, partialTicks);
         List<Vec3> path = BeachBoyCombatUtil.buildWhipArc(origin, user.getViewVector(partialTicks),
                 stand.isWhipVertical(), stand.isWhipLeftToRight(), stand.isWhipUpward(), progress,

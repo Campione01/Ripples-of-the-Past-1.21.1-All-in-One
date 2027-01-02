@@ -58,6 +58,24 @@ public final class BlackHoleDepthCopy {
         copy(finished(main), fbo, main.width, main.height);
     }
 
+    /**
+     * {@link #copy(int, int, int, int)} for a step that has saved the GL state itself and puts it back afterwards: nothing is
+     * asked of the driver here, and the state is left as the copy needs it. Render thread.
+     */
+    public static void copyUnsaved(int depthTexture, int fbo, int width, int height) {
+        draw(new int[] {depthTexture}, fbo, width, height, null);
+    }
+
+    /**
+     * {@link #copyFinished} in the same way as {@link #copyUnsaved}.
+     *
+     * @param part (x, y, w, h) in pixels from below: what lies outside of it keeps what an earlier copy has left there; null
+     *             for all of it
+     */
+    public static void copyFinishedUnsaved(RenderTarget main, int fbo, @Nullable int[] part) {
+        draw(finished(main), fbo, main.width, main.height, part);
+    }
+
     private static int[] finished(RenderTarget main) {
         Minecraft mc = Minecraft.getInstance();
         LevelRenderer level = mc.levelRenderer;
@@ -75,12 +93,8 @@ public final class BlackHoleDepthCopy {
         return layer != null && layer.width == main.width && layer.height == main.height && layer.getDepthTextureId() > 0;
     }
 
-    /** The nearest of these depths. */
     private static void copy(int[] depthTextures, int fbo, int width, int height) {
         RenderSystem.assertOnRenderThread();
-        if (program == 0) {
-            build();
-        }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var viewport = stack.mallocInt(4);
             glGetIntegerv(GL_VIEWPORT, viewport);
@@ -103,26 +117,7 @@ public final class BlackHoleDepthCopy {
             int equationRgb = glGetInteger(GL_BLEND_EQUATION_RGB);
             int equationAlpha = glGetInteger(GL_BLEND_EQUATION_ALPHA);
             try {
-                glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-                glViewport(0, 0, width, height);
-                glDisable(GL_BLEND);
-                glDisable(GL_DEPTH_TEST);
-                glDisable(GL_CULL_FACE);
-                glDisable(GL_SCISSOR_TEST);
-                glDisable(GL_STENCIL_TEST);
-                glDepthMask(false);
-                glColorMask(true, true, true, true);
-                glUseProgram(program);
-                glBindVertexArray(vao);
-                glBindSampler(0, 0);
-                for (int i = 0; i < depthTextures.length; i++) {
-                    if (i == 1) {
-                        glEnable(GL_BLEND);
-                        glBlendEquation(GL_MIN);
-                    }
-                    glBindTexture(GL_TEXTURE_2D, depthTextures[i]);
-                    glDrawArrays(GL_TRIANGLES, 0, 3);
-                }
+                draw(depthTextures, fbo, width, height, null);
             } finally {
                 glBlendEquationSeparate(equationRgb, equationAlpha);
                 glBindTexture(GL_TEXTURE_2D, oldTexture);
@@ -141,6 +136,40 @@ public final class BlackHoleDepthCopy {
                 toggle(GL_SCISSOR_TEST, scissor);
                 toggle(GL_STENCIL_TEST, stencil);
             }
+        }
+    }
+
+    /** The nearest of these depths. */
+    private static void draw(int[] depthTextures, int fbo, int width, int height, @Nullable int[] part) {
+        RenderSystem.assertOnRenderThread();
+        if (program == 0) {
+            build();
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(0, 0, width, height);
+        glDisable(GL_BLEND);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        if (part == null) {
+            glDisable(GL_SCISSOR_TEST);
+        } else {
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(part[0], part[1], part[2], part[3]);
+        }
+        glDisable(GL_STENCIL_TEST);
+        glDepthMask(false);
+        glColorMask(true, true, true, true);
+        glUseProgram(program);
+        glBindVertexArray(vao);
+        glActiveTexture(GL_TEXTURE0);
+        glBindSampler(0, 0);
+        for (int i = 0; i < depthTextures.length; i++) {
+            if (i == 1) {
+                glEnable(GL_BLEND);
+                glBlendEquation(GL_MIN);
+            }
+            glBindTexture(GL_TEXTURE_2D, depthTextures[i]);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
         }
     }
 

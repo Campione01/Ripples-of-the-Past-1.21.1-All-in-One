@@ -507,6 +507,7 @@ public final class SoftAndWetGameTests {
         final List<TrStandAbilityCooldownPacket> spreadCooldowns = new ArrayList<>();
         final List<SoftAndWetPayloads.ShootingState> shootingStates = new ArrayList<>();
         final List<SoftAndWetPayloads.ShootingPose> shootingPoses = new ArrayList<>();
+        final List<SoftAndWetPayloads.Plundered> plundered = new ArrayList<>();
         private final EmbeddedChannel channel;
 
         User(GameTestHelper test) {
@@ -616,6 +617,9 @@ public final class SoftAndWetGameTests {
                 }
                 if (custom.payload() instanceof SoftAndWetPayloads.ShootingPose pose) {
                     user.shootingPoses.add(pose);
+                }
+                if (custom.payload() instanceof SoftAndWetPayloads.Plundered plundered) {
+                    user.plundered.add(plundered);
                 }
             }
         }

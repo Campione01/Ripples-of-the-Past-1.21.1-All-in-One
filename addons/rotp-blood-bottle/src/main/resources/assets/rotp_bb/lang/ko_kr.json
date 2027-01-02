@@ -1,5 +1,6 @@
 {
   "item.rotp_bb.blood_bottle": "혈액 병",
+  "item.rotp_bb.blood_bottle.hint": "마시면 흡혈귀가 됩니다",
   "rotp_bb.ability.vampirism_blood_refill": "혈액 보충",
   "jojo_ripples.ability.vampirism_blood_refill": "혈액 보충",
   "action.jojo.vampirism_blood_refill": "혈액 보충",

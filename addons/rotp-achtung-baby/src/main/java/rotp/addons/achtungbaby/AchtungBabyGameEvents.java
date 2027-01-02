@@ -1,5 +1,6 @@
 package rotp.addons.achtungbaby;
 
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -64,6 +65,7 @@ public final class AchtungBabyGameEvents {
         if (!(event.getSource().getEntity() instanceof LivingEntity attacker)
                 || attacker == target
                 || !AchtungBabyAddon.isUser(target)
+                || StoppedTime.holds(target)
                 || target.getRandom().nextFloat() >= 0.3F) {
             return;
         }
@@ -89,7 +91,7 @@ public final class AchtungBabyGameEvents {
                         == LivingChangeTargetEvent.LivingTargetType.MOB_TARGET
                 && event.getEntity() instanceof Mob
                 && event.getNewAboutToBeSetTarget() instanceof Player player
-                && AchtungBabyAddon.state(player).perfectInvisible()) {
+                && AchtungBabyAddon.state(player).perfectlyHidden()) {
             event.setNewAboutToBeSetTarget(null);
         }
     }

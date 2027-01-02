@@ -9,6 +9,7 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.StoppedTime;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -44,6 +45,8 @@ public final class PurpleHazeEntity extends StandEntity {
     public static final int AURA_VIRUS_TICKS = 100;
     public static final int MADNESS_BARRAGE_TICKS = 60;
     public static final int MADNESS_REWARD_TICKS = 100;
+    /** How long the frenzy that comes by itself goes on once the user is no longer in the state that brings it. */
+    public static final int MADNESS_CALM_TICKS = 60;
 
     private static final Set<String> AUTONOMOUS_ABILITIES = Set.of(
             PurpleHazeAddon.PUNCH_NAME,
@@ -77,6 +80,7 @@ public final class PurpleHazeEntity extends StandEntity {
 
     private boolean automationDispatch;
     private int madnessRewardTicks;
+    private int madnessCalmTicks;
     @Nullable
     private UUID rewardedTargetUuid;
     @Nullable
@@ -129,7 +133,15 @@ public final class PurpleHazeEntity extends StandEntity {
             setAuraActive(false);
         }
         else if (shouldEnterAutomaticMadness(user, power)) {
+            madnessCalmTicks = 0;
             setMadness(true, false);
+        }
+        else {
+            madnessCalmTicks = isMad() && !isAutomaticMadnessDue(user, power)
+                    ? madnessCalmTicks + 1 : 0;
+            if (madnessCalmTicks >= MADNESS_CALM_TICKS) {
+                setMadness(false, false);
+            }
         }
 
         if (hasAura()) {
@@ -168,6 +180,10 @@ public final class PurpleHazeEntity extends StandEntity {
             UUID owner,
             PurpleHazeVirusField field,
             Predicate<LivingEntity> canCatchIt) {
+        // Owner, 2026-12-31: the virus does not spread through air that stands still. Whoever has it already keeps it.
+        if (StoppedTime.isStillAround(source)) {
+            return;
+        }
         for (LivingEntity target :
                 level.getEntitiesOfClass(
                         LivingEntity.class,
@@ -176,6 +192,7 @@ public final class PurpleHazeEntity extends StandEntity {
                         target -> canCatchIt.test(target)
                                 && target.isAlive()
                                 && field.canInfect(target)
+                                && !StoppedTime.isStillAround(target)
                                 && !target.hasEffect(
                                         PurpleHazeAddon.PH_VIRUS))) {
             PurpleHazeVirusEffect.applyVirusUnattenuated(
@@ -238,6 +255,10 @@ public final class PurpleHazeEntity extends StandEntity {
             StandPower power) {
         setAuraActive(false);
         releaseManualControlForMadness();
+        // put away while it had no target: whoever comes near now does not call it back
+        if (isUnsummoning()) {
+            return;
+        }
 
         LivingEntity target = resolveMadTarget(level);
         if (target != null && !target.isAlive()) {
@@ -429,6 +450,11 @@ public final class PurpleHazeEntity extends StandEntity {
         if (isArmsOnlyMode() || power.getStamina() <= 0.0F) {
             return false;
         }
+        return isAutomaticMadnessDue(user, power);
+    }
+
+    private static boolean isAutomaticMadnessDue(
+            LivingEntity user, StandPower power) {
         int resolve = power.getResolveLevel();
         float healthRatio = user.getMaxHealth() > 0.0F
                 ? user.getHealth() / user.getMaxHealth()
@@ -458,7 +484,9 @@ public final class PurpleHazeEntity extends StandEntity {
                 && isMad()
                 && action != null
                 && !automationDispatch
-                && !isMadnessToggle(action)) {
+                && !isMadnessToggle(action)
+                && !(action.ability == ModSpecialActions.STAND_UNSUMMON.get()
+                        && getMadTargetUuid() == null)) {
             return true;
         }
         return super.onActionSet(action);
@@ -492,7 +520,7 @@ public final class PurpleHazeEntity extends StandEntity {
 
     @Override
     public void onUnsummonUserInput() {
-        if (!isMad()) {
+        if (!isMad() || getMadTargetUuid() == null) {
             super.onUnsummonUserInput();
         }
         else {
@@ -668,6 +696,7 @@ public final class PurpleHazeEntity extends StandEntity {
         setAutoAttackTarget(null);
         setDeltaMovement(Vec3.ZERO);
         madnessRewardTicks = 0;
+        madnessCalmTicks = 0;
         rewardedTargetUuid = null;
     }
 

@@ -4,7 +4,9 @@ import java.util.UUID;
 
 import rotp.addons.lovers.LoversAddon;
 import rotp.addons.lovers.entity.LoversStandEntity;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.powersystem.PowerClass;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -37,6 +39,10 @@ public final class LoversLinkService {
         }
         if (targetOccupied(owner, target.getUUID())) {
             return LinkResult.TARGET_OCCUPIED;
+        }
+        if (PowerEffectImmunity.isImmune(target, owner, PowerClass.STAND, LoversAddon.LOVERS.getId(),
+                PowerEffectImmunity.Kind.STATE)) {
+            return LinkResult.INVALID;
         }
 
         UUID generation = stand.beginLink(target.getUUID());

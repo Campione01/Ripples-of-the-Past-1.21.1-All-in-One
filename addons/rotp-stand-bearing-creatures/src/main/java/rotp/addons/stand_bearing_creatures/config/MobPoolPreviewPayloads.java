@@ -50,9 +50,9 @@ public final class MobPoolPreviewPayloads {
     private MobPoolPreviewPayloads() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // 2: a row carries this world's records' factor; 3: a Stand a player holds is left out (PLAYER_HELD). A client of
-        // another version sees no table
-        PayloadRegistrar registrar = event.registrar("3").optional();
+        // 2: a row carries this world's records' factor; 3: a Stand a player holds is left out (PLAYER_HELD); 4: so is one
+        // that has appeared by nature (APPEARED). A client of another version sees no table
+        PayloadRegistrar registrar = event.registrar("4").optional();
         registrar.playToServer(Request.TYPE, Request.STREAM_CODEC, Request::handle);
         registrar.playToClient(Reply.TYPE, Reply.STREAM_CODEC, Reply::handle);
     }

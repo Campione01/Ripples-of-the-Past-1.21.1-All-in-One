@@ -85,6 +85,7 @@ public final class ReleaseState {
                     data.putFloat("Health", living.getHealth());
                     dropEffectsNotIn(living, data);
                 }
+                // No EntityStateRestore.restoreAttributes: a saved modifier the phantom lacks is what somebody really did to the body.
                 body.load(data);
                 WorldCopies.lay(session.level(), body.position(), displaced);
                 if (body instanceof LivingEntity living) {

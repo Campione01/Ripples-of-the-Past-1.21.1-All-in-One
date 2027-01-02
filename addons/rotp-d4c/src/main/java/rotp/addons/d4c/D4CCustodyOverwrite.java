@@ -129,7 +129,8 @@ final class D4CCustodyOverwrite implements OverwriteProvider {
             return new Refusal(Code.WRONG_TARGET);
         }
         if (op == Op.PARTS) {
-            int limit = (int) Math.min(10, tier.number("max_parts", 10));
+            int all = D4CSaintCorpse.parts().size();
+            int limit = (int) Math.min(all, tier.number("max_parts", all));
             if (limit < 1) return new Refusal(Code.LIMIT_REACHED);
             var report = D4CCustodyEvidence.report(holder);
             if (report.parts().isEmpty()) return new Refusal(Code.TARGET_LOST);
@@ -223,7 +224,7 @@ final class D4CCustodyOverwrite implements OverwriteProvider {
             return null;
         }
         if (op == Op.LINK && (!data.hasUUID("user") || !data.contains("generation"))) return null;
-        if (op == Op.PARTS && (data.getInt("limit") < 1 || data.getInt("limit") > 10)) return null;
+        if (op == Op.PARTS && (data.getInt("limit") < 1 || data.getInt("limit") > D4CSaintCorpse.parts().size())) return null;
         if ((op == Op.SPRINGS || op == Op.DIRECTION)
                 && !(data.getDouble("radius") > 0 && data.getDouble("radius") <= 64)) return null;
         return op;

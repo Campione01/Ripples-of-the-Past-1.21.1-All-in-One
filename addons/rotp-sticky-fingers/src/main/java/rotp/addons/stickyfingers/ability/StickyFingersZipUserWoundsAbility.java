@@ -7,12 +7,14 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.StickyFingersPhase1Spec;
 import rotp.addons.stickyfingers.state.ZipperCombatData;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -53,10 +55,12 @@ public final class StickyFingersZipUserWoundsAbility
                     false);
             ZipperCombatData.get(serverLevel)
                     .applyWounds(serverLevel, user, user);
-            serverLevel.playSound(
-                    null,
+            StandUtil.playSoundToStandHearers(
+                    serverLevel,
                     user,
-                    StickyFingersAddon.ZIPPER_CLOSE.get(),
+                    user.position(),
+                    BuiltInRegistries.SOUND_EVENT.wrapAsHolder(
+                            StickyFingersAddon.ZIPPER_CLOSE.get()),
                     SoundSource.PLAYERS,
                     1.0F,
                     1.0F);

@@ -28,7 +28,7 @@ public final class CheapTrickStandType extends NoSummonStandType {
             }
             MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
             if (server != null && server.isSameThread() && server.overworld() != null
-                    && CheapTrickData.get(server).hasCarrier()) {
+                    && CheapTrickData.get(server).exists()) {
                 return 0;
             }
             return CheapTrickConfig.arrowWeight();

@@ -7,10 +7,14 @@ import javax.annotation.Nullable;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.common.util.INBTSerializable;
+import net.neoforged.neoforge.network.PacketDistributor;
+import rotp.addons.thelock.network.LockStateSyncPayload;
+import rotp.core.api.history.BodyTraces;
 
 public final class LockState
-        implements INBTSerializable<CompoundTag> {
+        implements INBTSerializable<CompoundTag>, BodyTraces {
     public static final int SERIALIZATION_VERSION = 3;
 
     private static final String VERSION_TAG = "Version";
@@ -120,6 +124,12 @@ public final class LockState
         controllerUuid = newController;
         guilt = LockRules.clampGuilt(newGuilt);
         chatCharged = newChatCharged;
+    }
+
+    // a rewind removes this without a packet, and the clients' copy would stay
+    @Override
+    public void onBodyPutBack(LivingEntity body) {
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(body, LockStateSyncPayload.from(body, new LockState()));
     }
 
     @Override

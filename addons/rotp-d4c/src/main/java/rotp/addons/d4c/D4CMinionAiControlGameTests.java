@@ -14,6 +14,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
@@ -201,6 +202,36 @@ public final class D4CMinionAiControlGameTests {
             scene.around(D4CColtBulletEntity.class).forEach(Entity::discard);
         }
         helper.assertTrue(wrong.isEmpty(), "1.16 Smart Combat, the blow back: " + wrong);
+        helper.succeed();
+    }
+
+    /** 1.16 kept the choice by the owner's UUID, so it outlived a death; saves from before it did hold it beside the rest. */
+    @GameTest(template = "empty", batch = "d4cMinionAiAfterDeath")
+    public static void theChosenModeOutlivesItsOwnersDeath(GameTestHelper helper) {
+        Vec3 at = new Vec3(4.5D, 2.0D, 4.5D);
+        try {
+            for (boolean oldSave : new boolean[] {false, true}) {
+                ServerPlayer owner = D4CCorpseTestPlayers.silent(helper, "d4c-minion-" + oldSave, at);
+                if (oldSave) owner.getPersistentData().putInt(D4CMinionAiMode.OWNER_KEY, D4CMinionAiMode.WAIT);
+                else D4CPhase2BService.selectMinionAiMode(owner, D4CMinionAiMode.WAIT);
+                for (int death = 1; death <= 2; death++) {
+                    helper.getLevel().removePlayerImmediately(owner, Entity.RemovalReason.KILLED);
+                    ServerPlayer reborn = D4CCorpseTestPlayers.silent(helper, owner.getGameProfile(), at);
+                    reborn.restoreFrom(owner, false);
+                    owner = reborn;
+                }
+                UUID id = owner.getUUID();
+                helper.assertTrue(D4CPhase2BService.execute(Mode.SUMMON_MINION, helper.getLevel(), owner), "fixture: no minion");
+                var minions = helper.getLevel().getEntitiesOfClass(D4CMinionEntity.class, owner.getBoundingBox().inflate(8.0D),
+                        minion -> minion.isOwnedBy(id));
+                minions.forEach(Entity::discard);
+                helper.assertTrue(minions.size() == 1 && minions.getFirst().aiMode() == D4CMinionAiMode.WAIT,
+                        "Old save " + oldSave + ": after two deaths the minions summoned have the modes "
+                                + minions.stream().map(D4CMinionEntity::aiMode).toList());
+            }
+        } finally {
+            D4CCorpseTestPlayers.discardCreated();
+        }
         helper.succeed();
     }
 

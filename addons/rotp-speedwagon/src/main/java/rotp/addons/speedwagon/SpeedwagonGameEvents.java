@@ -9,7 +9,6 @@ import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 
-import rotp.addons.speedwagon.power.SpeedwagonData;
 import rotp.addons.speedwagon.power.SpeedwagonTeaching;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -52,29 +51,11 @@ public final class SpeedwagonGameEvents {
             return;
         }
 
-        boolean handled = false;
-        PlayerPower actorPower = PlayerPower.get(actor);
-        SpeedwagonData targetData = PlayerPower.getPowerData(
-                target, SpeedwagonAddon.SPEEDWAGON)
-                .orElse(null);
-        if (actorPower != null
-                && !actorPower.hasPower()
-                && targetData != null) {
-            handled = SpeedwagonTeaching.requestFromPlayer(
-                    actor, target);
-        }
-        else {
-            SpeedwagonData actorData =
-                    PlayerPower.getPowerData(
-                            actor, SpeedwagonAddon.SPEEDWAGON)
-                            .orElse(null);
-            if (actorData != null
-                    && actorData.hasPendingLearner(
-                            target.getUUID())) {
-                handled = SpeedwagonTeaching.teachPendingPlayer(
-                        actor, target);
-            }
-        }
+        boolean handled = SpeedwagonTeaching.asksToLearn(actor, target)
+                ? SpeedwagonTeaching.requestFromPlayer(actor, target)
+                : SpeedwagonTeaching.teaches(actor, target)
+                        && SpeedwagonTeaching.teachPendingPlayer(
+                                actor, target);
 
         if (handled) {
             event.setCanceled(true);

@@ -45,6 +45,7 @@
   "action.rotp_ctr.catch_the_rainbow_rain_shield": "비 방패",
   "action.rotp_ctr.catch_the_rainbow_rain_prison": "비의 감옥",
   "action.rotp_ctr.catch_the_rainbow_release_prison": "비의 감옥 해제",
+  "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_redemption.desc": "빗물로 치명상을 봉합하지만, 빗속을 벗어나면 사망합니다.",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_shield.desc": "비를 맞는 동안 주변의 빗방울을 공중에 멈추어 날아오는 투사체를 튕겨냅니다.",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_shield.controls": "특수 능력 길게 누르기; 다시 길게 눌러 내리기",
   "jojo_ripples.skill.catch_the_rainbow.catch_the_rainbow_rain_prison.desc": "전방 목표 주변의 비를 공중에 고정해, 움직일 때마다 빗방울로 베어 냅니다.",

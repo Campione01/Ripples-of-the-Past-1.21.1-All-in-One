@@ -43,7 +43,7 @@ final class BodyWriteFx {
             return true;
         }
         if (body instanceof ItemEntity && style != FxStyle.ERASE_OBJECT) {
-            TrueHitFx.follow(() -> WritePlace.middle(body, partialTick()), FLASH);
+            TrueHitFx.follow(() -> WritePlace.middle(body, FxShapes.drawnTick(body, partialTick())), FLASH);
             return true;
         }
         return false;
@@ -96,7 +96,7 @@ final class BodyWriteFx {
     }
 
     private static Vec3 handOf(Entity body, int side) {
-        float partialTick = partialTick();
+        float partialTick = FxShapes.drawnTick(body, partialTick());
         float yaw = body instanceof LivingEntity living ? Mth.rotLerp(partialTick, living.yBodyRotO, living.yBodyRot)
                 : body.getViewYRot(partialTick);
         return FxPlaces.hand(FxShapes.feet(body, partialTick), body.getBbHeight(), yaw, side);

@@ -30,6 +30,7 @@ import rotp.addons.twoh.overwrite.PositionRestrictions;
 import rotp.addons.twoh.worldrules.TwohWorldRuleHooks;
 import rotp.addons.twoh.worldrules.TwohWorldRules;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Denial;
+import rotp.core.api.world.FinishedChunks;
 
 final class MorphWorldAbilities {
     private static final double LANDING_EPSILON = 1.0E-5;
@@ -210,7 +211,7 @@ final class MorphWorldAbilities {
         BlockPos max = BlockPos.containing(box.maxX - LANDING_EPSILON, box.maxY - LANDING_EPSILON,
                 box.maxZ - LANDING_EPSILON);
         if (box.maxY > level.getMaxBuildHeight() || !level.getWorldBorder().isWithinBounds(box)
-                || !level.hasChunksAt(min, max) || !level.noCollision(player, box)
+                || !FinishedChunks.areReadyForCollision(level, min, max) || !level.noCollision(player, box)
                 || level.noBlockCollision(player, box.move(0, -LANDING_EPSILON, 0))) {
             return false;
         }
@@ -245,7 +246,7 @@ final class MorphWorldAbilities {
             }
             BlockState state = level.getBlockState(candidate);
             if (state.getBlock() instanceof InfestedBlock
-                    && level.hasChunksAt(candidate.offset(-1, 0, -1), candidate.offset(1, 0, 1))
+                    && FinishedChunks.areReady(level, candidate.offset(-1, 0, -1), candidate.offset(1, 0, 1))
                     && EventHooks.onEntityDestroyBlock(player, candidate, state)) {
                 wokeFriends |= level.destroyBlock(candidate, true, player);
             }

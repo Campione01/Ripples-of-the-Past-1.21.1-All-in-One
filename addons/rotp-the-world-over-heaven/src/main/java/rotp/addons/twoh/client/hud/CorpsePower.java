@@ -2,13 +2,13 @@ package rotp.addons.twoh.client.hud;
 
 /**
  * The Saint's Corpse parts the holder has (canon brief 2, backend 12.2, ADDENDUM-50 3.4), as the server last sent them,
- * and the ten pips beside the soul count: one per part, lit gold when he has it, all lit ones crimson at full power,
+ * and the pips beside the soul count: one per part, lit gold when he has it, all lit ones crimson at full power,
  * grouped as a body is ({@link CorpsePart#SHOWN}). Hidden while the server has no corpse at all: nothing is held and no
  * part item is registered. The numbers the parts give are the server's; the client shows which parts there are.
  */
 public final class CorpsePower {
-    public static final int PARTS = 10;
-    /** A pip is a 3 x 3 square, one pixel apart inside a group, three pixels between the groups (4, 3 and 3). */
+    public static final int PARTS = CorpsePart.SHOWN.size();
+    /** A pip is a 3 x 3 square, one pixel apart inside a group, three pixels between the groups. */
     public static final int PIP = 3;
     public static final int GAP = 1;
     public static final int GROUP_GAP = 3;
@@ -73,7 +73,7 @@ public final class CorpsePower {
         return fullPower ? CRIMSON : GOLD;
     }
 
-    /** The left edge of the pip at {@code shownIndex} (0 to 9 in {@link CorpsePart#SHOWN}), from the row's start. */
+    /** The left edge of the pip at {@code shownIndex} (in {@link CorpsePart#SHOWN}), from the row's start. */
     public static int pipX(int shownIndex) {
         int x = 0;
         int start = 0;

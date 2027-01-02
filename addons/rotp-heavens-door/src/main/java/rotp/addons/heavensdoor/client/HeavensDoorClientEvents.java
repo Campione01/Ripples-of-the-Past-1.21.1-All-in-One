@@ -103,7 +103,8 @@ public final class HeavensDoorClientEvents {
                                         new HeavensDoorBookScreen(
                                                 payload))));
                 BookStateSyncPayload.installClientUpdateHandler(payload -> {
-                    if (!payload.active()) {
+                    if (BookScreenSessionRules.shouldCloseOnSync(
+                            payload.active(), payload.ownerUuid(), Minecraft.getInstance().player.getUUID())) {
                         var screen = Minecraft.getInstance().screen;
                         if (screen instanceof HeavensDoorBookScreen book) {
                             book.closeFromServer(payload.entityId());

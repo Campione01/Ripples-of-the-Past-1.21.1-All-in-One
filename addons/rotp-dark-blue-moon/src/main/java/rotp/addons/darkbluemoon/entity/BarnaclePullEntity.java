@@ -1,7 +1,5 @@
 package rotp.addons.darkbluemoon.entity;
 
-import java.util.HashSet;
-import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -9,6 +7,7 @@ import javax.annotation.Nullable;
 import rotp.addons.darkbluemoon.DarkBlueMoonAddon;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
+import rotp.core.customobjects.entity_projectile.PulledBodies;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.JojoModUtil;
@@ -47,7 +46,7 @@ public class BarnaclePullEntity extends OwnerBoundProjectileEntity {
     private UUID attachedEntityUUID;
     private double distance;
     private boolean retracting;
-    private final Set<Entity> dragged = new HashSet<>();
+    private final PulledBodies pulled = new PulledBodies();
 
     public BarnaclePullEntity(Level level, StandEntity stand) {
         super(DarkBlueMoonAddon.BARNACLE_PULL_ENTITY.get(), stand, level);
@@ -112,41 +111,29 @@ public class BarnaclePullEntity extends OwnerBoundProjectileEntity {
                 && serverLevel.getEntity(attachedEntityUUID) instanceof LivingEntity living) {
             attachToEntity(living);
         }
-        dragged.forEach(entity -> entity.setDeltaMovement(Vec3.ZERO));
-        dragged.clear();
+        pulled.letGo();
         super.tick();
         if (!isAlive()) {
             return;
         }
         LivingEntity bound = getEntityAttachedTo();
-        if (bound == null || level().isClientSide()) {
+        if (bound == null) {
             return;
         }
         LivingEntity owner = getOwner();
-        if (owner == null) {
-            discard();
+        if (owner == null || !bound.isAlive()
+                || owner.distanceToSqr(bound) > 100.0 * Mth.square(StandUserSize.stand(owner).rangeScale())
+                || owner.distanceToSqr(bound) < 4.0) {
+            if (!level().isClientSide()) {
+                discard();
+            }
             return;
         }
-        if (!bound.isAlive() || owner.distanceToSqr(bound) > 100.0 * Mth.square(StandUserSize.stand(owner).rangeScale())) {
-            discard();
-            return;
-        }
-        Vec3 vecToOwner = owner.position().subtract(bound.position());
-        if (vecToOwner.length() < 2.0) {
-            discard();
-            return;
-        }
-        dragTarget(bound, vecToOwner.normalize().scale(0.8));
+        pulled.pull(owner, bound, owner.position().subtract(bound.position()).normalize().scale(0.8));
         bound.fallDistance = 0.0F;
-        bound.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 20, 4, false, false, false));
-    }
-
-    // 1.16 OwnerBoundProjectileEntity.dragTarget: the motion is set for one tick and taken back in the next
-    private void dragTarget(Entity entity, Vec3 vec) {
-        Entity dragged = entity.getRootVehicle();
-        dragged.setDeltaMovement(vec);
-        dragged.hurtMarked = true;
-        this.dragged.add(dragged);
+        if (!level().isClientSide()) {
+            bound.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 20, 4, false, false, false));
+        }
     }
 
     @Override
@@ -238,9 +225,9 @@ public class BarnaclePullEntity extends OwnerBoundProjectileEntity {
     }
 
     @Override
-    public void remove(Entity.RemovalReason reason) {
-        dragged.forEach(entity -> entity.setDeltaMovement(Vec3.ZERO));
-        super.remove(reason);
+    public void onRemovedFromLevel() {
+        super.onRemovedFromLevel();
+        pulled.letGo();
     }
 
     @Override

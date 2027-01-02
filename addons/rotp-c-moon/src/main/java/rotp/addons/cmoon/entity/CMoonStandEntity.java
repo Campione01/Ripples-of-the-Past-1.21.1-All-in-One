@@ -8,12 +8,15 @@ import javax.annotation.Nullable;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravitySource;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.DamageUtil;
 
 import rotp.addons.cmoon.CMoonAddon;
@@ -223,7 +226,7 @@ public final class CMoonStandEntity extends StandEntity
             LivingEntity user = getUser();
             boolean enabled = active && user != null;
             Direction direction = enabled
-                    ? user.getDirection()
+                    ? ActionTargetRange.standLooker(this, user).getDirection()
                     : Direction.DOWN;
             entityData.set(
                     SHIFT_DIRECTION,
@@ -344,21 +347,10 @@ public final class CMoonStandEntity extends StandEntity
             return;
         }
 
-        user.addEffect(new MobEffectInstance(
-                CMoonAddon.CM_SHIFT,
-                100,
-                2,
-                false,
-                false,
-                true));
+        // the shift's own speed adds to every other, as its effect did
+        NativeGifts.lendModifiers(user, CMoonAddon.CM_SHIFT.getId(), CMoonAddon.CM_SHIFT, 1, 100);
         // 1.16 field_76430_j: hidden Jump Boost II
-        user.addEffect(new MobEffectInstance(
-                MobEffects.JUMP,
-                100,
-                1,
-                false,
-                false,
-                false));
+        NativeGifts.lend(user, GRAVITY_SOURCE_ID, NativeGift.JUMP, 2, 100);
         // port-only sideways gravity: hidden slow fall keeps the
         // local drift slow and resets fall distance
         user.addEffect(new MobEffectInstance(
@@ -383,7 +375,7 @@ public final class CMoonStandEntity extends StandEntity
             Vec3 incoming = projectile.getDeltaMovement();
             Vec3 reflected = incoming.lengthSqr() > 1.0E-6D
                     ? incoming.reverse()
-                    : user.getLookAngle().normalize();
+                    : ActionTargetRange.standLooker(this, user).getLookAngle().normalize();
             projectile.setOwner(user);
             projectile.setDeltaMovement(reflected);
             projectile.hasImpulse = true;

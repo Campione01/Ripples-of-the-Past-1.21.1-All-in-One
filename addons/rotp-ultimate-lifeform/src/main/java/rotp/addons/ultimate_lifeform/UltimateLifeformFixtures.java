@@ -12,7 +12,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
-import rotp.addons.ultimate_lifeform.entity.UltimateAreaEffectEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateScaleProjectileEntity;
 import rotp.core.impl.powers.hamon.entity.HamonSendoOverdriveEntity;
@@ -73,9 +72,6 @@ final class UltimateLifeformFixtures implements GameTestListener {
         if (entity instanceof UltimateScaleProjectileEntity || entity instanceof UltimateProjectileEntity
                 || entity instanceof PillarmanDivineSandstormEntity) {
             return ((Projectile) entity).getOwner() == owner;
-        }
-        if (entity instanceof UltimateAreaEffectEntity area) {
-            return area.getOwner() == owner;
         }
         if (entity instanceof HamonSendoOverdriveEntity) {
             CompoundTag saved = new CompoundTag();

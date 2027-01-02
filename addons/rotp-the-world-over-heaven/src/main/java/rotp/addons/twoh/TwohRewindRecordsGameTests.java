@@ -19,6 +19,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -444,6 +445,31 @@ public final class TwohRewindRecordsGameTests {
                             "The rewind must leave both creatures as they were written: " + kept);
                     helper.assertValueEqual(OverwriteStates.authored(scene.author()).stream().map(row -> row.id()).toList(),
                             List.of(kept.getFirst().id()), "Writes on their author's list");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH + "attribute", timeoutTicks = 200)
+    public static void whatIsWrittenOnAPlayersSpeedStillHoldsAfterTheRewind(GameTestHelper helper) {
+        var scene = new Scene(helper);
+        var victim = scene.victim(TARGET);
+        var before = victim.player();
+        double plain = before.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        scene.write(before, order("attr/movement_speed", 40));
+        double written = before.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        helper.assertTrue(written > plain * 1.3, "The write did nothing: " + written + " after " + plain);
+        scene.rewound(LOOP, () -> before.giveExperienceLevels(5))
+                .thenExecute(() -> {
+                    var player = victim.player();
+                    helper.assertTrue(player != before && player.experienceLevel == 0, "The player has no new body");
+                    var records = OverwriteStates.records(player);
+                    helper.assertValueEqual(records.size(), 1, "Writes on the player");
+                    helper.assertTrue(Math.abs(player.getAttributeValue(Attributes.MOVEMENT_SPEED) - written) < 1.0E-6,
+                            "The record is there but his speed is " + player.getAttributeValue(Attributes.MOVEMENT_SPEED)
+                                    + " instead of " + written);
+                    helper.assertTrue(OverwriteStates.restore(player, records.getFirst().id())
+                                    && Math.abs(player.getAttributeValue(Attributes.MOVEMENT_SPEED) - plain) < 1.0E-6,
+                            "Undone, the write leaves him at " + player.getAttributeValue(Attributes.MOVEMENT_SPEED));
                 })
                 .thenSucceed();
     }

@@ -22,9 +22,12 @@ import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.addons.ger.state.GerPlayerState;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -131,6 +134,90 @@ public final class GerFlightGameTests {
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_flight_spectator")
     public static void aSpectatorRequiemUserKeepsMayflyWhenResolveEnds(GameTestHelper helper) {
         new ResolveEndsSequence(helper, "flight/spectator", GameType.SPECTATOR).start();
+    }
+
+    /**
+     * Mandom turns back to before the Resolve: the state has forgotten the grant, and the player's abilities are not turned
+     * back. A second Requiem user could fly before, by somebody else's doing, and goes on flying.
+     */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 400, batch = "ger_flight_rewound")
+    public static void aRewindToBeforeResolveTakesBackTheFlightItGaveAndNoOther(GameTestHelper helper) {
+        new Sequence(helper, "flight/rewound", GerRtzOthersRewindGameTests.NOTED_TICKS + 60) {
+            private Actor mandom;
+            private ServerPlayer byResolve;
+            private ServerPlayer bySomebodyElse;
+            private int resolvedAt;
+            private int pressedAt;
+            private int rewoundAt;
+
+            @Override
+            boolean step() {
+                if (mandom == null) {
+                    mandom = scene.listedStandUser(scene.origin.add(3.0D, 0.0D, 0.0D),
+                            JojoRegistries.DEFAULT_STANDS_REG.get(GerRtzOthersRewindGameTests.MANDOM));
+                    byResolve = scene.listedActor().user();
+                    bySomebodyElse = scene.listedActor(scene.origin.add(-3.0D, 0.0D, 0.0D)).user();
+                    bySomebodyElse.getAbilities().mayfly = true;
+                    bySomebodyElse.onUpdateAbilities();
+                    scene.listen(RewindAppliedEvent.class, event -> {
+                        if (event.getRewinder() == mandom.user()) {
+                            rewoundAt = tick;
+                        }
+                    });
+                    return false;
+                }
+                byResolve.doTick();
+                bySomebodyElse.doTick();
+                if (tick <= GerRtzOthersRewindGameTests.NOTED_TICKS) {
+                    return false;
+                }
+                if (resolvedAt == 0) {
+                    resolvedAt = tick;
+                    resolve(byResolve, LONG_RESOLVE_TICKS);
+                    resolve(bySomebodyElse, LONG_RESOLVE_TICKS);
+                    return false;
+                }
+                if (pressedAt == 0) {
+                    if (tick - resolvedAt < SETTLE_TICKS) {
+                        return false;
+                    }
+                    scene.premise(byResolve.getAbilities().mayfly && state(byResolve).flightGranted()
+                                    && bySomebodyElse.getAbilities().mayfly && !state(bySomebodyElse).flightGranted(),
+                            "Resolve gave the one flight, and the other had it");
+                    for (ServerPlayer player : new ServerPlayer[] {byResolve, bySomebodyElse}) {
+                        player.getAbilities().flying = true;
+                        player.onUpdateAbilities();
+                    }
+                    scene.press(mandom, null, GerRtzOthersRewindGameTests.TIME_REWIND,
+                            GerRtzOthersRewindGameTests.TIME_REWIND, InputMethod.CLICK, GerMeleeGameTestScene.SPECIAL);
+                    pressedAt = tick;
+                    return false;
+                }
+                if (rewoundAt == 0) {
+                    helper.assertTrue(tick - pressedAt < GerRtzOthersRewindGameTests.PATIENCE_TICKS,
+                            scene.id + ": Mandom's rewind does not come");
+                    return false;
+                }
+                if (tick - rewoundAt < SETTLE_TICKS) {
+                    return false;
+                }
+                scene.premise(!byResolve.hasEffect(ModStatusEffects.RESOLVE)
+                                && !bySomebodyElse.hasEffect(ModStatusEffects.RESOLVE)
+                                && byResolve.gameMode.getGameModeForPlayer() == GameType.SURVIVAL,
+                        "the rewind has taken Resolve back");
+                helper.assertTrue(!byResolve.getAbilities().mayfly && !byResolve.getAbilities().flying
+                                && !state(byResolve).flightGranted(),
+                        scene.id + ": turned back to before Resolve a survival user must not fly; mayfly "
+                                + byResolve.getAbilities().mayfly + ", flying " + byResolve.getAbilities().flying
+                                + ", flightGranted " + state(byResolve).flightGranted());
+                helper.assertTrue(bySomebodyElse.getAbilities().mayfly && bySomebodyElse.getAbilities().flying,
+                        scene.id + ": a flight that somebody else gave must stay; mayfly "
+                                + bySomebodyElse.getAbilities().mayfly + ", flying "
+                                + bySomebodyElse.getAbilities().flying);
+                return true;
+            }
+        }.start();
     }
 
     /** A control Requiem user in the same scene shows that the ticks do grant flight, so no flight elsewhere is no accident. */

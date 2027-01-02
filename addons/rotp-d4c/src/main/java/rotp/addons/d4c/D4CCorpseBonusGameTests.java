@@ -7,7 +7,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -21,9 +20,9 @@ public final class D4CCorpseBonusGameTests {
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_bonus_killing_blow")
     public static void theCorpseAddsNoDamageEvenOnTheOldBonusRoll(GameTestHelper helper) {
         ServerPlayer holder = D4CCorpseTestPlayers.silent(helper, "d4c-bonus-holder", new Vec3(1.5D, 2.0D, 1.5D));
-        holder.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+        D4CCorpseTestPlayers.giveWhole(holder, 0);
         holder.doTick();
-        helper.assertTrue(holder.hasEffect(D4CAddon.SAINTS_CORPSE), "The attacker must hold the complete corpse");
+        helper.assertTrue(holder.hasEffect(D4CAddon.SAINTS_CORPSE), "The attacker must hold the whole corpse");
         Cow struck = helper.spawnWithNoFreeWill(EntityType.COW, new BlockPos(3, 2, 1));
         Cow killed = helper.spawnWithNoFreeWill(EntityType.COW, new BlockPos(3, 2, 3));
         float before = struck.getHealth();

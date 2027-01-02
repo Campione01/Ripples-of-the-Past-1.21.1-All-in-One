@@ -23,6 +23,7 @@ import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.canonfx.real.RealFxFrame;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.StandAuraFx;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
@@ -204,7 +205,7 @@ final class HeavenCastFx {
         if (t < 0 || t > cast.leadInTicks() + 2 || fade <= 0.0F) return;
         Entity caster = level.getEntity(cast.casterId());
         if (caster == null) return;
-        Vec3 c = caster.getPosition(partial);
+        Vec3 c = caster.getPosition(ClientUtil.partialTick(caster));
         float cx = (float) (c.x - camera.x);
         float cz = (float) (c.z - camera.z);
         float peak = t >= HeavenRealmTimeline.SWEEP_TICKS ? 1.0F : 0.8F;
@@ -242,7 +243,7 @@ final class HeavenCastFx {
                     0.8F * fade);
             buffers.endBatch(type);
         }
-        targets(level, buffers, pose, cast, c, camera, t, fade, partial, queue);
+        targets(level, buffers, pose, cast, c, camera, t, fade, queue);
         // a copy cast: what will be copied (the copy radius, the grid's shimmer behind the sweep, the volume)
         HeavenCopyFx.renderTell(level, FxDraw.Ctx.of(buffers, pose,
                 net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera()), c, t, fade, cast.pullRadius());
@@ -250,8 +251,7 @@ final class HeavenCastFx {
     }
 
     private static void targets(ClientLevel level, MultiBufferSource.BufferSource buffers, PoseStack.Pose pose,
-                                HeavenRealmState.Cast cast, Vec3 c, Vec3 camera, float t, float fade, float partial,
-                                boolean queue) {
+                                HeavenRealmState.Cast cast, Vec3 c, Vec3 camera, float t, float fade, boolean queue) {
         List<Entity> reached = new ArrayList<>();
         IntIterator it = cast.targets().iterator();
         while (it.hasNext()) {
@@ -264,7 +264,7 @@ final class HeavenCastFx {
         RenderType ring = light(HeavenRealm.TARGET_RING, TARGET_RING_GLOW, queue);
         VertexConsumer out = buffers.getBuffer(ring);
         for (Entity e : reached) {
-            Vec3 p = e.getPosition(partial);
+            Vec3 p = e.getPosition(ClientUtil.partialTick(e));
             float half = Math.max(0.6F, e.getBbWidth() * 0.9F) * 16.0F / 13.0F;
             HeavenDraw.groundSquare(out, pose, (float) (p.x - camera.x), (float) (p.y - camera.y) + 0.03F,
                     (float) (p.z - camera.z), half, 0.0F, 0xFFFFFF, 0.9F * fade);
@@ -275,7 +275,7 @@ final class HeavenCastFx {
         VertexConsumer columns = buffers.getBuffer(beam);
         for (int i = 0; i < Math.min(MAX_COLUMNS, reached.size()); i++) {
             Entity e = reached.get(i);
-            Vec3 p = e.getPosition(partial);
+            Vec3 p = e.getPosition(ClientUtil.partialTick(e));
             HeavenDraw.column(columns, pose, (float) (p.x - camera.x), (float) (p.y - camera.y), (float) (p.z - camera.z),
                     0.5F, COLUMN_HEIGHT, 0xFFFFFF, 0.85F * fade);
         }
@@ -305,7 +305,7 @@ final class HeavenCastFx {
         if (t < 0 || t > cast.leadInTicks() + 2 || fade <= 0.0F) return;
         Entity caster = level.getEntity(cast.casterId());
         if (caster == null) return;
-        Vec3 c = caster.getPosition(partial);
+        Vec3 c = caster.getPosition(ClientUtil.partialTick(caster));
         float peak = t >= HeavenRealmTimeline.SWEEP_TICKS ? 1.0F : 0.8F;
         HeavenCopyFx.Ground ground = HeavenCopyFx.Ground.of(level);
         float r = HeavenRealmTimeline.sigilRadius(t) * 48.0F / 46.0F;

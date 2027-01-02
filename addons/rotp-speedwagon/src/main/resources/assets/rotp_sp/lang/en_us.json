@@ -32,7 +32,7 @@
 
   "rotp_sp.chat.message.learnt_sp": "You can now use Power S",
   "rotp_sp.chat.message.new_sp_learner": "%s wants to start learning S Power (interact with them to teach them Power S)",
-  "rotp_sp.chat.message.cant_learn_sp": "You already have a power incompatible with S Power",
+  "rotp_sp.chat.message.cant_learn_sp": "You already have S Power",
   "rotp_sp.hud_layout.element.speedwagon_energy": "Speedwagon energy",
 
   "jojo.message.action_condition.no_energy_speedwagon": "I'm tired, boss",

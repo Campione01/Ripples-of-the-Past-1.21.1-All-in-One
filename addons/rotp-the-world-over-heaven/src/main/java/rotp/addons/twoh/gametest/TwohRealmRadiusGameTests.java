@@ -89,26 +89,26 @@ public final class TwohRealmRadiusGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", batch = "twoh_a60_n9_n10")
-    public static void a60RadiusN9AndN10(GameTestHelper helper) {
-        if (!hasExpectedD4c(helper, true, "A60_N9")) return;
+    @GameTest(template = "empty", batch = "twoh_a60_n10_n11")
+    public static void a60RadiusN10AndN11(GameTestHelper helper) {
+        if (!hasExpectedD4c(helper, true, "A60_N10")) return;
         var player = new TwohMockPlayer(helper);
         player.setData(attachment(helper, HELD), ALL_PARTS);
-        for (String eye : List.of("left_eye", "right_eye")) {
-            var nine = new HashSet<>(ALL_PARTS);
-            nine.remove(part(eye));
-            player.setData(attachment(helper, ABSORBED), Set.copyOf(nine));
-            assertMaximum(helper, player, 9, 256, "A60_N9_MISSING_" + eye);
+        for (String missing : List.of("left_eye", "right_leg")) {
+            var ten = new HashSet<>(ALL_PARTS);
+            ten.remove(part(missing));
+            player.setData(attachment(helper, ABSORBED), Set.copyOf(ten));
+            assertMaximum(helper, player, 10, 256, "A60_N10_MISSING_" + missing);
         }
         player.setData(attachment(helper, ABSORBED), ALL_PARTS);
-        assertMaximum(helper, player, 10, 256, "A60_N10");
+        assertMaximum(helper, player, 11, 256, "A60_N11");
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_a60_without_d4c")
     public static void a60RadiusWithoutD4c(GameTestHelper helper) {
         if (!hasExpectedD4c(helper, false, "A60_NO_D4C")) return;
-        assertMaximum(helper, new TwohMockPlayer(helper), 10, 256, "A60_NO_D4C");
+        assertMaximum(helper, new TwohMockPlayer(helper), 11, 256, "A60_NO_D4C");
         helper.succeed();
     }
 
@@ -122,10 +122,10 @@ public final class TwohRealmRadiusGameTests {
         try {
             TwohConfig.REALM_RADIUS_BASE.set(23);
             TwohConfig.REALM_RADIUS_PER_CORPSE_PART.set(5);
-            assertMaximum(helper, player, 10, 73, "A60_UNLOCKS_OFF");
+            assertMaximum(helper, player, 11, 78, "A60_UNLOCKS_OFF");
             TwohConfig.REALM_RADIUS_BASE.set(240);
             TwohConfig.REALM_RADIUS_PER_CORPSE_PART.set(64);
-            assertMaximum(helper, player, 10, 256, "A60_CONFIG_CAP");
+            assertMaximum(helper, player, 11, 256, "A60_CONFIG_CAP");
         } finally {
             TwohConfig.REALM_RADIUS_BASE.set(base);
             TwohConfig.REALM_RADIUS_PER_CORPSE_PART.set(increment);
@@ -172,7 +172,7 @@ public final class TwohRealmRadiusGameTests {
                 part("left_arm")));
         assertMaximum(helper, player, 5, 165, "A60_MAXIMUM_CHOICE_N5");
         player.setData(attachment(helper, ABSORBED), ALL_PARTS);
-        assertMaximum(helper, player, 10, 256, "A60_MAXIMUM_CHOICE_GROWS");
+        assertMaximum(helper, player, 11, 256, "A60_MAXIMUM_CHOICE_GROWS");
         assertMaximum(helper, other, 0, 45, "A60_OTHER_PLAYER_UNCHANGED");
         helper.succeed();
     }
