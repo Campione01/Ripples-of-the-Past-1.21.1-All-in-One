@@ -293,15 +293,21 @@ public final class FirstPersonArmLayersSmokeTest {
 				isAnimated);
 		TestRenderer renderer = allocate(TestRenderer.class);
 		renderer.shown = model;
+		List<Vector3f> own = new ArrayList<>();
 		// as most of the core's layers do
-		renderer.layers = List.of((hand, pose, buffer, light, wearer, of, partialTick) ->
-				FirstPersonModelLayer.setupForFirstPersonRender(model, wearer, partialTick));
+		renderer.layers = List.of((hand, pose, buffer, light, wearer, of, partialTick) -> {
+			FirstPersonModelLayer.setupForFirstPersonRender(model, wearer, partialTick);
+			FirstPersonModelLayer.renderArmAndOuter(model, hand, pose, new PlaceRecorder(own), light, OverlayTexture.NO_OVERLAY, -1,
+					FirstPersonModelLayer.isRipplesAnimPlaying(model));
+		});
 		List<Vector3f> layer = new ArrayList<>();
 		try (FirstPersonPostArmLayers.Registration registration = FirstPersonPostArmLayers.register(
 				ResourceLocation.fromNamespaceAndPath("rotp_test", "later_layer"), 0,
 				context -> context.renderArm(new PlaceRecorder(layer)))) {
 			FirstPersonRender.renderLayers(renderer, entity, new PoseStack(), null, 0, side, 0.0F);
 		}
+		check(faults, own.equals(arm), "[core] on the " + side + " arm of " + what + " a layer of the core's lies at " + own
+				+ " and not on the arm as it was drawn, " + arm);
 		check(faults, !arm.isEmpty() && layer.equals(arm), "[later] on the " + side + " arm of " + what + " a layer after the core's lies at "
 				+ layer + " and not on the arm as it was drawn, " + arm);
 	}

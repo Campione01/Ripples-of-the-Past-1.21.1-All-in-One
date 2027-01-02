@@ -710,14 +710,20 @@ public class FirstPersonRender {
 		PartPose armAsDrawn = PartPose.ZERO;
 		if (renderer.getModel() instanceof HumanoidModel<?> humanoidModel) {
 			armAsDrawn = FirstPersonModelLayer.getArm(humanoidModel, handSide).storePose();
+			FirstPersonModelLayer.DrawnArm.begin(handSide, armAsDrawn);
 		}
-		for (FirstPersonModelLayer layer : ((FirstPersonLayersAccess) renderer).jojo_ripples$firstPersonHandLayers()) {
-			if (placedSleeve != null && layer instanceof HumanoidClothesLayer) {
-				placedSleeve.run();
+		try {
+			for (FirstPersonModelLayer layer : ((FirstPersonLayersAccess) renderer).jojo_ripples$firstPersonHandLayers()) {
+				if (placedSleeve != null && layer instanceof HumanoidClothesLayer) {
+					placedSleeve.run();
+				}
+				else {
+					layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick);
+				}
 			}
-			else {
-				layer.renderHandFirstPerson(handSide, poseStack, buffer, light, entity, renderer, partialTick);
-			}
+		}
+		finally {
+			FirstPersonModelLayer.DrawnArm.end();
 		}
 		if (renderer.getModel() instanceof HumanoidModel<?> humanoidModel) {
 			FirstPersonPostArmLayers.render(
