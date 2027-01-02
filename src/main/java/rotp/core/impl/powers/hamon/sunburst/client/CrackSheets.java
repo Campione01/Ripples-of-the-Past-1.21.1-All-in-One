@@ -100,16 +100,19 @@ final class CrackSheets implements AutoCloseable {
 		}
 	}
 
-	private record Worn(HumanoidModel<?> model, List<ResourceLocation> textures) {
-		// a model is itself and no other, whatever it says of being equal
+	/** A model is known by its parts: some mods make a new one round the same parts for every draw. */
+	record Worn(HumanoidModel<?> model, List<ResourceLocation> textures) {
 		@Override
 		public boolean equals(Object other) {
-			return other instanceof Worn worn && worn.model == model && worn.textures.equals(textures);
+			return other instanceof Worn worn && worn.textures.equals(textures)
+					&& worn.model.head == model.head && worn.model.hat == model.hat && worn.model.body == model.body
+					&& worn.model.rightArm == model.rightArm && worn.model.leftArm == model.leftArm
+					&& worn.model.rightLeg == model.rightLeg && worn.model.leftLeg == model.leftLeg;
 		}
 
 		@Override
 		public int hashCode() {
-			return System.identityHashCode(model) * 31 + textures.hashCode();
+			return System.identityHashCode(model.body) * 31 + textures.hashCode();
 		}
 	}
 

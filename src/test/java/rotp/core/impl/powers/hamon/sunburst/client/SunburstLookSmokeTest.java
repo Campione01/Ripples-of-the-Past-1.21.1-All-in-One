@@ -26,9 +26,12 @@ import rotp.core.impl.powers.hamon.sunburst.client.SunburstPlan.Piece;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.model.HumanoidArmorModel;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceProvider;
@@ -69,7 +72,21 @@ public final class SunburstLookSmokeTest {
 		}
 		limbs();
 		ground();
+		newModelRoundTheSameParts();
 		System.out.println("Sunburst look smoke test passed: plans, cracks, flash, armour, pieces and limbs.");
+	}
+
+	/** Armour whose mod makes its model anew for every draw has one pair of pictures, not one for each frame. */
+	private static void newModelRoundTheSameParts() {
+		LayerDefinition layer = LayerDefinition.create(HumanoidModel.createMesh(CubeDeformation.NONE, 0.0F), 64, 32);
+		ModelPart parts = layer.bakeRoot();
+		List<ResourceLocation> iron = List.of(ResourceLocation.withDefaultNamespace("iron"));
+		CrackSheets.Worn worn = new CrackSheets.Worn(new HumanoidModel<>(parts), iron);
+		CrackSheets.Worn again = new CrackSheets.Worn(new HumanoidModel<>(parts), iron);
+		check(worn.equals(again) && worn.hashCode() == again.hashCode(), "a new model round the same parts is taken for another");
+		check(!worn.equals(new CrackSheets.Worn(new HumanoidModel<>(layer.bakeRoot()), iron)), "other parts are taken for the same");
+		check(!worn.equals(new CrackSheets.Worn(worn.model(), List.of(ResourceLocation.withDefaultNamespace("gold")))),
+				"another texture is taken for the same");
 	}
 
 	private static void pieces(SunburstPlan plan) {
