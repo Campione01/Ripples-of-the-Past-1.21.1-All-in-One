@@ -23,6 +23,7 @@
     "modcompat.YoukaiStandHitMixin",
     "modcompat.YoukaiCooldownMixin",
     "modcompat.YoukaiRumiaMixin",
+    "modcompat.VillagerLikeTurningMixin",
     "modcompat.WinefoxBossMixin",
     "modcompat.WinefoxHealthMixin",
     "modcompat.WinefoxStandMixin",

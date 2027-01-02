@@ -16,6 +16,7 @@ import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.creature.CreatureTurning;
 import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -28,6 +29,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.horse.Donkey;
 import net.minecraft.world.entity.animal.horse.Horse;
+import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
@@ -120,6 +123,32 @@ public final class CreatureReplacementGameTests {
 		body.setHealth(body.getMaxHealth());
 		passengers.forEach(rider -> rider.startRiding(body, true));
 		EventHooks.onLivingConvert(from, body);
+		return body;
+	}
+
+	@GameTest(template = "empty", batch = BATCH + "villager")
+	public static void aVillagerThatKeepsItsIdKeepsItsStandThroughInfectionAndCure(GameTestHelper helper) {
+		CreatureReplacementGameTests test = new CreatureReplacementGameTests(helper);
+		Villager villager = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 2, 2, 2);
+		StandInstance stand = give(villager, ModStands.SILVER_CHARIOT.get());
+		ZombieVillager infected = test.replace(villager, EntityType.ZOMBIE_VILLAGER);
+		test.requireOnly(infected, stand);
+		Villager cured = test.replace(infected, EntityType.VILLAGER);
+		EventHooks.onLivingConvert(infected, cured);
+		test.requireOnly(cured, stand);
+		helper.assertTrue(test.turns.equals(List.of(infected, cured)), "one turn each way, including the cure followed by Post");
+		helper.succeed();
+	}
+
+	private <T extends Mob> T replace(Mob from, EntityType<T> type) {
+		T body = type.create(scene.level);
+		body.copyPosition(from);
+		body.setUUID(from.getUUID());
+		helper.assertTrue(scene.level.getEntity(body.getUUID()) == from, "Fixture: the old body still holds the id");
+		from.discard();
+		helper.assertTrue(scene.level.addFreshEntity(body), "Fixture: the replacement was admitted");
+		CreatureTurning.convertedTo(from, body);
+		helper.assertTrue(!StandPower.get(from).hasAnythingToHandOver(), "the former body has let go");
 		return body;
 	}
 
